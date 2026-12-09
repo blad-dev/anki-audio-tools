@@ -11,6 +11,7 @@ from ..error_codes import (
     AQE_GRAPH_ANALYSIS_FAILED,
     coded_error,
 )
+from .bridge import eval_js
 from .types import UserStatusPayload
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def dispose_editor_frontend_controls(editor: Any) -> None:
     """Dispose the mounted editor frontend controls."""
-    editor.web.eval("window.__aqeEditorDispose && window.__aqeEditorDispose()")
+    eval_js(editor, "window.__aqeEditorDispose && window.__aqeEditorDispose()")
 
 
 def eval_status(editor: Any, message: UserStatusPayload, kind: str = "info") -> None:
@@ -27,7 +28,7 @@ def eval_status(editor: Any, message: UserStatusPayload, kind: str = "info") -> 
     _log_displayed_error("editor status", display_message, kind)
     payload = json.dumps(display_message)
     kind_payload = json.dumps(kind)
-    editor.web.eval(f"window.__aqeSetStatus && window.__aqeSetStatus({payload}, {kind_payload})")
+    eval_js(editor, f"window.__aqeSetStatus && window.__aqeSetStatus({payload}, {kind_payload})")
 
 
 def eval_visualizer_status(editor: Any, message: UserStatusPayload, kind: str = "info") -> None:
@@ -49,9 +50,10 @@ def eval_visualizer_status_for_field(
     """Update visualizer status for a specific editor field."""
     display_message = _coded_error_payload(message, kind, AQE_GRAPH_ANALYSIS_FAILED)
     _log_displayed_error(f"editor visualizer status field={int(field_index)}", display_message, kind)
-    editor.web.eval(
+    eval_js(
+        editor,
         "window.__aqeSetVisualizerStatus && window.__aqeSetVisualizerStatus("
-        f"{json.dumps(int(field_index))}, {json.dumps(display_message)}, {json.dumps(kind)})"
+        f"{json.dumps(int(field_index))}, {json.dumps(display_message)}, {json.dumps(kind)})",
     )
 
 

@@ -78,6 +78,9 @@ def processing_guard_matches_editor(
     """Return whether a guarded completion still matches session and focused field."""
     if session is None or not is_current_processing_guard(session, guard):
         return False
+    editor_was_closed = getattr(editor, "web", editor) is None
+    if editor_was_closed:
+        return False
     current_field_index = getattr(deps, "current_field_index", None)
     if not callable(current_field_index):
         return True

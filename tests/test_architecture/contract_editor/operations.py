@@ -47,12 +47,10 @@ EDITOR_OPERATION_CONTRACTS: dict[str, ModuleContract] = {
         allowed_addon_deps=(
             "audio_state",
             "diagnostics_runtime",
+            "editor_frontend.bridge",
             "i18n",
         ),
-        allowed_side_effects=(
-            SideEffect.THREAD_SPAWN,
-            SideEffect.WEB_EVAL,
-        ),
+        allowed_side_effects=(SideEffect.THREAD_SPAWN,),
     ),
     "editor_conversion": contract(
         "editor_conversion",

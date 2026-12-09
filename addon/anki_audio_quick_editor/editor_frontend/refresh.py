@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from .bridge import eval_js
+
 if TYPE_CHECKING:
     from ..editor_deps_protocols import FrontendDeps
 
@@ -17,7 +19,8 @@ def eval_history_snapshot(
     """Update undo/redo history details for a specific editor field."""
     if field_index is None:
         return
-    editor.web.eval(
+    eval_js(
+        editor,
         "if (window.__aqeSetHistorySnapshot) {"
         "window.__aqeSetHistorySnapshot("
         f"{json.dumps(int(field_index))}, {json.dumps(snapshot)}"
@@ -28,7 +31,7 @@ def eval_history_snapshot(
         f"{json.dumps(bool(snapshot.get('canUndo')))}, "
         f"{json.dumps(bool(snapshot.get('canRedo')))}"
         ");"
-        "}"
+        "}",
     )
 
 
@@ -41,9 +44,10 @@ def eval_history_availability(
     """Update undo/redo availability for compatibility callers."""
     if field_index is None:
         return
-    editor.web.eval(
+    eval_js(
+        editor,
         "window.__aqeSetHistoryAvailability && window.__aqeSetHistoryAvailability("
-        f"{json.dumps(int(field_index))}, {json.dumps(bool(can_undo))}, {json.dumps(bool(can_redo))})"
+        f"{json.dumps(int(field_index))}, {json.dumps(bool(can_undo))}, {json.dumps(bool(can_redo))})",
     )
 
 

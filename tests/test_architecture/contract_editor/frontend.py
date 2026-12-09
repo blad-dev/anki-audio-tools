@@ -20,12 +20,12 @@ FRONTEND_EDITOR_CONTRACTS: dict[str, ModuleContract] = {
     "editor_frontend.bridge": contract(
         "editor_frontend.bridge",
         layer=Layer.UI_ADAPTER,
-        allowed_side_effects=(SideEffect.BACKGROUND_TASK_DISPATCH,),
+        allowed_side_effects=(SideEffect.BACKGROUND_TASK_DISPATCH, SideEffect.WEB_EVAL),
     ),
     "editor_frontend.busy": contract(
         "editor_frontend.busy",
         layer=Layer.UI_ADAPTER,
-        allowed_side_effects=(SideEffect.WEB_EVAL,),
+        allowed_addon_deps=("editor_frontend.bridge",),
     ),
     "editor_frontend.playback": contract(
         "editor_frontend.playback",
@@ -36,17 +36,14 @@ FRONTEND_EDITOR_CONTRACTS: dict[str, ModuleContract] = {
     "editor_frontend.refresh": contract(
         "editor_frontend.refresh",
         layer=Layer.UI_ADAPTER,
-        allowed_side_effects=(
-            SideEffect.ANKI_IMPORTS_ANYWHERE,
-            SideEffect.WEB_EVAL,
-        ),
+        allowed_addon_deps=("editor_frontend.bridge",),
+        allowed_side_effects=(SideEffect.ANKI_IMPORTS_ANYWHERE,),
         allow_any_anki_imports=True,
     ),
     "editor_frontend.status": contract(
         "editor_frontend.status",
         layer=Layer.UI_ADAPTER,
-        allowed_addon_deps=("editor_frontend.types", "error_codes"),
-        allowed_side_effects=(SideEffect.WEB_EVAL,),
+        allowed_addon_deps=("editor_frontend.bridge", "editor_frontend.types", "error_codes"),
     ),
     "editor_frontend.types": contract(
         "editor_frontend.types",
@@ -66,10 +63,10 @@ FRONTEND_EDITOR_CONTRACTS: dict[str, ModuleContract] = {
         layer=Layer.UI_ADAPTER,
         allowed_addon_deps=(
             "contracts_generated",
+            "editor_frontend.bridge",
             "editor_recording_state",
             "prosody_types",
             "recorder.model",
         ),
-        allowed_side_effects=(SideEffect.WEB_EVAL,),
     ),
 }

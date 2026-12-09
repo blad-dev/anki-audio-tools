@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from .audio_state import AudioProcessingConfig
 from .diagnostics_runtime import capture_exception, new_operation_id, record_breadcrumb
+from .editor_frontend.bridge import eval_js
 from .i18n import t
 
 if TYPE_CHECKING:
@@ -133,7 +134,8 @@ def _file_size_bytes(path: Path) -> int | None:
 
 def _emit_response(editor: Any, payload: dict[str, Any]) -> None:
     rendered = json.dumps(payload)
-    editor.web.eval(
+    eval_js(
+        editor,
         "window.__aqeReceiveSourceMetadataResponse && "
-        f"window.__aqeReceiveSourceMetadataResponse({rendered})"
+        f"window.__aqeReceiveSourceMetadataResponse({rendered})",
     )

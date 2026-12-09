@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from .bridge import eval_js
+
 if TYPE_CHECKING:
     from ..editor_deps_protocols import FrontendDeps
 
@@ -30,8 +32,9 @@ def set_busy_for_field(
     command: str = "",
 ) -> None:
     """Set busy state for a specific editor field."""
-    editor.web.eval(
+    eval_js(
+        editor,
         "window.__aqeSetBusy && window.__aqeSetBusy("
         f"{json.dumps(int(field_index))}, {json.dumps(busy)}, "
-        f"{json.dumps(message)}, {json.dumps(command)})"
+        f"{json.dumps(message)}, {json.dumps(command)})",
     )

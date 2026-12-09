@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from .contracts_generated import ProsodyPayload, RecorderSnapshot, Status
+from .editor_frontend.bridge import eval_js
 from .editor_recording_state import RecorderProjection
 from .prosody_types import ProsodyTrack
 from .recorder.model import LearnerTake
@@ -34,15 +35,17 @@ def eval_learner_recording_state(
         recording_duration_ms=ready_take.finalized_media.duration_ms if ready_take else None,
         target_duration_ms=ready_take.target_duration_ms if ready_take else state.target_duration_ms,
     )
-    editor.web.eval(
+    eval_js(
+        editor,
         "window.__aqeSetLearnerRecordingState && window.__aqeSetLearnerRecordingState("
-        f"{json.dumps(snapshot.to_dict())})"
+        f"{json.dumps(snapshot.to_dict())})",
     )
 
 
 def eval_learner_visualizer(editor: Any, field_index: int, payload: dict[str, object]) -> None:
     """Publish learner pitch data to the frontend overlay renderer."""
-    editor.web.eval(
+    eval_js(
+        editor,
         "window.__aqeSetLearnerVisualizer && window.__aqeSetLearnerVisualizer("
-        f"{json.dumps(int(field_index))}, {json.dumps(payload)})"
+        f"{json.dumps(int(field_index))}, {json.dumps(payload)})",
     )
