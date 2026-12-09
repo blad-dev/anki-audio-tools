@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -86,7 +87,9 @@ def _nearest_intensity(
 ) -> float | None:
     if not intensity_times or not intensity_values:
         return None
-    index = min(range(len(intensity_times)), key=lambda idx: abs(intensity_times[idx] - time_s))
+    after = bisect_left(intensity_times, time_s)
+    neighbours = range(max(0, after - 1), min(after + 1, len(intensity_times)))
+    index = min(neighbours, key=lambda idx: abs(intensity_times[idx] - time_s))
     if index >= len(intensity_values):
         return None
     try:

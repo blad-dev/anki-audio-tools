@@ -200,6 +200,26 @@ def test_praat_adapter_tolerates_mismatched_pitch_and_intensity_lengths(
     assert track.points[2].intensity_db is None
 
 
+def test_praat_adapter_breaks_intensity_ties_toward_the_earlier_frame(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "ties.wav"
+    source.write_bytes(b"fake")
+    _install_fake_parselmouth(
+        monkeypatch,
+        pitch_times=[-1.0, 0.5, 9.0],
+        frequencies=[180.0, 220.0, 260.0],
+        intensity_times=[0.0, 1.0, 2.0],
+        intensity_values=[30.0, 60.0, 45.0],
+    )
+    monkeypatch.setattr("anki_audio_quick_editor.prosody_praat.probe_duration_ms", lambda *_args: 40)
+
+    track = analyze_with_praat(source, AudioProcessingConfig())
+
+    assert [point.intensity_db for point in track.points] == [30.0, 30.0, 45.0]
+
+
 def _install_fake_parselmouth(
     monkeypatch,
     *,
