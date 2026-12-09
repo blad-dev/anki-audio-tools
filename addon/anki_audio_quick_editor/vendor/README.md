@@ -10,6 +10,7 @@ Current wheel set:
 
 Wheels are grouped by the add-on's supported platform keys:
 
+- `linux-x86_64` (glibc, Python 3.13 only; has no managed runtime pack)
 - `macos-arm64`
 - `macos-x86_64`
 - `windows-x86_64`

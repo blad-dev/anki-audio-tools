@@ -3,6 +3,26 @@
   "python_tag": "cp313",
   "abi_tag": "cp313",
   "targets": {
+    "linux-x86_64": [
+      {
+        "package": "numpy",
+        "version": "2.4.6",
+        "filename": "numpy-2.4.6-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "url": "https://files.pythonhosted.org/packages/a5/9d/3584b9984ca4c047aea75214ce1a4c4c73d849bd71b604264b7f5653f8a8/numpy-2.4.6-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "sha256": "a7830bab239b79cda9c08c2da014761cafb48da6150e1da17ac06283f43b6089",
+        "size": 16633220,
+        "tag": "cp313-cp313-manylinux_2_27_x86_64"
+      },
+      {
+        "package": "praat-parselmouth",
+        "version": "0.4.7",
+        "filename": "praat_parselmouth-0.4.7-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "url": "https://files.pythonhosted.org/packages/48/b8/4eb427cc8d03156990360cf21e2e3f9180a8c0a0a03698c9d2dd36c54e0c/praat_parselmouth-0.4.7-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "c22d9f80984e91162e3be13109637f5dfe10d2ca4d3b15edd7e782550ba627f1",
+        "size": 10749436,
+        "tag": "cp313-cp313-manylinux2014_x86_64"
+      }
+    ],
     "macos-arm64": [
       {
         "package": "numpy",

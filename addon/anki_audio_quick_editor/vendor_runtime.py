@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import platform
 import shutil
 import sys
 import zipfile
@@ -16,6 +17,8 @@ VENDOR_WHEELS_DIRNAME = "wheels"
 PYTHON_VENDOR_DIRNAME = "python_vendor"
 SITE_PACKAGES_DIRNAME = "site-packages"
 _COMPLETE_MARKER = ".complete"
+_LINUX_WHEEL_PLATFORM_KEY = "linux-x86_64"
+_LINUX_WHEEL_PYTHON = (3, 13)
 
 
 class VendorActivationError(RuntimeError):
@@ -28,7 +31,7 @@ def activate_vendor(addon_dir: Path | None = None) -> Path | None:
     vendor_dir = package_dir / VENDOR_DIRNAME
     _prepend_sys_path(vendor_dir)
 
-    platform_key = current_platform_key()
+    platform_key = wheel_platform_key()
     if platform_key is None:
         return None
     wheel_paths = tuple(
@@ -48,6 +51,24 @@ def activate_vendor(addon_dir: Path | None = None) -> Path | None:
         _extract_wheels(wheel_paths, site_packages)
     _prepend_sys_path(site_packages)
     return site_packages
+
+
+def wheel_platform_key() -> str | None:
+    """Return the vendored wheel directory for this host.
+
+    Linux has wheels but no managed runtime pack, so it is resolved here instead
+    of in ``current_platform_key``, which would start the runtime installer.
+    Distribution packages can run Anki on another Python or libc, where these
+    wheels cannot load and would shadow a working system NumPy.
+    """
+    if (
+        platform.system() == "Linux"
+        and platform.machine().lower() in {"x86_64", "amd64"}
+        and sys.version_info[:2] == _LINUX_WHEEL_PYTHON
+        and platform.libc_ver()[0] == "glibc"
+    ):
+        return _LINUX_WHEEL_PLATFORM_KEY
+    return current_platform_key()
 
 
 def _prepend_sys_path(path: Path) -> None:
