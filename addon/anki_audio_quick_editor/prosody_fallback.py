@@ -6,6 +6,7 @@ import math
 import subprocess  # nosec B404
 import sys
 from array import array
+from itertools import accumulate
 from pathlib import Path
 
 from .audio_processor import (
@@ -49,7 +50,7 @@ def analyze_with_fallback(source_path: Path, config: AudioProcessingConfig) -> P
     for start in range(0, len(samples), hop_size):
         frame = samples[start : start + frame_size]
         if len(frame) < frame_size:
-            frame = frame + [0.0] * (frame_size - len(frame))
+            frame = frame + [0] * (frame_size - len(frame))
         rms = _rms(frame)
         pitch_hz = _estimate_pitch(frame, rms, options)
         time_ms = round(start * 1000 / SAMPLE_RATE)
@@ -72,7 +73,7 @@ def analyze_with_fallback(source_path: Path, config: AudioProcessingConfig) -> P
     )
 
 
-def _decode_pcm(source_path: Path, config: AudioProcessingConfig) -> list[float]:
+def _decode_pcm(source_path: Path, config: AudioProcessingConfig) -> list[int]:
     ffmpeg_path = find_ffmpeg(config.ffmpeg_path)
     command = [
         str(ffmpeg_path),
@@ -105,13 +106,13 @@ def _decode_pcm(source_path: Path, config: AudioProcessingConfig) -> list[float]
     pcm.frombytes(result.stdout)
     if sys.byteorder != "little":
         pcm.byteswap()
-    return [float(sample) for sample in pcm]
+    return pcm.tolist()
 
 
-def _rms(frame: list[float]) -> float:
+def _rms(frame: list[int]) -> float:
     if not frame:
         return 0.0
-    return math.sqrt(sum(sample * sample for sample in frame) / len(frame))
+    return math.sqrt(math.sumprod(frame, frame) / len(frame))
 
 
 def _rms_to_db(rms: float) -> float:
@@ -120,16 +121,12 @@ def _rms_to_db(rms: float) -> float:
     return max(-120.0, 20 * math.log10(rms / 32768.0))
 
 
-def _estimate_pitch(frame: list[float], rms: float, options: ProsodyAnalysisOptions) -> float | None:
+def _estimate_pitch(frame: list[int], rms: float, options: ProsodyAnalysisOptions) -> float | None:
     if rms < options.min_rms:
         return None
-    centered = _center(frame)
     min_lag = max(1, int(SAMPLE_RATE // options.pitch_ceiling_hz))
     max_lag = max(min_lag, int(SAMPLE_RATE // options.pitch_floor_hz))
-    lag_scores = [
-        (lag, _correlation(centered, lag))
-        for lag in range(min_lag, min(max_lag, len(centered) - 1) + 1)
-    ]
+    lag_scores = _lag_scores(frame, min_lag, min(max_lag, len(frame) - 1))
     best_score = max((score for _lag, score in lag_scores), default=0.0)
     if best_score < options.min_correlation:
         return None
@@ -137,24 +134,33 @@ def _estimate_pitch(frame: list[float], rms: float, options: ProsodyAnalysisOpti
     return SAMPLE_RATE / best_lag
 
 
-def _center(frame: list[float]) -> list[float]:
-    mean = sum(frame) / len(frame) if frame else 0.0
-    return [sample - mean for sample in frame]
+def _lag_scores(frame: list[int], min_lag: int, max_lag: int) -> list[tuple[int, float]]:
+    """Return the mean-centered normalized autocorrelation for each lag.
 
+    The sums stay integers, scaled by ``count**2``, so ``math.sumprod`` runs its
+    C fast path and the energies come from running totals instead of a Python
+    loop per lag.
+    """
+    count = len(frame)
+    total = sum(frame)
+    sums = [0, *accumulate(frame)]
+    energies = [0, *accumulate(sample * sample for sample in frame)]
 
-def _correlation(frame: list[float], lag: int) -> float:
-    count = len(frame) - lag
-    if count <= 0:
-        return 0.0
-    left = frame[:count]
-    right = frame[lag : lag + count]
-    numerator = sum(a * b for a, b in zip(left, right, strict=True))
-    left_energy = sum(a * a for a in left)
-    right_energy = sum(b * b for b in right)
-    denominator = math.sqrt(left_energy * right_energy)
-    if denominator <= 0:
-        return 0.0
-    return numerator / denominator
+    def centered(product_sum: int, left_sum: int, right_sum: int, overlap: int) -> int:
+        return count * count * product_sum - count * total * (left_sum + right_sum) + overlap * total * total
+
+    scores: list[tuple[int, float]] = []
+    for lag in range(min_lag, max_lag + 1):
+        overlap = count - lag
+        left_sum = sums[overlap]
+        right_sum = total - sums[lag]
+        product_sum = int(math.sumprod(frame[:overlap], frame[lag:]))
+        numerator = centered(product_sum, left_sum, right_sum, overlap)
+        left_energy = centered(energies[overlap], left_sum, left_sum, overlap)
+        right_energy = centered(energies[count] - energies[lag], right_sum, right_sum, overlap)
+        denominator = math.sqrt(left_energy * right_energy)
+        scores.append((lag, numerator / denominator if denominator > 0 else 0.0))
+    return scores
 
 
 def _first_confident_peak(lag_scores: list[tuple[int, float]], best_score: float) -> int:

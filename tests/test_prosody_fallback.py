@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from anki_audio_quick_editor.audio_processor import find_ffmpeg, find_ffprobe
 from anki_audio_quick_editor.audio_state import AudioProcessingConfig
 from anki_audio_quick_editor.prosody_fallback import (
     _decode_pcm,
+    _lag_scores,
     analyze_with_fallback,
 )
 from anki_audio_quick_editor.prosody_settings import resolve_analysis_options
@@ -46,7 +48,7 @@ def test_decode_pcm_forwards_window_visibility_kwargs(monkeypatch, tmp_path: Pat
 
     monkeypatch.setattr("anki_audio_quick_editor.prosody_fallback.subprocess.run", fake_run)
 
-    assert _decode_pcm(tmp_path / "clip.wav", AudioProcessingConfig()) == [1.0, -1.0]
+    assert _decode_pcm(tmp_path / "clip.wav", AudioProcessingConfig()) == [1, -1]
     assert run_kwargs == [{"creationflags": 0x08000000}]
 
 
@@ -185,6 +187,22 @@ def test_fallback_short_clips_produce_finite_bounded_points(
         point.pitch_hz is None or options.pitch_floor_hz <= point.pitch_hz <= options.pitch_ceiling_hz
         for point in track.points
     )
+
+
+def test_lag_scores_match_the_direct_correlation_formula() -> None:
+    frame = [round(9000 * math.sin(index / 9) + 300 + (index * 7919) % 101) for index in range(240)]
+    mean = sum(frame) / len(frame)
+    centered = [sample - mean for sample in frame]
+
+    for lag, score in _lag_scores(frame, 1, 120):
+        left, right = centered[:-lag], centered[lag:]
+        numerator = sum(a * b for a, b in zip(left, right, strict=True))
+        energy = sum(a * a for a in left) * sum(b * b for b in right)
+        assert score == pytest.approx(numerator / math.sqrt(energy), rel=1e-9, abs=1e-9)
+
+
+def test_lag_scores_are_zero_for_a_constant_offset() -> None:
+    assert _lag_scores([1234] * 64, 1, 3) == [(1, 0.0), (2, 0.0), (3, 0.0)]
 
 
 def _generate_tone(path: Path, *, frequency_hz: int, duration_s: float) -> None:
