@@ -16,6 +16,16 @@ The add-on creates a rotating log file inside the add-on directory after `main_w
 
 See [`ERROR_HANDLING_AND_DIAGNOSTICS.md`](ERROR_HANDLING_AND_DIAGNOSTICS.md) for the debug-mode breadcrumb, error-boundary, crash-forensics, and support-report strategy.
 
+### Slow Graphs
+
+Every analysis logs one line with the analyzer, the clip length, and the elapsed time:
+
+```text
+prosody analysis finished: file=clip.mp3 analyzer=praat-parselmouth audio_ms=8136 points=403 elapsed_ms=123
+```
+
+`analyzer=ffmpeg-pcm` means Praat could not be used; the warning above the line says why. With debug logging enabled, the `editor.graph_analysis.finished` event also records `main_thread_wait_ms`, the time Anki's main thread needed before it could show the result.
+
 ## QtWebEngine WebViews
 
 Use QtWebEngine remote debugging when review, editor, or settings WebView CSS/JavaScript needs direct DOM, console, or computed-style inspection.

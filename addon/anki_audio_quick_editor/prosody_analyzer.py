@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
 from .audio_state import AudioProcessingConfig
@@ -15,11 +16,23 @@ logger = logging.getLogger(__name__)
 
 def analyze_prosody(source_path: Path, config: AudioProcessingConfig) -> ProsodyTrack:
     """Analyze a clip with Parselmouth when available, otherwise use ffmpeg/PCM."""
+    started = time.perf_counter()
+    track: ProsodyTrack | None = None
     if is_praat_available():
         try:
-            return analyze_with_praat(source_path, config)
+            track = analyze_with_praat(source_path, config)
         except Exception as exc:
             logger.warning("Parselmouth analysis failed; falling back to ffmpeg/PCM: %s", exc)
     else:
         logger.warning("Parselmouth is unavailable; falling back to ffmpeg/PCM graph analysis.")
-    return analyze_with_fallback(source_path, config)
+    if track is None:
+        track = analyze_with_fallback(source_path, config)
+    logger.info(
+        "prosody analysis finished: file=%s analyzer=%s audio_ms=%d points=%d elapsed_ms=%d",
+        source_path.name,
+        track.analyzer_name,
+        track.duration_ms,
+        len(track.points),
+        round((time.perf_counter() - started) * 1000),
+    )
+    return track

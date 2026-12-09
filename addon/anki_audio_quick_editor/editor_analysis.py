@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -162,8 +163,15 @@ def start_field_analysis_async(
 
     def _run() -> None:
         try:
+            started = time.perf_counter()
             track = deps.analyze_prosody_cached(media_path, config)
-            deps.main(editor, lambda: deps.analysis_finished(editor, generation, field_index, track))
+            analyzed = time.perf_counter()
+
+            def _finish() -> None:
+                _record_analysis_timing(track, operation_id, started, analyzed)
+                deps.analysis_finished(editor, generation, field_index, track)
+
+            deps.main(editor, _finish)
         except Exception as exc:
             message = message_with_permission_guidance(str(exc), exc)
             capture_exception(
@@ -177,6 +185,22 @@ def start_field_analysis_async(
             deps.main(editor, lambda: deps.analysis_failed(editor, generation, field_index, message))
 
     deps.threading.Thread(target=_run, daemon=True).start()
+
+
+def _record_analysis_timing(track: ProsodyTrack, operation_id: str, started: float, analyzed: float) -> None:
+    """Record the analysis time and how long the main thread took to pick up the result."""
+    record_breadcrumb(
+        "editor.graph_analysis.finished",
+        source="editor",
+        operation="editor.graph_analysis",
+        operation_id=operation_id,
+        context={
+            "analyzer": track.analyzer_name,
+            "audio_ms": track.duration_ms,
+            "analysis_ms": round((analyzed - started) * 1000),
+            "main_thread_wait_ms": round((time.perf_counter() - analyzed) * 1000),
+        },
+    )
 
 
 def begin_field_analysis(session: EditorSession, field_index: int, filename: str) -> int:

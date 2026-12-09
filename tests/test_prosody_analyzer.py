@@ -65,6 +65,37 @@ def test_analyzer_selection_logs_when_praat_is_unavailable(
     assert "Parselmouth is unavailable; falling back to ffmpeg/PCM graph analysis." in caplog.text
 
 
+def test_analyzer_logs_which_analyzer_ran_and_how_long_it_took(
+    monkeypatch,
+    tmp_path: Path,
+    caplog,
+) -> None:
+    track = build_prosody_track(
+        duration_ms=8100,
+        points=[ProsodyPoint(0, 220, -20, 0.0, True)],
+        source_filename="clip.wav",
+        analyzer_name="praat-parselmouth",
+    )
+    monkeypatch.setattr("anki_audio_quick_editor.prosody_analyzer.is_praat_available", lambda: True)
+    monkeypatch.setattr(
+        "anki_audio_quick_editor.prosody_analyzer.analyze_with_praat",
+        lambda _path, _config: track,
+    )
+    ticks = iter([10.0, 10.25])
+    monkeypatch.setattr(
+        "anki_audio_quick_editor.prosody_analyzer.time.perf_counter",
+        lambda: next(ticks),
+    )
+
+    caplog.set_level(logging.INFO, logger="anki_audio_quick_editor.prosody_analyzer")
+
+    assert analyze_prosody(tmp_path / "clip.wav", AudioProcessingConfig()) is track
+    assert (
+        "prosody analysis finished: file=clip.wav analyzer=praat-parselmouth "
+        "audio_ms=8100 points=1 elapsed_ms=250"
+    ) in caplog.text
+
+
 def test_praat_adapter_converts_voiced_unvoiced_and_intensity(monkeypatch, tmp_path: Path) -> None:
     source = tmp_path / "clip.wav"
     source.write_bytes(b"fake")
