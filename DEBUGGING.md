@@ -26,6 +26,12 @@ prosody analysis finished: file=clip.mp3 analyzer=praat-parselmouth audio_ms=813
 
 `analyzer=ffmpeg-pcm` means Praat could not be used; the warning above the line says why. With debug logging enabled, the `editor.graph_analysis.finished` event also records `main_thread_wait_ms`, the time Anki's main thread needed before it could show the result.
 
+To time both analyzers without starting Anki, run the script with the Python that Anki uses. `--functions` adds a profile of the slowest functions.
+
+```bash
+<anki python> scripts/profile_prosody.py clip.mp3 --functions
+```
+
 ## QtWebEngine WebViews
 
 Use QtWebEngine remote debugging when review, editor, or settings WebView CSS/JavaScript needs direct DOM, console, or computed-style inspection.
