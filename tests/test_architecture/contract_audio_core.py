@@ -218,6 +218,7 @@ AUDIO_CORE_CONTRACTS: dict[str, ModuleContract] = {
             "audio_state",
             "audio_tools",
             "audio_types",
+            "errors",
             "support",
         ),
     ),

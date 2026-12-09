@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +25,16 @@ from .audio_pause_pipeline_steps import (
     render_pause_removal_audio,
 )
 from .audio_state import AudioEditState, AudioProcessingConfig
-from .audio_tools import find_dpdfnet_bundle, find_silero_vad_bundle
+from .audio_tools import (
+    current_platform_key,
+    find_dpdfnet_bundle,
+    find_silero_vad_bundle,
+)
 from .audio_types import AudioProcessingResult
+from .errors import MissingDpdfnetError
 from .support import record_latest_pause_pipeline_support_incident
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -105,6 +113,12 @@ def render_pause_removal_pipeline_audio(
     artifacts.append({"id": "manifest", "path": str(manifest_path), "kind": "manifest", "exists": True})
     try:
         runtime = _resolve_pause_detection_runtime(config, manifest)
+        if runtime.dpdfnet_path is None:
+            config = replace(
+                config,
+                pause_silencedetect_preprocess_denoise=False,
+                pause_silero_preprocess_denoise=False,
+            )
         write_manifest()
         working_duration_ms = _render_working_original(
             source_path,
@@ -188,7 +202,7 @@ def _resolve_pause_detection_runtime(
         config: AudioProcessingConfig,
         manifest: dict[str, object],
 ) -> _PauseDetectionRuntime:
-    dpdfnet_path = find_dpdfnet_bundle() if _pause_preprocess_enabled(config) else None
+    dpdfnet_path = _find_preprocessing_dpdfnet() if _pause_preprocess_enabled(config) else None
     if dpdfnet_path is not None:
         manifest["dpdfnet_path"] = str(dpdfnet_path)
     if config.pause_detection_algorithm == "silero_vad":
@@ -203,6 +217,22 @@ def _resolve_pause_detection_runtime(
         )
     manifest["operation"] = "silencedetect_pause_removal"
     return _PauseDetectionRuntime(dpdfnet_path=dpdfnet_path)
+
+
+def _find_preprocessing_dpdfnet() -> Path | None:
+    """Return DPDFNet, or ``None`` where no runtime pack can provide it.
+
+    Denoise preprocessing is optional but on by default, so on Linux it would
+    otherwise fail every pause removal. Supported platforms still report a
+    missing runtime, which the user can repair.
+    """
+    try:
+        return find_dpdfnet_bundle()
+    except MissingDpdfnetError as exc:
+        if current_platform_key() is not None:
+            raise
+        logger.warning("pause detection runs without denoise preprocessing: %s", exc)
+        return None
 
 
 def _pause_preprocess_enabled(config: AudioProcessingConfig) -> bool:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from anki_audio_quick_editor import audio_pause_pipeline
 from anki_audio_quick_editor.audio_pause_pipeline_steps import (
     render_pause_removal_audio,
 )
@@ -20,7 +21,7 @@ from anki_audio_quick_editor.audio_processor import (
     render_audio,
 )
 from anki_audio_quick_editor.audio_state import AudioEditState, AudioProcessingConfig
-from anki_audio_quick_editor.errors import AudioProcessingError
+from anki_audio_quick_editor.errors import AudioProcessingError, MissingDpdfnetError
 from anki_audio_quick_editor.support import (
     clear_latest_pause_pipeline_support_incident,
     latest_pause_pipeline_support_incident,
@@ -313,6 +314,60 @@ def test_render_audio_pause_pipeline_records_launch_error_for_out_of_disk(
     assert incident is not None
     assert incident["manifest_path"] == str(manifest_path)
     assert incident["attempted_commands"][0]["launch_error"].startswith("Could not start working-audio preparation.")
+
+
+@pytest.mark.allow_managed_runtime
+def test_remove_pauses_skips_denoise_where_dpdfnet_cannot_be_installed(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "long_pause.wav"
+    _generate_long_pause_clip(source)
+    _remove_dpdfnet(monkeypatch, platform_key=None)
+
+    result = render_audio(
+        source,
+        AudioEditState(source.name, remove_internal_pauses_enabled=True),
+        AudioProcessingConfig(),
+        output_path=tmp_path / "long_pause.mp3",
+        artifact_root=tmp_path / "artifacts",
+    )
+
+    assert result.artifact_manifest_path is not None
+    manifest = json.loads(result.artifact_manifest_path.read_text(encoding="utf-8"))
+    assert manifest["pause_preprocessing"]["enabled"] is False
+    assert manifest["removed_intervals"]
+
+
+@pytest.mark.allow_managed_runtime
+@pytest.mark.parametrize("platform_key", ["macos-arm64", "macos-x86_64", "windows-x86_64"])
+def test_remove_pauses_reports_missing_dpdfnet_on_supported_platforms(
+    monkeypatch,
+    tmp_path: Path,
+    platform_key: str,
+) -> None:
+    source = tmp_path / "long_pause.wav"
+    _generate_long_pause_clip(source)
+    _remove_dpdfnet(monkeypatch, platform_key=platform_key)
+
+    with pytest.raises(MissingDpdfnetError):
+        render_audio(
+            source,
+            AudioEditState(source.name, remove_internal_pauses_enabled=True),
+            AudioProcessingConfig(),
+            output_path=tmp_path / "long_pause.mp3",
+            artifact_root=tmp_path / "artifacts",
+        )
+
+
+def _remove_dpdfnet(monkeypatch, *, platform_key: str | None) -> None:
+    def missing_dpdfnet() -> Path:
+        raise MissingDpdfnetError("DPDFNet is not bundled.")
+
+    monkeypatch.setattr(audio_pause_pipeline, "current_platform_key", lambda: platform_key)
+    monkeypatch.setattr(
+        "anki_audio_quick_editor.audio_processor.find_dpdfnet_bundle", missing_dpdfnet
+    )
 
 
 @pytest.mark.allow_managed_runtime
