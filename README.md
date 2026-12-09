@@ -34,6 +34,7 @@ Anki desktop add-on for quickly editing audio references from the note editor. I
 - Anki 25.09 or later
 - Python 3.13 as bundled by Anki
 - Public release archives are thin. On first load, the add-on downloads the verified runtime pack for macOS arm64, macOS x86_64, or Windows x86_64.
+- Linux x86_64 works without a runtime pack: install `ffmpeg` (with `ffprobe`) from your distribution. Standard denoise also needs [`deep-filter`](https://github.com/Rikorose/DeepFilterNet/releases) on `PATH`. RNNoise, DPDFNet, Voice Only, and Silero pause detection are not available on Linux yet; pause removal runs without its denoise preprocessing.
 - Optional advanced override: explicit `ffmpeg_path` still takes precedence over managed runtime discovery
 - Locked bundled `praat-parselmouth` and NumPy wheels for pitch/intensity analysis on supported platforms; the graph analyzer still falls back to ffmpeg-decoded PCM if Praat is unavailable
 - Node.js 18+ for editing or rebuilding the settings/editor frontend bundles
