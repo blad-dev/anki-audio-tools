@@ -12,9 +12,9 @@ import pytest
 from anki_audio_quick_editor.audio_processor import find_ffmpeg, find_ffprobe
 from anki_audio_quick_editor.audio_state import AudioProcessingConfig
 from anki_audio_quick_editor.prosody_fallback import (
-    _decode_pcm,
     _lag_scores,
     analyze_with_fallback,
+    decode_pcm,
 )
 from anki_audio_quick_editor.prosody_settings import resolve_analysis_options
 
@@ -48,7 +48,7 @@ def test_decode_pcm_forwards_window_visibility_kwargs(monkeypatch, tmp_path: Pat
 
     monkeypatch.setattr("anki_audio_quick_editor.prosody_fallback.subprocess.run", fake_run)
 
-    assert _decode_pcm(tmp_path / "clip.wav", AudioProcessingConfig()) == [1, -1]
+    assert decode_pcm(tmp_path / "clip.wav", AudioProcessingConfig()) == [1, -1]
     assert run_kwargs == [{"creationflags": 0x08000000}]
 
 

@@ -142,7 +142,13 @@ CORE_CONTRACTS: dict[str, ModuleContract] = {
     "prosody_praat": contract(
         "prosody_praat",
         layer=Layer.IMPORT_SAFE_CORE,
-        allowed_addon_deps=("audio_processor", "audio_state", "prosody_settings", "prosody_types"),
+        allowed_addon_deps=(
+            "audio_processor",
+            "audio_state",
+            "prosody_fallback",
+            "prosody_settings",
+            "prosody_types",
+        ),
     ),
     "prosody_settings": contract(
         "prosody_settings",

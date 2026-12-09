@@ -34,7 +34,7 @@ SAMPLE_RATE = 16_000
 
 def analyze_with_fallback(source_path: Path, config: AudioProcessingConfig) -> ProsodyTrack:
     """Analyze pitch and intensity using ffmpeg-decoded mono PCM."""
-    samples = _decode_pcm(source_path, config)
+    samples = decode_pcm(source_path, config)
     duration_ms = probe_duration_ms(source_path, config)
     options = resolve_analysis_options(config)
     frame_size = SAMPLE_RATE * options.frame_ms // 1000
@@ -73,7 +73,8 @@ def analyze_with_fallback(source_path: Path, config: AudioProcessingConfig) -> P
     )
 
 
-def _decode_pcm(source_path: Path, config: AudioProcessingConfig) -> list[int]:
+def decode_pcm(source_path: Path, config: AudioProcessingConfig) -> list[int]:
+    """Decode a clip to mono 16-bit samples at ``SAMPLE_RATE``."""
     ffmpeg_path = find_ffmpeg(config.ffmpeg_path)
     command = [
         str(ffmpeg_path),

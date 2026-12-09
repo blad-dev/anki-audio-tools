@@ -9,6 +9,7 @@ from typing import Any
 
 from .audio_processor import probe_duration_ms
 from .audio_state import AudioProcessingConfig
+from .prosody_fallback import SAMPLE_RATE, decode_pcm
 from .prosody_settings import postprocess_points, resolve_analysis_options
 from .prosody_types import ProsodyPoint, ProsodyTrack, build_prosody_track
 
@@ -20,9 +21,7 @@ def is_praat_available() -> bool:
 
 def analyze_with_praat(source_path: Path, config: AudioProcessingConfig) -> ProsodyTrack:
     """Analyze pitch and intensity with Parselmouth when it is installed."""
-    import parselmouth
-
-    sound = parselmouth.Sound(str(source_path))
+    sound = _load_sound(source_path, config)
     options = resolve_analysis_options(config)
     to_pitch_ac = getattr(sound, "to_pitch_ac", None)
     if callable(to_pitch_ac):
@@ -61,6 +60,17 @@ def analyze_with_praat(source_path: Path, config: AudioProcessingConfig) -> Pros
         source_filename=source_path.name,
         analyzer_name="praat-parselmouth",
     )
+
+
+def _load_sound(source_path: Path, config: AudioProcessingConfig) -> Any:
+    """Open a clip, decoding formats Praat cannot read (Ogg, Opus, M4A, AAC) with ffmpeg."""
+    import parselmouth
+
+    try:
+        return parselmouth.Sound(str(source_path))
+    except parselmouth.PraatError:
+        samples = decode_pcm(source_path, config)
+        return parselmouth.Sound([sample / 32768 for sample in samples], SAMPLE_RATE)
 
 
 def _point(

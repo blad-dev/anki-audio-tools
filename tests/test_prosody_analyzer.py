@@ -200,6 +200,51 @@ def test_praat_adapter_tolerates_mismatched_pitch_and_intensity_lengths(
     assert track.points[2].intensity_db is None
 
 
+def test_praat_adapter_decodes_formats_praat_cannot_open(monkeypatch, tmp_path: Path) -> None:
+    source = tmp_path / "clip.ogg"
+    source.write_bytes(b"fake")
+    opened: list[tuple[object, ...]] = []
+
+    class FakePraatError(Exception):
+        pass
+
+    class FakeContour:
+        selected_array = {"frequency": [200.0]}
+        values = [[50.0]]
+
+        def xs(self):
+            return [0.0]
+
+    class FakeSound:
+        def __init__(self, *args: object) -> None:
+            opened.append(args)
+            if isinstance(args[0], str):
+                raise FakePraatError("Not an audio file.")
+
+        def to_pitch(self, **_kwargs):
+            return FakeContour()
+
+        def to_intensity(self, **_kwargs):
+            return FakeContour()
+
+    monkeypatch.setitem(
+        sys.modules,
+        "parselmouth",
+        types.SimpleNamespace(Sound=FakeSound, PraatError=FakePraatError),
+    )
+    monkeypatch.setattr(
+        "anki_audio_quick_editor.prosody_praat.decode_pcm",
+        lambda *_args: [16384, -32768],
+    )
+    monkeypatch.setattr("anki_audio_quick_editor.prosody_praat.probe_duration_ms", lambda *_args: 20)
+
+    track = analyze_with_praat(source, AudioProcessingConfig())
+
+    assert opened == [(str(source),), ([0.5, -1.0], 16_000)]
+    assert track.analyzer_name == "praat-parselmouth"
+    assert track.points[0].pitch_hz == 200.0
+
+
 def test_praat_adapter_breaks_intensity_ties_toward_the_earlier_frame(
     monkeypatch,
     tmp_path: Path,
