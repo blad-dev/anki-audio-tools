@@ -93,7 +93,10 @@ def injection_script(
     return (
         "(function() {\n"
         f"  window.__AQE_EDITOR_CONFIG__ = {json.dumps(config)};\n"
-        "  if (window.__aqeEditorDispose) window.__aqeEditorDispose();\n"
+        "  if (window.__aqeEditorInitialize) {\n"
+        "    window.__aqeEditorInitialize();\n"
+        "    return;\n"
+        "  }\n"
         "  const styleId = "
         f"{json.dumps(_STYLE_ID)};\n"
         "  let style = document.getElementById(styleId);\n"

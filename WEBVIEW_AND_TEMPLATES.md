@@ -57,7 +57,7 @@ Use the archive to understand connections, then point readers back to source and
 - Settings bridge payloads and callback payloads should use the generated contract types rather than ad hoc `Any`/`unknown` shapes.
 - Frontend logging reuses `FrontendLogPayload`. Settings and batch send `frontend.log` through the shared envelope; the editor bundle queues payloads on `window.__aqePopFrontendLog()` and notifies Python with `aqe:frontend-log`. Python records all three paths through `frontend_logs.py`.
 - Always `json.dumps()` values before interpolating them into `webview.eval(...)`.
-- Inline editor controls are injected from Python via `editor_ui.py`, which embeds the generated editor bundle and field-index config.
+- Inline editor controls are injected from Python via `editor_ui.py`, which embeds the generated editor bundle and field-index config. A page runs the bundle once; every later note only replaces the config and calls `window.__aqeEditorInitialize()`, which must therefore reset all note-scoped state.
 - Processing presets are defined in Settings, serialized through generated contracts, and passed to both the inline editor config and Browser batch initial state. Keep the Settings preset constructor, editor preset split button, Browser preset controls, and Python preset validation in sync when the preset schema changes.
 - Inline editor modification-button behavior, quick-setting persistence rules, generated-file expectations, and known exceptions are documented in [`EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`](EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md).
 - Settings and Browser batch dialogs use `webview_shell.py` to embed initial state, generated bundle contents, and a shared uncaught-error reporter.
