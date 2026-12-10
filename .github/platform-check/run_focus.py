@@ -2,7 +2,7 @@
 
 Measures the editor and repeats the tests that failed for only one of the versions.
 
-Usage: python run_focus.py ORIGINAL_REPO CHANGED_REPO RESULTS_DIR ROUNDS [MAX_MINUTES]
+Usage: python run_focus.py ORIGINAL_REPO CHANGED_REPO RESULTS_DIR ROUNDS [MAX_MINUTES] [MEASUREMENT ...]
 """
 
 import json
@@ -17,10 +17,10 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MEASUREMENTS = ("measure_editor", "measure_clicks")
+MEASUREMENTS = sys.argv[6:] or ["measure_editor", "measure_play"]
 TESTS = {
     "test_editor_note_switch_workflow.py": "",
-    "test_editor_playback_workflow.py": "cursor_drag or drag_to_70 or without_graph_shown",
+    "test_editor_playback_workflow.py": "play_starts_html or without_graph_shown",
 }
 
 
@@ -60,7 +60,7 @@ def main() -> int:
                 run_pytest(repos[code], f"test_zz_{measurement}.py", results, label, {"AQE_MEASURE_OUT": str(out)})
                 if out.is_file():
                     for key, value in json.loads(out.read_text(encoding="utf-8")).items():
-                        measured[code][key].append(value)
+                        measured[code][key].extend(value if isinstance(value, list) else [value])
         for name, only in TESTS.items():
             for code in order:
                 if not (repos[code] / "e2e" / name).is_file():
@@ -85,6 +85,20 @@ def main() -> int:
             for code in repos
         ]
         lines.append(f"| {key} | {cells[0]} | {cells[1]} |")
+    lines += ["", "| Share of the opened editors | Original | Changed |", "|---|---|---|"]
+    for key, text, over in (
+        ("without graph: longest pause of the page", "page blocked for more than 2 s", 2000),
+        ("without graph: longest pause of Anki", "Anki blocked for more than 2 s", 2000),
+        ("without graph: wait for the click", "wait for the click more than 4.5 s", 4500),
+        ("without graph: wait for the click", "wait for the click more than 5 s (the test fails)", 5000),
+        ("from 70%: times the test sees 'playing'", "'playing' never seen (the test fails)", None),
+    ):
+        cells = []
+        for code in repos:
+            values = measured[code].get(key, [])
+            hits = [value == 0 if over is None else value > over for value in values]
+            cells.append(f"{sum(hits)} of {len(hits)}")
+        lines.append(f"| {text} | {cells[0]} | {cells[1]} |")
     lines += ["", "| Failed runs | Original | Changed |", "|---|---|---|"]
     for key in sorted({**tests["original"], **tests["changed"]}):
         runs = {code: tests[code].get(key, []) for code in repos}
