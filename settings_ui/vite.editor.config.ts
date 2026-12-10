@@ -10,6 +10,9 @@ export default defineConfig({
     },
   },
   build: {
+    // Qt WebEngine 6.2, the oldest one Anki accepts. The Vite default turns private
+    // class fields into WeakMaps, which makes garbage collection very slow.
+    target: "chrome90",
     outDir: "../addon/anki_audio_quick_editor/templates/editor",
     emptyOutDir: false,
     lib: {
