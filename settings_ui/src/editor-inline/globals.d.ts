@@ -26,6 +26,7 @@ declare global {
     __AQE_EDITOR_CONFIG__?: EditorRuntimeConfig;
     __aqeActiveField?: number | null;
     __aqeEditorDispose?: (() => void) | undefined;
+    __aqeEditorInitialize?: (() => void) | undefined;
     __aqeGetCursorIntent?: (() => CursorIntent) | undefined;
     __aqeGetCursorMs?: (() => number) | undefined;
     __aqeGraphPixelBoundsForTest?: ((ord: number) => { left: number; width: number } | null) | undefined;

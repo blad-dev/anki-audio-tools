@@ -286,6 +286,15 @@ def test_injection_script_keeps_python_window_contract() -> None:
     assert "__aqeGraphStateForTest" in script
 
 
+def test_injection_script_restarts_a_loaded_program_instead_of_running_it_again() -> None:
+    script = injection_script([0])
+
+    config = script.index("window.__AQE_EDITOR_CONFIG__ = ")
+    restart = script.index("window.__aqeEditorInitialize();\n    return;")
+    program = script.index("const styleId = ")
+    assert config < restart < program
+
+
 def test_injection_script_inlines_editor_bundle_assets(monkeypatch: pytest.MonkeyPatch) -> None:
     css_bundle = ".aqe-test { color: red; }"
     js_bundle = "console.log('aqe test bundle');"

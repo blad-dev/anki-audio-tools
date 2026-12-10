@@ -75,6 +75,7 @@ export function initializeEditorRuntime(config: EditorRuntimeConfig = editorRunt
     prepareForNewNote();
     resetPostEditPlaybackReadiness();
     clearDefaultGraphQueue();
+    window.__aqeEditorInitialize = initializeEditorRuntime;
     window.__aqeEditorDispose = disposeEditorRuntime;
     logger.info("editor runtime initialized", {
         audioFieldIndices: config.audioFieldIndices,
