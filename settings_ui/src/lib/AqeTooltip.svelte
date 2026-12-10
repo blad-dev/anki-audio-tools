@@ -27,6 +27,7 @@
 
   let triggerRef = $state<HTMLElement | null>(null);
   let observedContent = $state("");
+  let hasOpened = $state(false);
 
   function syncObservedContent(): void {
     observedContent = triggerRef?.getAttribute(TOOLTIP_CONTENT_ATTRIBUTE)?.trim() ?? "";
@@ -52,29 +53,34 @@
   const hasRichContent = $derived(Boolean(richContent));
 </script>
 
-<Tooltip.Root disabled={disabled || (resolvedContent.length === 0 && !hasRichContent)}>
+<Tooltip.Root
+  disabled={disabled || (resolvedContent.length === 0 && !hasRichContent)}
+  onOpenChange={(open) => { if (open) hasOpened = true; }}
+>
   <Tooltip.Trigger bind:ref={triggerRef}>
     {#snippet child({ props })}
       {@render trigger({ props })}
     {/snippet}
   </Tooltip.Trigger>
-  <Tooltip.Portal>
-    <Tooltip.Content
-      align={align}
-      class={hasRichContent
-        ? "aqe-ui-root aqe-rich-tooltip aqe-rich-tooltip-with-media"
-        : "aqe-ui-root aqe-rich-tooltip"}
-      collisionPadding={8}
-      side={side}
-      sideOffset={sideOffset}
-    >
-      {#if richContent}
-        {@render richContent()}
-      {:else}
-        {resolvedContent}
-      {/if}
-    </Tooltip.Content>
-  </Tooltip.Portal>
+  {#if hasOpened}
+    <Tooltip.Portal>
+      <Tooltip.Content
+        align={align}
+        class={hasRichContent
+          ? "aqe-ui-root aqe-rich-tooltip aqe-rich-tooltip-with-media"
+          : "aqe-ui-root aqe-rich-tooltip"}
+        collisionPadding={8}
+        side={side}
+        sideOffset={sideOffset}
+      >
+        {#if richContent}
+          {@render richContent()}
+        {:else}
+          {resolvedContent}
+        {/if}
+      </Tooltip.Content>
+    </Tooltip.Portal>
+  {/if}
 </Tooltip.Root>
 
 <style>
