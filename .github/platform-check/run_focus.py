@@ -17,23 +17,18 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TESTS = (
-    "test_editor_note_switch_workflow.py",
-    "test_editor_playback_workflow.py",
-    "test_editor_region_loop_resume_workflow.py",
-    "test_editor_region_loop_playback_one_shot_workflow.py",
-    "test_editor_region_loop_playback_repeat_interactions_workflow.py",
-    "test_editor_region_loop_graph_repeat_workflow.py",
-    "test_editor_audible_playback_workflow.py",
-    "test_trigger_action_workflows.py",
-)
+MEASUREMENTS = ("measure_editor", "measure_clicks")
+TESTS = {
+    "test_editor_note_switch_workflow.py": "",
+    "test_editor_playback_workflow.py": "cursor_drag or drag_to_70 or without_graph_shown",
+}
 
 
-def run_pytest(repo, name, results, label, extra_env=None):
+def run_pytest(repo, name, results, label, extra_env=None, only=""):
     env = {**os.environ, "PYTHONPATH": str(HERE), **(extra_env or {})}
     xml = results / f"{label}.xml"
     command = [sys.executable, "-m", "pytest", f"e2e/{name}", "-p", "nodialog", "-q", "--tb=short",
-               "--randomly-seed=1", f"--junitxml={xml}"]
+               "--randomly-seed=1", f"--junitxml={xml}", *(["-k", only] if only else [])]
     with (results / f"{label}.log").open("wb") as log:
         try:
             subprocess.run(command, cwd=repo, env=env, stdout=log, stderr=log, timeout=420)
@@ -51,24 +46,26 @@ def main() -> int:
     measured = {code: defaultdict(list) for code in repos}
     tests = {code: defaultdict(list) for code in repos}
     for repo in repos.values():
-        shutil.copy(HERE / "measure_editor.py", repo / "e2e" / "test_zz_measure.py")
+        for measurement in MEASUREMENTS:
+            shutil.copy(HERE / f"{measurement}.py", repo / "e2e" / f"test_zz_{measurement}.py")
 
     done = 0
     for number in range(rounds):
         # Swap the order every round, so that neither version always runs first.
         order = list(repos) if number % 2 == 0 else list(repos)[::-1]
-        for code in order:
-            out = results / f"measure-{code}-{number}.json"
-            run_pytest(repos[code], "test_zz_measure.py", results, f"measure-{code}-{number}",
-                       {"AQE_MEASURE_OUT": str(out)})
-            if out.is_file():
-                for key, value in json.loads(out.read_text(encoding="utf-8")).items():
-                    measured[code][key].append(value)
-        for name in TESTS:
+        for measurement in MEASUREMENTS:
+            for code in order:
+                label = f"{measurement}-{code}-{number}"
+                out = results / f"{label}.json"
+                run_pytest(repos[code], f"test_zz_{measurement}.py", results, label, {"AQE_MEASURE_OUT": str(out)})
+                if out.is_file():
+                    for key, value in json.loads(out.read_text(encoding="utf-8")).items():
+                        measured[code][key].append(value)
+        for name, only in TESTS.items():
             for code in order:
                 if not (repos[code] / "e2e" / name).is_file():
                     continue
-                xml = run_pytest(repos[code], name, results, f"{Path(name).stem}-{code}-{number}")
+                xml = run_pytest(repos[code], name, results, f"{Path(name).stem}-{code}-{number}", only=only)
                 if not xml.is_file():
                     tests[code][f"{name} (no result)"].append(False)
                     continue
@@ -91,8 +88,6 @@ def main() -> int:
     lines += ["", "| Failed runs | Original | Changed |", "|---|---|---|"]
     for key in sorted({**tests["original"], **tests["changed"]}):
         runs = {code: tests[code].get(key, []) for code in repos}
-        if all(all(values) for values in runs.values()):
-            continue
         cells = [f"{values.count(False)} of {len(values)}" if values else "not there" for values in runs.values()]
         lines.append(f"| {key} | {cells[0]} | {cells[1]} |")
     (results / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

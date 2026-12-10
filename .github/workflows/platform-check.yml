@@ -29,9 +29,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 is ARM, macos-15-intel is Intel.
-        os: [windows-latest, macos-15, macos-15-intel]
-        anki: ["25.9.5", "26.9.5"]
+        include:
+          - {os: macos-15-intel, anki: "25.9.5"}
+          - {os: macos-15-intel, anki: "26.9.5"}
+          # ARM
+          - {os: macos-15, anki: "26.9.5"}
+          - {os: macos-26, anki: "26.9.5"}
     steps:
       # This branch contains the changed code.
       - uses: actions/checkout@v4
@@ -58,7 +61,13 @@ jobs:
         run: |
           for code in original changed; do
             (cd $code/settings_ui && npm ci)
-            (cd $code && python scripts/dev.py --verbose runtime-install && python scripts/dev.py --verbose build-ui)
+            # The download sometimes fails on GitHub's machines.
+            for attempt in 1 2 3; do
+              (cd $code && python scripts/dev.py --verbose runtime-install) && break
+              [ $attempt = 3 ] && exit 1
+              sleep 20
+            done
+            (cd $code && python scripts/dev.py --verbose build-ui)
           done
           # Some tests look for ffmpeg and ffprobe in PATH.
           directory=$(dirname "$(find "$PWD/changed/addon" -type f \( -name ffmpeg -o -name ffmpeg.exe \) | head -1)")
@@ -67,7 +76,7 @@ jobs:
 
       - name: Compare both versions on this machine
         run: |
-          python changed/.github/platform-check/run_focus.py original changed results 5 70
+          python changed/.github/platform-check/run_focus.py original changed results 12 85
           cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the results
