@@ -21,7 +21,9 @@ AUDIBLE_MANIFEST = AUDIBLE_FIXTURE_DIR / "addressable-timecode.manifest.json"
 
 def enable_audible_worklet(anki_mw) -> None:
     """Expose only the test AudioWorklet through Anki's CSP-approved route."""
-    anki_mw.addonManager.setWebExports("1000000002", r"test_support/.*\.js")
+    exports = anki_mw.addonManager.getWebExports("1000000002")
+    if "test_support/" not in exports:
+        anki_mw.addonManager.setWebExports("1000000002", rf"{exports}|test_support/.*\.js")
 
 
 def install_audible_capture(editor, *, ord_: int = 0, max_duration_ms: int = 1500) -> None:

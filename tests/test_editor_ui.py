@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-
-import pytest
+from pathlib import Path
 
 import anki_audio_quick_editor.editor_ui as editor_ui
-from anki_audio_quick_editor.editor_ui import injection_script
+from anki_audio_quick_editor.editor_ui import EDITOR_WEB_EXPORTS, injection_script
+
+BUNDLE_DIR = Path(editor_ui.__file__).parent / "templates" / "editor"
 
 
 def _embedded_config(script: str) -> dict:
@@ -17,7 +18,7 @@ def _embedded_config(script: str) -> dict:
     return json.loads(match.group("config"))
 
 
-def test_injection_script_embeds_audio_field_indices_and_bundle() -> None:
+def test_injection_script_embeds_audio_field_indices() -> None:
     script = injection_script([1, 3])
     config = _embedded_config(script)
 
@@ -61,23 +62,28 @@ def test_injection_script_embeds_audio_field_indices_and_bundle() -> None:
     assert config["splitButtonDefaults"]["graphSmoothness"] == "very_smooth"
     assert config["splitButtonDefaults"]["graphConnectShortDropoutsMs"] == 240
     assert config["splitButtonDefaults"]["graphVoiceLock"] == "balanced"
-    assert "window.__aqeEditorDispose" in script
-    assert "aqe:frontend-log" in script
-    assert "aqe:show-file" in script
-    assert "aqe:share" in script
-    assert "aqe:convert" in script
-    assert "aqe:reduce-size" in script
-    assert "aqe:volume-down" in script
-    assert "aqe:volume-up" in script
-    assert "aqe:denoise-standard" in script
-    assert "aqe:rnnoise" in script
-    assert "aqe:dpdfnet" in script
-    assert "aqe:voice-only" in script
-    assert "aqe:redo" in script
-    assert "aqe:settings" in script
-    assert "aqe:save-split-defaults" in script
-    assert ("aqe:" + "remove" + "-noise") not in script
-    assert "aqe:cancel" not in script
+
+
+def test_editor_bundle_contains_bridge_commands() -> None:
+    bundle = (BUNDLE_DIR / "editor_bundle.js").read_text(encoding="utf-8")
+
+    assert "window.__aqeEditorDispose" in bundle
+    assert "aqe:frontend-log" in bundle
+    assert "aqe:show-file" in bundle
+    assert "aqe:share" in bundle
+    assert "aqe:convert" in bundle
+    assert "aqe:reduce-size" in bundle
+    assert "aqe:volume-down" in bundle
+    assert "aqe:volume-up" in bundle
+    assert "aqe:denoise-standard" in bundle
+    assert "aqe:rnnoise" in bundle
+    assert "aqe:dpdfnet" in bundle
+    assert "aqe:voice-only" in bundle
+    assert "aqe:redo" in bundle
+    assert "aqe:settings" in bundle
+    assert "aqe:save-split-defaults" in bundle
+    assert ("aqe:" + "remove" + "-noise") not in bundle
+    assert "aqe:cancel" not in bundle
 
 
 def test_injection_script_embeds_repeat_default() -> None:
@@ -268,22 +274,22 @@ def test_injection_script_embeds_split_button_defaults() -> None:
     }
 
 
-def test_injection_script_keeps_python_window_contract() -> None:
-    script = injection_script([0])
+def test_editor_bundle_keeps_python_window_contract() -> None:
+    bundle = (BUNDLE_DIR / "editor_bundle.js").read_text(encoding="utf-8")
 
-    assert "__aqeSetBusy" in script
-    assert "__aqeSetHistoryAvailability" in script
-    assert "__aqeSetStatus" in script
-    assert "__aqeSetVisualizer" in script
-    assert "__aqeSetLearnerRecordingState" in script
-    assert "__aqeSetLearnerVisualizer" in script
-    assert "__aqeSetVisualizerStatus" in script
-    assert "__aqeGetPlaybackRequest" not in script
-    assert "__aqeGetCursorIntent" in script
-    assert "__aqePopFrontendLog" in script
-    assert "__aqePopPendingGraphAnalysisRequest" in script
-    assert "__aqeScan" in script
-    assert "__aqeGraphStateForTest" in script
+    assert "__aqeSetBusy" in bundle
+    assert "__aqeSetHistoryAvailability" in bundle
+    assert "__aqeSetStatus" in bundle
+    assert "__aqeSetVisualizer" in bundle
+    assert "__aqeSetLearnerRecordingState" in bundle
+    assert "__aqeSetLearnerVisualizer" in bundle
+    assert "__aqeSetVisualizerStatus" in bundle
+    assert "__aqeGetPlaybackRequest" not in bundle
+    assert "__aqeGetCursorIntent" in bundle
+    assert "__aqePopFrontendLog" in bundle
+    assert "__aqePopPendingGraphAnalysisRequest" in bundle
+    assert "__aqeScan" in bundle
+    assert "__aqeGraphStateForTest" in bundle
 
 
 def test_injection_script_restarts_a_loaded_program_instead_of_running_it_again() -> None:
@@ -291,27 +297,15 @@ def test_injection_script_restarts_a_loaded_program_instead_of_running_it_again(
 
     config = script.index("window.__AQE_EDITOR_CONFIG__ = ")
     restart = script.index("window.__aqeEditorInitialize();\n    return;")
-    program = script.index("const styleId = ")
+    program = script.index("document.createElement('script')")
     assert config < restart < program
 
 
-def test_injection_script_inlines_editor_bundle_assets(monkeypatch: pytest.MonkeyPatch) -> None:
-    css_bundle = ".aqe-test { color: red; }"
-    js_bundle = "console.log('aqe test bundle');"
+def test_injection_script_loads_only_files_that_the_web_server_may_serve() -> None:
+    urls = re.findall(r'"(/_addons/[^"]+)"', injection_script([0]))
 
-    def fake_read_text(path) -> str:
-        if path == editor_ui._BUNDLE_CSS:
-            return css_bundle
-        if path == editor_ui._BUNDLE_JS:
-            return js_bundle
-        raise AssertionError(f"Unexpected bundle path: {path}")
-
-    monkeypatch.setattr(editor_ui, "_read_text", fake_read_text)
-
-    script = injection_script([0])
-
-    assert "const styleId = \"aqe-inline-style\";" in script
-    assert "style = document.createElement('style');" in script
-    assert "document.head.appendChild(style);" in script
-    assert f"style.textContent = {json.dumps(css_bundle)};" in script
-    assert js_bundle in script
+    paths = [url.removeprefix("/_addons/anki_audio_quick_editor/") for url in urls]
+    assert paths == ["templates/editor/editor_bundle.css", "templates/editor/editor_bundle.js"]
+    for path in paths:
+        assert re.fullmatch(EDITOR_WEB_EXPORTS, path)
+        assert (BUNDLE_DIR / path.rpartition("/")[2]).is_file()

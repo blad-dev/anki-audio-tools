@@ -14,6 +14,7 @@ UI_CONTRACTS: dict[str, ModuleContract] = {
             "config_migration",
             "diagnostics_runtime",
             "editor_integration",
+            "editor_ui",
             "ffmpeg_defaults",
             "i18n",
             "release_info",
