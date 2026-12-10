@@ -22,27 +22,25 @@ env:
   QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
 
 jobs:
-  test:
-    name: ${{ matrix.suite }} on ${{ matrix.os }} (${{ matrix.code }})
+  focus:
+    name: Anki ${{ matrix.anki }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         # macos-15 is ARM, macos-15-intel is Intel.
         os: [windows-latest, macos-15, macos-15-intel]
-        suite: [unit, anki-25.9.5, anki-26.9.5]
-        code: [original, changed]
-        exclude:
-          - {os: macos-15, suite: anki-25.9.5}
+        anki: ["25.9.5", "26.9.5"]
     steps:
+      # This branch contains the changed code.
       - uses: actions/checkout@v4
         with:
-          path: ci
+          path: changed
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.code == 'original' && 'ba15efc64cf745df95a95b863de5eb9d4345708b' || 'linux-support' }}
-          path: repo
+          ref: ba15efc64cf745df95a95b863de5eb9d4345708b
+          path: original
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -51,72 +49,30 @@ jobs:
           node-version: "24"
 
       - name: Install Python packages
-        working-directory: repo
+        working-directory: changed
         run: |
-          suite="${{ matrix.suite }}"
-          if [ "$suite" = unit ]; then packages=PyQt6; else packages="aqt[qt,audio]==${suite#anki-}"; fi
           python -m pip install --upgrade pip
-          python -m pip install --group dev "$packages"
+          python -m pip install --group dev "aqt[qt,audio]==${{ matrix.anki }}"
 
-      - name: Install frontend packages
-        working-directory: repo/settings_ui
-        run: npm ci
-
-      - name: Install the helper programs of the add-on (ffmpeg, denoisers)
-        working-directory: repo
+      - name: Build both versions
         run: |
-          python scripts/dev.py --verbose runtime-install
+          for code in original changed; do
+            (cd $code/settings_ui && npm ci)
+            (cd $code && python scripts/dev.py --verbose runtime-install && python scripts/dev.py --verbose build-ui)
+          done
           # Some tests look for ffmpeg and ffprobe in PATH.
-          directory=$(dirname "$(find "$PWD/addon" -type f \( -name ffmpeg -o -name ffmpeg.exe \) | head -1)")
-          ls "$directory"
+          directory=$(dirname "$(find "$PWD/changed/addon" -type f \( -name ffmpeg -o -name ffmpeg.exe \) | head -1)")
           if command -v cygpath > /dev/null; then directory=$(cygpath -w "$directory"); fi
           echo "$directory" >> "$GITHUB_PATH"
 
-      - name: Build the frontend
-        working-directory: repo
-        run: python scripts/dev.py --verbose build-ui
-
-      - name: Run the Python unit tests
-        if: matrix.suite == 'unit'
-        continue-on-error: true
-        working-directory: repo
-        run: python -m pytest tests -q --tb=short --randomly-seed=1 --junitxml=../results/python.xml 2>&1 | tee ../results-python.log
-
-      - name: Run the interface tests
-        if: matrix.suite == 'unit'
-        continue-on-error: true
-        working-directory: repo/settings_ui
-        run: >-
-          npx --no-install vitest run --testTimeout=30000 --exclude "tests/audible/**"
-          --reporter=default --reporter=junit --outputFile.junit=../../results/interface.xml
-
-      - name: Run the tests in a real Anki
-        if: matrix.suite != 'unit'
-        working-directory: repo
-        run: python ../ci/.github/platform-check/run_e2e.py ../results
+      - name: Compare both versions on this machine
+        run: |
+          python changed/.github/platform-check/run_focus.py original changed results 5 70
+          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.suite }}-${{ matrix.os }}--${{ matrix.code }}
-          path: |
-            results/
-            results-python.log
-          if-no-files-found: error
-
-  compare:
-    name: Compare original and changed code
-    needs: test
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: results
-      - name: Compare
-        run: |
-          set -o pipefail
-          echo "All test jobs finished: ${{ needs.test.result == 'success' && 'yes' || 'NO, so some rows are missing' }}" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 .github/platform-check/compare.py results | tee -a "$GITHUB_STEP_SUMMARY"
+          name: focus-${{ matrix.os }}-${{ matrix.anki }}
+          path: results/
