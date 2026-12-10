@@ -43,4 +43,5 @@ def _wait_for_single_controls(editor, source_filename: str) -> None:
         editor.web,
         "Array.from(document.querySelectorAll('.aqe-controls')).map((node) => node.dataset.aqeSourceFilename)",
         lambda value: value == [source_filename],
+        timeout=10.0,
     )
