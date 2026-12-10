@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 MEASUREMENTS = sys.argv[6:] or ["measure_editor", "measure_play"]
 TESTS = {
     "test_editor_note_switch_workflow.py": "",
-    "test_editor_playback_workflow.py": "play_starts_html or without_graph_shown",
+    "test_editor_playback_workflow.py": "cursor_drag or drag_to_70 or without_graph_shown",
 }
 
 

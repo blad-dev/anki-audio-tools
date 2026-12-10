@@ -25,7 +25,7 @@ jobs:
   focus:
     name: Anki ${{ matrix.anki }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -62,10 +62,10 @@ jobs:
           for code in original changed; do
             (cd $code/settings_ui && npm ci)
             # The download sometimes fails on GitHub's machines.
-            for attempt in 1 2 3; do
+            for attempt in 1 2 3 4 5 6; do
               (cd $code && python scripts/dev.py --verbose runtime-install) && break
-              [ $attempt = 3 ] && exit 1
-              sleep 20
+              [ $attempt = 6 ] && exit 1
+              sleep 30
             done
             (cd $code && python scripts/dev.py --verbose build-ui)
           done
@@ -74,10 +74,24 @@ jobs:
           if command -v cygpath > /dev/null; then directory=$(cygpath -w "$directory"); fi
           echo "$directory" >> "$GITHUB_PATH"
 
-      - name: Compare both versions on this machine
+      # The same corrected tests for both versions, so that only the add-on differs.
+      - name: Use the corrected playback tests for both versions
+        run: cp changed/e2e/test_editor_playback_workflow.py original/e2e/
+
+      - name: Measure the clicks on Play
+        if: matrix.os == 'macos-15-intel'
         run: |
-          python changed/.github/platform-check/run_focus.py original changed results 12 85
+          python changed/.github/platform-check/run_focus.py original changed results 8 70 measure_play
           cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run all tests with both versions
+        if: matrix.os != 'macos-15-intel'
+        run: |
+          python changed/.github/platform-check/run_focus.py original changed results/focus 3 20 measure_editor measure_play
+          cat results/focus/summary.md >> "$GITHUB_STEP_SUMMARY"
+          rm original/e2e/test_zz_*.py changed/e2e/test_zz_*.py
+          python changed/.github/platform-check/compare_all.py original changed results/all 5
+          cat results/all/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the results
         if: always()
