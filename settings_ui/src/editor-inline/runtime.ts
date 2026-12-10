@@ -14,6 +14,10 @@ import {
 } from "./field-controller.js";
 import {logger} from "./logger.js";
 import {
+    mountDelayForNote,
+    recordControlsMounted,
+} from "./mount-delay.js";
+import {
     installReviewerPanelTriggers,
     reviewTargetIsOpen,
 } from "./reviewer-panel-trigger.js";
@@ -83,10 +87,16 @@ export function initializeEditorRuntime(config: EditorRuntimeConfig = editorRunt
     });
     const scanWithConfig = (): void => scan(config);
     window.__aqeScan = scanWithConfig;
-    scheduleScan(scanWithConfig, 0);
-    scheduleScan(scanWithConfig, 250);
-    scheduleScan(scanWithConfig, 1000);
-    installEditorDomObserver(scanWithConfig);
+    const delayMs = mountDelayForNote(config.backendEditorContext?.noteId ?? null);
+    scheduleScan(() => {
+        // Until now, changes of the fields must not build the controls of a note that is being skipped.
+        if (delayMs > 0) installEditorDomObserver(scanWithConfig);
+        scanWithConfig();
+        recordControlsMounted();
+    }, delayMs);
+    scheduleScan(scanWithConfig, delayMs + 250);
+    scheduleScan(scanWithConfig, delayMs + 1000);
+    if (delayMs === 0) installEditorDomObserver(scanWithConfig);
 }
 
 function installGlobalErrorHandlers(): void {
