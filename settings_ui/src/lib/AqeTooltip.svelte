@@ -1,11 +1,14 @@
 <script lang="ts">
-  import { Tooltip } from "bits-ui";
   import type { Snippet } from "svelte";
+  import { createAttachmentKey } from "svelte/attachments";
 
   import { TOOLTIP_CONTENT_ATTRIBUTE } from "./rich-tooltip.js";
-
-  type TooltipAlign = "start" | "center" | "end";
-  type TooltipSide = "top" | "bottom" | "left" | "right";
+  import {
+    useSharedTooltip,
+    type TooltipAlign,
+    type TooltipSide,
+    type TooltipTrigger,
+  } from "./shared-tooltip.js";
 
   const {
     align = "center",
@@ -25,101 +28,86 @@
     trigger: Snippet<[{ props: Record<string, unknown> }]>;
   } = $props();
 
-  let triggerRef = $state<HTMLElement | null>(null);
+  const tooltip = useSharedTooltip();
+  const attachmentKey = createAttachmentKey();
+  let element: HTMLElement | null = null;
   let observedContent = $state("");
-  let hasOpened = $state(false);
+  let isHovered = false;
+  let isPressed = false;
 
-  function syncObservedContent(): void {
-    observedContent = triggerRef?.getAttribute(TOOLTIP_CONTENT_ATTRIBUTE)?.trim() ?? "";
-  }
+  const resolvedContent = $derived((content ?? observedContent).trim());
+  const isDisabled = $derived(disabled || (resolvedContent.length === 0 && !richContent));
+
+  const self: TooltipTrigger = {
+    get align() { return align; },
+    get content() { return resolvedContent; },
+    get element() { return element; },
+    get richContent() { return richContent; },
+    get side() { return side; },
+    get sideOffset() { return sideOffset; },
+  };
 
   $effect(() => {
-    if (!triggerRef) {
-      observedContent = "";
-      return;
-    }
-    syncObservedContent();
-    const observer = new MutationObserver(() => {
-      syncObservedContent();
-    });
-    observer.observe(triggerRef, {
-      attributeFilter: [TOOLTIP_CONTENT_ATTRIBUTE],
-      attributes: true,
-    });
-    return () => observer.disconnect();
+    if (isDisabled) tooltip.close(self);
   });
 
-  const resolvedContent = $derived.by(() => (content ?? observedContent).trim());
-  const hasRichContent = $derived(Boolean(richContent));
+  function attach(node: HTMLElement): () => void {
+    const syncObservedContent = (): void => {
+      observedContent = node.getAttribute(TOOLTIP_CONTENT_ATTRIBUTE) ?? "";
+    };
+    element = node;
+    syncObservedContent();
+    const observer = new MutationObserver(syncObservedContent);
+    observer.observe(node, { attributeFilter: [TOOLTIP_CONTENT_ATTRIBUTE] });
+    return () => {
+      observer.disconnect();
+      tooltip.close(self);
+      element = null;
+    };
+  }
+
+  function handlePointerMove(event: PointerEvent): void {
+    // Only entering opens the tooltip, so it stays closed after a click or Escape.
+    if (isDisabled || isHovered || event.pointerType === "touch") return;
+    isHovered = true;
+    tooltip.open(self);
+  }
+
+  function handlePointerLeave(): void {
+    isHovered = false;
+    tooltip.close(self);
+  }
+
+  function handlePointerDown(): void {
+    isPressed = true;
+    document.addEventListener("pointerup", handlePointerUp, { once: true });
+  }
+
+  function handlePointerUp(): void {
+    isPressed = false;
+  }
+
+  function handleFocus(): void {
+    if (isDisabled || isPressed) return;
+    tooltip.open(self);
+  }
+
+  function close(): void {
+    tooltip.close(self);
+  }
+
+  const triggerProps = $derived({
+    [attachmentKey]: attach,
+    "aria-describedby": tooltip.isOpenFor(self) ? tooltip.contentId : undefined,
+    tabindex: isDisabled ? undefined : 0,
+    onblur: close,
+    onclick: close,
+    onfocus: handleFocus,
+    onpointerdown: handlePointerDown,
+    onpointerleave: handlePointerLeave,
+    onpointermove: handlePointerMove,
+    onpointerup: handlePointerUp,
+  });
 </script>
 
-<Tooltip.Root
-  disabled={disabled || (resolvedContent.length === 0 && !hasRichContent)}
-  onOpenChange={(open) => { if (open) hasOpened = true; }}
->
-  <Tooltip.Trigger bind:ref={triggerRef}>
-    {#snippet child({ props })}
-      {@render trigger({ props })}
-    {/snippet}
-  </Tooltip.Trigger>
-  {#if hasOpened}
-    <Tooltip.Portal>
-      <Tooltip.Content
-        align={align}
-        class={hasRichContent
-          ? "aqe-ui-root aqe-rich-tooltip aqe-rich-tooltip-with-media"
-          : "aqe-ui-root aqe-rich-tooltip"}
-        collisionPadding={8}
-        side={side}
-        sideOffset={sideOffset}
-      >
-        {#if richContent}
-          {@render richContent()}
-        {:else}
-          {resolvedContent}
-        {/if}
-      </Tooltip.Content>
-    </Tooltip.Portal>
-  {/if}
-</Tooltip.Root>
-
-<style>
-  :global(.aqe-rich-tooltip),
-  :global(.aqe-ui-root.aqe-rich-tooltip) {
-    background: color-mix(in srgb, var(--canvas-elevated, Canvas) 94%, var(--canvas, Canvas));
-    border: 1px solid color-mix(in srgb, var(--border, ButtonBorder) 84%, transparent);
-    border-radius: 8px;
-    box-shadow:
-      0 10px 24px rgb(0 0 0 / 18%),
-      0 1px 0 rgb(255 255 255 / 14%) inset;
-    color: var(--fg, CanvasText);
-    font: 11px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    letter-spacing: normal;
-    margin: 0;
-    max-width: min(32ch, calc(100vw - 24px));
-    padding: 6px 8px;
-    pointer-events: none;
-    text-align: left;
-    text-shadow: none;
-    text-transform: none;
-    white-space: pre-line;
-    z-index: 2147483647;
-  }
-
-  :global(.aqe-rich-tooltip-with-media),
-  :global(.aqe-ui-root.aqe-rich-tooltip-with-media) {
-    max-width: min(360px, calc(100vw - 24px));
-    padding: 8px;
-    white-space: normal;
-  }
-
-  :global(.aqe-rich-tooltip[data-starting-style]) {
-    opacity: 0;
-    transform: translateY(2px) scale(0.98);
-  }
-
-  :global(.aqe-rich-tooltip[data-ending-style]) {
-    opacity: 0;
-    transform: translateY(1px) scale(0.99);
-  }
-</style>
+{@render trigger({ props: triggerProps })}
