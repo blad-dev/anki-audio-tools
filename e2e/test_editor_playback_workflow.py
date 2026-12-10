@@ -37,7 +37,7 @@ from e2e.helpers import (
 def test_cursor_drag_updates_session_and_play_uses_html_audio(anki_mw, ffmpeg_config) -> None:
     media_dir = Path(anki_mw.col.media.dir())
     source = media_dir / "editor_cursor_source.wav"
-    generate_tone(ffmpeg_config, source, duration_s=2.0)
+    generate_tone(ffmpeg_config, source, duration_s=6.0)
     note = _basic_audio_note(anki_mw, source.name)
     _configure_ffmpeg(anki_mw, ffmpeg_config)
 
@@ -123,7 +123,7 @@ def test_cursor_drag_updates_session_and_play_uses_html_audio(anki_mw, ffmpeg_co
 def test_drag_to_70_percent_play_starts_html_audio_at_cursor(anki_mw, ffmpeg_config) -> None:
     media_dir = Path(anki_mw.col.media.dir())
     source = media_dir / "editor_drag_70_source.wav"
-    generate_tone(ffmpeg_config, source, duration_s=1.0)
+    generate_tone(ffmpeg_config, source, duration_s=4.0)
     note = _basic_audio_note(anki_mw, source.name)
     _configure_ffmpeg(anki_mw, ffmpeg_config)
 
@@ -135,7 +135,7 @@ def test_drag_to_70_percent_play_starts_html_audio_at_cursor(anki_mw, ffmpeg_con
         dragged = wait_for_js_condition(
             editor.web,
             _graph_state_js(),
-            lambda state: state is not None and 650 <= state["anchorMs"] <= 750,
+            lambda state: state is not None and 2700 <= state["anchorMs"] <= 2900,
             timeout=5.0,
         )
         with _record_fake_playback(
@@ -205,7 +205,6 @@ def test_play_without_graph_shown_uses_html_pause_button_until_playback_ends(
             and state["playButtonLabel"] == "Play",
             timeout=5.0,
         )
-        _install_html_audio_test_driver(editor)
         run_js(
             editor.web,
             "window.__aqeSetFieldStateForTest?.(0, { graph: { durationMs: 1000 }, playback: { endMs: 1000 } })",
@@ -218,6 +217,8 @@ def test_play_without_graph_shown_uses_html_pause_button_until_playback_ends(
             and state["durationMs"] == 1000,
             timeout=10.0,
         )
+        # The driver reports this duration. Without one, Play stays disabled for five seconds.
+        _install_html_audio_test_driver(editor)
         with _record_fake_playback(media_dir, {source.name: 1000}, max_attempt_count=0) as playback:
             click_selector(editor.web, _button_selector("aqe:play"), timeout=5.0)
             playing = _wait_for_html_playback(
@@ -333,7 +334,7 @@ def test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek(
 ) -> None:
     media_dir = Path(anki_mw.col.media.dir())
     source = media_dir / "editor_drag_70_delayed_seek_source.wav"
-    generate_tone(ffmpeg_config, source, duration_s=1.0)
+    generate_tone(ffmpeg_config, source, duration_s=4.0)
     note = _basic_audio_note(anki_mw, source.name)
     _configure_ffmpeg(anki_mw, ffmpeg_config)
 
@@ -345,7 +346,7 @@ def test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek(
         wait_for_js_condition(
             editor.web,
             _graph_state_js(),
-            lambda state: state is not None and 650 <= state["anchorMs"] <= 750,
+            lambda state: state is not None and 2700 <= state["anchorMs"] <= 2900,
             timeout=5.0,
         )
         with _record_fake_playback(
