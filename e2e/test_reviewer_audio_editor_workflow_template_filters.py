@@ -34,7 +34,7 @@ def test_reviewer_audio_panel_template_filter_opens_controls(anki_mw, ffmpeg_con
     _wait_for_no_controls(reviewer.web)
     wait_for_js_condition(
         reviewer.web,
-        f"document.querySelector('[data-testid=\"aqe-review-audio-panel-trigger-{field_ord}\"]') !== null",
+        f"document.querySelector('[data-testid=\"aqe-review-audio-panel-trigger-{field_ord}\"][data-aqe-trigger-installed]') !== null",
         lambda value: value is True,
         timeout=5.0,
     )
@@ -73,7 +73,7 @@ def test_reviewer_audio_panel_template_filter_opens_front_field_controls(
     _wait_for_no_controls(reviewer.web)
     wait_for_js_condition(
         reviewer.web,
-        f"document.querySelector('[data-testid=\"aqe-review-audio-panel-trigger-{field_ord}\"]') !== null",
+        f"document.querySelector('[data-testid=\"aqe-review-audio-panel-trigger-{field_ord}\"][data-aqe-trigger-installed]') !== null",
         lambda value: value is True,
         timeout=5.0,
     )
@@ -113,7 +113,7 @@ def test_reviewer_audio_panel_template_filter_ignores_disabled_setting(
         _wait_for_no_controls(reviewer.web)
         wait_for_js_condition(
             reviewer.web,
-            f"document.querySelector('[data-testid=\"aqe-review-audio-panel-trigger-{field_ord}\"]') !== null",
+            f"document.querySelector('[data-testid=\"aqe-review-audio-panel-trigger-{field_ord}\"][data-aqe-trigger-installed]') !== null",
             lambda value: value is True,
             timeout=5.0,
         )

@@ -274,6 +274,9 @@ def _open_settings() -> bool:
 
 def _setup_editor_integration() -> None:
     """Register editor hooks for inline audio controls."""
+    from .editor_ui import EDITOR_WEB_EXPORTS
+
+    mw.addonManager.setWebExports(__name__, EDITOR_WEB_EXPORTS)
     import_module(f"{__name__}.editor_integration").register_editor_hooks(
         gui_hooks,
         settings_opener=_show_settings_dialog,

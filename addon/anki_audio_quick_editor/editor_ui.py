@@ -1,16 +1,15 @@
-"""Inline editor UI bundle injection for Audio Quick Editor."""
+"""Inline editor UI start script for Audio Quick Editor."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from pathlib import Path
 
 from .i18n import active_context
 
-_BUNDLE_DIR = Path(__file__).parent / "templates" / "editor"
-_BUNDLE_JS = _BUNDLE_DIR / "editor_bundle.js"
-_BUNDLE_CSS = _BUNDLE_DIR / "editor_bundle.css"
+# Files that Anki's local web server may hand to editor and reviewer pages.
+EDITOR_WEB_EXPORTS = r"templates/editor/editor_bundle\.(js|css)"
+_BUNDLE_URL = f"/_addons/{__name__.partition('.')[0]}/templates/editor/editor_bundle"
 _STYLE_ID = "aqe-inline-style"
 
 
@@ -97,19 +96,17 @@ def injection_script(
         "    window.__aqeEditorInitialize();\n"
         "    return;\n"
         "  }\n"
-        "  const styleId = "
-        f"{json.dumps(_STYLE_ID)};\n"
-        "  let style = document.getElementById(styleId);\n"
-        "  if (!style) {\n"
-        "    style = document.createElement('style');\n"
-        "    style.id = styleId;\n"
-        "    document.head.appendChild(style);\n"
-        "  }\n"
-        f"  style.textContent = {json.dumps(_read_text(_BUNDLE_CSS))};\n"
-        f"{_read_text(_BUNDLE_JS)}\n"
+        # While the program is still loading, it only needs the config set above.
+        f"  if (document.getElementById({json.dumps(_STYLE_ID)})) return;\n"
+        "  const style = document.createElement('link');\n"
+        f"  style.id = {json.dumps(_STYLE_ID)};\n"
+        "  style.rel = 'stylesheet';\n"
+        f"  style.href = {json.dumps(_BUNDLE_URL + '.css')};\n"
+        "  style.onload = () => {\n"
+        "    const program = document.createElement('script');\n"
+        f"    program.src = {json.dumps(_BUNDLE_URL + '.js')};\n"
+        "    document.head.appendChild(program);\n"
+        "  };\n"
+        "  document.head.appendChild(style);\n"
         "})();"
     )
-
-
-def _read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8") if path.exists() else ""

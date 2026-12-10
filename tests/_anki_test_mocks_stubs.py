@@ -52,6 +52,9 @@ class _AddonManager:
     def setConfigAction(self, module: str, fn: object) -> None:
         del module, fn
 
+    def setWebExports(self, module: str, pattern: str) -> None:
+        del module, pattern
+
 
 class _AnkiQt:
     def update_undo_actions(self) -> None:
