@@ -1,0 +1,112 @@
+# Temporary, not part of the pull request: runs the tests on Windows and macOS,
+# once with the original code and once with the changed code, and compares both.
+name: Windows and macOS check
+
+on:
+  push:
+    branches: [ci-windows-macos]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-check
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ANKI_PYTHON: python
+  QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+
+jobs:
+  test:
+    name: ${{ matrix.suite }} on ${{ matrix.os }} (${{ matrix.code }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+        suite: [unit, anki-25.9.5, anki-26.9.5]
+        code: [original, changed]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.code == 'original' && 'ba15efc64cf745df95a95b863de5eb9d4345708b' || 'linux-support' }}
+          path: repo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Python packages
+        working-directory: repo
+        run: |
+          suite="${{ matrix.suite }}"
+          if [ "$suite" = unit ]; then packages=PyQt6; else packages="aqt[qt,audio]==${suite#anki-}"; fi
+          python -m pip install --upgrade pip
+          python -m pip install --group dev "$packages"
+
+      - name: Install frontend packages
+        working-directory: repo/settings_ui
+        run: npm ci
+
+      - name: Install the helper programs of the add-on (ffmpeg, denoisers)
+        working-directory: repo
+        run: python scripts/dev.py --verbose runtime-install
+
+      - name: Build the frontend
+        working-directory: repo
+        run: python scripts/dev.py --verbose build-ui
+
+      - name: Run the Python unit tests
+        if: matrix.suite == 'unit'
+        continue-on-error: true
+        working-directory: repo
+        run: python -m pytest tests -q --tb=short --randomly-seed=1 --junitxml=../results/python.xml 2>&1 | tee ../results-python.log
+
+      - name: Run the interface tests
+        if: matrix.suite == 'unit'
+        continue-on-error: true
+        working-directory: repo/settings_ui
+        run: >-
+          npx --no-install vitest run --testTimeout=30000 --exclude "tests/audible/**"
+          --reporter=default --reporter=junit --outputFile.junit=../../results/interface.xml
+
+      - name: Run the tests in a real Anki
+        if: matrix.suite != 'unit'
+        working-directory: repo
+        run: python ../ci/.github/platform-check/run_e2e.py ../results
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.suite }}-${{ matrix.os }}--${{ matrix.code }}
+          path: |
+            results/
+            results-python.log
+          if-no-files-found: error
+
+  compare:
+    name: Compare original and changed code
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+      - name: Compare
+        run: |
+          set -o pipefail
+          python3 .github/platform-check/compare.py results | tee -a "$GITHUB_STEP_SUMMARY"
