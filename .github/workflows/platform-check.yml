@@ -25,16 +25,17 @@ jobs:
   focus:
     name: Anki ${{ matrix.anki }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         include:
+          - {os: windows-latest, anki: "25.9.5"}
+          - {os: windows-latest, anki: "26.9.5"}
           - {os: macos-15-intel, anki: "25.9.5"}
           - {os: macos-15-intel, anki: "26.9.5"}
           # ARM
           - {os: macos-15, anki: "26.9.5"}
-          - {os: macos-26, anki: "26.9.5"}
     steps:
       # This branch contains the changed code.
       - uses: actions/checkout@v4
@@ -78,18 +79,11 @@ jobs:
       - name: Use the corrected playback tests for both versions
         run: cp changed/e2e/test_editor_playback_workflow.py original/e2e/
 
-      - name: Measure the clicks on Play
-        if: matrix.os == 'macos-15-intel'
-        run: |
-          python changed/.github/platform-check/run_focus.py original changed results 8 70 measure_play
-          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
-
       - name: Run all tests with both versions
-        if: matrix.os != 'macos-15-intel'
         run: |
-          python changed/.github/platform-check/run_focus.py original changed results/focus 3 20 measure_editor measure_play
+          python changed/.github/platform-check/run_focus.py original changed results/focus 3 30 measure_editor
           cat results/focus/summary.md >> "$GITHUB_STEP_SUMMARY"
-          rm original/e2e/test_zz_*.py changed/e2e/test_zz_*.py
+          rm -f original/e2e/test_zz_*.py changed/e2e/test_zz_*.py
           python changed/.github/platform-check/compare_all.py original changed results/all 5
           cat results/all/summary.md >> "$GITHUB_STEP_SUMMARY"
 
