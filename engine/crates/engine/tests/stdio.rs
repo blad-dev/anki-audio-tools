@@ -293,6 +293,30 @@ fn bad_input_gets_coded_errors_and_the_engine_keeps_serving() {
 }
 
 #[test]
+fn ogg_and_opus_sources_get_a_plain_not_supported_yet_message() {
+    // libvorbis and libopus come in M1; until then the user sees a plain message, not "Unknown encoder"
+    let dir = temp_dir("ogg");
+    let ogg = tone(&dir, "clip.ogg", 0.5, &["-c:a", "flac"]);
+    let opus = tone(&dir, "clip.opus", 0.5, &["-c:a", "flac", "-f", "ogg"]);
+    let (mut engine, _, _) = Engine::start();
+    for (id, source, message) in [
+        (1, &ogg, "Ogg audio is not supported yet"),
+        (2, &opus, "Opus audio is not supported yet"),
+    ] {
+        let reply = engine.call(
+            id,
+            "render",
+            json!({"source": source, "output_dir": dir, "output_stem": "out",
+                   "steps": [{"op": "speed", "speed": 1.5}], "format": "source"}),
+        );
+        assert_eq!(
+            (reply["error"]["code"].as_str(), reply["error"]["message"].as_str()),
+            (Some("AQE-AUDIO-001"), Some(message))
+        );
+    }
+}
+
+#[test]
 fn engine_exits_when_stdin_closes_and_on_shutdown() {
     let (mut engine, _, _) = Engine::start();
     engine.stdin = None;
