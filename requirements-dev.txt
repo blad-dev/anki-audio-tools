@@ -1,0 +1,6 @@
+# Python tools for checks and tests. Anki is pinned to the version e2e runs against.
+aqt[qt6]==26.11
+anki==26.11
+pytest==9.0.3
+pytest-randomly==4.1.0
+ruff==0.15.15

@@ -1,0 +1,33 @@
+[project]
+name = "snappy-audio-editor"
+version = "0.1.0"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests/unit"]
+markers = [
+  "isolation_sentinel(title): the item may leave exactly these windows open",
+  "preserve_e2e_config: skip the canonical config reset",
+  "allow_error_log(pattern): an expected error-log line",
+  "shared_desktop: uses process-global desktop state",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["addon/snappy_audio_editor/contracts.py", "ui/node_modules", "engine", "docs/spec/baseline"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.pyright]
+include = ["addon/snappy_audio_editor", "tests/unit", "contracts", "scripts"]
+exclude = ["**/node_modules", "addon/snappy_audio_editor/web"]
+pythonVersion = "3.13"
+typeCheckingMode = "standard"
+reportMissingImports = "warning"
+extraPaths = ["addon"]
+venvPath = "."
+venv = ".venv"

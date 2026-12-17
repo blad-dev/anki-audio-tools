@@ -70,8 +70,14 @@ def _is_record(node: dict) -> bool:
 
 
 def python_source() -> str:
-    lines = [f'"""{HEADER}"""', "", "from __future__ import annotations", "",
-             "from typing import Any, Literal, NotRequired, TypeAlias, TypedDict", ""]
+    lines = [
+        f'"""{HEADER}"""',
+        "",
+        "from __future__ import annotations",
+        "",
+        "from typing import Any, Literal, NotRequired, TypeAlias, TypedDict",
+        "",
+    ]
     for name in SCHEMAS:
         schema = _load(name)
         if "x-protocol" in schema:
