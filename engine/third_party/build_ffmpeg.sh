@@ -66,7 +66,8 @@ if [[ "$(uname -m)" == "x86_64" || "$(uname -m)" == "amd64" ]]; then
 fi
 
 src="$(unpack "$(fetch lame)")"
-(cd "$src" && ./configure --prefix="$PREFIX" --enable-static --disable-shared --with-pic \
+# LAME's configure leaves CFLAGS empty (-O0) unless given: encoding was 4x slower than distro builds.
+(cd "$src" && CFLAGS="-O2" ./configure --prefix="$PREFIX" --enable-static --disable-shared --with-pic \
   --disable-frontend --disable-decoder --disable-gtktest >/dev/null && make -j"$J" >/dev/null && make install >/dev/null)
 
 # Exactly the components of SPEC §5.1 "Building the engine". lavfi/sine/null are for the
