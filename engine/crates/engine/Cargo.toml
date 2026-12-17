@@ -1,0 +1,15 @@
+[package]
+name = "snappy-engine"
+description = "The snappy-engine binary: stdio server and scheduler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+snappy-protocol = { path = "../protocol" }
+snappy-ops = { path = "../ops" }
+snappy-media = { path = "../media" }
+serde.workspace = true
+serde_json.workspace = true
+libc = "0.2"

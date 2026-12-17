@@ -1,0 +1,126 @@
+//! Every serde type must produce (and accept) exactly what contracts/engine.schema.json allows.
+
+use serde_json::{json, Value};
+use snappy_protocol::*;
+
+fn schema() -> Value {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine.schema.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn assert_valid(def: &str, value: &Value) {
+    let mut root = schema();
+    root["$ref"] = json!(format!("#/$defs/{def}"));
+    root.as_object_mut().unwrap().remove("oneOf");
+    let validator = jsonschema::validator_for(&root).unwrap();
+    let errors: Vec<String> = validator.iter_errors(value).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{def} {value}: {errors:?}");
+}
+
+fn assert_invalid(def: &str, value: &Value) {
+    let mut root = schema();
+    root["$ref"] = json!(format!("#/$defs/{def}"));
+    root.as_object_mut().unwrap().remove("oneOf");
+    assert!(
+        !jsonschema::validator_for(&root).unwrap().is_valid(value),
+        "{def} accepted {value}"
+    );
+}
+
+#[test]
+fn engine_messages_match_the_schema() {
+    assert_valid(
+        "ReadyEvent",
+        &serde_json::to_value(ReadyEvent::new("0.1.0", &["probe"])).unwrap(),
+    );
+    assert_valid(
+        "OkResponse",
+        &serde_json::to_value(OkResponse { id: 3, ok: json!({}) }).unwrap(),
+    );
+    let error = ErrorResponse {
+        id: 4,
+        error: EngineError {
+            code: ErrorCode::Cancelled,
+            message: "cancelled".into(),
+            detail: None,
+        },
+    };
+    assert_valid("ErrorResponse", &serde_json::to_value(error).unwrap());
+    for code in [
+        ErrorCode::AudioProcessingFailed,
+        ErrorCode::MediaMissing,
+        ErrorCode::Cancelled,
+        ErrorCode::Protocol,
+    ] {
+        assert_valid("ErrorCode", &serde_json::to_value(code).unwrap());
+    }
+    let probe = ProbeResult {
+        duration_ms: 3000,
+        codec: Some("mp3".into()),
+        sample_rate: Some(44100),
+        channels: Some(1),
+        bit_rate: None,
+        bits_per_raw_sample: None,
+        sample_fmt: Some("fltp".into()),
+    };
+    assert_valid("ProbeResult", &serde_json::to_value(probe).unwrap());
+    let render = RenderResult {
+        output: "/tmp/x.mp3".into(),
+        duration_ms: 2000,
+        format: "mp3".into(),
+        ffmpeg_equivalent: vec!["ffmpeg".into()],
+        compute_ms: 9.5,
+    };
+    assert_valid("RenderResult", &serde_json::to_value(render).unwrap());
+    assert_valid(
+        "StatsResult",
+        &serde_json::to_value(StatsResult {
+            rss_bytes: 1,
+            jobs_running: 0,
+        })
+        .unwrap(),
+    );
+}
+
+#[test]
+fn python_messages_in_the_schema_parse_and_round_trip() {
+    let lines = [
+        json!({"id": 1, "method": "probe", "params": {"path": "/a.mp3"}, "lane": "interactive"}),
+        json!({"id": 2, "method": "render", "params": {}, "lane": "background", "key": "1:0"}),
+        json!({"control": "cancel", "id": 2}),
+        json!({"control": "shutdown"}),
+    ];
+    for line in lines {
+        assert_valid("PythonToEngine", &line);
+        let parsed = parse_incoming(&line.to_string()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), line);
+    }
+    let params = json!({"source": "/a.mp3", "output_dir": "/t", "output_stem": "a__aqe_x",
+                        "steps": [{"op": "speed", "speed": 1.5}], "format": "source"});
+    assert_valid("RenderParams", &params);
+    let parsed: RenderParams = serde_json::from_value(params.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), params);
+    for format in ["source", "mp3", "m4a", "wav", "flac"] {
+        assert_valid("OutputFormat", &json!(format));
+        let _: OutputFormat = serde_json::from_value(json!(format)).unwrap();
+    }
+}
+
+#[test]
+fn messages_outside_the_schema_are_rejected_by_both() {
+    let bad = [
+        json!({"id": 1, "method": "explode", "params": {}, "lane": "interactive"}),
+        json!({"id": 1, "method": "probe", "params": {}, "lane": "fast"}),
+        json!({"id": 1, "method": "probe", "params": {}, "lane": "interactive", "extra": 1}),
+        json!({"control": "pause"}),
+    ];
+    for line in bad {
+        assert_invalid("PythonToEngine", &line);
+        assert!(parse_incoming(&line.to_string()).is_err(), "parsed {line}");
+    }
+    assert_invalid(
+        "RenderParams",
+        &json!({"source": "a", "output_dir": "b", "output_stem": "c", "steps": [], "format": "ogg"}),
+    );
+    assert!(serde_json::from_value::<OutputFormat>(json!("ogg")).is_err());
+}

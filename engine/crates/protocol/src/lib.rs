@@ -1,0 +1,171 @@
+//! serde types for `contracts/engine.schema.json` (protocol 1).
+//!
+//! The schema is the source of truth; `tests/schema.rs` checks every type against it.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const PROTOCOL: u32 = 1;
+
+/// A line from Python: a request or a control message.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Incoming {
+    Request(Request),
+    Control(Control),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lane {
+    Interactive,
+    Background,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    Probe,
+    Render,
+    Stats,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub id: u64,
+    pub method: Method,
+    pub params: Value,
+    pub lane: Lane,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlKind {
+    Cancel,
+    Shutdown,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Control {
+    pub control: ControlKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadyEvent {
+    pub event: &'static str,
+    pub protocol: u32,
+    pub engine: String,
+    pub capabilities: Vec<String>,
+}
+
+impl ReadyEvent {
+    pub fn new(engine: &str, capabilities: &[&str]) -> Self {
+        Self {
+            event: "ready",
+            protocol: PROTOCOL,
+            engine: engine.to_owned(),
+            capabilities: capabilities.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OkResponse {
+    pub id: u64,
+    pub ok: Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ErrorCode {
+    #[serde(rename = "AQE-AUDIO-001")]
+    AudioProcessingFailed,
+    #[serde(rename = "AQE-MEDIA-001")]
+    MediaMissing,
+    #[serde(rename = "AQE-ENGINE-CANCELLED")]
+    Cancelled,
+    #[serde(rename = "AQE-ENGINE-PROTOCOL")]
+    Protocol,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EngineError {
+    pub code: ErrorCode,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ErrorResponse {
+    pub id: u64,
+    pub error: EngineError,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProbeParams {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProbeResult {
+    pub duration_ms: u64,
+    pub codec: Option<String>,
+    pub sample_rate: Option<u32>,
+    pub channels: Option<u32>,
+    pub bit_rate: Option<u64>,
+    pub bits_per_raw_sample: Option<u32>,
+    pub sample_fmt: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Step {
+    Speed { speed: f64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OutputFormat {
+    Source,
+    Mp3,
+    M4a,
+    Wav,
+    Flac,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderParams {
+    pub source: String,
+    pub output_dir: String,
+    pub output_stem: String,
+    pub steps: Vec<Step>,
+    pub format: OutputFormat,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RenderResult {
+    pub output: String,
+    pub duration_ms: u64,
+    pub format: String,
+    pub ffmpeg_equivalent: Vec<String>,
+    pub compute_ms: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StatsResult {
+    pub rss_bytes: u64,
+    pub jobs_running: u64,
+}
+
+/// Parses one protocol line from Python.
+pub fn parse_incoming(line: &str) -> Result<Incoming, String> {
+    serde_json::from_str(line).map_err(|e| e.to_string())
+}

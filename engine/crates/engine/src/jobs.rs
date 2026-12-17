@@ -1,0 +1,323 @@
+//! Lanes, cancellation and the methods.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime};
+
+use serde_json::{json, Value};
+use snappy_media::{MediaError, RenderSpec};
+use snappy_ops::{duration_ms_from_us, resolve_output_policy, speed_filter_chain, visible_extension, SourceMeta};
+use snappy_protocol::{
+    Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult, Request,
+    StatsResult, Step,
+};
+
+use crate::{emit_error, emit_ok};
+
+type Cancel = Arc<AtomicI32>;
+
+struct Failure {
+    code: ErrorCode,
+    message: String,
+}
+
+impl Failure {
+    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<MediaError> for Failure {
+    fn from(error: MediaError) -> Self {
+        match error {
+            MediaError::Cancelled => Failure::new(ErrorCode::Cancelled, "cancelled"),
+            MediaError::Failed(message) => Failure::new(ErrorCode::AudioProcessingFailed, message),
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    cancels: HashMap<u64, Cancel>,
+    latest_for_key: HashMap<String, u64>,
+}
+
+pub struct Scheduler {
+    state: Arc<Mutex<State>>,
+    background: Sender<(Request, Cancel)>,
+    running: Arc<AtomicU64>,
+    probes: Arc<ProbeCache>,
+}
+
+impl Scheduler {
+    pub fn new() -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let running = Arc::new(AtomicU64::new(0));
+        let probes = Arc::new(ProbeCache::default());
+        let (background, queue) = mpsc::channel::<(Request, Cancel)>();
+        {
+            let (state, running, probes) = (state.clone(), running.clone(), probes.clone());
+            std::thread::Builder::new()
+                .name("background".into())
+                .spawn(move || {
+                    for (request, cancel) in queue {
+                        run(&state, &running, &probes, request, cancel);
+                    }
+                })
+                .expect("background thread");
+        }
+        Self {
+            state,
+            background,
+            running,
+            probes,
+        }
+    }
+
+    pub fn submit(&self, request: Request) {
+        let cancel: Cancel = Arc::new(AtomicI32::new(0));
+        {
+            let mut state = self.state.lock().unwrap();
+            state.cancels.insert(request.id, cancel.clone());
+            if request.lane == Lane::Interactive {
+                if let Some(key) = &request.key {
+                    if let Some(older) = state.latest_for_key.insert(key.clone(), request.id) {
+                        if let Some(flag) = state.cancels.get(&older) {
+                            flag.store(1, Ordering::SeqCst);
+                        }
+                    }
+                }
+            }
+        }
+        match request.lane {
+            Lane::Background => {
+                let _ = self.background.send((request, cancel));
+            }
+            Lane::Interactive => {
+                let (state, running, probes) = (self.state.clone(), self.running.clone(), self.probes.clone());
+                std::thread::Builder::new()
+                    .name(format!("job-{}", request.id))
+                    .spawn(move || run(&state, &running, &probes, request, cancel))
+                    .expect("job thread");
+            }
+        }
+    }
+
+    /// Returns false when the engine should exit.
+    pub fn control(&self, control: &Control) -> bool {
+        match control.control {
+            ControlKind::Shutdown => false,
+            ControlKind::Cancel => {
+                if let Some(id) = control.id {
+                    if let Some(flag) = self.state.lock().unwrap().cancels.get(&id) {
+                        flag.store(1, Ordering::SeqCst);
+                    }
+                }
+                true
+            }
+        }
+    }
+}
+
+fn run(state: &Mutex<State>, running: &AtomicU64, probes: &ProbeCache, request: Request, cancel: Cancel) {
+    running.fetch_add(1, Ordering::SeqCst);
+    let id = request.id;
+    let result = if cancel.load(Ordering::SeqCst) != 0 {
+        Err(Failure::new(ErrorCode::Cancelled, "cancelled"))
+    } else {
+        dispatch(&request, &cancel, probes, running)
+    };
+    {
+        let mut state = state.lock().unwrap();
+        state.cancels.remove(&id);
+        if let Some(key) = &request.key {
+            if state.latest_for_key.get(key) == Some(&id) {
+                state.latest_for_key.remove(key);
+            }
+        }
+    }
+    running.fetch_sub(1, Ordering::SeqCst);
+    match result {
+        Ok(ok) => emit_ok(id, ok),
+        Err(failure) => emit_error(id, failure.code, failure.message),
+    }
+}
+
+fn params<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, Failure> {
+    serde_json::from_value(value.clone()).map_err(|e| Failure::new(ErrorCode::Protocol, format!("invalid params: {e}")))
+}
+
+fn dispatch(request: &Request, cancel: &AtomicI32, probes: &ProbeCache, running: &AtomicU64) -> Result<Value, Failure> {
+    match request.method {
+        Method::Probe => {
+            let p: ProbeParams = params(&request.params)?;
+            Ok(json!(probes.get(Path::new(&p.path))?.result))
+        }
+        Method::Render => {
+            let p: RenderParams = params(&request.params)?;
+            Ok(json!(render(&p, cancel, probes)?))
+        }
+        Method::Stats => Ok(json!(StatsResult {
+            rss_bytes: rss_bytes(),
+            jobs_running: running.load(Ordering::SeqCst) - 1
+        })),
+    }
+}
+
+#[derive(Clone)]
+struct Probed {
+    result: ProbeResult,
+    meta: SourceMeta,
+}
+
+fn probe(path: &Path) -> Result<Probed, Failure> {
+    if !path.is_file() {
+        return Err(Failure::new(
+            ErrorCode::MediaMissing,
+            format!("Audio file not found: {}", path.display()),
+        ));
+    }
+    let probe = snappy_media::probe(path)?;
+    let Some(duration_us) = probe.duration_us else {
+        return Err(Failure::new(
+            ErrorCode::AudioProcessingFailed,
+            "Could not parse audio duration.",
+        ));
+    };
+    if !probe.has_audio {
+        return Err(Failure::new(
+            ErrorCode::AudioProcessingFailed,
+            "Could not inspect audio stream metadata.",
+        ));
+    }
+    let positive_u32 = |v: i32| u32::try_from(v).ok().filter(|v| *v > 0);
+    let text = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+    let result = ProbeResult {
+        duration_ms: duration_ms_from_us(duration_us),
+        codec: text(&probe.codec),
+        sample_rate: positive_u32(probe.sample_rate),
+        channels: positive_u32(probe.channels),
+        bit_rate: u64::try_from(probe.bit_rate).ok().filter(|v| *v > 0),
+        bits_per_raw_sample: positive_u32(probe.bits_per_raw_sample),
+        sample_fmt: text(&probe.sample_fmt),
+    };
+    let meta = SourceMeta {
+        visible_format: visible_extension(&path.to_string_lossy()),
+        codec: result.codec.clone(),
+        sample_rate: result.sample_rate,
+        channels: result.channels,
+        bit_rate: result.bit_rate,
+        bits_per_raw_sample: result.bits_per_raw_sample,
+        sample_fmt: result.sample_fmt.clone(),
+    };
+    Ok(Probed { result, meta })
+}
+
+type ProbeKey = (PathBuf, u64, Option<SystemTime>);
+
+/// LRU of 32 probe results keyed by path, size and mtime (SPEC §5.1 caches).
+#[derive(Default)]
+struct ProbeCache {
+    entries: Mutex<Vec<(ProbeKey, Probed)>>,
+}
+
+impl ProbeCache {
+    const CAPACITY: usize = 32;
+
+    fn get(&self, path: &Path) -> Result<Probed, Failure> {
+        let key = std::fs::metadata(path)
+            .ok()
+            .map(|m| (path.to_path_buf(), m.len(), m.modified().ok()));
+        if let Some(key) = &key {
+            let mut entries = self.entries.lock().unwrap();
+            if let Some(index) = entries.iter().position(|(k, _)| k == key) {
+                let entry = entries.remove(index);
+                let probed = entry.1.clone();
+                entries.push(entry);
+                return Ok(probed);
+            }
+        }
+        let probed = probe(path)?;
+        if let Some(key) = key {
+            let mut entries = self.entries.lock().unwrap();
+            entries.push((key, probed.clone()));
+            if entries.len() > Self::CAPACITY {
+                entries.remove(0);
+            }
+        }
+        Ok(probed)
+    }
+}
+
+fn render(p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<RenderResult, Failure> {
+    let source = Path::new(&p.source);
+    let probed = probes.get(source)?;
+    let policy = resolve_output_policy(p.format, &probed.meta);
+    let speed: f64 = p.steps.iter().map(|Step::Speed { speed }| *speed).product();
+    if !(speed.is_finite() && speed > 0.0) {
+        return Err(Failure::new(ErrorCode::Protocol, "invalid speed"));
+    }
+    let filters = speed_filter_chain(probed.result.duration_ms, speed);
+    let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
+    let spec = RenderSpec {
+        input: source,
+        output: &output,
+        filters: &filters,
+        encoder: &policy.encoder,
+        muxer: policy.muxer.as_deref(),
+        bit_rate: policy.bit_rate,
+        q: policy.q,
+        sample_rate: policy.sample_rate,
+        channels: policy.channels,
+        compression_level: policy.compression_level,
+    };
+    let started = Instant::now();
+    if let Err(error) = snappy_media::render(&spec, cancel) {
+        let _ = std::fs::remove_file(&output);
+        return Err(error.into());
+    }
+    let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
+    if cancel.load(Ordering::SeqCst) != 0 {
+        let _ = std::fs::remove_file(&output);
+        return Err(Failure::new(ErrorCode::Cancelled, "cancelled"));
+    }
+    let duration_ms = probe(&output)?.result.duration_ms;
+
+    let mut argv: Vec<String> = ["ffmpeg", "-y", "-i", &p.source, "-vn", "-filter:a", &filters]
+        .map(String::from)
+        .to_vec();
+    argv.extend(policy.codec_args.iter().cloned());
+    argv.push(output.to_string_lossy().into_owned());
+    Ok(RenderResult {
+        output: output.to_string_lossy().into_owned(),
+        duration_ms,
+        format: policy.format,
+        ffmpeg_equivalent: argv,
+        compute_ms,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn rss_bytes() -> u64 {
+    let statm = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    let pages: u64 = statm
+        .split_whitespace()
+        .nth(1)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64
+}
+
+#[cfg(not(target_os = "linux"))]
+fn rss_bytes() -> u64 {
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+    // ru_maxrss is bytes on macOS (peak, the closest portable figure).
+    usage.ru_maxrss as u64
+}

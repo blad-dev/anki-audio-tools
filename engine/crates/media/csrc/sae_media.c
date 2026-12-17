@@ -1,0 +1,537 @@
+// Probe and render with FFmpeg's libraries, in-process.
+//
+// render mirrors what the ffmpeg 8.1.1 CLI does for
+//   ffmpeg -y -i IN -vn -filter:a CHAIN -codec:a ENC [-b:a B|-q:a Q] [-ar R] [-ac C] [-f MUX] OUT
+// so the output is byte-identical to the original add-on's command lines (SPEC D8):
+//   * demux: timestamps shifted by -start_time (fftools ts_fixup, no -copyts);
+//   * decode: frame timestamps converted to 1/sample_rate (fftools audio_ts_process);
+//   * filter: abuffer -> CHAIN -> aformat(encoder formats, -ar, -ac) -> abuffersink,
+//     with fixed-size frames for encoders without variable frame size;
+//   * encode: time base from the sink, bits_per_raw_sample as fftools enc_open;
+//   * mux: global and stream metadata copied, stream "encoder" tag, disposition copied.
+// Every entry point is reentrant; cancellation is polled through *cancel.
+
+#include "sae_media.h"
+
+#include <libavcodec/avcodec.h>
+#include <libavcodec/version.h>
+#include <libavfilter/avfilter.h>
+#include <libavfilter/buffersink.h>
+#include <libavfilter/buffersrc.h>
+#include <libavformat/avformat.h>
+#include <libavutil/avstring.h>
+#include <libavutil/bprint.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/mathematics.h>
+#include <libavutil/opt.h>
+
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+
+static void set_err(char *err, int errlen, const char *what, int code) {
+    if (!err || errlen <= 0) return;
+    if (code) {
+        char buf[AV_ERROR_MAX_STRING_SIZE] = {0};
+        av_strerror(code, buf, sizeof(buf));
+        snprintf(err, (size_t)errlen, "%s: %s", what, buf);
+    } else {
+        snprintf(err, (size_t)errlen, "%s", what);
+    }
+}
+
+static int interrupt_cb(void *opaque) {
+    const volatile int32_t *cancel = opaque;
+    return cancel && *cancel;
+}
+
+void sae_quiet_logs(void) { av_log_set_level(AV_LOG_QUIET); }
+
+static int open_input(const char *path, const volatile int32_t *cancel, AVFormatContext **out,
+                      char *err, int errlen) {
+    AVFormatContext *ic = avformat_alloc_context();
+    if (!ic) return AVERROR(ENOMEM);
+    ic->interrupt_callback.callback = interrupt_cb;
+    ic->interrupt_callback.opaque = (void *)cancel;
+    int ret = avformat_open_input(&ic, path, NULL, NULL);
+    if (ret < 0) {
+        set_err(err, errlen, "Could not open input", ret);
+        return ret;
+    }
+    ret = avformat_find_stream_info(ic, NULL);
+    if (ret < 0) {
+        set_err(err, errlen, "Could not read stream info", ret);
+        avformat_close_input(&ic);
+        return ret;
+    }
+    *out = ic;
+    return 0;
+}
+
+static int first_audio_stream(const AVFormatContext *ic) {
+    for (unsigned i = 0; i < ic->nb_streams; i++)
+        if (ic->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) return (int)i;
+    return -1;
+}
+
+int sae_probe(const char *path, SaeProbe *out, char *err, int errlen) {
+    memset(out, 0, sizeof(*out));
+    AVFormatContext *ic = NULL;
+    int ret = open_input(path, NULL, &ic, err, errlen);
+    if (ret < 0) return ret;
+    out->duration_us = ic->duration;
+    out->has_duration = ic->duration != AV_NOPTS_VALUE;
+    int idx = first_audio_stream(ic);
+    if (idx >= 0) {
+        const AVCodecParameters *par = ic->streams[idx]->codecpar;
+        out->has_audio = 1;
+        const AVCodecDescriptor *desc = avcodec_descriptor_get(par->codec_id);
+        av_strlcpy(out->codec, desc ? desc->name : "unknown", sizeof(out->codec));
+        out->sample_rate = par->sample_rate;
+        out->channels = par->ch_layout.nb_channels;
+        out->bit_rate = par->bit_rate;
+        out->bits_per_raw_sample = par->bits_per_raw_sample;
+        const char *fmt = av_get_sample_fmt_name((enum AVSampleFormat)par->format);
+        av_strlcpy(out->sample_fmt, fmt ? fmt : "", sizeof(out->sample_fmt));
+    }
+    avformat_close_input(&ic);
+    return 0;
+}
+
+typedef struct Render {
+    const SaeRenderSpec *spec;
+    AVFormatContext *ic, *oc;
+    int in_idx;
+    AVCodecContext *dec, *enc;
+    AVFilterGraph *graph;
+    AVFilterContext *src, *sink;
+    AVStream *ost;
+    AVPacket *pkt;
+    AVFrame *frame, *filt;
+    // fftools audio_ts_process state
+    AVRational last_frame_tb;
+    int last_frame_sample_rate;
+    int64_t last_frame_pts, last_frame_duration_est, last_filter_in_rescale_delta;
+    int64_t ts_offset;
+    int64_t samples_out;
+    int dec_bits_per_raw_sample;
+} Render;
+
+static AVRational audio_samplerate_update(Render *r, const AVFrame *frame) {
+    const int prev = r->last_frame_tb.den;
+    const int sr = frame->sample_rate;
+    if (frame->sample_rate == r->last_frame_sample_rate) return r->last_frame_tb;
+    int64_t gcd = av_gcd(prev, sr);
+    AVRational tb_new;
+    if (prev / gcd >= INT_MAX / sr)
+        tb_new = (AVRational){1, 28224000};
+    else
+        tb_new = (AVRational){1, (int)(prev / gcd * sr)};
+    if (frame->time_base.num == 1 && frame->time_base.den > tb_new.den &&
+        !(frame->time_base.den % tb_new.den))
+        tb_new = frame->time_base;
+    if (r->last_frame_pts != AV_NOPTS_VALUE)
+        r->last_frame_pts = av_rescale_q(r->last_frame_pts, r->last_frame_tb, tb_new);
+    r->last_frame_duration_est = av_rescale_q(r->last_frame_duration_est, r->last_frame_tb, tb_new);
+    r->last_frame_tb = tb_new;
+    r->last_frame_sample_rate = frame->sample_rate;
+    return r->last_frame_tb;
+}
+
+static void audio_ts_process(Render *r, AVFrame *frame) {
+    AVRational tb_filter = (AVRational){1, frame->sample_rate};
+    AVRational tb = audio_samplerate_update(r, frame);
+    int64_t pts_pred = r->last_frame_pts == AV_NOPTS_VALUE ? 0
+                                                           : r->last_frame_pts + r->last_frame_duration_est;
+    if (frame->pts == AV_NOPTS_VALUE) {
+        frame->pts = pts_pred;
+        frame->time_base = tb;
+    } else if (r->last_frame_pts != AV_NOPTS_VALUE &&
+               frame->pts > av_rescale_q_rnd(pts_pred, tb, frame->time_base, AV_ROUND_UP)) {
+        r->last_filter_in_rescale_delta = AV_NOPTS_VALUE;
+    }
+    frame->pts = av_rescale_delta(frame->time_base, frame->pts, tb, frame->nb_samples,
+                                  &r->last_filter_in_rescale_delta, tb);
+    r->last_frame_pts = frame->pts;
+    r->last_frame_duration_est = av_rescale_q(frame->nb_samples, tb_filter, tb);
+    frame->pts = av_rescale_q(frame->pts, tb, tb_filter);
+    frame->duration = frame->nb_samples;
+    frame->time_base = tb_filter;
+}
+
+static int open_decoder(Render *r, char *err, int errlen) {
+    AVStream *st = r->ic->streams[r->in_idx];
+    const AVCodec *codec = avcodec_find_decoder(st->codecpar->codec_id);
+    if (!codec) {
+        set_err(err, errlen, "No decoder for the audio stream", 0);
+        return AVERROR_DECODER_NOT_FOUND;
+    }
+    r->dec = avcodec_alloc_context3(codec);
+    if (!r->dec) return AVERROR(ENOMEM);
+    int ret = avcodec_parameters_to_context(r->dec, st->codecpar);
+    if (ret < 0) return ret;
+    r->dec->pkt_timebase = st->time_base;
+    r->dec->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+    AVDictionary *opts = NULL;
+    av_dict_set(&opts, "threads", "auto", 0);
+    ret = avcodec_open2(r->dec, codec, &opts);
+    av_dict_free(&opts);
+    if (ret < 0) set_err(err, errlen, "Could not open the decoder", ret);
+    return ret;
+}
+
+static int build_graph(Render *r, const AVFrame *first, const AVCodec *enc_codec, char *err, int errlen) {
+    const SaeRenderSpec *s = r->spec;
+    AVBPrint bp;
+    int ret;
+
+    r->graph = avfilter_graph_alloc();
+    if (!r->graph) return AVERROR(ENOMEM);
+    // fftools: simple filtergraphs use "threads" = auto (0) unless -filter_threads is given.
+    av_opt_set_int(r->graph, "threads", 0, 0);
+
+    av_bprint_init(&bp, 0, AV_BPRINT_SIZE_AUTOMATIC);
+    av_bprintf(&bp, "time_base=%d/%d:sample_rate=%d:sample_fmt=%s", first->time_base.num,
+               first->time_base.den, first->sample_rate,
+               av_get_sample_fmt_name((enum AVSampleFormat)first->format));
+    if (av_channel_layout_check(&first->ch_layout) && first->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
+        av_bprintf(&bp, ":channel_layout=");
+        av_channel_layout_describe_bprint(&first->ch_layout, &bp);
+    } else {
+        av_bprintf(&bp, ":channels=%d", first->ch_layout.nb_channels);
+    }
+    ret = avfilter_graph_create_filter(&r->src, avfilter_get_by_name("abuffer"), "graph_0_in_0_0",
+                                       bp.str, NULL, r->graph);
+    av_bprint_finalize(&bp, NULL);
+    if (ret < 0) {
+        set_err(err, errlen, "Could not create the filter input", ret);
+        return ret;
+    }
+    ret = avfilter_graph_create_filter(&r->sink, avfilter_get_by_name("abuffersink"), "out_0_0", NULL,
+                                       NULL, r->graph);
+    if (ret < 0) return ret;
+
+    // aformat with the encoder's formats, -ar and -ac (fftools choose_* helpers).
+    av_bprint_init(&bp, 0, AV_BPRINT_SIZE_AUTOMATIC);
+    const enum AVSampleFormat *fmts = NULL;
+    avcodec_get_supported_config(NULL, enc_codec, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, (const void **)&fmts, NULL);
+    if (fmts) {
+        av_bprintf(&bp, "sample_fmts=");
+        for (const enum AVSampleFormat *p = fmts; *p != AV_SAMPLE_FMT_NONE; p++)
+            av_bprintf(&bp, "%s|", av_get_sample_fmt_name(*p));
+        bp.str[--bp.len] = '\0';
+        av_bprint_chars(&bp, ':', 1);
+    }
+    if (s->sample_rate > 0) {
+        av_bprintf(&bp, "sample_rates=%d:", s->sample_rate);
+    } else {
+        const int *rates = NULL;
+        avcodec_get_supported_config(NULL, enc_codec, AV_CODEC_CONFIG_SAMPLE_RATE, 0, (const void **)&rates, NULL);
+        if (rates) {
+            av_bprintf(&bp, "sample_rates=");
+            for (const int *p = rates; *p; p++) av_bprintf(&bp, "%d|", *p);
+            bp.str[--bp.len] = '\0';
+            av_bprint_chars(&bp, ':', 1);
+        }
+    }
+    if (s->channels > 0) {
+        AVChannelLayout layout;
+        av_channel_layout_default(&layout, s->channels);
+        av_bprintf(&bp, "channel_layouts=");
+        av_channel_layout_describe_bprint(&layout, &bp);
+        av_bprint_chars(&bp, ':', 1);
+        av_channel_layout_uninit(&layout);
+    } else {
+        const AVChannelLayout *layouts = NULL;
+        avcodec_get_supported_config(NULL, enc_codec, AV_CODEC_CONFIG_CHANNEL_LAYOUT, 0, (const void **)&layouts, NULL);
+        if (layouts) {
+            av_bprintf(&bp, "channel_layouts=");
+            for (const AVChannelLayout *p = layouts; p->nb_channels; p++) {
+                av_channel_layout_describe_bprint(p, &bp);
+                av_bprintf(&bp, "|");
+            }
+            bp.str[--bp.len] = '\0';
+            av_bprint_chars(&bp, ':', 1);
+        }
+    }
+    AVFilterContext *last = NULL;
+    AVFilterContext *format = NULL;
+    if (bp.len) {
+        ret = avfilter_graph_create_filter(&format, avfilter_get_by_name("aformat"), "format_out_0_0", bp.str,
+                                           NULL, r->graph);
+        if (ret < 0) {
+            av_bprint_finalize(&bp, NULL);
+            set_err(err, errlen, "Could not create the output format filter", ret);
+            return ret;
+        }
+    }
+    av_bprint_finalize(&bp, NULL);
+
+    // The user chain between abuffer and aformat (or the sink).
+    AVFilterInOut *outputs = avfilter_inout_alloc();
+    AVFilterInOut *inputs = avfilter_inout_alloc();
+    if (!outputs || !inputs) {
+        avfilter_inout_free(&outputs);
+        avfilter_inout_free(&inputs);
+        return AVERROR(ENOMEM);
+    }
+    last = format ? format : r->sink;
+    outputs->name = av_strdup("in");
+    outputs->filter_ctx = r->src;
+    outputs->pad_idx = 0;
+    outputs->next = NULL;
+    inputs->name = av_strdup("out");
+    inputs->filter_ctx = last;
+    inputs->pad_idx = 0;
+    inputs->next = NULL;
+    ret = avfilter_graph_parse_ptr(r->graph, s->filters, &inputs, &outputs, NULL);
+    avfilter_inout_free(&outputs);
+    avfilter_inout_free(&inputs);
+    if (ret < 0) {
+        set_err(err, errlen, "Could not parse the filter chain", ret);
+        return ret;
+    }
+    if (format && (ret = avfilter_link(format, 0, r->sink, 0)) < 0) return ret;
+    ret = avfilter_graph_config(r->graph, NULL);
+    if (ret < 0) set_err(err, errlen, "Could not configure the filter graph", ret);
+    return ret;
+}
+
+static int open_encoder_and_muxer(Render *r, const AVCodec *codec, char *err, int errlen) {
+    const SaeRenderSpec *s = r->spec;
+    int ret = avformat_alloc_output_context2(&r->oc, NULL, s->muxer && *s->muxer ? s->muxer : NULL, s->output);
+    if (ret < 0 || !r->oc) {
+        set_err(err, errlen, "Could not choose an output format", ret);
+        return ret < 0 ? ret : AVERROR(EINVAL);
+    }
+    r->oc->interrupt_callback.callback = interrupt_cb;
+    r->oc->interrupt_callback.opaque = (void *)s->cancel;
+
+    r->enc = avcodec_alloc_context3(codec);
+    if (!r->enc) return AVERROR(ENOMEM);
+    r->enc->sample_fmt = (enum AVSampleFormat)av_buffersink_get_format(r->sink);
+    r->enc->sample_rate = av_buffersink_get_sample_rate(r->sink);
+    ret = av_buffersink_get_ch_layout(r->sink, &r->enc->ch_layout);
+    if (ret < 0) return ret;
+    r->enc->time_base = av_buffersink_get_time_base(r->sink);
+    int bytes_bits = av_get_bytes_per_sample(r->enc->sample_fmt) << 3;
+    r->enc->bits_per_raw_sample = FFMIN(r->dec_bits_per_raw_sample, bytes_bits);
+    if (s->bit_rate > 0) r->enc->bit_rate = s->bit_rate;
+    if (s->q >= 0) {
+        r->enc->flags |= AV_CODEC_FLAG_QSCALE;
+        r->enc->global_quality = FF_QP2LAMBDA * s->q;
+    }
+    if (s->compression_level >= 0) r->enc->compression_level = s->compression_level;
+    if (r->oc->oformat->flags & AVFMT_GLOBALHEADER) r->enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    if (codec->capabilities & AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE) r->enc->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+    r->enc->flags |= AV_CODEC_FLAG_FRAME_DURATION;
+
+    AVDictionary *opts = NULL;
+    av_dict_set(&opts, "threads", "auto", 0);
+    ret = avcodec_open2(r->enc, codec, &opts);
+    av_dict_free(&opts);
+    if (ret < 0) {
+        set_err(err, errlen, "Could not open the encoder", ret);
+        return ret;
+    }
+    if (!(codec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE) && r->enc->frame_size > 0)
+        av_buffersink_set_frame_size(r->sink, (unsigned)r->enc->frame_size);
+
+    r->ost = avformat_new_stream(r->oc, NULL);
+    if (!r->ost) return AVERROR(ENOMEM);
+    ret = avcodec_parameters_from_context(r->ost->codecpar, r->enc);
+    if (ret < 0) return ret;
+    r->ost->time_base = r->enc->time_base;
+
+    // Metadata as fftools: encoder id, then the input's global and stream metadata.
+    AVStream *ist = r->ic->streams[r->in_idx];
+    char encoder[256];
+    snprintf(encoder, sizeof(encoder), "%s %s", LIBAVCODEC_IDENT, codec->name);
+    av_dict_set(&r->ost->metadata, "encoder", encoder, AV_DICT_DONT_OVERWRITE);
+    av_dict_copy(&r->oc->metadata, r->ic->metadata, AV_DICT_DONT_OVERWRITE);
+    av_dict_set(&r->oc->metadata, "creation_time", NULL, 0);
+    av_dict_set(&r->oc->metadata, "company_name", NULL, 0);
+    av_dict_set(&r->oc->metadata, "product_name", NULL, 0);
+    av_dict_set(&r->oc->metadata, "product_version", NULL, 0);
+    av_dict_copy(&r->ost->metadata, ist->metadata, AV_DICT_DONT_OVERWRITE);
+    r->ost->disposition = ist->disposition;
+
+    // Chapters as fftools copy_chapters (no recording time limits here).
+    for (unsigned i = 0; i < r->ic->nb_chapters; i++) {
+        AVChapter *in_ch = r->ic->chapters[i];
+        int64_t ts_off = av_rescale_q(-r->ts_offset, AV_TIME_BASE_Q, in_ch->time_base);
+        AVChapter *out_ch = av_mallocz(sizeof(*out_ch));
+        if (!out_ch) return AVERROR(ENOMEM);
+        out_ch->id = in_ch->id;
+        out_ch->time_base = in_ch->time_base;
+        out_ch->start = FFMAX(0, in_ch->start - ts_off);
+        out_ch->end = in_ch->end - ts_off;
+        av_dict_copy(&out_ch->metadata, in_ch->metadata, 0);
+        AVChapter **list = av_realloc_array(r->oc->chapters, r->oc->nb_chapters + 1, sizeof(*list));
+        if (!list) {
+            av_dict_free(&out_ch->metadata);
+            av_free(out_ch);
+            return AVERROR(ENOMEM);
+        }
+        r->oc->chapters = list;
+        r->oc->chapters[r->oc->nb_chapters++] = out_ch;
+    }
+
+    if (!(r->oc->oformat->flags & AVFMT_NOFILE)) {
+        ret = avio_open2(&r->oc->pb, s->output, AVIO_FLAG_WRITE, &r->oc->interrupt_callback, NULL);
+        if (ret < 0) {
+            set_err(err, errlen, "Could not open the output file", ret);
+            return ret;
+        }
+    }
+    ret = avformat_write_header(r->oc, NULL);
+    if (ret < 0) set_err(err, errlen, "Could not write the output header", ret);
+    return ret;
+}
+
+static int write_packets(Render *r) {
+    int ret;
+    while ((ret = avcodec_receive_packet(r->enc, r->pkt)) >= 0) {
+        r->pkt->stream_index = r->ost->index;
+        av_packet_rescale_ts(r->pkt, r->enc->time_base, r->ost->time_base);
+        ret = av_interleaved_write_frame(r->oc, r->pkt);
+        if (ret < 0) return ret;
+    }
+    return ret == AVERROR(EAGAIN) || ret == AVERROR_EOF ? 0 : ret;
+}
+
+static int drain_sink(Render *r, int flush) {
+    int ret;
+    for (;;) {
+        ret = av_buffersink_get_frame(r->sink, r->filt);
+        if (ret == AVERROR(EAGAIN)) return 0;
+        if (ret == AVERROR_EOF) break;
+        if (ret < 0) return ret;
+        r->samples_out += r->filt->nb_samples;
+        r->filt->time_base = av_buffersink_get_time_base(r->sink);
+        ret = avcodec_send_frame(r->enc, r->filt);
+        av_frame_unref(r->filt);
+        if (ret < 0) return ret;
+        if ((ret = write_packets(r)) < 0) return ret;
+    }
+    if (flush) {
+        ret = avcodec_send_frame(r->enc, NULL);
+        if (ret < 0 && ret != AVERROR_EOF) return ret;
+        return write_packets(r);
+    }
+    return 0;
+}
+
+// Sends one decoded frame (or NULL to flush) through the graph, building it on the first frame.
+static int filter_frame(Render *r, AVFrame *frame, const AVCodec *enc_codec, char *err, int errlen) {
+    int ret;
+    if (frame && !r->graph) {
+        if ((ret = build_graph(r, frame, enc_codec, err, errlen)) < 0) return ret;
+        if ((ret = open_encoder_and_muxer(r, enc_codec, err, errlen)) < 0) return ret;
+    }
+    if (!r->graph) {
+        set_err(err, errlen, "The input has no decodable audio", 0);
+        return AVERROR_INVALIDDATA;
+    }
+    ret = av_buffersrc_add_frame_flags(r->src, frame, AV_BUFFERSRC_FLAG_PUSH);
+    if (ret < 0) return ret;
+    return drain_sink(r, frame == NULL);
+}
+
+static int decode_packet(Render *r, const AVPacket *pkt, const AVCodec *enc_codec, char *err, int errlen) {
+    int ret = avcodec_send_packet(r->dec, pkt);
+    if (ret < 0 && ret != AVERROR_EOF && ret != AVERROR_INVALIDDATA) return ret;
+    for (;;) {
+        if (r->spec->cancel && *r->spec->cancel) return AVERROR_EXIT;
+        ret = avcodec_receive_frame(r->dec, r->frame);
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
+        if (ret < 0) continue;  // fftools logs decoding errors and goes on
+        r->dec_bits_per_raw_sample = r->dec->bits_per_raw_sample;
+        r->frame->time_base = r->dec->pkt_timebase;
+        audio_ts_process(r, r->frame);
+        ret = filter_frame(r, r->frame, enc_codec, err, errlen);
+        av_frame_unref(r->frame);
+        if (ret < 0) return ret;
+    }
+}
+
+int sae_render(const SaeRenderSpec *spec, SaeRenderOut *out, char *err, int errlen) {
+    Render r = {0};
+    int ret;
+    r.spec = spec;
+    r.last_frame_tb = (AVRational){1, 1};
+    r.last_frame_pts = AV_NOPTS_VALUE;
+    r.last_filter_in_rescale_delta = AV_NOPTS_VALUE;
+    memset(out, 0, sizeof(*out));
+
+    const AVCodec *enc_codec = avcodec_find_encoder_by_name(spec->encoder);
+    if (!enc_codec) {
+        set_err(err, errlen, "Unknown encoder", 0);
+        return AVERROR_ENCODER_NOT_FOUND;
+    }
+    if ((ret = open_input(spec->input, spec->cancel, &r.ic, err, errlen)) < 0) goto done;
+    r.in_idx = av_find_best_stream(r.ic, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    if (r.in_idx < 0) {
+        set_err(err, errlen, "The input has no audio stream", 0);
+        ret = r.in_idx;
+        goto done;
+    }
+    for (unsigned i = 0; i < r.ic->nb_streams; i++)
+        if ((int)i != r.in_idx) r.ic->streams[i]->discard = AVDISCARD_ALL;
+    r.ts_offset = r.ic->start_time != AV_NOPTS_VALUE ? -r.ic->start_time : 0;
+    if ((ret = open_decoder(&r, err, errlen)) < 0) goto done;
+    r.pkt = av_packet_alloc();
+    r.frame = av_frame_alloc();
+    r.filt = av_frame_alloc();
+    if (!r.pkt || !r.frame || !r.filt) {
+        ret = AVERROR(ENOMEM);
+        goto done;
+    }
+
+    AVStream *ist = r.ic->streams[r.in_idx];
+    for (;;) {
+        if (spec->cancel && *spec->cancel) {
+            ret = AVERROR_EXIT;
+            goto done;
+        }
+        ret = av_read_frame(r.ic, r.pkt);
+        if (ret == AVERROR_EOF) break;
+        if (ret < 0) {
+            if (spec->cancel && *spec->cancel) ret = AVERROR_EXIT;
+            else set_err(err, errlen, "Could not read the input", ret);
+            goto done;
+        }
+        if (r.pkt->stream_index != r.in_idx) {
+            av_packet_unref(r.pkt);
+            continue;
+        }
+        int64_t off = av_rescale_q(r.ts_offset, AV_TIME_BASE_Q, ist->time_base);
+        if (r.pkt->dts != AV_NOPTS_VALUE) r.pkt->dts += off;
+        if (r.pkt->pts != AV_NOPTS_VALUE) r.pkt->pts += off;
+        ret = decode_packet(&r, r.pkt, enc_codec, err, errlen);
+        av_packet_unref(r.pkt);
+        if (ret < 0) goto done;
+    }
+    if ((ret = decode_packet(&r, NULL, enc_codec, err, errlen)) < 0) goto done;
+    if ((ret = filter_frame(&r, NULL, enc_codec, err, errlen)) < 0) goto done;
+    ret = av_write_trailer(r.oc);
+    if (ret < 0) set_err(err, errlen, "Could not finish the output file", ret);
+    out->samples_out = r.samples_out;
+    out->sample_rate = r.enc ? r.enc->sample_rate : 0;
+
+done:
+    if (ret == AVERROR_EXIT) set_err(err, errlen, "cancelled", 0);
+    else if (ret < 0 && err && !err[0]) set_err(err, errlen, "Audio processing failed", ret);
+    if (r.oc) {
+        if (r.oc->pb && !(r.oc->oformat->flags & AVFMT_NOFILE)) avio_closep(&r.oc->pb);
+        avformat_free_context(r.oc);
+    }
+    avfilter_graph_free(&r.graph);
+    avcodec_free_context(&r.enc);
+    avcodec_free_context(&r.dec);
+    av_frame_free(&r.frame);
+    av_frame_free(&r.filt);
+    av_packet_free(&r.pkt);
+    avformat_close_input(&r.ic);
+    return ret;
+}

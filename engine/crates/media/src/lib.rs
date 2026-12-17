@@ -1,0 +1,159 @@
+//! Safe wrapper over the C shim in `csrc/sae_media.c` (static FFmpeg 8.1.1).
+
+use std::ffi::{c_char, c_int, CStr, CString};
+use std::path::Path;
+use std::sync::atomic::AtomicI32;
+
+#[repr(C)]
+struct SaeProbe {
+    duration_us: i64,
+    has_duration: i32,
+    has_audio: i32,
+    codec: [c_char; 32],
+    sample_rate: i32,
+    channels: i32,
+    bit_rate: i64,
+    bits_per_raw_sample: i32,
+    sample_fmt: [c_char; 16],
+}
+
+#[repr(C)]
+struct SaeRenderSpec {
+    input: *const c_char,
+    output: *const c_char,
+    filters: *const c_char,
+    encoder: *const c_char,
+    muxer: *const c_char,
+    bit_rate: i64,
+    q: i32,
+    sample_rate: i32,
+    channels: i32,
+    compression_level: i32,
+    cancel: *const AtomicI32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct SaeRenderOut {
+    samples_out: i64,
+    sample_rate: i32,
+}
+
+extern "C" {
+    fn sae_quiet_logs();
+    fn sae_probe(path: *const c_char, out: *mut SaeProbe, err: *mut c_char, errlen: c_int) -> c_int;
+    fn sae_render(spec: *const SaeRenderSpec, out: *mut SaeRenderOut, err: *mut c_char, errlen: c_int) -> c_int;
+}
+
+/// FFmpeg's AVERROR_EXIT, returned when a job was cancelled.
+const AVERROR_EXIT: c_int = -(i32::from_le_bytes(*b"EXIT"));
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaError {
+    Cancelled,
+    Failed(String),
+}
+
+impl std::fmt::Display for MediaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MediaError::Cancelled => f.write_str("cancelled"),
+            MediaError::Failed(message) => f.write_str(message),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Probe {
+    pub duration_us: Option<i64>,
+    pub has_audio: bool,
+    pub codec: String,
+    pub sample_rate: i32,
+    pub channels: i32,
+    pub bit_rate: i64,
+    pub bits_per_raw_sample: i32,
+    pub sample_fmt: String,
+}
+
+/// What `ffmpeg … -filter:a <filters> <codec args> <output>` would do, in-process.
+pub struct RenderSpec<'a> {
+    pub input: &'a Path,
+    pub output: &'a Path,
+    pub filters: &'a str,
+    pub encoder: &'a str,
+    pub muxer: Option<&'a str>,
+    pub bit_rate: Option<u64>,
+    pub q: Option<i32>,
+    pub sample_rate: Option<u32>,
+    pub channels: Option<u32>,
+    pub compression_level: Option<i32>,
+}
+
+/// Silences FFmpeg's own logging; the engine reports errors through the protocol.
+pub fn quiet_logs() {
+    unsafe { sae_quiet_logs() }
+}
+
+fn c_path(path: &Path) -> Result<CString, MediaError> {
+    CString::new(path.to_string_lossy().as_bytes()).map_err(|_| MediaError::Failed("path contains NUL".into()))
+}
+
+fn c_text(text: &str) -> Result<CString, MediaError> {
+    CString::new(text).map_err(|_| MediaError::Failed("argument contains NUL".into()))
+}
+
+fn message(buf: &[c_char]) -> String {
+    unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
+}
+
+pub fn probe(path: &Path) -> Result<Probe, MediaError> {
+    let path = c_path(path)?;
+    let mut out: SaeProbe = unsafe { std::mem::zeroed() };
+    let mut err = [0 as c_char; 512];
+    let ret = unsafe { sae_probe(path.as_ptr(), &mut out, err.as_mut_ptr(), err.len() as c_int) };
+    if ret < 0 {
+        return Err(MediaError::Failed(message(&err)));
+    }
+    Ok(Probe {
+        duration_us: (out.has_duration != 0).then_some(out.duration_us),
+        has_audio: out.has_audio != 0,
+        codec: message(&out.codec),
+        sample_rate: out.sample_rate,
+        channels: out.channels,
+        bit_rate: out.bit_rate,
+        bits_per_raw_sample: out.bits_per_raw_sample,
+        sample_fmt: message(&out.sample_fmt),
+    })
+}
+
+/// Renders; returns the number of output samples and their rate. Polls `cancel`.
+pub fn render(spec: &RenderSpec<'_>, cancel: &AtomicI32) -> Result<(i64, i32), MediaError> {
+    let input = c_path(spec.input)?;
+    let output = c_path(spec.output)?;
+    let filters = c_text(spec.filters)?;
+    let encoder = c_text(spec.encoder)?;
+    let muxer = spec.muxer.map(c_text).transpose()?;
+    let raw = SaeRenderSpec {
+        input: input.as_ptr(),
+        output: output.as_ptr(),
+        filters: filters.as_ptr(),
+        encoder: encoder.as_ptr(),
+        muxer: muxer.as_ref().map_or(std::ptr::null(), |m| m.as_ptr()),
+        bit_rate: spec.bit_rate.unwrap_or(0) as i64,
+        q: spec.q.unwrap_or(-1),
+        sample_rate: spec.sample_rate.unwrap_or(0) as i32,
+        channels: spec.channels.unwrap_or(0) as i32,
+        compression_level: spec.compression_level.unwrap_or(-1),
+        cancel: cancel as *const AtomicI32,
+    };
+    let mut out = SaeRenderOut::default();
+    let mut err = [0 as c_char; 512];
+    let ret = unsafe { sae_render(&raw, &mut out, err.as_mut_ptr(), err.len() as c_int) };
+    if ret == AVERROR_EXIT {
+        return Err(MediaError::Cancelled);
+    }
+    if ret < 0 {
+        return Err(MediaError::Failed(message(&err)));
+    }
+    Ok((out.samples_out, out.sample_rate))
+}

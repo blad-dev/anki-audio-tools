@@ -1,0 +1,10 @@
+[package]
+name = "snappy-ops"
+description = "Operations: filter chains and the output codec policy (F-OPS-03, F-OPS-04, F-OPS-07)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+snappy-protocol = { path = "../protocol" }
