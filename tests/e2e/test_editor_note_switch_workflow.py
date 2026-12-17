@@ -1,0 +1,71 @@
+"""Selecting another note in an open editor (ported from linux-support:e2e/test_editor_note_switch_workflow.py).
+
+F-FLD-04, P1. v2 builds controls at once instead of after a 120 ms debounce (ACCEPTANCE.md M0).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PyQt6.QtTest import QTest
+
+from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, wait_for_single_controls
+from tests.e2e.helpers import click_selector, generate_tone, run_js, wait_for_js_condition
+
+_KEY_REPEAT_MS = 50
+
+
+def test_next_note_reuses_the_loaded_editor_program(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    sources = ("editor_note_switch_first.wav", "editor_note_switch_second.wav")
+    for source in sources:
+        generate_tone(media_dir / source, 0.4)
+    first, second = (basic_audio_note(anki_mw, source) for source in sources)
+
+    editor, parent = open_editor(anki_mw, first)
+    try:
+        wait_for_single_controls(editor, sources[0])
+        run_js(editor.web, "window.__snappy.loadedForFirstNote = true")
+
+        editor.set_note(second, hide=False, focusTo=0)
+
+        wait_for_single_controls(editor, sources[1])
+        wait_for_js_condition(
+            editor.web,
+            "window.__snappy.loadedForFirstNote === true && document.querySelectorAll("
+            "'script[src$=\"/editor-core.js\"]').length === 1",
+            lambda value: value is True,
+        )
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_skipped_notes_get_no_controls(anki_mw) -> None:
+    """After rapid switching, exactly one set of controls exists, for the current note,
+    and no stale engine work is applied."""
+    media_dir = Path(anki_mw.col.media.dir())
+    sources = ["editor_note_skip_long.mp3", *(f"editor_note_skip_{index}.wav" for index in range(1, 8))]
+    generate_tone(media_dir / sources[0], 300.0)  # long enough that its edit is still running
+    for source in sources[1:]:
+        generate_tone(media_dir / source, 0.4)
+    notes = [basic_audio_note(anki_mw, source) for source in sources]
+    media_before = set(media_dir.iterdir())
+
+    editor, parent = open_editor(anki_mw, notes[0])
+    try:
+        wait_for_single_controls(editor, sources[0])
+        click_selector(editor.web, button_selector("faster"), timeout=5.0)
+        for note in notes[1:]:
+            editor.set_note(note, hide=False, focusTo=0)
+            QTest.qWait(_KEY_REPEAT_MS)
+
+        wait_for_single_controls(editor, sources[-1])
+        QTest.qWait(500)
+        wait_for_single_controls(editor, sources[-1])
+        stored = anki_mw.col.get_note(notes[0].id)
+        assert stored.fields[0] == f"Prompt [sound:{sources[0]}]"
+        assert set(media_dir.iterdir()) == media_before, "a stale edit wrote media"
+    finally:
+        editor.set_note(None)
+        parent.close()

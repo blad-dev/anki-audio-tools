@@ -1,0 +1,315 @@
+"""E2E setup in real Anki, ported from the original's e2e/conftest.py.
+
+The add-on is installed into a temporary ANKI_BASE under a numeric id, as AnkiWeb would,
+with the engine built by `scripts/dev.py build` in user_files/. SNAPPY_TEST_MODE=1 turns on
+window.__snappyTest and the main-thread timing used by the perf tests.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib
+import logging
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+ADDON_DIR = ROOT / "addon" / "snappy_audio_editor"
+ADDON_NUMERIC_ID = "1000000003"
+os.environ["SNAPPY_TEST_MODE"] = "1"
+
+importlib.import_module("anki.collection")
+aqt = importlib.import_module("aqt")
+
+
+def engine_binary() -> Path:
+    override = os.environ.get("SNAPPY_ENGINE_BINARY")
+    return Path(override) if override else ROOT / "engine" / "target" / "release" / "snappy-engine"
+
+
+def ffmpeg_tool(name: str) -> Path:
+    machine = "aarch64" if os.uname().machine in {"arm64", "aarch64"} else os.uname().machine
+    system = "darwin" if sys.platform == "darwin" else sys.platform
+    prefix = os.environ.get("SNAPPY_FFMPEG_PREFIX") or str(
+        ROOT / "engine" / "third_party" / "build" / f"{machine}-{system}" / "prefix"
+    )
+    return Path(prefix) / "bin" / name
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    setattr(item, f"rep_{call.when}", outcome.get_result())
+
+
+def import_runtime_addon_module(module_suffix: str = ""):
+    """Import the add-on as Anki loaded it, under its numeric package id."""
+    if module_suffix and not module_suffix.startswith("."):
+        raise ValueError("module_suffix must be empty or start with '.'")
+    return importlib.import_module(f"{ADDON_NUMERIC_ID}{module_suffix}")
+
+
+def _canonical_default_config(mw) -> dict[str, object]:
+    return copy.deepcopy(mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID) or {})
+
+
+def _save_config_through_runtime_path(config: dict[str, object]) -> None:
+    # M7 brings the Settings save path; until then config goes through Anki's add-on manager.
+    aqt.mw.addonManager.writeConfig(ADDON_NUMERIC_ID, copy.deepcopy(config))
+
+
+def _process_events_until(predicate, timeout_s: float, message: str) -> None:
+    from PyQt6.QtWidgets import QApplication
+
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        QApplication.processEvents()
+        if predicate():
+            return
+        time.sleep(0.02)
+    pytest.fail(message)
+
+
+def _start_anki_runtime() -> None:
+    from aqt.profiles import ProfileManager
+
+    def _skip_lang_dialog(self, idx: int) -> None:
+        del idx
+        self.meta["defaultLang"] = "en_US"
+
+    startup_argv = ["anki"]
+    with (
+        patch.object(ProfileManager, "setDefaultLang", _skip_lang_dialog),
+        patch.object(aqt.AnkiApp, "secondInstance", lambda self: False),
+        patch.object(sys, "argv", startup_argv.copy()),
+    ):
+        aqt._run(exec=False, argv=startup_argv)
+
+
+def _check_build() -> None:
+    missing = [
+        str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+        for path in (ADDON_DIR / "web" / "editor-core.js", engine_binary(), ffmpeg_tool("ffmpeg"))
+        if not path.exists()
+    ]
+    if missing:
+        pytest.fail("E2E needs a build first (python3 scripts/dev.py build): missing " + ", ".join(missing))
+
+
+@pytest.fixture(scope="session")
+def anki_base(tmp_path_factory):
+    _check_build()
+    base = tmp_path_factory.mktemp("anki_base")
+    addon_dir = base / "addons21" / ADDON_NUMERIC_ID
+    shutil.copytree(
+        ADDON_DIR, addon_dir, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "meta.json", "user_files")
+    )
+    engine_dir = addon_dir / "user_files" / "engine" / f"{_engine_version()}-{_target()}"
+    engine_dir.mkdir(parents=True)
+    shutil.copy2(engine_binary(), engine_dir / "snappy-engine")
+    os.environ["ANKI_BASE"] = str(base)
+    yield base
+
+
+def _engine_version() -> str:
+    for line in (ADDON_DIR / "runtime.py").read_text(encoding="utf-8").splitlines():
+        if line.startswith("ENGINE_VERSION = "):
+            return line.split('"')[1]
+    raise AssertionError("ENGINE_VERSION not found")
+
+
+def _target() -> str:
+    machine = os.uname().machine.lower()
+    machine = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
+    return f"{machine}-{sys.platform}"
+
+
+@pytest.fixture(scope="session")
+def qapp(anki_base):
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtWidgets import QApplication
+
+    original_event = aqt.AnkiApp.event
+
+    def _event_without_file_open(self, event):
+        if event is not None and event.type() == QEvent.Type.FileOpen:
+            return True
+        return original_event(self, event)
+
+    with patch.object(aqt.AnkiApp, "event", _event_without_file_open):
+        app = QApplication.instance()
+        if app is None or not isinstance(app, aqt.AnkiApp):
+            _start_anki_runtime()
+            app = QApplication.instance()
+        if app is None or not isinstance(app, aqt.AnkiApp):
+            raise RuntimeError("E2E tests require a real aqt.AnkiApp")
+        yield app
+        runtime = sys.modules.get(f"{ADDON_NUMERIC_ID}.runtime")
+        if runtime is not None:
+            runtime.shutdown()
+        app.closeAllWindows()
+        for widget in app.topLevelWidgets():
+            widget.close()
+            widget.deleteLater()
+        app.sendPostedEvents()
+        app.processEvents()
+        app.quit()
+
+
+@pytest.fixture(scope="session")
+def anki_app(anki_base, qapp):
+    _process_events_until(
+        lambda: aqt.mw is not None and aqt.mw.col is not None,
+        timeout_s=20.0,
+        message="Anki did not finish initializing within 20s",
+    )
+    aqt.mw.hide()
+    import_runtime_addon_module("")
+    aqt.mw.addonManager.writeConfig(ADDON_NUMERIC_ID, _canonical_default_config(aqt.mw))
+    yield aqt.mw
+
+
+@pytest.fixture(scope="session")
+def anki_mw(anki_app):
+    return anki_app
+
+
+@pytest.fixture(scope="session")
+def e2e_process_baseline(anki_mw):
+    """Desktop state that must survive every randomized E2E item."""
+    from PyQt6.QtWidgets import QApplication
+
+    return {"clipboard": QApplication.clipboard().text(), "theme": anki_mw.pm.theme()}
+
+
+@pytest.fixture(autouse=True)
+def _restore_canonical_config(anki_mw, request):
+    if request.node.get_closest_marker("preserve_e2e_config") is not None:
+        yield
+        return
+    baseline = _canonical_default_config(anki_mw)
+    _save_config_through_runtime_path(baseline)
+    yield
+    _save_config_through_runtime_path(baseline)
+
+
+def _assert_window_leak_policy(request, leaked) -> None:
+    sentinel = request.node.get_closest_marker("isolation_sentinel")
+    if sentinel is None:
+        assert not leaked, "E2E item leaked visible top-level windows: " + ", ".join(
+            f"{type(widget).__name__}({widget.windowTitle()!r})" for widget in leaked
+        )
+        return
+    expected_titles = [arg for arg in sentinel.args if isinstance(arg, str)]
+    assert [widget.windowTitle() for widget in leaked] == expected_titles
+
+
+@pytest.fixture(autouse=True)
+def _isolate_process_global_state(anki_mw, request):
+    from aqt import gui_hooks
+    from PyQt6 import sip
+    from PyQt6.QtWidgets import QApplication
+
+    clipboard = QApplication.clipboard()
+    clipboard_text = clipboard.text()
+    original_theme = anki_mw.pm.theme()
+    baseline_widgets = {id(widget) for widget in QApplication.topLevelWidgets()}
+    baseline_theme_hooks = {id(callback) for callback in gui_hooks.theme_did_change._hooks}
+    yield
+
+    clipboard.setText(clipboard_text)
+    if anki_mw.pm.theme() != original_theme:
+        anki_mw.set_theme(original_theme)
+    if anki_mw.state != "deckBrowser":
+        anki_mw.moveToState("deckBrowser")
+    leaked = [
+        widget for widget in QApplication.topLevelWidgets() if id(widget) not in baseline_widgets and widget.isVisible()
+    ]
+    for widget in leaked:
+        widget.close()
+        widget.deleteLater()
+    QApplication.processEvents()
+    newly_dead_theme_hooks = []
+    for callback in list(gui_hooks.theme_did_change._hooks):
+        owner = getattr(callback, "__self__", None)
+        if owner is not None and sip.isdeleted(owner):
+            if id(callback) not in baseline_theme_hooks:
+                newly_dead_theme_hooks.append(callback)
+            gui_hooks.theme_did_change.remove(callback)
+    report = getattr(request.node, "rep_call", None)
+    if report is not None and report.passed:
+        _assert_window_leak_policy(request, leaked)
+        assert not newly_dead_theme_hooks, "E2E item left theme hooks bound to deleted WebViews: " + ", ".join(
+            repr(callback) for callback in newly_dead_theme_hooks
+        )
+
+
+@pytest.fixture(autouse=True)
+def _fail_on_unexpected_error_channels(request):
+    from PyQt6.QtCore import QtMsgType, qInstallMessageHandler
+
+    from tests.e2e.harness_error_policy import unexpected_messages
+
+    python_errors: list[str] = []
+    qt_errors: list[str] = []
+
+    class _ErrorHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.levelno >= logging.ERROR and record.name.startswith(ADDON_NUMERIC_ID):
+                python_errors.append(f"{record.name}: {record.getMessage()}")
+
+    def qt_message_handler(message_type, _context, message) -> None:
+        if message_type in {QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg}:
+            qt_errors.append(str(message))
+
+    handler = _ErrorHandler()
+    root_logger = logging.getLogger()
+    root_logger.addHandler(handler)
+    previous_qt_handler = qInstallMessageHandler(qt_message_handler)
+    yield
+    qInstallMessageHandler(previous_qt_handler)
+    root_logger.removeHandler(handler)
+
+    report = getattr(request.node, "rep_call", None)
+    if report is not None and not report.passed:
+        return
+    allowed = tuple(
+        pattern
+        for marker in request.node.iter_markers("allow_error_log")
+        for pattern in marker.args
+        if isinstance(pattern, str)
+    )
+    unexpected = unexpected_messages([*python_errors, *(f"Qt critical: {m}" for m in qt_errors)], allowed)
+    assert not unexpected, (
+        "Unexpected E2E error channel output. Fix the failure or add a narrow allow_error_log regex:\n"
+        + "\n".join(unexpected)
+    )
+
+
+@pytest.fixture(autouse=True)
+def _guard_unfaked_native_playback(monkeypatch):
+    """Editor playback is HTML <audio> (F-PLY-01); Anki's native player must stay untouched."""
+    from aqt.sound import av_player
+
+    def refuse(*_args, **_kwargs):
+        pytest.fail("Unexpected native av_player call; editor playback must use browser audio.")
+
+    monkeypatch.setattr(av_player, "play_tags", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_modal_dialogs(monkeypatch):
+    """A modal exec() would wait forever for a click; fail instead."""
+    from PyQt6.QtWidgets import QDialog, QMessageBox
+
+    def refuse(self, *_args):
+        pytest.fail(f"Unexpected modal dialog: {type(self).__name__} {self.windowTitle()!r}")
+
+    monkeypatch.setattr(QDialog, "exec", refuse)
+    monkeypatch.setattr(QMessageBox, "exec", refuse)
