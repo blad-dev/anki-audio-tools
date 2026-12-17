@@ -17,14 +17,14 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 ## M0
 
 - **`editor_note_switch_workflow`** (only on `linux-support`): F-FLD-04, P1
-  - [ ] `test_next_note_reuses_the_loaded_editor_program`
-  - [ ] `test_skipped_notes_get_no_controls`
+  - [x] `test_next_note_reuses_the_loaded_editor_program`
+  - [x] `test_skipped_notes_get_no_controls`
 - **`harness_click_helper`**: test harness
-  - [ ] `test_click_helper_rejects_non_user_clickable_targets`
-  - [ ] `test_click_helper_scrolls_offscreen_target_then_checks_real_hit_target`
+  - [x] `test_click_helper_rejects_non_user_clickable_targets`
+  - [x] `test_click_helper_scrolls_offscreen_target_then_checks_real_hit_target`
 - **`harness_isolation_sentinels`**: test harness
-  - [ ] `test_isolation_sentinel_mutates_process_global_state`
-  - [ ] `test_isolation_sentinel_observes_canonical_baseline`
+  - [x] `test_isolation_sentinel_mutates_process_global_state`
+  - [x] `test_isolation_sentinel_observes_canonical_baseline`
 
 ## M1
 
