@@ -33,10 +33,11 @@ from tests.e2e.helpers import (
 from tests.perf.conftest import check, record
 
 REPS = 20
-# Owner decision 2026-12-17 (SPEC §4, P7): the page load of the dialog host's session window, which
-# happens once per session, may block longer; Qt WebEngine's first page load costs 10-15 ms there.
-# A second window's page load (dialog_host_extra_start_page) is still held to 4 ms.
-P7_EXCEPTIONS = {"dialog_host_start_page"}
+# Owner decisions 2026-12-17 (SPEC §4, P7): the page load and the off-screen first show of the dialog
+# host's session window, each once per session during the idle build, may block longer; Qt WebEngine's
+# first page load costs 10-15 ms there, a window's first show up to 17 ms under xvfb.
+# A second window's page load (dialog_host_extra_start_page) and every real open are still held to 4 ms.
+P7_EXCEPTIONS = {"dialog_host_start_page", "dialog_host_first_show"}
 
 
 def _addon(suffix: str = "") -> Any:
@@ -529,7 +530,7 @@ def test_p7_no_main_thread_work_over_4_ms(anki_mw) -> None:
             record("P7", f"{name} over 4 ms: {which} of {len(items)} (info)", len(slow), 4e9, "")
     exempt = [item for item in work if item[0] in P7_EXCEPTIONS]
     if exempt:
-        record("P7", "exception: session window's page load (info)", max(item[1] for item in exempt), 4e9)
+        record("P7", "exception: session window page load, first show (info)", max(item[1] for item in exempt), 4e9)
     counted = [item for item in work if item[0] not in P7_EXCEPTIONS]
     worst = max(counted, key=lambda item: item[1])
     record("P7", f"longest main-thread work ({worst[0]}) of {len(counted)}", worst[1], 4)
