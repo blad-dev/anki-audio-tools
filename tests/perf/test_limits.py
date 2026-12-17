@@ -1,0 +1,527 @@
+"""M0 speed limits in real Anki: P1, P2, P3 (Faster), P6, P7, P8, P9, P10 (empty dialog), P11, P12.
+
+Times inside the page come from the page's own clock (MutationObserver, event listeners);
+Python only waits. Each value is the median of ≥ 20 repetitions; P7 is the maximum. The tests
+run in file order (randomization off) so P7 sees every piece of main-thread work last.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import shutil
+import statistics
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aqt import gui_hooks
+
+from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, STARTUP
+from tests.e2e.dialog_helpers import tools_menu_action
+from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, sound_filename
+from tests.e2e.helpers import (
+    click_selector,
+    generate_tone,
+    trusted_pointer_to_selector,
+    wait_for_condition,
+    wait_for_js,
+    wait_for_js_condition,
+)
+from tests.perf.conftest import check, record
+
+REPS = 20
+
+
+def _addon(suffix: str = "") -> Any:
+    return importlib.import_module(f"{ADDON_NUMERIC_ID}{suffix}")
+
+
+def _work() -> list[tuple[str, float, float, float]]:
+    return _addon().MAIN_THREAD_WORK
+
+
+def _settle(seconds: float) -> None:
+    end = time.perf_counter() + seconds
+    wait_for_condition(lambda: time.perf_counter() > end, timeout=seconds + 5, message="settle")
+
+
+def _value(web, js: str) -> Any:
+    out: list[Any] = []
+    web.evalWithCallback(js, out.append)
+    wait_for_condition(lambda: bool(out), timeout=30, message=js)
+    return out[0]
+
+
+# Prepended to Anki's note-loading script by a test hook. Records, in page time, when Anki's
+# setFields() returned, when all field containers exist, and when controls for the expected
+# source exist (MutationObserver, as P2 says). Also logs every setFields call for P3.
+LOAD_PROBE = """(function(source, fields){
+var w=window, p=w.__perf;
+if(!p){p=w.__perf={loads:[],sets:[],clicks:[]};
+ p.check=function(){var l=p.cur;if(!l)return;var now=performance.now();
+  if(l.containersAt===null&&document.querySelectorAll('.field-container[data-index]').length>=l.fields)l.containersAt=now;
+  if(l.controlsAt===null&&document.querySelector('.sae-controls[data-sae-source="'+CSS.escape(l.source)+'"]'))
+   l.controlsAt=now;};
+ new MutationObserver(p.check).observe(document.documentElement,
+  {childList:true,subtree:true,attributes:true,attributeFilter:['data-sae-source']});
+ w.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-sae-command]');
+  if(b)p.clicks.push({cmd:b.dataset.saeCommand,at:performance.now()});},true);
+ document.addEventListener('playing',function(){p.playingAt=performance.now();},true);}
+if(w.setFields&&!w.setFields.__perf){var orig=w.setFields;
+ w.setFields=function(){var r=orig.apply(this,arguments);var now=performance.now();
+  p.sets.push({at:now,args:JSON.stringify(Array.prototype.slice.call(arguments))});
+  if(p.cur&&p.cur.fieldsSetAt===null)p.cur.fieldsSetAt=now;p.check();return r;};
+ w.setFields.__perf=1;}
+p.cur={source:source,fields:fields,startAt:performance.now(),fieldsSetAt:null,containersAt:null,controlsAt:null};
+p.loads.push(p.cur);p.check();
+})(%s,%d);
+"""
+
+
+@pytest.fixture
+def load_probe():
+    def probe(js: str, note: Any, _editor: Any) -> str:
+        fields = list(note.fields)
+        sources = [sound_filename(value) for value in fields if "[sound:" in value]
+        return LOAD_PROBE % (json.dumps(sources[0] if sources else ""), len(fields)) + js
+
+    gui_hooks.editor_will_load_note.append(probe)
+    yield
+    gui_hooks.editor_will_load_note.remove(probe)
+
+
+def _last_load(web) -> dict[str, Any]:
+    return wait_for_js_condition(
+        web,
+        "window.__perf && __perf.cur",
+        lambda load: isinstance(load, dict) and load["controlsAt"] is not None and load["containersAt"] is not None,
+        timeout=10,
+    )
+
+
+def _audio_notes(anki_mw, prefix: str, count: int, seconds: float = 3.0) -> list[Any]:
+    media = Path(anki_mw.col.media.dir())
+    first = media / f"{prefix}_0.mp3"
+    generate_tone(first, seconds)
+    notes = []
+    for index in range(count):
+        path = media / f"{prefix}_{index}.mp3"
+        if index:
+            shutil.copyfile(first, path)
+        notes.append(basic_audio_note(anki_mw, path.name))
+    return notes
+
+
+def _process_rss_kb(pid: int) -> int:
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1])
+    return 0
+
+
+def _uss_kb(pid: int) -> int:
+    """Unique memory of a process: what it would free on exit (shared libraries excluded)."""
+    total = 0
+    for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
+        if line.startswith(("Private_Clean:", "Private_Dirty:")):
+            total += int(line.split()[1])
+    return total
+
+
+def _webengine_uss_kb() -> int:
+    """Unique memory of every QtWebEngineProcess below this process (renderers, GPU, utility)."""
+    children: dict[int, list[int]] = {}
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                parent = int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):
+                continue
+            children.setdefault(parent, []).append(int(entry.name))
+    total, stack = 0, list(children.get(os.getpid(), []))
+    while stack:
+        pid = stack.pop()
+        stack.extend(children.get(pid, []))
+        try:
+            if "QtWebEngine" in Path(f"/proc/{pid}/comm").read_text():
+                total += _uss_kb(pid)
+        except OSError:
+            continue
+    return total
+
+
+def _open_browser(anki_mw, notes: list[Any]):
+    import aqt
+
+    query = "nid:" + ",".join(str(note.id) for note in notes)
+    browser = aqt.dialogs.open("Browser", anki_mw, search=(query,))
+    browser.show()
+    wait_for_condition(lambda: browser.isVisible() and browser.table.len() == len(notes), timeout=30, message="browser")
+    return browser
+
+
+def _close_browser(browser) -> None:
+    saved = [False]
+    browser.editor.call_after_note_saved(lambda: saved.__setitem__(0, True))
+    wait_for_condition(lambda: saved[0], timeout=10, message="browser save")
+    browser.editor.set_note(None)
+    browser.close()
+    _settle(0.2)
+
+
+def _select(browser, note) -> None:
+    browser.table.select_single_card(note.card_ids()[0])
+    wait_for_condition(
+        lambda: browser.editor.note is not None and browser.editor.note.id == note.id, timeout=30, message="select"
+    )
+
+
+# --- P8, P11: startup ----------------------------------------------------------------------------
+
+
+def test_p8_startup_cost(anki_mw) -> None:
+    del anki_mw
+    work = {name: ms for name, ms, _gc, _cpu in _work()}
+    record("P8", "add-on import, own code (info)", work["import"], 5)
+    record("P8", "Anki's loadAddons with only this add-on (info)", STARTUP["load_addons_ms"], 5)
+    record("P8", "main_window_did_init hook (info)", work["main_window_did_init"], 5)
+    total = STARTUP["load_addons_ms"] + work["main_window_did_init"]
+    record("P8", "Anki's loadAddons + main_window_did_init hook", total, 5)
+    check("P8")
+
+
+def test_p11_engine_ready_and_idle_memory(anki_mw) -> None:
+    del anki_mw
+    runtime = _addon(".runtime")
+    engine_client = _addon(".engine_client")
+    live = runtime.client()
+    wait_for_condition(lambda: live.state == "ready", timeout=10, message="engine ready")
+    assert live.started_at is not None and live.ready_at is not None
+    times = []
+    for _ in range(REPS):
+        fresh = engine_client.EngineClient([str(runtime.engine_path())], run_on_main=runtime.run_on_main)
+        fresh.start()
+        wait_for_condition(lambda c=fresh: c.state == "ready", timeout=10, message="fresh engine ready")
+        times.append((fresh.ready_at - fresh.started_at) * 1000)
+        fresh.stop()
+    record("P11", "engine start until ready (median)", statistics.median(times), 30)
+    _settle(0.5)
+    record("P9", "engine RSS when idle", _process_rss_kb(live.process.pid) / 1024, 30, "MB")
+    check("P11", "P9")
+
+
+# --- P12, P2 first editor -------------------------------------------------------------------------
+
+
+def test_p12_bundle_and_p2_first_editor(anki_mw, load_probe) -> None:
+    del load_probe
+    size = (ADDON_DIR / "web" / "editor-core.js").stat().st_size
+    record("P12", "editor-core.js minified size", size / 1024, 40, "KB")
+    (note,) = _audio_notes(anki_mw, "first", 1)
+    load_ms, first_ms = [], []
+    for _ in range(REPS):
+        editor, parent = open_editor(anki_mw, note)
+        try:
+            load = _last_load(editor.web)
+            first_ms.append(load["controlsAt"] - max(load["containersAt"], load["fieldsSetAt"] or 0))
+            load_ms.append(wait_for_js(editor.web, "window.__snappyTest && __snappyTest.loadMs"))
+        finally:
+            editor.set_note(None)
+            parent.close()
+            _settle(0.1)
+    record("P12", "editor-core.js first run (median)", statistics.median(load_ms), 5)
+    record("P2", "first editor: fields exist → controls (median)", statistics.median(first_ms), 30)
+    check("P12", "P2")
+
+
+# --- P1, P2: Browser card switches ----------------------------------------------------------------
+
+HEARTBEAT = """(() => {
+  if (!window.__hb) {
+    const channel = new MessageChannel();
+    window.__hb = {last: performance.now(), gaps: [], on: false};
+    channel.port1.onmessage = () => {
+      const now = performance.now(), gap = now - __hb.last;
+      if (__hb.on && gap > 4) __hb.gaps.push(gap);
+      __hb.last = now;
+      setTimeout(() => channel.port2.postMessage(0), 0);
+    };
+    channel.port2.postMessage(0);
+  }
+  __hb.gaps = []; __hb.on = true; return 1;
+})()"""
+
+
+def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
+    del load_probe
+    notes = _audio_notes(anki_mw, "switch", 6, 2.0)
+    browser = _open_browser(anki_mw, notes)
+    web = browser.editor.web
+    hooks = gui_hooks.editor_will_load_note
+    ours = [hook for hook in hooks._hooks if getattr(hook, "__module__", "") == ADDON_NUMERIC_ID]
+    assert len(ours) == 1
+    work = _work()
+
+    def switch(count: int, with_addon: bool) -> list[dict[str, float]]:
+        rows = []
+        for index in range(count):
+            _value(web, HEARTBEAT)
+            before = len(work)
+            note = notes[index % len(notes)]
+            _select(browser, note)
+            if with_addon:
+                load = _last_load(web)
+            _settle(0.6)
+            row = {"blocked": sum(_value(web, "(() => { __hb.on = false; return __hb.gaps; })()"))}
+            if with_addon:
+                timing = _value(web, "__snappyTest.timings[__snappyTest.timings.length - 1]")
+                python_ms = sum(item[1] for item in work[before:] if item[0] == "editor_will_load_note")
+                row["own"] = python_ms + timing["mountMs"]
+                row["controls"] = load["controlsAt"] - max(load["containersAt"], load["fieldsSetAt"] or 0)
+            rows.append(row)
+        return rows[3:]
+
+    try:
+        _select(browser, notes[-1])
+        _last_load(web)
+        hooks.remove(ours[0])
+        try:
+            without = switch(13 + 3, with_addon=False)
+        finally:
+            hooks.append(ours[0])
+        with_addon = switch(REPS * 3 + 3, with_addon=True)
+    finally:
+        _close_browser(browser)
+
+    blocked_without = statistics.median(row["blocked"] for row in without)
+    blocked_with = statistics.median(row["blocked"] for row in with_addon)
+    noise = statistics.median(abs(row["blocked"] - blocked_without) for row in without)
+    record("P1", "add-on code per switch, Python + JS (median)", statistics.median(r["own"] for r in with_addon), 1)
+    record("P1", "page frozen per switch, Anki alone (info)", blocked_without, float("inf"))
+    record("P1", "page frozen per switch, with add-on minus alone", blocked_with - blocked_without, round(1 + noise, 2))
+    record("P2", "switch: fields set → controls (median)", statistics.median(r["controls"] for r in with_addon), 16)
+    check("P1", "P2")
+
+
+# --- P3: Faster ---------------------------------------------------------------------------------------
+
+
+def test_p3_faster_click_until_field_holds_new_file(anki_mw, load_probe) -> None:
+    del load_probe
+    notes = _audio_notes(anki_mw, "faster", REPS + 2, 3.0)
+    editor, parent = open_editor(anki_mw, notes[0])
+    times = []
+    try:
+        for note in notes:
+            editor.set_note(note)
+            _last_load(editor.web)
+            source = sound_filename(note["Front"])
+            click_selector(editor.web, button_selector("faster"), timeout=5)
+            wait_for_condition(lambda n=note, s=source: sound_filename(n.fields[0]) != s, timeout=10, message="faster")
+            new_name = sound_filename(note.fields[0])
+            perf = wait_for_js_condition(
+                editor.web,
+                "window.__perf",
+                lambda p, n=new_name: any(n in call["args"] for call in p["sets"]),
+                timeout=5,
+            )
+            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == "faster")
+            set_at = next(c["at"] for c in perf["sets"] if new_name in c["args"])
+            times.append(set_at - click_at)
+            _settle(0.05)
+    finally:
+        editor.set_note(None)
+        parent.close()
+    record("P3", "Faster on a 3 s clip: click → field holds new file (median)", statistics.median(times[2:]), 40)
+    check("P3")
+
+
+# --- P6: Play -----------------------------------------------------------------------------------------
+
+
+def test_p6_play_click_until_playing(anki_mw, load_probe) -> None:
+    del load_probe
+    (note,) = _audio_notes(anki_mw, "play", 1, 3.0)
+    editor, parent = open_editor(anki_mw, note)
+    times = []
+    try:
+        _last_load(editor.web)
+        play = button_selector("play")
+        trusted_pointer_to_selector(editor.web, play, click=False)
+        for _ in range(REPS + 2):
+            _value(editor.web, "__perf.playingAt = null, 1")
+            trusted_pointer_to_selector(editor.web, play, click=True)
+            perf = wait_for_js_condition(editor.web, "window.__perf", lambda p: p["playingAt"] is not None, timeout=5)
+            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == "play")
+            times.append(perf["playingAt"] - click_at)
+            _value(editor.web, "(() => { const a = __snappyTest.audio(0); a.pause(); a.currentTime = 0; return 1; })()")
+            _settle(0.1)
+    finally:
+        editor.set_note(None)
+        parent.close()
+    record("P6", "Play: click → audio playing (median)", statistics.median(times[2:]), 20)
+    check("P6")
+
+
+# --- P10: dialog host ---------------------------------------------------------------------------------
+
+FRAME = "window.__snappyDialogFrame || null"
+
+
+def _dialogs() -> list[Any]:
+    from PyQt6.QtWidgets import QApplication
+
+    return [w for w in QApplication.topLevelWidgets() if hasattr(w, "run_js") and w.isVisible()]
+
+
+def test_p10_empty_dialog_open(anki_mw, monkeypatch) -> None:
+    runtime = _addon(".runtime")
+    dialog_host = _addon(".dialog_host")
+    monkeypatch.setattr(runtime, "DIALOG_HOST_DELAY_MS", 50)
+    host = dialog_host.host()
+    action = tools_menu_action(anki_mw, "Settings")
+
+    def open_and_time() -> tuple[Any, float]:
+        before = set(map(id, _dialogs()))
+        clicked = time.time() * 1000
+        action.trigger()
+        wait_for_condition(lambda: any(id(w) not in before for w in _dialogs()), timeout=5, message="dialog")
+        dialog = next(w for w in _dialogs() if id(w) not in before)
+        frame = wait_for_js_condition(dialog, FRAME, lambda v: isinstance(v, float), timeout=5)
+        return dialog, frame - clicked
+
+    # The hidden window's memory: unique memory of Anki and its web processes before and after.
+    host.prepare()
+    wait_for_condition(host.is_ready, timeout=10, message="host ready")
+    hidden = host._ready
+    host._ready = None
+    host.release(hidden)
+    _settle(1.0)
+    before_kb = _uss_kb(os.getpid()) + _webengine_uss_kb()
+    host.prepare()
+    wait_for_condition(host.is_ready, timeout=10, message="host ready")
+    _settle(1.0)
+    after_kb = _uss_kb(os.getpid()) + _webengine_uss_kb()
+    record("P10", "hidden dialog window memory", (after_kb - before_kb) / 1024, 20, "MB")
+
+    warm, cold = [], []
+    for _ in range(REPS):
+        wait_for_condition(host.is_ready, timeout=10, message="host ready")
+        _settle(0.2)
+        dialog, ms = open_and_time()
+        warm.append(ms)
+        dialog.close()
+        _settle(0.1)
+    monkeypatch.setattr(runtime, "DIALOG_HOST_DELAY_MS", 600_000)  # nothing waits: every open is cold
+    for _ in range(REPS):
+        if host._ready is not None:
+            waiting, host._ready = host._ready, None
+            host.release(waiting)
+        _settle(0.2)
+        dialog, ms = open_and_time()
+        cold.append(ms)
+        dialog.close()
+    monkeypatch.setattr(runtime, "DIALOG_HOST_DELAY_MS", 50)
+    host.prepare()
+    record("P10", "empty dialog, hidden window ready: click → first frame", statistics.median(warm), 16)
+    record("P10", "empty dialog, built cold: click → first frame", statistics.median(cold), 150)
+    check("P10")
+
+
+# --- P9: memory over 500 switches and 200 edits -------------------------------------------------------
+
+
+def test_p9_memory_stays_flat(anki_mw, load_probe) -> None:
+    del load_probe
+    runtime = _addon(".runtime")
+    engine = runtime.client()
+    notes = _audio_notes(anki_mw, "memory", 200, 1.0)
+    browser = _open_browser(anki_mw, notes)
+    web = browser.editor.web
+    hooks = gui_hooks.editor_will_load_note
+    (ours,) = [hook for hook in hooks._hooks if getattr(hook, "__module__", "") == ADDON_NUMERIC_ID]
+    renderer = web.page().renderProcessPid()
+
+    def sample() -> tuple[int, int]:
+        """The renderer's unique memory (KB) and the page's JS heap (bytes), after a full collection."""
+        heap = _value(web, "(() => { gc(); return performance.memory.usedJSHeapSize; })()")
+        return _uss_kb(renderer), heap
+
+    def floor_growth(samples: list[Any]) -> float:
+        """Growth of the lowest value, so a sawtooth does not count; a leak does."""
+        return min(samples[-3:]) - min(samples[:3])
+
+    def switches(count: int, with_addon: bool) -> tuple[float, float]:
+        for index in range(50):  # warm up caches first
+            _select(browser, notes[index % 6])
+        samples = []
+        for index in range(count):
+            if index % 25 == 0:
+                samples.append(sample())
+            _select(browser, notes[index % 6])
+            if with_addon:
+                _last_load(web)
+            else:
+                _settle(0.02)
+        _settle(1.0)
+        samples.append(sample())
+        return floor_growth([s[0] for s in samples]) / 1024, floor_growth([s[1] for s in samples]) / 2**20
+
+    try:
+        hooks.remove(ours)
+        try:
+            alone, alone_heap = switches(500, with_addon=False)
+        finally:
+            hooks.append(ours)
+        with_addon, with_heap = switches(500, with_addon=True)
+        web_samples, engine_samples = [], []
+        for index, note in enumerate(notes):
+            if index % 10 == 0:
+                web_samples.append(sample())
+                engine_samples.append(_uss_kb(engine.process.pid))
+            _select(browser, note)
+            _last_load(web)
+            source = sound_filename(note["Front"])
+            click_selector(web, button_selector("faster"), timeout=5)
+            wait_for_condition(
+                lambda n=browser.editor.note, s=source: sound_filename(n.fields[0]) != s, timeout=10, message="edit"
+            )
+        _settle(1.0)
+        web_samples.append(sample())
+        engine_samples.append(_uss_kb(engine.process.pid))
+        assert web.page().renderProcessPid() == renderer
+        edits = floor_growth([s[0] for s in web_samples]) / 1024
+        edits_heap = floor_growth([s[1] for s in web_samples]) / 2**20
+        engine_growth = floor_growth(engine_samples) / 1024
+    finally:
+        _close_browser(browser)
+    record("P9", "JS heap growth, 500 switches, Anki alone (info)", alone_heap, 4e9, "MB")
+    record("P9", "JS heap growth, 500 switches, with add-on", with_heap, 5, "MB")
+    record("P9", "JS heap growth, 200 edits", edits_heap, 5, "MB")
+    record("P9", "editor renderer growth, 500 switches, Anki alone (info)", alone, float("inf"), "MB")
+    record("P9", "editor renderer growth, 500 switches, with add-on", with_addon, 5, "MB")
+    record("P9", "editor renderer growth, 200 edits", edits, 5, "MB")
+    record("P9", "engine growth, 200 edits", engine_growth, 5, "MB")
+    check("P9")
+
+
+# --- P7: last, over everything above ------------------------------------------------------------------
+
+
+def test_p7_no_main_thread_work_over_4_ms(anki_mw) -> None:
+    del anki_mw
+    work = _work()
+    assert work, "no main-thread work was recorded; is SNAPPY_TEST_MODE set?"
+    by_name: dict[str, list[tuple[str, float, float, float]]] = {}
+    for item in work:
+        by_name.setdefault(item[0], []).append(item)
+    for name, items in sorted(by_name.items()):
+        _, wall, gc_ms, cpu = max(items, key=lambda item: item[1])
+        over = sum(1 for item in items if item[1] > 4)
+        record("P7", f"{name}: longest (gc {gc_ms:.1f}, cpu {cpu:.1f}), {over}/{len(items)} > 4 (info)", wall, 4e9)
+    worst = max(work, key=lambda item: item[1])
+    record("P7", f"longest main-thread work ({worst[0]}) of {len(work)}", worst[1], 4)
+    check("P7")

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""The one task runner of Snappy Audio Editor (SPEC §10).
+
+Run it with the Python of `.venv` (made by `setup`). Commands:
+
+  setup              make .venv with the pinned dev tools and install ui/node_modules
+  build-ffmpeg       build static FFmpeg 8.1.1 + LAME from pinned sources (Linux, macOS)
+  build              build-ffmpeg, the release engine and the UI bundles
+  codegen            regenerate the contract types
+  check              ruff, pyright, tsc, eslint, clippy, rustfmt, codegen freshness
+  test               Python unit tests, cargo tests, vitest
+  test-e2e           acceptance scenarios in real Anki (pytest args pass through)
+  perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
+  acceptance-status  compare ACCEPTANCE.md ticks with the e2e tests that exist
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+UI = ROOT / "ui"
+ENGINE = ROOT / "engine"
+WINDOWS = sys.platform == "win32"
+
+
+def run(*args: str | Path, cwd: Path = ROOT, env: dict[str, str] | None = None) -> None:
+    print("+", " ".join(str(a) for a in args), flush=True)
+    result = subprocess.run([str(a) for a in args], cwd=cwd, env=env, check=False)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+
+
+def venv_python(venv: Path) -> Path:
+    return venv / ("Scripts/python.exe" if WINDOWS else "bin/python")
+
+
+def node_tool(package: str, script: str) -> list[str]:
+    path = UI / "node_modules" / package / script
+    if not path.exists():
+        raise SystemExit(f"{path} is missing: run `scripts/dev.py setup`")
+    return ["node", str(path)]
+
+
+def anki_python() -> str:
+    """The Python with Anki for e2e and perf: SNAPPY_ANKI_PYTHON, .venv-tests/venv, or this one."""
+    override = os.environ.get("SNAPPY_ANKI_PYTHON")
+    if override:
+        return override
+    local = venv_python(ROOT / ".venv-tests" / "venv")
+    return str(local) if local.exists() else sys.executable
+
+
+def setup(_: argparse.Namespace) -> None:
+    venv = ROOT / ".venv"
+    if not venv_python(venv).exists():
+        if shutil.which("uv"):
+            run("uv", "venv", "-q", venv, "--python", "3.13")
+        else:
+            run(sys.executable, "-m", "venv", venv)
+    if shutil.which("uv"):
+        run("uv", "pip", "install", "-q", "--python", venv_python(venv), "-r", "requirements-dev.txt")
+    else:
+        run(venv_python(venv), "-m", "pip", "install", "-q", "-r", "requirements-dev.txt")
+    npm = shutil.which("npm") or "npm"
+    run(npm, "ci", "--no-audit", "--no-fund", cwd=UI)
+
+
+def build_ffmpeg(_: argparse.Namespace) -> None:
+    run("bash", ENGINE / "third_party" / "build_ffmpeg.sh")
+
+
+def build(args: argparse.Namespace) -> None:
+    build_ffmpeg(args)
+    run("cargo", "build", "--release", "--locked", "-p", "snappy-engine", cwd=ENGINE)
+    node_tool("esbuild", "package.json")
+    run("node", "build.mjs", cwd=UI)
+
+
+def codegen(_: argparse.Namespace) -> None:
+    run(sys.executable, "contracts/codegen.py")
+
+
+def check(args: argparse.Namespace) -> None:
+    run(sys.executable, "-m", "ruff", "check", ".")
+    run(sys.executable, "-m", "ruff", "format", "--check", ".")
+    run(*node_tool("pyright", "index.js"), "--pythonpath", sys.executable)
+    run(sys.executable, "contracts/codegen.py", "--check")
+    run(*node_tool("typescript", "bin/tsc"), "--noEmit", cwd=UI)
+    run(*node_tool("eslint", "bin/eslint.js"), ".", cwd=UI)
+    run("cargo", "fmt", "--all", "--check", cwd=ENGINE)
+    if not args.no_rust_build:
+        run("cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings", cwd=ENGINE)
+
+
+def test(args: argparse.Namespace) -> None:
+    run(sys.executable, "-m", "pytest", "-q", "tests/unit")
+    run(*node_tool("vitest", "vitest.mjs"), "run", cwd=UI)
+    if not args.no_rust_build:
+        run("cargo", "test", "--locked", "-q", cwd=ENGINE)
+
+
+def _anki_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    return env
+
+
+def test_e2e(args: argparse.Namespace) -> None:
+    run(anki_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/e2e", *args.rest, env=_anki_env())
+
+
+def perf(args: argparse.Namespace) -> None:
+    env = _anki_env()
+    env["SNAPPY_PERF_SLACK"] = str(args.slack)
+    run(anki_python(), "-m", "pytest", "-q", "-p", "no:randomly", "tests/perf", *args.rest, env=env)
+
+
+TEST_LINE = re.compile(r"^\s*- \[( |x)\] `(test_\w+)`")
+
+
+def acceptance_status(_: argparse.Namespace) -> None:
+    ticked: dict[str, bool] = {}
+    for line in (ROOT / "docs" / "spec" / "ACCEPTANCE.md").read_text().splitlines():
+        match = TEST_LINE.match(line)
+        if match:
+            ticked[match.group(2)] = match.group(1) == "x"
+    present = {
+        name
+        for path in (ROOT / "tests" / "e2e").glob("test_*.py")
+        for name in re.findall(r"^def (test_\w+)", path.read_text(), re.MULTILINE)
+    }
+    done = sum(ticked.values())
+    print(f"{done}/{len(ticked)} scenarios ticked; {len(present & ticked.keys())} ported tests exist")
+    missing = sorted(name for name, tick in ticked.items() if tick and name not in present)
+    unticked = sorted(name for name, tick in ticked.items() if not tick and name in present)
+    for name in missing:
+        print(f"ticked without a test: {name}")
+    for name in unticked:
+        print(f"ported but not ticked: {name}")
+    if missing:
+        raise SystemExit(1)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, func in [
+        ("setup", setup),
+        ("build-ffmpeg", build_ffmpeg),
+        ("build", build),
+        ("codegen", codegen),
+        ("acceptance-status", acceptance_status),
+    ]:
+        commands.add_parser(name).set_defaults(func=func)
+    for name, func in [("check", check), ("test", test)]:
+        sub = commands.add_parser(name)
+        sub.add_argument("--no-rust-build", action="store_true", help="skip cargo (no FFmpeg build on this OS yet)")
+        sub.set_defaults(func=func)
+    sub = commands.add_parser("test-e2e")
+    sub.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.set_defaults(func=test_e2e)
+    sub = commands.add_parser("perf")
+    sub.add_argument("--slack", type=float, default=1.0, help="multiply every limit (CI uses 3)")
+    sub.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.set_defaults(func=perf)
+    args, unknown = parser.parse_known_args()
+    if unknown and not hasattr(args, "rest"):
+        parser.error("unrecognized arguments: " + " ".join(unknown))
+    if hasattr(args, "rest"):
+        args.rest = unknown + args.rest
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

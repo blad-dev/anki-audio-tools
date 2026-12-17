@@ -7,6 +7,7 @@ window.__snappyTest and the main-thread timing used by the perf tests.
 
 from __future__ import annotations
 
+import compileall
 import copy
 import importlib
 import logging
@@ -76,8 +77,20 @@ def _process_events_until(predicate, timeout_s: float, message: str) -> None:
     pytest.fail(message)
 
 
+# Startup timings for P8, filled while Anki starts.
+STARTUP: dict[str, float] = {}
+
+
 def _start_anki_runtime() -> None:
+    from aqt.addons import AddonManager
     from aqt.profiles import ProfileManager
+
+    load_addons = AddonManager.loadAddons
+
+    def _timed_load_addons(self) -> None:
+        started = time.perf_counter()
+        load_addons(self)
+        STARTUP["load_addons_ms"] = (time.perf_counter() - started) * 1000
 
     def _skip_lang_dialog(self, idx: int) -> None:
         del idx
@@ -87,6 +100,7 @@ def _start_anki_runtime() -> None:
     with (
         patch.object(ProfileManager, "setDefaultLang", _skip_lang_dialog),
         patch.object(aqt.AnkiApp, "secondInstance", lambda self: False),
+        patch.object(AddonManager, "loadAddons", _timed_load_addons),
         patch.object(sys, "argv", startup_argv.copy()),
     ):
         aqt._run(exec=False, argv=startup_argv)
@@ -113,6 +127,7 @@ def anki_base(tmp_path_factory):
     engine_dir = addon_dir / "user_files" / "engine" / f"{_engine_version()}-{_target()}"
     engine_dir.mkdir(parents=True)
     shutil.copy2(engine_binary(), engine_dir / "snappy-engine")
+    compileall.compile_dir(addon_dir, quiet=1)  # as on every start after the first
     os.environ["ANKI_BASE"] = str(base)
     yield base
 

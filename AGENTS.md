@@ -17,7 +17,7 @@ The specification is the source of truth. Read the part you are working on befor
 - [docs/spec/ACCEPTANCE.md](docs/spec/ACCEPTANCE.md): the 200 e2e scenarios to port. Tick them as they pass.
 - [docs/spec/BASELINE.md](docs/spec/BASELINE.md): measurements of the original.
 
-**Status:** the specification is done. Next is milestone M0 (SPEC §9).
+**Status:** milestone M0 (SPEC §9) is built on Linux; the perf results and open owner decisions are in the M0 commits. Next is M1.
 
 ## Ask the owner first
 
@@ -50,6 +50,15 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 
   That worktree already holds the original's node_modules and vendored wheels. `.worktrees/` is ignored.
 - The original's e2e tests are the behavioral reference. Port them as ACCEPTANCE.md describes.
+
+## Commands
+
+`scripts/dev.py` is the only task runner; run it with `.venv/bin/python` (made by `setup`).
+- `setup`: `.venv` with the pinned tools of `requirements-dev.txt` (aqt from PyPI, for pyright), and `ui/node_modules`.
+- `build`: static FFmpeg from pinned sources (`engine/third_party/`, first run ~5 min), the release engine, the UI bundles.
+- `check`, `test`: static checks; Python, Rust and UI unit tests. `--no-rust-build` where FFmpeg is not built yet.
+- `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`.
+- `codegen`: regenerate contract types after a schema change. `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.
 
 ## Environment
 
