@@ -1,58 +1,27 @@
-/addon/anki_audio_quick_editor/vendor/*
-!/addon/anki_audio_quick_editor/vendor/README.md
-!/addon/anki_audio_quick_editor/vendor/wheels.lock.json
-!/addon/anki_audio_quick_editor/vendor/wheels/
-!/addon/anki_audio_quick_editor/vendor/wheels/**
-/addon/anki_audio_quick_editor/user_files/
-/.venv/
-__pycache__/
-.DS_Store
-
-# Anki add-on runtime config (contains user's API keys and settings)
-meta.json
-
-# Coverage artifacts
-.coverage
-htmlcov/
-coverage.xml
-settings_ui/coverage/
-mutants/
-
-# Build artifacts
+# Build output
+/target/
+engine/target/
+engine/third_party/build/
+ui/node_modules/
+ui/dist/
+addon/snappy_audio_editor/web/
+addon/snappy_audio_editor/user_files/
 dist/
-.release-assets/
-/addon/anki_audio_quick_editor/bin/runtime_manifest.json
-/addon/anki_audio_quick_editor/bin/macos-arm64/ffmpeg
-/addon/anki_audio_quick_editor/bin/macos-arm64/ffprobe
-/addon/anki_audio_quick_editor/bin/macos-x86_64/ffmpeg
-/addon/anki_audio_quick_editor/bin/macos-x86_64/ffprobe
-/addon/anki_audio_quick_editor/bin/windows-x86_64/ffmpeg.exe
-/addon/anki_audio_quick_editor/bin/windows-x86_64/ffprobe.exe
 
-# Generated source and webview artifacts
-/addon/anki_audio_quick_editor/contracts_generated.py
-/settings_ui/src/lib/generated/
-/addon/anki_audio_quick_editor/templates/settings/settings_bundle.*
-/addon/anki_audio_quick_editor/templates/editor/editor_bundle.*
-/addon/anki_audio_quick_editor/templates/batch/batch_bundle.*
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
-# Environment / secrets
+# Local environments and references
 .env
-.env.*
-!.env.example
-/addon/anki_audio_quick_editor/*.log
-/addon/anki_audio_quick_editor/*.log.*
-/.mimocode/
-/mimocode.jsonc
-/coverage.json
-/.scannerwork/
-node_modules
-/addon/anki_audio_quick_editor/aqe_artifacts/
-.superpowers/
+.venv*/
 .worktrees/
-/addon/anki_audio_quick_editor/anki_audio_quick_editor_events.jsonl
-/addon/anki_audio_quick_editor/anki_audio_quick_editor_session.json
-/addon/anki_audio_quick_editor/anki_audio_quick_editor_events.jsonl.1
-docs/graphs/*.dot
-docs/architecture/.structurizr/
-docs/architecture/workspace.json
+tests/corpus/cache/
+e2e-artifacts/
+
+# Editors
+.idea/
+.vscode/

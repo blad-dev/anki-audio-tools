@@ -1,0 +1,551 @@
+# Snappy Audio Editor: v2 specification
+
+Status: agreed with the owner on 2026-12-17. Branch: `v2`. The reference implementation is the original add-on on `main` (Anki Audio Quick Editor 1.9.0rc3).
+
+## Companion documents
+
+| Document | Contents |
+|---|---|
+| [FEATURES.md](FEATURES.md) | Every feature of the original, with IDs. This is the parity checklist. |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | The 200 original e2e scenarios to port, by milestone. |
+| [BASELINE.md](BASELINE.md) | Measurements of the original on Linux, and why it is slow. |
+
+## 1. Goal
+
+**Snappy Audio Editor** is a rewrite of the original add-on that:
+- keeps **all of its functionality** (FEATURES.md), apart from the six agreed changes in §3;
+- feels **as fast as Anki itself** on Linux, measured against the limits in §4;
+- offers **exactly the same features on Linux, Windows and macOS**, including the neural denoisers and Silero, which the original lacks on Linux.
+
+**Done when:**
+- every scenario in ACCEPTANCE.md and every suite in §8 passes on all target platforms;
+- every limit in §4 holds;
+- the owner has used it hands-on and given feedback.
+
+v2 then replaces `main`.
+
+Priorities, in order:
+1. Linux, at native speed.
+2. Full functional parity.
+3. Windows and macOS.
+
+## 2. Decisions
+
+These were settled in the design interview on 2026-12-17. Changing any of them needs the owner's agreement.
+
+| # | Decision |
+|---|---|
+| D1 | **Architecture:** a long-running **Rust engine process** (`snappy-engine`) does all audio work. A **thin Python layer** does only what Anki requires. A **lean TypeScript UI** with no framework is loaded once per webview. |
+| D2 | **Speed:** the hard limits P1–P12 in §4 replace "1000×". If one proves physically impossible, the owner is asked before it is relaxed. |
+| D3 | **Platforms:** Anki 25.09 and newer on Linux x86_64 (first priority), Windows x86_64, macOS arm64 and macOS x86_64. Linux arm64 only if cheap. |
+| D4 | **Functionality:** the original's functionality is kept, except for the changes in §3. |
+| D5 | **Audio core:** FFmpeg's own libraries, pinned to 8.1.1 (the original's runtime pack version), are **linked statically into the engine**. The same filters and encoders produce identical audio, with no program start per operation. |
+| D6 | **Neural models:** each model runs on the same inference code the original's tools use, linked into the engine: DeepFilterNet 0.5.6 (Rust), RNNoise 0.2 (C), sherpa-onnx 1.13.2 with onnxruntime 1.24.4 (Silero VAD, Spleeter), and DPDFNet's own runtime. |
+| D7 | **Praat:** compiled into the engine from the same sources parselmouth 0.4.7 uses. Graphs and pitch hums stay identical. The slow fallback analyzer goes away. |
+| D8 | **Output equality:** FFmpeg-only operations must produce identical files. Neural operations must match within float rounding. The tolerances in §8.3 are the upper bound. |
+| D9 | **Repository:** branch `v2` of blad-dev/anki-audio-tools, with the new layout of §10. `main` stays the reference until v2 matches it. CI runs on GitHub Actions for Linux, Windows and macOS. |
+| D10 | **Tests:** the 200 e2e scenarios are ported, plus old-vs-new audio comparisons and the 14 extra suites of §8.4. Development is test-first (`/tdd`). The owner's hands-on feedback comes last. |
+| D11 | **Engine install:** small add-on. The engine pack for the user's platform downloads in the background, checksum-verified, from this repo's GitHub Releases. There is no startup dialog. Diagnostics offers "Repair engine" and "Install engine from file…". |
+| D12 | **Settings, Batch and Export:** one hidden window is prepared while Anki is idle and reused by all three. It opens in ≤ 16 ms when ready, and ≤ 150 ms before that. |
+| D13 | **Name and links:** "Snappy Audio Editor".<br>• Support and community links go to the owner's GitHub (Issues and Discussions).<br>• Error help pages go to the owner's GitHub Pages.<br>• The original's demo videos stay linked until the owner records new ones.<br>• About credits the original author. |
+| D14 | **Coexistence:** on first start, if the original add-on is installed, v2 offers to import its settings, presets, triggers and persistent undo history, and to turn it off. |
+| D15 | **Releases:** CI builds the `.ankiaddon` and engine packs and publishes them to GitHub Releases. Uploading to AnkiWeb is a manual step the owner does. |
+| D16 | **Order of work:** milestones M0–M9 of §9. The Linux prototype that measures every limit comes first. |
+
+## 3. Agreed changes to functionality
+
+Everything not listed here must behave as in FEATURES.md.
+
+| # | Change | Feature |
+|---|---|---|
+| C1 | The unused `enabled` config key is dropped. | config |
+| C2 | Correct internal names: `chorusing-back` and `chorusing-forward`. In the original, `chorusing-next` means Back. **No visible change**: the original's labels and icons were already right. | F-CHO-03 |
+| C3 | Pause-removal debug folders under `aqe_artifacts/` older than 30 days are deleted. Cleanup runs in the background at most once a day. | F-OPS-11 |
+| C4 | The Batch "Target field" help text says what it does: "Where to put the graph image." Only graph uses it. | F-BAT-02 |
+| C5 | `ffmpeg_path` is dropped, because FFmpeg is inside the engine. "Show ffmpeg commands" stays and shows an equivalent `ffmpeg` command line that reproduces the edit by hand. | F-SET-05, F-STA-01 |
+| C6 | The links of D13. The managed runtime (F-RUN-01) becomes the engine pack of §7. The fallback analyzer and its warning disappear (D7). | F-RUN, F-GRA-01 |
+
+**Kept for compatibility with existing collections and files:**
+- generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
+- the template filter name `{{aqe-audio-panel:Field}}`;
+- the persistent undo schema;
+- the error code names (`AQE-…`).
+
+## 4. Speed limits
+
+### The limits
+
+| # | Limit | How it is measured |
+|---|---|---|
+| P1 | The add-on's own code runs **≤ 1 ms** per Browser card switch. The page freeze is no longer than with Anki alone, within measurement noise. | `performance.now()` around the add-on's mount code; heartbeat gaps with and without the add-on, as in `baseline/measure_editor.py` |
+| P2 | Controls are visible **≤ 16 ms** after Anki's fields exist; **≤ 30 ms** for the first editor of a session. | MutationObserver timestamps in the page |
+| P3 | A simple edit (speed, volume, delete region, keep region, convert, compress) on a 3 s clip takes **≤ 40 ms** from click until the field holds the new file. | Click timestamp to the field-change event |
+| P4 | A neural edit (denoise, voice only, Silero pauses) takes the model's own compute time **+ ≤ 20 ms**. Loading a model counts once per editing session. | Engine-reported compute time compared with end-to-end time |
+| P5 | Graph: **≤ 15 ms** for 3 s, **≤ 150 ms** for 60 s, from click to drawn. | Click to the first frame with the graph |
+| P6 | Play: **≤ 20 ms** from click until the audio element reports `playing`. | DOM events |
+| P7 | No piece of add-on work blocks Anki's main thread **> 4 ms**. | Instrumented `processEvents` and hook wrappers in test mode |
+| P8 | Anki starts **≤ 5 ms** slower with the add-on. | Import plus `main_window_did_init` hook time |
+| P9 | Memory stays flat: over 500 card switches and 200 edits, the webview and the engine grow by ≤ 5 MB. The engine uses **≤ 30 MB** when idle. | Process RSS and JS heap |
+| P10 | Settings, Batch and Export open in **≤ 16 ms** once the hidden window is ready, and **≤ 150 ms** before that. The hidden window costs ≤ 20 MB. | Click to the first painted frame |
+| P11 | The engine is ready to answer **≤ 30 ms** after it starts. It starts in the background after Anki goes idle. | Start to `ready` event |
+| P12 | Editor bundle sizes: core **≤ 40 KB** minified, run **≤ 5 ms** at first load. Lazy parts (graph, popovers, recording) **≤ 150 KB**, loaded on first use and cached. | Build output and a load-time trace |
+
+### Rules for measuring
+
+- **Reference run.** `scripts/dev.py perf` runs on a Linux reference machine. Each value is the median of ≥ 20 repetitions; P7 uses the maximum. Strict limits apply there.
+- **CI.** The Linux perf job uses **3× slack**, so it catches regressions without failing at random on shared runners. Windows and macOS jobs report their numbers and fail only on 3× regressions against their own last good run.
+- **Coverage.** Every limit has a test from the milestone that first makes it measurable (§9).
+
+## 5. Architecture
+
+```
+ Anki process (Python + Qt)                                  snappy-engine (Rust, one process)
+┌────────────────────────────────────────────────┐ stdin   ┌──────────────────────────────────────┐
+│ snappy_audio_editor (Python, thin)             │ JSON    │ scheduler: interactive + background  │
+│  hooks · editor/reviewer/browser glue          │ lines   │ lanes, cancellation, caches          │
+│  engine_client (one reader thread) ────────────┼────────►│ media: FFmpeg 8.1.1 libs (static)    │
+│  media + notes (Anki APIs) · config · undo DB  │◄────────┤ praat: Praat (static, C ABI shim)    │
+│  recording (Qt) · share · diagnostics          │ stdout  │ neural: DeepFilterNet, RNNoise,      │
+│  dialog host (pre-warmed hidden webview)       │         │   sherpa-onnx + onnxruntime, DPDFNet │
+└──────────────┬─────────────────────────────────┘         │ ops: every operation of F-OPS        │
+               │ pycmd / eval (JSON)                       └──────────────────────────────────────┘
+┌──────────────▼─────────────────────────────────┐
+│ Web UI (TypeScript, no framework)              │
+│  editor runtime: loaded once per webview from  │
+│  /_addons/, template clone + event delegation, │
+│  Canvas graph, HTML <audio> playback           │
+│  dialogs app: Settings · Batch · Export        │
+└────────────────────────────────────────────────┘
+```
+
+**Why it is fast:**
+- No program starts per operation; the 80 ms each in BASELINE.md disappear.
+- No framework or per-note bundle evaluation in the page.
+- Audio work never runs Python code that holds the GIL.
+- Only one field is updated in the page, instead of reloading the note.
+
+### 5.1 Engine
+
+#### Process
+
+- Python starts one engine per Anki process, after Anki goes idle following startup. It starts earlier if something needs it first.
+- The engine exits when its stdin closes. In addition:
+  - On Linux it uses `PR_SET_PDEATHSIG`.
+  - On Windows it runs in a Job object, so it never outlives Anki.
+- **Crash restart:**
+  - Python restarts a crashed engine with backoff: 0.5, 1, 2 and 4 s, at most 5 restarts in 60 s.
+  - After that, it shows AQE-RUNTIME-00x with Repair.
+  - Requests that were in flight fail with a coded status, and the field stays unchanged.
+- The engine is stopped before Anki installs or deletes the add-on, so Windows file locks can't block it (F-ENT-02).
+
+#### Protocol
+
+Defined in `contracts/engine.schema.json`, version `protocol: 1`.
+
+- **Messages.** Newline-delimited UTF-8 JSON on stdin and stdout. stderr carries log lines only.
+- **Startup.** The engine sends `{"event":"ready","protocol":1,"engine":"<ver>","capabilities":[…]}`. On a version mismatch, Python shows "Repair engine".
+- **Request.** `{"id":n,"method":m,"params":{…},"lane":"interactive"|"background","key":"<field key>"}`.
+- **Response.** `{"id":n,"ok":{…}}` or `{"id":n,"error":{"code":"AQE-AUDIO-001","message":…,"detail":{…}}}`.
+- **Progress.** `{"id":n,"progress":{…}}`.
+- **Control.** `cancel {id}`, `shutdown`.
+- **Audio data never crosses the pipe.** Requests carry file paths. The engine writes results into a directory Python provides; Python then adds them to the collection through Anki's media API (F-OPS-01, F-OPS-02).
+
+#### Methods
+
+| Method | What it does |
+|---|---|
+| `probe` | Duration, codec, sample rate, channels, bitrate, bit depth. Feeds the source metadata in F-TB-12 and the output policy. |
+| `render` | Runs a job: source file, ordered steps, output spec. Returns the output file, its duration and `ffmpeg_equivalent` command lines (C5). |
+| `analyze` | Pitch and intensity series for the graph and the learner overlay (F-GRA-11). |
+| `pauses` | Detected intervals plus debug artifacts (F-OPS-10, F-OPS-11). |
+| `svg` | Batch graph image (F-BAT-04). |
+| `export` | Zip or combined MP3 (F-EXP). |
+| `health` | Self-test of every codec, filter and model (F-RUN-04). |
+| `stats` | Memory use, caches and loaded models. |
+| `warm` | Preloads a model. |
+
+**Render steps** match the original operations one to one: `trim`, `delete_region`, `keep_region`, `volume`, `speed`, `remove_pauses{detector,params,preprocess}`, `denoise{algorithm,params}`, `voice_only`, `convert{format}`, `compress{caps}`, `pitch_hum{mode}`, `loudnorm`, `concat`.
+
+The output codec rules of F-OPS-03 and F-OPS-04 live in the engine, so the editor, Batch, triggers and presets share them, as `audio_operations.py` did in the original.
+
+#### Scheduling
+
+- **Interactive lane.** One job per field key. A newer job for the same key cancels the queued or running older one, so only the latest result arrives (F-OPS-22, F-PLY-03).
+- **Background lane.** Batch, triggers and export, one job at a time, on lower-priority threads.
+- **Analysis** jobs never wait behind a background job.
+
+#### Caches and memory
+
+- `probe` and `analyze` results are kept in an LRU of 32 entries, keyed by path, size, mtime_ns and parameters (F-GRA-10).
+- Decoded PCM of the active clip is cached if the clip is ≤ 60 s long.
+- Models load on first use, or on `warm`; the UI sends `warm` when a denoise or pause menu opens. They stay loaded while an editor, reviewer or batch window with audio is open, and are freed 120 s after the last one closes. This is how the engine stays ≤ 30 MB when idle (P9).
+
+#### Building the engine
+
+The Rust workspace is in `engine/`. The C and C++ libraries are built from **pinned source archives with sha256 checksums** by scripts in `engine/third_party/`. CI caches the results.
+
+- **FFmpeg 8.1.1.** Static, `--disable-everything`. Exactly these are enabled:
+  - the decoders, demuxers and parsers for F-FLD-01, including video containers (audio only, as the original's `-vn`);
+  - the encoders libmp3lame (LAME 3.100), native aac, flac, pcm_s16le, pcm_s24le, libvorbis and libopus;
+  - the muxers mp3, adts, ipod/mp4, wav, flac, ogg, opus and webm;
+  - the filters atrim, asetpts, volume, atempo, concat, asplit, silencedetect, loudnorm, anullsrc, aresample and aformat, plus abuffer/abuffersink.
+
+  **Rule:** a script enumerates every command line the original's output policy can produce (from `main:addon/anki_audio_quick_editor/audio_output_policy.py` and its callers), and the engine build must support all of them.
+- **Praat.** The commit pinned by parselmouth 0.4.7, built as a static library with parselmouth's CMake setup (no GUI, no Python). A small C ABI shim exposes Sound from samples, `To Pitch (ac)`, `To Intensity` and Manipulation/PitchTier resynthesis.
+- **Neural.**
+  - The `deep_filter` crate 0.5.6, with the same default model and flags as `deep-filter -D [--pf]`.
+  - RNNoise 0.2, plus any pre- and post-processing `rnnoise-cli` did.
+  - sherpa-onnx 1.13.2 through its C API (Silero VAD, Spleeter), with onnxruntime 1.24.4 linked statically where its build allows. Otherwise its shared library ships in the pack.
+  - DPDFNet with the same model files and pre- and post-processing as the `dpdfnet` tool.
+
+  M3 starts by reading each original tool's source, pinned in `main:release_assets.lock.json`, and records its exact processing in `engine/crates/neural/NOTES.md`.
+- **Targets.**
+  - x86_64-unknown-linux-gnu, built in a manylinux_2_28 container (glibc ≥ 2.28).
+  - aarch64-unknown-linux-gnu, optional.
+  - x86_64-pc-windows-msvc.
+  - aarch64-apple-darwin and x86_64-apple-darwin, ad-hoc signed.
+
+### 5.2 Python layer (`addon/snappy_audio_editor/`)
+
+#### Rules
+
+1. **Small startup.** `__init__.py` only registers hooks and imports nothing heavy (P8). Everything else is imported when first used.
+2. **Pure logic is import-safe.** Edit state, history, operation validation and clamping, sound-reference parsing, config migration and trigger matching don't import Anki. They are unit tested without Anki.
+3. **The main thread stays free.**
+   - Engine I/O runs on one reader thread. Results reach the main thread through `mw.taskman.run_on_main`.
+   - A callback on the main thread does at most 4 ms of work (P7). Note and collection writes that can take longer go through Anki's background operations, with the same undo entries as the original (F-BAT-05, F-TRG-03).
+   - In the editor, a finished edit changes only `editor.note.fields[ord]` and that one field in the page, never the whole note. It is saved as the original saved it.
+4. **Closed editors are ignored.** Every result is checked against the field key (note id, field ord, source file, generation) before it is applied. A closed editor or a stale key drops the result silently (F-UX-04, F-OPS-22).
+
+#### Modules
+
+Each module hides a lot behind a small interface.
+
+| Module | Responsibility |
+|---|---|
+| `engine_client` | Starting, the protocol, futures, cancel and restart. |
+| `engine_install` | Downloading, verifying, installing from a file, repairing and cleanup. |
+| `editor` | Hooks, bridge commands and field sessions for the editor. The reviewer reuses it through an editor-like adapter (F-REV-03). |
+| `field_session` | Edit state, base file, history and stale checks; pure. |
+| `operations` | Turns an operation, its parameters and the config into an engine job, with the original's validation and clamping; pure. |
+| `media` | Naming, adding to media and replacing the first reference. |
+| `persistent_undo` | SQLite with the original's schema (F-HIS-02). |
+| `browser_batch`, `export`, `presets`, `triggers` | F-BAT, F-EXP, F-PRE, F-TRG. |
+| `reviewer` | F-REV, including the template filter. |
+| `dialog_host` | The pre-warmed hidden window (D12, P10). |
+| `config` | Schema, defaults, migration and import from the original (§6). |
+| `recording` | Qt and macOS recorder (F-REC-02). |
+| `share`, `reveal` | F-TB-09 and F-TB-08. |
+| `diagnostics` | Logs, events, crash data, support report and health (F-RUN-02..04). |
+| `i18n` | F-UX-01. |
+
+### 5.3 Web UI (`ui/`)
+
+#### Build
+
+- **Tooling.** TypeScript compiled with esbuild for Chromium 90, the engine of Qt 6.2, the oldest Qt that Anki accepts. No framework.
+- **Bundles:**
+  - `editor-core.js`: mounting, toolbar, status and playback.
+  - `editor-lazy.js`: graph, popovers, tooltips, recording, chorusing and help.
+  - `dialogs.js`: the Settings, Batch and Export views.
+
+  All are served from `/_addons/<package>/web/`, which Anki's content security policy allows.
+
+#### Mounting
+
+- `editor_will_load_note` injects a bootstrap of ≤ 1 KB. It carries this note's audio fields and the config hash; the full config and the locale strings are sent only when they change.
+- The first note of a page loads `editor-core.js` once. Later notes reuse it (P1, P2).
+- The toolbar is cloned from a pre-parsed `<template>`. Events are handled by one delegated listener per document. Tooltips and popovers are created when first opened.
+- Mounting is synchronous and ≤ 1 ms. There is no debounce. A newer note disposes the older controls and cancels their engine jobs.
+
+#### Graph
+
+- Drawn on a Canvas, sharp on high-DPI screens.
+- The static layer (intensity, pitch, axes) is drawn into an offscreen canvas.
+- Cursor, selection and progress are drawn per frame, but only while something moves.
+- The ResizeObserver redraw (F-GRA-08) reuses the cached series.
+
+#### Other UI rules
+
+- **Playback.** HTML `<audio>` as in the original (F-PLY-01). The element and its source are prepared when the pointer enters the toolbar or the Play button gets focus, so the click only calls `play()` (P6).
+- **Styling.** Class prefix `sae-`, Anki's CSS variables for light and dark mode, and an inline SVG icon sprite.
+- **Keyboard.** Every control can be reached with the keyboard, and popovers trap focus and close on Escape (§8.4 #12).
+- **Test API.** `window.__snappyTest` exists only when the e2e harness turns on test mode, and replaces the original's private `__aqe…ForTest` hooks.
+- **Dialog host.** One hidden `QDialog` with an `AnkiWebView` loads `dialogs.js` 3 s after Anki goes idle. Opening Settings, Batch or Export sends the view and its data and shows the window. If the window is already in use, a second one is built cold (≤ 150 ms), and a new hidden one is prepared in the next idle time.
+
+### 5.4 Contracts
+
+- **The schemas.** JSON Schemas in `contracts/` are the source of truth for three things: the engine protocol, the webview bridge messages and the config.
+- **Generated code.** TypeScript and Python types are generated from them. Rust uses serde types, and a test checks them against the schema.
+- **Keeping them in sync.** CI fails when generated files are stale, or when a bridge command exists on only one side.
+
+### 5.5 Main flows
+
+**Note load:**
+1. Python scans the field strings for the first supported `[sound:]` reference. This is pure, and takes microseconds per field.
+2. It injects the bootstrap.
+3. The page mounts the controls.
+
+No engine call and no disk I/O happen at this point. Probing and analysis start only when needed: on graph, on opening a menu that shows metadata, on an edit, or with `show_graph_by_default`.
+
+**Edit:**
+1. Click; the UI disables the controls (F-OPS-22).
+2. The bridge sends the command; Python validates it and builds the job.
+3. The engine runs `render` into a temp directory.
+4. Python adds the file to media and updates the one field and the history, all on the main thread, ≤ 4 ms.
+5. The UI plays the new file after the edit (F-PLY-03) and redraws the graph if one is shown.
+
+**Batch, triggers, export:** the same jobs on the background lane, with progress events, Cancel, conflict checks and one merged undo entry.
+
+## 6. Configuration, data and migration
+
+- **Config.** The keys and defaults of FEATURES.md § Config keys, without `enabled` and `ffmpeg_path`, stamped `_config_version: 3`. Validation follows the original schema. Migration deep-merges the defaults, as in the original.
+- **Importing from the original (D14).**
+  - At first start, v2 looks for an installed original: any folder in `addons21/` whose package is `anki_audio_quick_editor`.
+  - If it finds one, a one-time prompt offers to import:
+    - its `meta.json` config;
+    - its `user_files/persistent_undo.sqlite3`, copied (the schema is the same);
+    - its trigger state.
+
+    The import keeps all of v2's defaults where the original has no value.
+  - Then it offers to turn the original off through Anki's add-on manager.
+  - Nothing is deleted.
+- **Storage under `<addon>/user_files/`**, which Anki keeps across updates: the persistent undo database, the engine, and the support reports. Logs, trigger state and pause artifacts stay where the original put them. Artifacts are cleaned up per C3.
+
+## 7. Distribution and engine install
+
+**`.ankiaddon` (≤ 2 MB):**
+- the Python package;
+- the web bundles;
+- the locales;
+- `engine.lock.json`: the engine version and, per target, the URL, size and sha256.
+
+**Engine pack, one per target:** `snappy-engine-<ver>-<target>.zip`, containing:
+- the binary;
+- any shared libraries;
+- the models;
+- `manifest.json` with a sha256 per file;
+- `LICENSES/` with every third-party license, plus the exact source versions and build scripts. This meets the GPL and LGPL source obligations of FFmpeg, LAME and Praat.
+
+The packs are published on GitHub Releases as `engine-v<ver>`.
+
+**Installing (F-RUN-01 replacement):**
+1. After Anki goes idle, a background thread downloads the pack: system proxy honored, resumable with HTTP Range, retries with backoff.
+2. It checks the sha256 of the zip and of every file.
+3. It extracts into a temporary folder and renames that to `user_files/engine/<ver>-<target>/`.
+4. It sets the executable bit and removes the macOS quarantine attribute.
+5. It runs `health`.
+
+While the engine is missing:
+- Open editors show "Downloading audio engine… NN%".
+- Playback works.
+- Edit and graph buttons are disabled, with that reason in their tooltip.
+
+Older engine versions are deleted after a new one passes `health`.
+
+**Diagnostics:**
+- "Repair engine" checks the installed files again and downloads again if needed.
+- "Install engine from file…" accepts a pack the user downloaded in a browser, verified against `engine.lock.json`.
+
+**Release pipeline:**
+- Tag `v*`: CI builds and tests everything, then publishes the `.ankiaddon`, plus engine packs if the engine version changed.
+- Release notes list the checksums.
+- AnkiWeb upload is manual (D15).
+
+## 8. Testing
+
+### 8.1 Layers
+
+| Layer | Tooling | Runs on |
+|---|---|---|
+| Engine units: plans, intervals, codec policy, protocol | `cargo test` | every push, 3 OS |
+| Engine over stdio: each method on the corpus | `cargo test --test stdio` | every push, 3 OS (Linux only before M9) |
+| Python pure logic | `pytest` without Anki | every push, 3 OS |
+| UI logic and DOM | `vitest` + jsdom | every push, 3 OS |
+| Acceptance: the 200 ported scenarios in real Anki | `pytest` + Anki, `xvfb-run` on Linux CI | every push; Linux from M0, all OS from M9 |
+| Differential old vs new (§8.3) | `scripts/dev.py diff` | when engine or operations change; nightly |
+| Speed (§4) | `scripts/dev.py perf` | every push on Linux, 3× slack; strict on the reference machine |
+| Extra suites (§8.4) | see the table | see the table |
+
+**Static checks:** ruff, pyright, tsc, eslint, clippy, rustfmt, and a schema/codegen freshness check, on every push.
+
+### 8.2 CI matrix
+
+| Dimension | Values |
+|---|---|
+| Systems | ubuntu-24.04, windows-latest, macos-14 (arm64), macos-15-intel (x86_64) |
+| Anki versions (§8.4 #14) | 25.09 (the minimum), latest stable, latest beta; installed with pip as `aqt[qt6]` |
+
+The full matrix runs nightly and before a release. Pushes run Linux on all Anki versions, plus the other systems on latest stable.
+
+### 8.3 Differential testing against the original
+
+**Corpus:**
+- `tests/corpus/manifest.json` lists every clip with its source, license and sha256.
+- Small clips live in the repo, including the original's `e2e/fixtures/audio/`. Large ones are a GitHub release asset, `corpus-v<n>`, fetched by `scripts/dev.py corpus`.
+- What the corpus covers:
+  - every extension of F-FLD-01;
+  - mono and stereo;
+  - 8–48 kHz, 16- and 24-bit;
+  - video containers with audio;
+  - lengths from 0.1 s to 10 min;
+  - silent, clipped, noisy, music under speech, tonal languages;
+  - corrupt and truncated files;
+  - names with Unicode, `]`, spaces and HTML entities.
+
+**Goldens:**
+- `scripts/dev.py golden` runs the original's own processing code from a `main` worktree, with its pinned tools, on every corpus clip × every operation × every parameter preset.
+- The neural goldens are produced on macOS or Windows CI runners, because the original has no Linux tools.
+- What is stored: output files (as a release asset), plus metrics and hashes (in the repo).
+
+**Pass criteria:**
+
+| Output | Must match |
+|---|---|
+| FFmpeg-only operations | Byte-identical files. If an embedded version tag differs, the decoded PCM must be identical instead. |
+| Neural operations | Residual ≤ −80 dBFS against the golden after decoding. |
+| Praat analyses | Pitch and intensity equal within 1e-9 relative. |
+| Pause intervals | Identical. |
+| Upper bound, for every case (D8) | Duration ±10 ms; same format, bitrate, sample rate and channels; loudness ±0.5 dB; pause cuts ±20 ms. |
+
+### 8.4 Extra suites
+
+| # | Suite | Definition | Cadence |
+|---|---|---|---|
+| 1 | Corpus | §8.3 runs over the whole corpus | engine change, nightly |
+| 2 | Speed | One test per limit P1–P12 | every push |
+| 3 | Memory leaks | 500 card switches and 200 edits; RSS and JS heap growth ≤ 5 MB | nightly |
+| 4 | Races | Fast card switching (held arrow key), clicks during processing, two quick edits, closing the editor mid-edit, editing during batch | every push |
+| 5 | Engine failures | Crash mid-job (kill -9), hang (timeout), missing or corrupt binary or model, protocol version mismatch, full disk | every push |
+| 6 | Fuzzing | `cargo-fuzz` on the protocol parser and on decoding corrupt media | nightly, 10 min per target |
+| 7 | Screenshots | Every UI state in light and dark mode, compared with approved images (per OS, small pixel tolerance) | every push |
+| 8 | Languages | All 7 locales: no missing keys, no clipped or overflowing text at the default width, RTL detection | every push |
+| 9 | Upgrade | Import from the original: config of every past version, presets, triggers, undo DB, trigger state | every push |
+| 10 | Install lifecycle | Fresh install, update over an older version, uninstall (Windows file locks), engine download, resume, bad checksum, install from file | nightly |
+| 11 | Network failures | Share and download against a local fake server: timeout, 500, slow, cut off, proxy | every push |
+| 12 | Keyboard only | Every command reachable and usable without a mouse | every push |
+| 13 | Mutation | `cargo-mutants` (engine ops and plans), `mutmut` (Python pure modules), `stryker` (UI state logic); surviving mutants block a release | weekly |
+| 14 | Anki matrix | Acceptance on 25.09, latest stable and latest beta | nightly |
+
+### 8.5 How a feature is built
+
+Test first, with `/tdd`:
+1. Port the acceptance scenario, or write the unit test, and watch it fail.
+2. Implement until it passes.
+3. Refactor.
+4. Add the differential and speed checks the feature touches.
+
+A feature is done when:
+- its scenarios pass on Linux;
+- its FEATURES.md IDs are covered by tests;
+- the limits hold;
+- ACCEPTANCE.md is ticked.
+
+## 9. Milestones
+
+Every milestone ends with its acceptance scenarios passing on Linux, every limit it touches holding, and CI green.
+
+### M0: Prototype that measures the limits
+
+- Repository skeleton, contracts and `scripts/dev.py`.
+- An engine with static FFmpeg on Linux: `probe` and `render(speed)`.
+- `engine_client` with restart.
+- Editor core: mounting, toolbar with Play and Faster, status.
+- An empty dialog host.
+- The perf harness, which measures P1, P2, P3 (Faster), P6, P7, P8, P9, P10 (empty dialog), P11 and P12.
+- CI: static checks and unit tests on 3 OS, a Linux engine build, Linux e2e.
+- Non-blocking jobs that try FFmpeg static builds on Windows and macOS early.
+
+**Exit:** every measured limit holds on the reference machine, or the owner has decided about the ones that don't.
+
+### M1: Editor edits and history
+
+- Every simple edit, plus convert, compress, share and folder.
+- Split buttons and quick settings.
+- Undo, redo and persistent undo.
+- Playback, repeat, play after edit and the busy rules.
+- F-FLD, F-TB, F-SPL, F-PLY, F-OPS-01..09, F-OPS-17..18, F-OPS-22..23, F-HIS, F-STA.
+
+### M2: Graph
+
+- Praat in the engine.
+- Graph, zoom, cursor and selection, region delete and keep, region loops, marker shift, graph by default, language contours.
+- F-GRA, F-OPS-21, F-TB-07, F-TB-18. P5.
+
+### M3: Neural operations
+
+- DeepFilterNet, RNNoise, DPDFNet and Spleeter.
+- Silencedetect and Silero pause removal with preprocessing and artifacts.
+- Pitch hum (both modes).
+- F-OPS-10..16, F-OPS-19..20. P4.
+
+### M4: Recording and chorusing
+
+- F-REC, F-CHO, F-TB-21..24, F-GRA-02.
+
+### M5: Presets, triggers, Batch and Export
+
+- F-PRE, F-TRG, F-BAT, F-EXP, F-ENT-05.
+
+### M6: Reviewer
+
+- F-REV, F-ENT-04, F-ENT-06, F-ENT-07.
+
+### M7: Settings and Diagnostics
+
+- Dialog host with all views.
+- Health check, support report and logs.
+- F-SET, F-RUN-02..06, F-ENT-03. P10.
+
+### M8: Migration, languages and packaging
+
+- Import from the original (§6) and the 7 locales.
+- Engine download, repair and install from file (§7).
+- Release pipeline, and suites #9 and #10.
+
+### M9: Windows and macOS
+
+- Engine builds for all targets.
+- Acceptance and every suite on all OS and Anki versions.
+- Then the parity review against FEATURES.md, the owner's hands-on feedback and fixes, and v2 replaces `main`.
+
+## 10. Repository layout and tooling
+
+```
+engine/                Rust workspace
+  crates/protocol      serde types for contracts/engine.schema.json
+  crates/media         FFmpeg bindings: probe, decode, filter graphs, encode
+  crates/praat         Praat static library and shim
+  crates/neural        DeepFilterNet, RNNoise, sherpa-onnx, DPDFNet
+  crates/ops           operations, codec policy, pause pipeline, pitch hum, export, svg
+  crates/engine        the binary: stdio server, scheduler, caches
+  third_party/         pinned source archives (sha256) and their build scripts
+addon/snappy_audio_editor/   the Python package Anki loads
+ui/                    TypeScript: src/editor, src/dialogs, src/shared
+contracts/             JSON Schemas and code generators
+tests/                 unit/, e2e/ (real Anki), perf/, corpus/, diff/, upgrade/
+scripts/dev.py         the one task runner: setup, build, check, test-e2e, perf, corpus, golden, diff, acceptance-status, package, release
+docs/spec/             this specification
+.github/workflows/     ci.yml (push), nightly.yml, release.yml
+```
+
+- **Local Anki for e2e:** `.venv-tests/venv`, with Anki 26.11 and Qt 6.11. CI installs each Anki version with pip.
+- **Reference worktree of the original:** `git worktree add --detach .worktrees/main main`. `.worktrees/` is ignored.
+
+## 11. Risks, and when to ask the owner
+
+| # | Risk | Plan |
+|---|---|---|
+| R1 | Building static FFmpeg, Praat and sherpa-onnx for Windows and macOS is the hardest build work. | Canary jobs from M0. Fallback: ship the shared libraries inside the engine pack. This changes nothing for users. |
+| R2 | P3 (≤ 40 ms edit) depends on how quickly Anki saves the note and updates one field. | Measured in M0. If Anki itself is the bottleneck, report the numbers and ask. |
+| R3 | P6 (≤ 20 ms Play) depends on how fast Chromium's `<audio>` element starts. | Prepare the element in advance (§5.3); measured in M0. |
+| R4 | A neural tool did more than run its model (resampling, chunking, gain). | Read each tool's source at the start of M3 and match it exactly. The goldens prove it. |
+| R5 | The original tools' licenses (DPDFNet model license, onnxruntime static linking). | Checked at the start of M3. If any can't be redistributed in a pack, ask the owner. |
+| R6 | The engine pack is ~100 MB per platform. | Same scale as the original's 155 MB. Downloaded once and kept across add-on updates in `user_files/`. |
+| R7 | The webview lacks codecs for some formats (no AAC in some Qt builds). | The original's recovery (F-PLY-05) is kept and tested. |
+
+**Always ask the owner before:**
+- relaxing a limit in §4;
+- changing anything a user can see beyond §3;
+- dropping a test scenario;
+- changing a decision in §2.
