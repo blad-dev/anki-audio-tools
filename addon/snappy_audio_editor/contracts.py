@@ -2,168 +2,164 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
+from typing import TYPE_CHECKING
 
 ENGINE_PROTOCOL = 1
-
-
-PythonToEngine: TypeAlias = 'Request | Control'
-
-
-EngineToPython: TypeAlias = 'ReadyEvent | OkResponse | ErrorResponse | ProgressEvent'
-
-
-Lane: TypeAlias = 'Literal["interactive", "background"]'
-
 LANE_VALUES = ("interactive", "background")
-
-
-Method: TypeAlias = 'Literal["probe", "render", "stats"]'
-
 METHOD_VALUES = ("probe", "render", "stats")
-
-
-class Request(TypedDict):
-    id: int
-    method: Method
-    params: dict[str, Any]
-    lane: Lane
-    key: NotRequired[str]
-
-
-class Control(TypedDict):
-    control: Literal["cancel", "shutdown"]
-    id: NotRequired[int]
-
-
-class ReadyEvent(TypedDict):
-    event: Literal["ready"]
-    protocol: Literal[1]
-    engine: str
-    capabilities: list[str]
-
-
-class OkResponse(TypedDict):
-    id: int
-    ok: dict[str, Any]
-
-
-class ErrorResponse(TypedDict):
-    id: int
-    error: EngineError
-
-
-class EngineError(TypedDict):
-    code: ErrorCode
-    message: str
-    detail: NotRequired[dict[str, Any]]
-
-
-ErrorCode: TypeAlias = 'Literal["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]'
-
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
-
-
-class ProgressEvent(TypedDict):
-    id: int
-    progress: dict[str, Any]
-
-
-class ProbeParams(TypedDict):
-    path: str
-
-
-class ProbeResult(TypedDict):
-    duration_ms: int
-    codec: str | None
-    sample_rate: int | None
-    channels: int | None
-    bit_rate: int | None
-    bits_per_raw_sample: int | None
-    sample_fmt: str | None
-
-
-Step: TypeAlias = 'SpeedStep'
-
-
-class SpeedStep(TypedDict):
-    op: Literal["speed"]
-    speed: float
-
-
-OutputFormat: TypeAlias = 'Literal["source", "mp3", "m4a", "wav", "flac"]'
-
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
-
-
-class RenderParams(TypedDict):
-    source: str
-    output_dir: str
-    output_stem: str
-    steps: list[Step]
-    format: OutputFormat
-
-
-class RenderResult(TypedDict):
-    output: str
-    duration_ms: int
-    format: str
-    ffmpeg_equivalent: list[str]
-    compute_ms: float
-
-
-class StatsResult(TypedDict):
-    rss_bytes: int
-    jobs_running: int
-
-
-EditOp: TypeAlias = 'Literal["faster"]'
-
 EDIT_OP_VALUES = ("faster",)
-
-
-BridgeCommand: TypeAlias = 'EditCommand'
-
-
-class EditCommand(TypedDict):
-    cmd: Literal["edit"]
-    note: str
-    ord: int
-    op: EditOp
-
-
-StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
-
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 
+if TYPE_CHECKING:
+    from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent'
-
-
-class StatusEvent(TypedDict):
-    type: Literal["status"]
-    note: str
-    ord: int
-    kind: StatusKind
-    text: str
-    code: NotRequired[str]
+    PythonToEngine: TypeAlias = 'Request | Control'
 
 
-class FieldEvent(TypedDict):
-    type: Literal["field"]
-    note: str
-    ord: int
-    filename: str
-    html: str
-    text: NotRequired[str]
+    EngineToPython: TypeAlias = 'ReadyEvent | OkResponse | ErrorResponse | ProgressEvent'
 
 
-class MountField(TypedDict):
-    ord: int
-    filename: str
+    Lane: TypeAlias = 'Literal["interactive", "background"]'
 
 
-class MountData(TypedDict):
-    note: str
-    fields: list[MountField]
-    test: NotRequired[bool]
+    Method: TypeAlias = 'Literal["probe", "render", "stats"]'
+
+
+    class Request(TypedDict):
+        id: int
+        method: Method
+        params: dict[str, Any]
+        lane: Lane
+        key: NotRequired[str]
+
+
+    class Control(TypedDict):
+        control: Literal["cancel", "shutdown"]
+        id: NotRequired[int]
+
+
+    class ReadyEvent(TypedDict):
+        event: Literal["ready"]
+        protocol: Literal[1]
+        engine: str
+        capabilities: list[str]
+
+
+    class OkResponse(TypedDict):
+        id: int
+        ok: dict[str, Any]
+
+
+    class ErrorResponse(TypedDict):
+        id: int
+        error: EngineError
+
+
+    class EngineError(TypedDict):
+        code: ErrorCode
+        message: str
+        detail: NotRequired[dict[str, Any]]
+
+
+    ErrorCode: TypeAlias = 'Literal["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]'
+
+
+    class ProgressEvent(TypedDict):
+        id: int
+        progress: dict[str, Any]
+
+
+    class ProbeParams(TypedDict):
+        path: str
+
+
+    class ProbeResult(TypedDict):
+        duration_ms: int
+        codec: str | None
+        sample_rate: int | None
+        channels: int | None
+        bit_rate: int | None
+        bits_per_raw_sample: int | None
+        sample_fmt: str | None
+
+
+    Step: TypeAlias = 'SpeedStep'
+
+
+    class SpeedStep(TypedDict):
+        op: Literal["speed"]
+        speed: float
+
+
+    OutputFormat: TypeAlias = 'Literal["source", "mp3", "m4a", "wav", "flac"]'
+
+
+    class RenderParams(TypedDict):
+        source: str
+        output_dir: str
+        output_stem: str
+        steps: list[Step]
+        format: OutputFormat
+
+
+    class RenderResult(TypedDict):
+        output: str
+        duration_ms: int
+        format: str
+        ffmpeg_equivalent: list[str]
+        compute_ms: float
+
+
+    class StatsResult(TypedDict):
+        rss_bytes: int
+        jobs_running: int
+
+
+    EditOp: TypeAlias = 'Literal["faster"]'
+
+
+    BridgeCommand: TypeAlias = 'EditCommand'
+
+
+    class EditCommand(TypedDict):
+        cmd: Literal["edit"]
+        note: str
+        ord: int
+        op: EditOp
+
+
+    StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
+
+
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent'
+
+
+    class StatusEvent(TypedDict):
+        type: Literal["status"]
+        note: str
+        ord: int
+        kind: StatusKind
+        text: str
+        code: NotRequired[str]
+
+
+    class FieldEvent(TypedDict):
+        type: Literal["field"]
+        note: str
+        ord: int
+        filename: str
+        html: str
+        text: NotRequired[str]
+
+
+    class MountField(TypedDict):
+        ord: int
+        filename: str
+
+
+    class MountData(TypedDict):
+        note: str
+        fields: list[MountField]
+        test: NotRequired[bool]

@@ -6,31 +6,34 @@ import itertools
 import json
 import logging
 import weakref
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aqt import mw
 
 from . import runtime
-from .contracts import BridgeEvent
 from .editor_mount import audio_fields, bootstrap_js
 from .errors import AQE_AUDIO_PROCESSING_FAILED, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
 from .field_session import FieldSession
 from .operations import SpeedConfig, faster_summary, make_output_stem, render_params
 from .sound_refs import replace_sound_reference, select_first_sound_reference
 
+if TYPE_CHECKING:
+    from .contracts import BridgeEvent
+
 log = logging.getLogger(__name__)
 _tokens = itertools.count(1)
 
 
-@dataclass
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    token: str
-    fields: dict[int, FieldSession]
-    requests: dict[int, int] = field(default_factory=dict)
+    __slots__ = ("fields", "requests", "token")
+
+    def __init__(self, token: str, fields: dict[int, FieldSession]) -> None:
+        self.token = token
+        self.fields = fields
+        self.requests: dict[int, int] = {}
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
@@ -41,7 +44,6 @@ def _config() -> dict[str, Any]:
     return mw.addonManager.getConfig(__name__) or {}
 
 
-@runtime.main_thread_work("editor_will_load_note")
 def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     previous = SESSIONS.get(editor)
     if previous is not None and previous.requests and runtime._client is not None:
@@ -63,7 +65,6 @@ def _send(editor: Any, event: BridgeEvent) -> None:
     editor.web.eval(f"window.__snappy&&__snappy.receive({json.dumps(event, ensure_ascii=False)})")
 
 
-@runtime.main_thread_work("bridge")
 def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tuple[bool, Any]:
     from aqt.editor import Editor
 
@@ -122,62 +123,84 @@ def _start_faster(editor: Any, session: EditorSession, fs: FieldSession) -> None
     def done(reply: dict[str, Any]) -> None:
         _on_render_done(editor_ref, token, fs.ord, generation, reply, faster_summary(speed))
 
-    session.requests[fs.ord] = runtime.client().request("render", params, key=fs.key, callback=done)
+    media = mw.col.media
+    session.requests[fs.ord] = runtime.client().request(
+        "render",
+        params,
+        key=fs.key,
+        callback=done,
+        on_reply=lambda reply: _add_to_media(reply, fs, generation, media),
+    )
+
+
+def _current_field(editor_ref: weakref.ref[Any], token: str, ord_: int, generation: int) -> FieldSession | None:
+    """The field this job was for, or None if the editor closed or moved on (F-UX-04, F-OPS-22)."""
+    editor = editor_ref()
+    session = SESSIONS.get(editor) if editor is not None else None
+    if editor is None or session is None or session.token != token or editor.note is None:
+        return None
+    fs = session.fields.get(ord_)
+    return fs if fs is not None and fs.is_current(generation) else None
+
+
+def _send_error(editor: Any, token: str, ord_: int, text: str, code: str) -> None:
+    _send(editor, {"type": "status", "note": token, "ord": ord_, "kind": "error", "text": text, "code": code})
+
+
+def _add_to_media(reply: dict[str, Any], fs: FieldSession, generation: int, media: Any) -> dict[str, Any]:
+    """On the engine reader thread: copy the result into the collection's media (disk I/O, P7).
+
+    A job that is already stale writes nothing (F-OPS-22). The temporary output is always removed.
+    """
+    if "ok" not in reply:
+        return reply
+    output = Path(reply["ok"]["output"])
+    try:
+        return {**reply, "media": media.add_file(str(output)) if fs.is_current(generation) else None}
+    finally:
+        output.unlink(missing_ok=True)
+
+
+def _trash(name: str | None) -> None:
+    if name is not None and mw is not None and mw.col is not None:
+        media = mw.col.media
+        mw.taskman.run_in_background(lambda: media.trash_files([name]))
 
 
 def _on_render_done(
     editor_ref: weakref.ref[Any], token: str, ord_: int, generation: int, reply: dict[str, Any], summary: str
 ) -> None:
-    output = Path(reply["ok"]["output"]) if "ok" in reply else None
-    try:
-        editor = editor_ref()
-        session = SESSIONS.get(editor) if editor is not None else None
-        if editor is None or session is None or session.token != token or editor.note is None:
-            return  # closed editor or another note: drop silently (F-UX-04, F-OPS-22)
+    editor = editor_ref()
+    session = SESSIONS.get(editor) if editor is not None else None
+    if session is not None and session.token == token:
         session.requests.pop(ord_, None)
-        fs = session.fields.get(ord_)
-        if fs is None or not fs.is_current(generation):
-            return
-        if output is None:
-            fs.abandon(generation)
-            error = reply.get("error", {})
-            _send(
-                editor,
-                {
-                    "type": "status",
-                    "note": token,
-                    "ord": ord_,
-                    "kind": "error",
-                    "text": str(error.get("message", "Audio processing failed.")),
-                    "code": str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)),
-                },
-            )
-            return
-        _apply_output(editor, fs, generation, output, token, summary)
-    finally:
-        if output is not None:
-            output.unlink(missing_ok=True)
+    fs = _current_field(editor_ref, token, ord_, generation)
+    if fs is None or editor is None:
+        _trash(reply.get("media"))  # moved on while the file was copied: take it back out
+        return  # dropped silently (F-UX-04, F-OPS-22)
+    if "ok" not in reply:
+        fs.abandon(generation)
+        error = reply.get("error", {})
+        _send_error(
+            editor,
+            token,
+            ord_,
+            str(error.get("message", "Audio processing failed.")),
+            str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)),
+        )
+        return
+    _apply_output(editor, fs, generation, reply["media"], token, summary)
 
 
-def _apply_output(editor: Any, fs: FieldSession, generation: int, output: Path, token: str, summary: str) -> None:
+def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, token: str, summary: str) -> None:
     assert mw is not None and mw.col is not None
     old_html = editor.note.fields[fs.ord]
     selection = select_first_sound_reference(old_html)
     if selection.selected is None:
         fs.abandon(generation)
-        _send(
-            editor,
-            {
-                "type": "status",
-                "note": token,
-                "ord": fs.ord,
-                "kind": "error",
-                "text": "The field no longer has audio.",
-                "code": AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
-            },
-        )
+        _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        _trash(name)
         return
-    name = mw.col.media.add_file(str(output))
     new_html = replace_sound_reference(old_html, selection.selected, name)
     editor.note.fields[fs.ord] = new_html
     fs.finish(generation, name)

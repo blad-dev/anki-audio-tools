@@ -14,19 +14,16 @@ from typing import Any, TypeVar
 
 from aqt import mw
 
+from . import _GC_MS, TEST_MODE, record_work
 from .engine_client import EngineClient
 
 ENGINE_VERSION = "0.1.0"
 ENGINE_START_DELAY_MS = 300
 DIALOG_HOST_DELAY_MS = 3000
-TEST_MODE = os.environ.get("SNAPPY_TEST_MODE") == "1"
 ADDON_DIR = Path(__file__).resolve().parent
 PACKAGE = __name__.split(".")[0]
 
 F = TypeVar("F", bound=Callable[..., Any])
-
-# Main-thread work of the add-on, recorded in test mode for P7: (name, milliseconds).
-MAIN_THREAD_WORK: list[tuple[str, float]] = []
 
 _client: EngineClient | None = None
 _output_dir: Path | None = None
@@ -41,11 +38,11 @@ def main_thread_work(name: str) -> Callable[[F], F]:
 
         @functools.wraps(fn)
         def timed(*args: Any, **kwargs: Any) -> Any:
-            started = time.perf_counter()
+            started, gc_started, cpu_started = time.perf_counter(), _GC_MS[0], time.thread_time()
             try:
                 return fn(*args, **kwargs)
             finally:
-                MAIN_THREAD_WORK.append((name, (time.perf_counter() - started) * 1000))
+                record_work(name, started, gc_started, cpu_started)
 
         return timed  # type: ignore[return-value]
 
@@ -93,7 +90,6 @@ def client() -> EngineClient:
     return _client
 
 
-@main_thread_work("main_window_did_init")
 def on_main_window_did_init() -> None:
     assert mw is not None
     _add_tools_menu()
@@ -101,6 +97,7 @@ def on_main_window_did_init() -> None:
     mw.progress.single_shot(DIALOG_HOST_DELAY_MS, _prepare_dialog_host, False)
 
 
+@main_thread_work("engine_start")
 def _start_engine() -> None:
     client()
 
@@ -116,12 +113,14 @@ def _add_tools_menu() -> None:
     mw.form.menuTools.addMenu(menu)
 
 
+@main_thread_work("open_dialog")
 def open_dialog(view: str) -> Any:
     from . import dialog_host
 
     return dialog_host.host().open(view)
 
 
+@main_thread_work("dialog_host.prepare")
 def _prepare_dialog_host() -> None:
     from . import dialog_host
 

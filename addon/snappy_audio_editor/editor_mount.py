@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .contracts import MountField
 from .errors import UnsupportedAudioError
 from .sound_refs import select_first_sound_reference
+
+if TYPE_CHECKING:
+    from .contracts import MountField
 
 
 def audio_fields(fields: Sequence[str]) -> list[MountField]:

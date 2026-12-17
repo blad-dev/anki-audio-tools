@@ -13,18 +13,23 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .contracts import ENGINE_PROTOCOL, Lane
+from .contracts import ENGINE_PROTOCOL
 from .errors import (
+    AQE_AUDIO_PROCESSING_FAILED,
     AQE_RUNTIME_ASSET_MISSING,
     AQE_RUNTIME_ENGINE_FAILED,
     AQE_RUNTIME_ENGINE_MISMATCH,
     AQE_RUNTIME_ENGINE_STOPPED,
 )
 
+if TYPE_CHECKING:
+    from .contracts import Lane
+
 Reply = dict[str, Any]
 Callback = Callable[[Reply], None]
+OnReply = Callable[[Reply], Reply]
 
 DEFAULT_BACKOFF = (0.5, 1.0, 2.0, 4.0)
 
@@ -53,7 +58,7 @@ class EngineClient:
         self._max_restarts = max_restarts
         self._restart_window = restart_window
         self._lock = threading.Lock()
-        self._pending: dict[int, Callback] = {}
+        self._pending: dict[int, tuple[Callback, OnReply | None]] = {}
         self._unsent: list[str] = []
         self._next_id = 1
         self._stopping = threading.Event()
@@ -84,8 +89,13 @@ class EngineClient:
         callback: Callback,
         lane: Lane = "interactive",
         key: str | None = None,
+        on_reply: OnReply | None = None,
     ) -> int:
-        """Queue a request; ``callback(reply)`` runs on the main thread with ``ok`` or ``error``."""
+        """Queue a request; ``callback(reply)`` runs on the main thread with ``ok`` or ``error``.
+
+        ``on_reply(reply)``, if given, runs first on the reader thread, for slow work such as
+        disk I/O that must stay off the main thread; what it returns goes to the callback.
+        """
         with self._lock:
             request_id = self._next_id
             self._next_id += 1
@@ -96,7 +106,7 @@ class EngineClient:
             message: dict[str, Any] = {"id": request_id, "method": method, "params": params, "lane": lane}
             if key is not None:
                 message["key"] = key
-            self._pending[request_id] = callback
+            self._pending[request_id] = (callback, on_reply)
             self._send_locked(json.dumps(message))
             return request_id
 
@@ -160,7 +170,7 @@ class EngineClient:
     def _fail_pending_locked(self, reply: Reply) -> None:
         pending, self._pending = self._pending, {}
         self._unsent.clear()
-        for callback in pending.values():
+        for callback, _on_reply in pending.values():
             self._deliver(callback, reply)
 
     def _run(self) -> None:
@@ -216,8 +226,14 @@ class EngineClient:
             if "progress" in message:
                 continue
             with self._lock:
-                callback = self._pending.pop(request_id, None)
-            if callback is not None:
+                pending = self._pending.pop(request_id, None)
+            if pending is not None:
+                callback, on_reply = pending
+                if on_reply is not None:
+                    try:
+                        message = on_reply(message)
+                    except Exception as error:  # reported to the user as a failed edit
+                        message = _error(AQE_AUDIO_PROCESSING_FAILED, f"Audio processing failed: {error}")
                 self._deliver(callback, message)
         process.wait()
         with self._lock:

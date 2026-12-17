@@ -70,35 +70,43 @@ def _is_record(node: dict) -> bool:
 
 
 def python_source() -> str:
+    """Constants at module level; the types only for type checkers, so importing costs nothing (P7)."""
+    constants: list[str] = []
+    types: list[str] = []
+    for name in SCHEMAS:
+        schema = _load(name)
+        if "x-protocol" in schema:
+            constants += [f"{name.upper()}_PROTOCOL = {schema['x-protocol']}"]
+        for def_name, node in schema["$defs"].items():
+            if _is_record(node):
+                types += ["", f"class {def_name}(TypedDict):"]
+                if node.get("description"):
+                    types.append(f'    """{node["description"]}"""')
+                    types.append("")
+                required = set(node.get("required", ()))
+                for prop, sub in node["properties"].items():
+                    kind = _py_type(sub)
+                    types.append(f"    {prop}: {kind if prop in required else f'NotRequired[{kind}]'}")
+                types.append("")
+            else:
+                types += ["", f"{def_name}: TypeAlias = '{_py_type(node)}'", ""]
+            if "enum" in node:
+                values = ", ".join(json.dumps(v) for v in node["enum"])
+                trailing = "," if len(node["enum"]) == 1 else ""
+                constants += [f"{_constant(def_name)}_VALUES = ({values}{trailing})"]
     lines = [
         f'"""{HEADER}"""',
         "",
         "from __future__ import annotations",
         "",
-        "from typing import Any, Literal, NotRequired, TypeAlias, TypedDict",
+        "from typing import TYPE_CHECKING",
         "",
+        *constants,
+        "",
+        "if TYPE_CHECKING:",
+        "    from typing import Any, Literal, NotRequired, TypeAlias, TypedDict",
+        *[f"    {line}" if line else "" for line in types],
     ]
-    for name in SCHEMAS:
-        schema = _load(name)
-        if "x-protocol" in schema:
-            lines += [f"{name.upper()}_PROTOCOL = {schema['x-protocol']}", ""]
-        for def_name, node in schema["$defs"].items():
-            if _is_record(node):
-                lines += ["", f"class {def_name}(TypedDict):"]
-                if node.get("description"):
-                    lines.append(f'    """{node["description"]}"""')
-                    lines.append("")
-                required = set(node.get("required", ()))
-                for prop, sub in node["properties"].items():
-                    kind = _py_type(sub)
-                    lines.append(f"    {prop}: {kind if prop in required else f'NotRequired[{kind}]'}")
-                lines.append("")
-            else:
-                lines += ["", f"{def_name}: TypeAlias = '{_py_type(node)}'", ""]
-            if "enum" in node:
-                values = ", ".join(json.dumps(v) for v in node["enum"])
-                trailing = "," if len(node["enum"]) == 1 else ""
-                lines += [f"{_constant(def_name)}_VALUES = ({values}{trailing})", ""]
     return _tidy("\n".join(lines))
 
 

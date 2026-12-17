@@ -77,6 +77,39 @@ def test_callbacks_never_run_on_the_reader_thread(main_thread) -> None:
         engine.stop()
 
 
+def test_on_reply_runs_off_the_main_thread_and_its_result_reaches_the_callback(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        threads, replies = [], []
+
+        def on_reply(reply):
+            threads.append(threading.current_thread().name)
+            return {**reply, "added": "clip.mp3"}
+
+        engine.request("probe", {"path": "/a.mp3"}, callback=replies.append, on_reply=on_reply)
+        main_thread.run_next()
+        assert threads == ["snappy-engine-reader"]
+        assert replies[0]["added"] == "clip.mp3" and "ok" in replies[0]
+    finally:
+        engine.stop()
+
+
+def test_on_reply_failing_becomes_an_error_reply(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        replies = []
+
+        def on_reply(_reply):
+            raise OSError("disk full")
+
+        engine.request("probe", {"path": "/a.mp3"}, callback=replies.append, on_reply=on_reply)
+        main_thread.run_next()
+        assert replies[0]["error"]["code"] == "AQE-AUDIO-001"
+        assert "disk full" in replies[0]["error"]["message"]
+    finally:
+        engine.stop()
+
+
 def test_requests_sent_before_ready_are_delivered(main_thread) -> None:
     engine = EngineClient([*FAKE, "echo"], run_on_main=main_thread)
     replies = []

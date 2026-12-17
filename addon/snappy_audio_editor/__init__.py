@@ -6,7 +6,41 @@ Everything else is imported on first use. Without a running Anki (unit tests) it
 
 from __future__ import annotations
 
+import os
+import time
+from collections.abc import Callable
 from typing import Any
+
+IMPORT_STARTED = time.perf_counter()
+TEST_MODE = os.environ.get("SNAPPY_TEST_MODE") == "1"
+# Main-thread work of the add-on in test mode, for P7 and P8:
+# (name, wall ms, of that in Python's garbage collector, thread CPU ms).
+MAIN_THREAD_WORK: list[tuple[str, float, float, float]] = []
+_GC_MS = [0.0, 0.0]  # total collector time, start of the running collection
+
+
+def _on_gc(phase: str, _info: dict[str, int]) -> None:
+    if phase == "start":
+        _GC_MS[1] = time.perf_counter()
+    else:
+        _GC_MS[0] += (time.perf_counter() - _GC_MS[1]) * 1000
+
+
+def record_work(name: str, started: float, gc_started: float, cpu_started: float) -> None:
+    MAIN_THREAD_WORK.append(
+        (
+            name,
+            (time.perf_counter() - started) * 1000,
+            _GC_MS[0] - gc_started,
+            (time.thread_time() - cpu_started) * 1000,
+        )
+    )
+
+
+if TEST_MODE:
+    import gc
+
+    gc.callbacks.append(_on_gc)
 
 try:
     import aqt
@@ -40,16 +74,33 @@ def _on_profile_will_close() -> None:
     runtime.shutdown()
 
 
+def _timed(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """In test mode, record how long a hook runs, lazy imports included."""
+    if not TEST_MODE:
+        return fn
+
+    def timed(*args: Any) -> Any:
+        started, gc_started, cpu_started = time.perf_counter(), _GC_MS[0], time.thread_time()
+        try:
+            return fn(*args)
+        finally:
+            record_work(name, started, gc_started, cpu_started)
+
+    return timed
+
+
 def _register() -> None:
     from aqt import gui_hooks, mw
 
     assert mw is not None
     mw.addonManager.setWebExports(__name__, r"web/.*\.(js|css)$")
-    gui_hooks.editor_will_load_note.append(_on_editor_will_load_note)
-    gui_hooks.webview_did_receive_js_message.append(_on_js_message)
-    gui_hooks.main_window_did_init.append(_on_main_window_did_init)
+    gui_hooks.editor_will_load_note.append(_timed("editor_will_load_note", _on_editor_will_load_note))
+    gui_hooks.webview_did_receive_js_message.append(_timed("bridge", _on_js_message))
+    gui_hooks.main_window_did_init.append(_timed("main_window_did_init", _on_main_window_did_init))
     gui_hooks.profile_will_close.append(_on_profile_will_close)
 
 
 if aqt is not None and getattr(aqt, "mw", None) is not None:
     _register()
+if TEST_MODE:
+    MAIN_THREAD_WORK.append(("import", (time.perf_counter() - IMPORT_STARTED) * 1000, 0.0, 0.0))

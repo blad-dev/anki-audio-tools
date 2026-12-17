@@ -7,24 +7,26 @@ import ntpath
 import platform
 import posixpath
 import re
-from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import UnsupportedAudioError
+from .records import Record
 
 SUPPORTED_AUDIO_EXTENSIONS = frozenset({".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm"})
 SOUND_REF_START_RE = re.compile(r"(?i)\[sound:")
 _TRAILING_VISIBLE_EXTENSION_CHARS = ". \t\r\n\v\f"
 
 
-@dataclass(frozen=True)
-class SoundReference:
+class SoundReference(Record):
     """A single sound tag occurrence inside a field."""
 
-    tag: str
-    filename: str
-    start: int
-    end: int
+    __slots__ = ("end", "filename", "start", "tag")
+
+    def __init__(self, tag: str, filename: str, start: int, end: int) -> None:
+        self.tag = tag
+        self.filename = filename
+        self.start = start
+        self.end = end
 
     @property
     def extension(self) -> str:
@@ -32,12 +34,14 @@ class SoundReference:
         return _audio_extension_for_support(self.filename)
 
 
-@dataclass(frozen=True)
-class SoundReferenceSelection:
+class SoundReferenceSelection(Record):
     """The parser result for a field that may contain one or more sound tags."""
 
-    selected: SoundReference | None
-    references: tuple[SoundReference, ...]
+    __slots__ = ("references", "selected")
+
+    def __init__(self, selected: SoundReference | None, references: tuple[SoundReference, ...]) -> None:
+        self.selected = selected
+        self.references = references
 
     @property
     def has_multiple(self) -> bool:

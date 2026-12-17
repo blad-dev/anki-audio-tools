@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
 from .operations import EditState
 
 
-@dataclass
 class FieldSession:
-    note_id: int
-    ord: int
-    base_filename: str
-    current_filename: str = ""
-    state: EditState = field(default_factory=EditState)
-    _generation: int = 0
-    _pending: dict[int, EditState] = field(default_factory=dict)
+    __slots__ = ("_generation", "_pending", "base_filename", "current_filename", "note_id", "ord", "state")
 
-    def __post_init__(self) -> None:
-        self.current_filename = self.current_filename or self.base_filename
+    def __init__(self, note_id: int, ord: int, base_filename: str) -> None:
+        self.note_id = note_id
+        self.ord = ord
+        self.base_filename = base_filename
+        self.current_filename = base_filename
+        self.state = EditState()
+        self._generation = 0
+        self._pending: dict[int, EditState] = {}
 
     @property
     def key(self) -> str:

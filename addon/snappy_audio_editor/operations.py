@@ -5,42 +5,46 @@ Port of the original's AudioEditState speed rules, output naming and status text
 
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass, replace
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .contracts import OUTPUT_FORMAT_VALUES
+from .records import Record
 
 _PRESERVABLE = frozenset({"mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "webm"})
 _TRAILING_VISIBLE_EXTENSION_CHARS = ". \t\r\n\v\f"
 _MAX_NAME = 120
 
 
-@dataclass(frozen=True)
-class SpeedConfig:
-    speed_step: float = 1.5
-    min_speed: float = 0.2
-    max_speed: float = 5.0
+class SpeedConfig(Record):
+    __slots__ = ("max_speed", "min_speed", "speed_step")
+
+    def __init__(self, speed_step: float = 1.5, min_speed: float = 0.2, max_speed: float = 5.0) -> None:
+        self.speed_step = speed_step
+        self.min_speed = min_speed
+        self.max_speed = max_speed
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> SpeedConfig:
         return cls(
-            speed_step=float(config.get("speed_step", cls.speed_step)),
-            min_speed=float(config.get("min_speed", cls.min_speed)),
-            max_speed=float(config.get("max_speed", cls.max_speed)),
+            speed_step=float(config.get("speed_step", 1.5)),
+            min_speed=float(config.get("min_speed", 0.2)),
+            max_speed=float(config.get("max_speed", 5.0)),
         )
 
 
-@dataclass(frozen=True)
-class EditState:
+class EditState(Record):
     """The accumulating edit state of a field (F-OPS-05); M0 has speed only."""
 
-    speed: float = 1.0
+    __slots__ = ("speed",)
+
+    def __init__(self, speed: float = 1.0) -> None:
+        self.speed = speed
 
     def faster(self, config: SpeedConfig) -> EditState:
-        return replace(self, speed=round(min(config.max_speed, self.speed * config.speed_step), 2))
+        return EditState(speed=round(min(config.max_speed, self.speed * config.speed_step), 2))
 
 
 def render_params(
@@ -81,7 +85,7 @@ def make_output_stem(
 ) -> str:
     """`<ascii-safe-stem>__aqe_<YYYYmmdd_HHMMSS_ffffff>_<8hex>`; with the extension ≤ 120 chars (F-OPS-01)."""
     now = now or datetime.now()
-    token = token or uuid.uuid4().hex[:8]
+    token = token or os.urandom(4).hex()
     safe_stem = _safe_filename_stem(Path(source_filename).stem or "audio")
     suffix = f"__aqe_{now:%Y%m%d_%H%M%S_%f}_{token}"
     max_stem = max(1, _MAX_NAME - len(suffix) - len(output_extension(source_filename, output_format)))
