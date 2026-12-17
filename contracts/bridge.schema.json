@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/blad-dev/anki-audio-tools/contracts/bridge.schema.json",
+  "title": "BridgeMessage",
+  "description": "Messages between the editor webview and Python. Commands go through pycmd('snappy:' + JSON); events come back as window.__snappy.receive(JSON).",
+  "oneOf": [
+    { "$ref": "#/$defs/BridgeCommand" },
+    { "$ref": "#/$defs/BridgeEvent" },
+    { "$ref": "#/$defs/MountData" }
+  ],
+  "$defs": {
+    "EditOp": { "type": "string", "enum": ["faster"] },
+    "BridgeCommand": {
+      "oneOf": [
+        { "$ref": "#/$defs/EditCommand" }
+      ]
+    },
+    "EditCommand": {
+      "type": "object",
+      "required": ["cmd", "note", "ord", "op"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "edit" },
+        "note": { "type": "string", "description": "Note token of the mounted controls; stale tokens are ignored." },
+        "ord": { "type": "integer", "minimum": 0 },
+        "op": { "$ref": "#/$defs/EditOp" }
+      }
+    },
+    "StatusKind": { "type": "string", "enum": ["idle", "processing", "info", "error"] },
+    "BridgeEvent": {
+      "oneOf": [
+        { "$ref": "#/$defs/StatusEvent" },
+        { "$ref": "#/$defs/FieldEvent" }
+      ]
+    },
+    "StatusEvent": {
+      "type": "object",
+      "required": ["type", "note", "ord", "kind", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "status" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "kind": { "$ref": "#/$defs/StatusKind" },
+        "text": { "type": "string" },
+        "code": { "type": "string" }
+      }
+    },
+    "FieldEvent": {
+      "type": "object",
+      "required": ["type", "note", "ord", "filename", "html"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "field" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "filename": { "type": "string", "description": "The new audio file in the media folder." },
+        "html": { "type": "string", "description": "The new field HTML." },
+        "text": { "type": "string", "description": "Status text to show." }
+      }
+    },
+    "MountField": {
+      "type": "object",
+      "required": ["ord", "filename"],
+      "additionalProperties": false,
+      "properties": {
+        "ord": { "type": "integer", "minimum": 0 },
+        "filename": { "type": "string" }
+      }
+    },
+    "MountData": {
+      "type": "object",
+      "required": ["note", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "note": { "type": "string" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/MountField" } },
+        "test": { "type": "boolean", "description": "Turns on window.__snappyTest (e2e only)." }
+      }
+    }
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/blad-dev/anki-audio-tools/contracts/engine.schema.json",
+  "title": "EngineMessage",
+  "description": "snappy-engine stdio protocol, version 1. Newline-delimited UTF-8 JSON; Python writes PythonToEngine to stdin, the engine writes EngineToPython to stdout. stderr carries log lines only.",
+  "x-protocol": 1,
+  "oneOf": [
+    { "$ref": "#/$defs/PythonToEngine" },
+    { "$ref": "#/$defs/EngineToPython" }
+  ],
+  "$defs": {
+    "PythonToEngine": {
+      "oneOf": [
+        { "$ref": "#/$defs/Request" },
+        { "$ref": "#/$defs/Control" }
+      ]
+    },
+    "EngineToPython": {
+      "oneOf": [
+        { "$ref": "#/$defs/ReadyEvent" },
+        { "$ref": "#/$defs/OkResponse" },
+        { "$ref": "#/$defs/ErrorResponse" },
+        { "$ref": "#/$defs/ProgressEvent" }
+      ]
+    },
+    "Lane": { "type": "string", "enum": ["interactive", "background"] },
+    "Method": { "type": "string", "enum": ["probe", "render", "stats"] },
+    "Request": {
+      "type": "object",
+      "required": ["id", "method", "params", "lane"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "method": { "$ref": "#/$defs/Method" },
+        "params": { "type": "object" },
+        "lane": { "$ref": "#/$defs/Lane" },
+        "key": { "type": "string", "description": "Field key. A newer interactive job with the same key cancels the older one." }
+      }
+    },
+    "Control": {
+      "type": "object",
+      "required": ["control"],
+      "additionalProperties": false,
+      "properties": {
+        "control": { "type": "string", "enum": ["cancel", "shutdown"] },
+        "id": { "type": "integer", "minimum": 1, "description": "The request to cancel." }
+      }
+    },
+    "ReadyEvent": {
+      "type": "object",
+      "required": ["event", "protocol", "engine", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "ready" },
+        "protocol": { "const": 1 },
+        "engine": { "type": "string" },
+        "capabilities": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "OkResponse": {
+      "type": "object",
+      "required": ["id", "ok"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "ok": { "type": "object" }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "required": ["id", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 0, "description": "0 when the request could not be parsed." },
+        "error": { "$ref": "#/$defs/EngineError" }
+      }
+    },
+    "EngineError": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string" },
+        "detail": { "type": "object" }
+      }
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": ["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]
+    },
+    "ProgressEvent": {
+      "type": "object",
+      "required": ["id", "progress"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "progress": { "type": "object", "properties": { "fraction": { "type": "number", "minimum": 0, "maximum": 1 } } }
+      }
+    },
+    "ProbeParams": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": { "path": { "type": "string" } }
+    },
+    "ProbeResult": {
+      "type": "object",
+      "required": ["duration_ms", "codec", "sample_rate", "channels", "bit_rate", "bits_per_raw_sample", "sample_fmt"],
+      "additionalProperties": false,
+      "properties": {
+        "duration_ms": { "type": "integer", "minimum": 0, "description": "Container duration, as ffprobe format=duration." },
+        "codec": { "type": ["string", "null"] },
+        "sample_rate": { "type": ["integer", "null"] },
+        "channels": { "type": ["integer", "null"] },
+        "bit_rate": { "type": ["integer", "null"] },
+        "bits_per_raw_sample": { "type": ["integer", "null"] },
+        "sample_fmt": { "type": ["string", "null"] }
+      }
+    },
+    "Step": {
+      "oneOf": [
+        { "$ref": "#/$defs/SpeedStep" }
+      ]
+    },
+    "SpeedStep": {
+      "type": "object",
+      "required": ["op", "speed"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "speed" },
+        "speed": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "OutputFormat": {
+      "type": "string",
+      "enum": ["source", "mp3", "m4a", "wav", "flac"]
+    },
+    "RenderParams": {
+      "type": "object",
+      "required": ["source", "output_dir", "output_stem", "steps", "format"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string" },
+        "output_dir": { "type": "string" },
+        "output_stem": { "type": "string", "description": "File name without extension; the engine adds the extension of the resolved output format." },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/Step" } },
+        "format": { "$ref": "#/$defs/OutputFormat" }
+      }
+    },
+    "RenderResult": {
+      "type": "object",
+      "required": ["output", "duration_ms", "format", "ffmpeg_equivalent", "compute_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "output": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "format": { "type": "string" },
+        "ffmpeg_equivalent": { "type": "array", "items": { "type": "string" }, "description": "argv of an ffmpeg command that reproduces the output (C5); the program name is 'ffmpeg'." },
+        "compute_ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "StatsResult": {
+      "type": "object",
+      "required": ["rss_bytes", "jobs_running"],
+      "additionalProperties": false,
+      "properties": {
+        "rss_bytes": { "type": "integer", "minimum": 0 },
+        "jobs_running": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
