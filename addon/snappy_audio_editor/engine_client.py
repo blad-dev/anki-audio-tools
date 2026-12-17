@@ -1,0 +1,243 @@
+"""The engine process: start, protocol 1, futures, cancel and crash restart (SPEC §5.1).
+
+Pure Python, no Anki imports. One reader thread owns the process: it starts it, reads
+every reply, and restarts it after a crash with backoff. Replies reach the caller through
+``run_on_main`` (``mw.taskman.run_on_main`` in Anki), so callbacks never run on the reader.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess  # nosec B404
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from .contracts import ENGINE_PROTOCOL, Lane
+from .errors import (
+    AQE_RUNTIME_ASSET_MISSING,
+    AQE_RUNTIME_ENGINE_FAILED,
+    AQE_RUNTIME_ENGINE_MISMATCH,
+    AQE_RUNTIME_ENGINE_STOPPED,
+)
+
+Reply = dict[str, Any]
+Callback = Callable[[Reply], None]
+
+DEFAULT_BACKOFF = (0.5, 1.0, 2.0, 4.0)
+
+
+def _error(code: str, message: str) -> Reply:
+    return {"error": {"code": code, "message": message}}
+
+
+class EngineClient:
+    """Talks to one snappy-engine process. All public methods are thread-safe."""
+
+    def __init__(
+        self,
+        command: Sequence[str],
+        *,
+        run_on_main: Callable[[Callable[[], None]], None],
+        on_state: Callable[[str], None] | None = None,
+        backoff: Sequence[float] = DEFAULT_BACKOFF,
+        max_restarts: int = 5,
+        restart_window: float = 60.0,
+    ) -> None:
+        self._command = list(command)
+        self._run_on_main = run_on_main
+        self._on_state = on_state
+        self._backoff = tuple(backoff)
+        self._max_restarts = max_restarts
+        self._restart_window = restart_window
+        self._lock = threading.Lock()
+        self._pending: dict[int, Callback] = {}
+        self._unsent: list[str] = []
+        self._next_id = 1
+        self._stopping = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._restarts: deque[float] = deque()
+        self.process: subprocess.Popen[bytes] | None = None
+        self.state = "idle"
+        self.ready_info: dict[str, Any] = {}
+        self.started_at: float | None = None
+        self.ready_at: float | None = None
+
+    # Public API -----------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Start the engine in the background; returns at once."""
+        with self._lock:
+            if self._thread is not None:
+                return
+            self._set_state("starting")
+            self._thread = threading.Thread(target=self._run, name="snappy-engine-reader", daemon=True)
+            self._thread.start()
+
+    def request(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        callback: Callback,
+        lane: Lane = "interactive",
+        key: str | None = None,
+    ) -> int:
+        """Queue a request; ``callback(reply)`` runs on the main thread with ``ok`` or ``error``."""
+        with self._lock:
+            request_id = self._next_id
+            self._next_id += 1
+            failure = self._failure_for_state()
+            if failure is not None:
+                self._deliver(callback, failure)
+                return request_id
+            message: dict[str, Any] = {"id": request_id, "method": method, "params": params, "lane": lane}
+            if key is not None:
+                message["key"] = key
+            self._pending[request_id] = callback
+            self._send_locked(json.dumps(message))
+            return request_id
+
+    def cancel(self, request_id: int) -> None:
+        """Cancel a request; its reply, if any, is dropped."""
+        with self._lock:
+            if self._pending.pop(request_id, None) is not None:
+                self._send_locked(json.dumps({"control": "cancel", "id": request_id}))
+
+    def stop(self) -> None:
+        """Stop the engine and the reader thread; pending requests are dropped."""
+        self._stopping.set()
+        with self._lock:
+            self._pending.clear()
+            self._unsent.clear()
+            process = self.process
+            self._set_state("stopped")
+        if process is not None and process.poll() is None:
+            try:
+                assert process.stdin is not None
+                process.stdin.close()
+                process.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired, AssertionError):
+                process.kill()
+
+    def reader_alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    # Internals ------------------------------------------------------------------------
+
+    def _failure_for_state(self) -> Reply | None:
+        if self.state == "failed":
+            return _error(AQE_RUNTIME_ENGINE_FAILED, "The audio engine stopped repeatedly.")
+        if self.state == "mismatch":
+            return _error(AQE_RUNTIME_ENGINE_MISMATCH, "The audio engine does not match this add-on version.")
+        if self.state == "missing":
+            return _error(AQE_RUNTIME_ASSET_MISSING, "The audio engine is not installed.")
+        if self.state == "stopped":
+            return _error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine is stopped.")
+        return None
+
+    def _set_state(self, state: str) -> None:
+        self.state = state
+        if self._on_state is not None:
+            callback = self._on_state
+            self._run_on_main(lambda: callback(state))
+
+    def _deliver(self, callback: Callback, reply: Reply) -> None:
+        self._run_on_main(lambda: callback(reply))
+
+    def _send_locked(self, line: str) -> None:
+        if self.state != "ready" or self.process is None or self.process.stdin is None:
+            self._unsent.append(line)
+            return
+        try:
+            self.process.stdin.write(line.encode("utf-8") + b"\n")
+            self.process.stdin.flush()
+        except OSError:
+            pass  # the reader sees the crash and fails the request
+
+    def _fail_pending_locked(self, reply: Reply) -> None:
+        pending, self._pending = self._pending, {}
+        self._unsent.clear()
+        for callback in pending.values():
+            self._deliver(callback, reply)
+
+    def _run(self) -> None:
+        while not self._stopping.is_set():
+            outcome = self._run_once()
+            if self._stopping.is_set() or outcome == "mismatch":
+                return
+            now = time.monotonic()
+            while self._restarts and now - self._restarts[0] > self._restart_window:
+                self._restarts.popleft()
+            with self._lock:
+                if len(self._restarts) >= self._max_restarts:
+                    self._set_state("failed")
+                    self._fail_pending_locked(_error(AQE_RUNTIME_ENGINE_FAILED, "The audio engine stopped repeatedly."))
+                    return
+                self._set_state("missing" if outcome == "missing" else "restarting")
+            delay = self._backoff[min(len(self._restarts), len(self._backoff) - 1)]
+            self._restarts.append(now)
+            if self._stopping.wait(delay):
+                return
+            with self._lock:
+                self._set_state("starting")
+
+    def _run_once(self) -> str:
+        """Run one engine process until it exits. Returns why it ended."""
+        self.started_at = time.perf_counter()
+        try:
+            process = subprocess.Popen(  # nosec B603
+                self._command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                bufsize=0,
+            )
+        except OSError:
+            with self._lock:
+                self._fail_pending_locked(_error(AQE_RUNTIME_ASSET_MISSING, "The audio engine is not installed."))
+            return "missing"
+        with self._lock:
+            self.process = process
+        assert process.stdout is not None
+        for raw in process.stdout:
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+            if message.get("event") == "ready":
+                if not self._on_ready(message):
+                    process.kill()
+                    return "mismatch"
+                continue
+            request_id = message.get("id")
+            if "progress" in message:
+                continue
+            with self._lock:
+                callback = self._pending.pop(request_id, None)
+            if callback is not None:
+                self._deliver(callback, message)
+        process.wait()
+        with self._lock:
+            self.process = None
+            if not self._stopping.is_set():
+                self._fail_pending_locked(_error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine stopped unexpectedly."))
+        return "exited"
+
+    def _on_ready(self, message: dict[str, Any]) -> bool:
+        with self._lock:
+            self.ready_at = time.perf_counter()
+            self.ready_info = message
+            if message.get("protocol") != ENGINE_PROTOCOL:
+                self._set_state("mismatch")
+                self._fail_pending_locked(
+                    _error(AQE_RUNTIME_ENGINE_MISMATCH, "The audio engine does not match this add-on version.")
+                )
+                return False
+            self._set_state("ready")
+            unsent, self._unsent = self._unsent, []
+            for line in unsent:
+                self._send_locked(line)
+            return True

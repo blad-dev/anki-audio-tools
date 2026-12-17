@@ -1,0 +1,180 @@
+"""engine_client: protocol, callbacks on the main thread, cancellation and crash restart (SPEC §5.1)."""
+
+from __future__ import annotations
+
+import itertools
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from snappy_audio_editor.engine_client import EngineClient
+
+FAKE = [sys.executable, "-I", str(Path(__file__).with_name("fake_engine.py"))]
+
+
+class MainThread:
+    """Collects callbacks the way mw.taskman.run_on_main would, and runs them on the test thread."""
+
+    def __init__(self) -> None:
+        self.calls: queue.Queue = queue.Queue()
+
+    def __call__(self, fn) -> None:
+        self.calls.put(fn)
+
+    def run_next(self, timeout: float = 10.0) -> None:
+        self.calls.get(timeout=timeout)()
+
+    def run_until(self, predicate, timeout: float = 10.0) -> None:
+        while not predicate():
+            self.run_next(timeout)
+
+
+def wait_for(predicate, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.005)
+
+
+@pytest.fixture
+def main_thread():
+    return MainThread()
+
+
+def client(main_thread, mode: str, *extra: str, **kwargs) -> EngineClient:
+    engine = EngineClient([*FAKE, mode, *extra], run_on_main=main_thread, **kwargs)
+    engine.start()
+    return engine
+
+
+def test_replies_arrive_through_run_on_main_in_request_order(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        replies = []
+        for index in range(3):
+            engine.request("probe", {"path": f"/{index}.mp3"}, callback=replies.append, key="1:0")
+        for _ in range(3):
+            main_thread.run_next()
+        assert [reply["ok"]["params"]["path"] for reply in replies] == ["/0.mp3", "/1.mp3", "/2.mp3"]
+        assert replies[0]["ok"]["key"] == "1:0"
+        assert replies[0]["ok"]["lane"] == "interactive"
+        assert engine.ready_info["engine"] == "fake"
+    finally:
+        engine.stop()
+
+
+def test_callbacks_never_run_on_the_reader_thread(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        threads = []
+        engine.request("probe", {}, callback=lambda _reply: threads.append(threading.current_thread()))
+        main_thread.run_next()
+        assert threads == [threading.main_thread()]
+    finally:
+        engine.stop()
+
+
+def test_requests_sent_before_ready_are_delivered(main_thread) -> None:
+    engine = EngineClient([*FAKE, "echo"], run_on_main=main_thread)
+    replies = []
+    engine.request("probe", {"path": "early"}, callback=replies.append, lane="background")
+    engine.start()
+    try:
+        main_thread.run_next()
+        assert replies[0]["ok"]["params"] == {"path": "early"}
+        assert replies[0]["ok"]["lane"] == "background"
+    finally:
+        engine.stop()
+
+
+def test_cancel_sends_the_control_and_drops_the_reply(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        replies = []
+        request_id = engine.request("sleep", {"ms": 100}, callback=replies.append)
+        engine.cancel(request_id)
+        engine.request("probe", {"path": "after"}, callback=replies.append)
+        main_thread.run_next()
+        time.sleep(0.2)
+        assert main_thread.calls.empty()
+        assert [reply["ok"]["params"] for reply in replies] == [{"path": "after"}]
+    finally:
+        engine.stop()
+
+
+def test_a_crash_fails_requests_in_flight_with_a_code_and_restarts(main_thread, tmp_path) -> None:
+    log = tmp_path / "starts.log"
+    engine = client(main_thread, "log", str(log), "crash", backoff=(0.05, 0.1), max_restarts=5)
+    try:
+        replies = []
+        engine.request("probe", {}, callback=replies.append)
+        main_thread.run_next()
+        assert replies[0]["error"]["code"] == "AQE-RUNTIME-004"
+        wait_for(lambda: log.exists() and len(log.read_text().splitlines()) >= 2)
+        wait_for(lambda: engine.state == "ready")
+    finally:
+        engine.stop()
+
+
+def test_restarts_back_off_and_give_up_after_five_in_a_minute(main_thread, tmp_path) -> None:
+    log = tmp_path / "starts.log"
+    states = []
+    engine = client(
+        main_thread,
+        "log",
+        str(log),
+        "crash-now",
+        backoff=(0.02, 0.04, 0.08, 0.16),
+        max_restarts=5,
+        on_state=states.append,
+    )
+    try:
+        wait_for(lambda: engine.state == "failed", timeout=10)
+        starts = [float(value) for value in log.read_text().splitlines()]
+        assert len(starts) == 6  # the first start and five restarts
+        gaps = [later - earlier for earlier, later in itertools.pairwise(starts)]
+        assert gaps[0] >= 0.02 and gaps[1] >= 0.04 and gaps[2] >= 0.08 and gaps[3] >= 0.16 and gaps[4] >= 0.16
+        replies = []
+        engine.request("probe", {}, callback=replies.append)
+        main_thread.run_until(lambda: replies)
+        assert replies[0]["error"]["code"] == "AQE-RUNTIME-005"
+        assert "failed" in states
+    finally:
+        engine.stop()
+
+
+def test_a_protocol_mismatch_is_not_restarted(main_thread) -> None:
+    engine = client(main_thread, "protocol2")
+    try:
+        wait_for(lambda: engine.state == "mismatch")
+        replies = []
+        engine.request("probe", {}, callback=replies.append)
+        main_thread.run_until(lambda: replies)
+        assert replies[0]["error"]["code"] == "AQE-RUNTIME-006"
+    finally:
+        engine.stop()
+
+
+def test_a_missing_binary_fails_requests_with_runtime_003(main_thread, tmp_path) -> None:
+    engine = EngineClient([str(tmp_path / "no-engine")], run_on_main=main_thread, backoff=(0.01,), max_restarts=1)
+    engine.start()
+    try:
+        replies = []
+        engine.request("probe", {}, callback=replies.append)
+        main_thread.run_next()
+        assert replies[0]["error"]["code"] == "AQE-RUNTIME-003"
+    finally:
+        engine.stop()
+
+
+def test_stop_ends_the_engine_and_the_reader_thread(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    wait_for(lambda: engine.state == "ready")
+    process = engine.process
+    engine.stop()
+    assert process is not None and process.wait(timeout=5) is not None
+    assert engine.state == "stopped"
+    wait_for(lambda: not engine.reader_alive())

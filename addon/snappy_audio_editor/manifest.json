@@ -1,0 +1,6 @@
+{
+  "package": "snappy_audio_editor",
+  "name": "Snappy Audio Editor",
+  "min_point_version": 250900,
+  "homepage": "https://github.com/blad-dev/anki-audio-tools"
+}

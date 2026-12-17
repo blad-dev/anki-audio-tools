@@ -1,0 +1,45 @@
+"""A stand-in for snappy-engine that speaks protocol 1, for engine_client tests.
+
+Behaviour is chosen by argv[1]:
+  echo          replies ok with the request's params (method "sleep" waits params.ms first)
+  crash         sends ready, then exits on the first request (or at once with "crash-now")
+  protocol2     announces protocol 2
+  log           appends each start to the file in argv[2], then behaves like echo
+"""
+
+import json
+import sys
+import time
+
+mode = sys.argv[1]
+if mode == "log":
+    with open(sys.argv[2], "a", encoding="utf-8") as log:
+        log.write(f"{time.monotonic()}\n")
+    mode = sys.argv[3] if len(sys.argv) > 3 else "echo"
+if mode == "crash-now":
+    sys.exit(3)
+print(
+    json.dumps(
+        {"event": "ready", "protocol": 2 if mode == "protocol2" else 1, "engine": "fake", "capabilities": ["probe"]}
+    ),
+    flush=True,
+)
+for line in sys.stdin:
+    message = json.loads(line)
+    if "control" in message:
+        if message["control"] == "shutdown":
+            break
+        continue
+    if mode == "crash":
+        sys.exit(3)
+    if message["method"] == "sleep":
+        time.sleep(message["params"]["ms"] / 1000)
+    print(
+        json.dumps(
+            {
+                "id": message["id"],
+                "ok": {"params": message["params"], "key": message.get("key"), "lane": message["lane"]},
+            }
+        ),
+        flush=True,
+    )

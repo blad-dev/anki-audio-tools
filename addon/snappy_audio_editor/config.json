@@ -1,0 +1,7 @@
+{
+  "_config_version": 3,
+  "output_format": "source",
+  "speed_step": 1.5,
+  "min_speed": 0.2,
+  "max_speed": 5.0
+}
