@@ -17,8 +17,14 @@ function ready(): void {
   if (document.visibilityState === "visible") frame();
 }
 
+// The window is kept for the session: hiding it (closing the dialog) clears the view.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") frame();
+  if (document.visibilityState === "visible") {
+    frame();
+  } else {
+    host.__snappyDialogFrame = null;
+    document.getElementById("sae-dialog")?.replaceChildren();
+  }
 });
 if (document.body) ready();
 else document.addEventListener("DOMContentLoaded", ready);

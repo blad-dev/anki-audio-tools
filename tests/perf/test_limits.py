@@ -377,11 +377,8 @@ def _dialogs() -> list[Any]:
     return [w for w in QApplication.topLevelWidgets() if hasattr(w, "run_js") and w.isVisible()]
 
 
-def test_p10_empty_dialog_open(anki_mw, monkeypatch) -> None:
-    runtime = _addon(".runtime")
-    dialog_host = _addon(".dialog_host")
-    monkeypatch.setattr(runtime, "DIALOG_HOST_DELAY_MS", 50)
-    host = dialog_host.host()
+def test_p10_empty_dialog_open(anki_mw) -> None:
+    host = _addon(".dialog_host").host()
     action = tools_menu_action(anki_mw, "Settings")
 
     def open_and_time() -> tuple[Any, float]:
@@ -393,21 +390,23 @@ def test_p10_empty_dialog_open(anki_mw, monkeypatch) -> None:
         frame = wait_for_js_condition(dialog, FRAME, lambda v: isinstance(v, float), timeout=5)
         return dialog, frame - clicked
 
-    # The hidden window's memory: unique memory of Anki and its web processes before and after.
+    def page_builds() -> int:
+        return sum(1 for item in _work() if item[0] == "dialog_host_start_page")
+
+    # The kept window's memory: unique memory of Anki and its web processes without and with it.
     host.prepare()
     wait_for_condition(host.is_ready, timeout=10, message="host ready")
-    hidden = host._ready
-    host._ready = None
-    host.release(hidden)
+    host.discard()
     _settle(1.0)
     before_kb = _uss_kb(os.getpid()) + _webengine_uss_kb()
     host.prepare()
     wait_for_condition(host.is_ready, timeout=10, message="host ready")
     _settle(1.0)
     after_kb = _uss_kb(os.getpid()) + _webengine_uss_kb()
-    record("P10", "hidden dialog window memory", (after_kb - before_kb) / 1024, 20, "MB")
+    record("P10", "kept dialog window memory", (after_kb - before_kb) / 1024, 20, "MB")
 
     warm, cold = [], []
+    builds = page_builds()
     for _ in range(REPS):
         wait_for_condition(host.is_ready, timeout=10, message="host ready")
         _settle(0.2)
@@ -415,18 +414,15 @@ def test_p10_empty_dialog_open(anki_mw, monkeypatch) -> None:
         warm.append(ms)
         dialog.close()
         _settle(0.1)
-    monkeypatch.setattr(runtime, "DIALOG_HOST_DELAY_MS", 600_000)  # nothing waits: every open is cold
+    assert page_builds() == builds, "a warm open built a new web page"
     for _ in range(REPS):
-        if host._ready is not None:
-            waiting, host._ready = host._ready, None
-            host.release(waiting)
+        host.discard()  # the next open builds the window cold
         _settle(0.2)
         dialog, ms = open_and_time()
         cold.append(ms)
         dialog.close()
-    monkeypatch.setattr(runtime, "DIALOG_HOST_DELAY_MS", 50)
-    host.prepare()
-    record("P10", "empty dialog, hidden window ready: click → first frame", statistics.median(warm), 16)
+    wait_for_condition(host.is_ready, timeout=10, message="host ready")
+    record("P10", "empty dialog, window kept: click → first frame", statistics.median(warm), 16)
     record("P10", "empty dialog, built cold: click → first frame", statistics.median(cold), 150)
     check("P10")
 
@@ -522,6 +518,11 @@ def test_p7_no_main_thread_work_over_4_ms(anki_mw) -> None:
         _, wall, gc_ms, cpu = max(items, key=lambda item: item[1])
         over = sum(1 for item in items if item[1] > 4)
         record("P7", f"{name}: longest (gc {gc_ms:.1f}, cpu {cpu:.1f}), {over}/{len(items)} > 4 (info)", wall, 4e9)
+    for name, items in sorted(by_name.items()):
+        slow = [(index, item[1]) for index, item in enumerate(items, 1) if item[1] > 4]
+        if slow:
+            which = ", ".join(f"#{index} {ms:.1f} ms" for index, ms in slow)
+            record("P7", f"{name} over 4 ms: {which} of {len(items)} (info)", len(slow), 4e9, "")
     worst = max(work, key=lambda item: item[1])
     record("P7", f"longest main-thread work ({worst[0]}) of {len(work)}", worst[1], 4)
     check("P7")

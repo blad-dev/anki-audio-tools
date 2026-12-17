@@ -57,7 +57,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 - `setup`: `.venv` with the pinned tools of `requirements-dev.txt` (aqt from PyPI, for pyright), and `ui/node_modules`.
 - `build`: static FFmpeg from pinned sources (`engine/third_party/`, first run ~5 min), the release engine, the UI bundles.
 - `check`, `test`: static checks; Python, Rust and UI unit tests. `--no-rust-build` where FFmpeg is not built yet.
-- `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`.
+- `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`. `--desktop` opens real windows (only with the owner's OK).
 - `codegen`: regenerate contract types after a schema change. `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.
 
 ## Environment

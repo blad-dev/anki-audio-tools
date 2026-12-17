@@ -1,8 +1,11 @@
 """The pre-warmed hidden window for Settings, Batch and Export (D12, SPEC §5.3, P10).
 
-One hidden QDialog with an AnkiWebView loads dialogs.js while Anki is idle. Opening a view
-shows it. If it is already in use, a second one is built cold and a new hidden one is
-prepared at the next idle time. M0 has no views yet: the window is empty.
+One QDialog with an AnkiWebView is built in idle steps after startup and kept for the whole
+session: closing hides it and the page clears its view, so every later open only shows it.
+A web view's first page load costs Qt main-thread work: 10-15 ms for the first two of a session
+on the reference desktop (XWayland, GPU), < 4 ms after that, 31-41 ms under xvfb in CI. So it
+happens once per session. If the window is in use, a second one is
+built cold and destroyed when it closes. M0 has no views yet: the window is empty.
 """
 
 from __future__ import annotations
@@ -95,18 +98,18 @@ class HostDialog(QDialog):
     def done(self, result: int) -> None:
         self.in_use = False
         super().done(result)
-        host().release(self)
+        host().closed(self)
 
 
 class DialogHost:
     def __init__(self) -> None:
-        self._ready: HostDialog | None = None
+        self._kept: HostDialog | None = None  # the session's window
 
     def prepare(self) -> None:
-        """Build the hidden window in idle steps if none is waiting."""
-        if self._ready is None:
-            self._ready = HostDialog()
-            self.schedule_build(self._ready)
+        """Build the session's window in idle steps, once."""
+        if self._kept is None:
+            self._kept = HostDialog()
+            self.schedule_build(self._kept)
 
     def schedule_build(self, dialog: HostDialog) -> None:
         assert mw is not None
@@ -117,24 +120,36 @@ class DialogHost:
             self.schedule_build(dialog)
 
     def is_ready(self) -> bool:
-        return self._ready is not None and self._ready.loaded
+        """True when an open would only show a loaded window."""
+        return self._kept is not None and self._kept.loaded and not self._kept.in_use
 
     def open(self, view: str) -> HostDialog:
-        dialog = self._ready
-        self._ready = None
-        if dialog is None:
-            dialog = HostDialog()  # cold: shown now, its page follows in idle steps (≤ 150 ms)
+        dialog = self._kept
+        if dialog is None or dialog.in_use:
+            # cold: shown now, its page follows in idle steps (≤ 150 ms)
+            dialog = HostDialog()
             self.schedule_build(dialog)
+            if self._kept is None:
+                self._kept = dialog
         dialog.in_use = True
         dialog.opened_at = time.perf_counter()
         dialog.setWindowTitle(f"{TITLE} — {view}")
         dialog.show()
         dialog.raise_()
-        assert mw is not None
-        mw.progress.single_shot(runtime.DIALOG_HOST_DELAY_MS, self.prepare, False)
         return dialog
 
-    def release(self, dialog: HostDialog) -> None:
+    def closed(self, dialog: HostDialog) -> None:
+        """Keep the session's window (hidden, its page clears its view); destroy any other."""
+        if dialog is not self._kept:
+            self._destroy(dialog)
+
+    def discard(self) -> None:
+        """Destroy the session's window; the next open builds one cold (perf tests)."""
+        dialog, self._kept = self._kept, None
+        if dialog is not None:
+            self._destroy(dialog)
+
+    def _destroy(self, dialog: HostDialog) -> None:
         dialog.stop_building()
         if dialog.web is not None:
             dialog.web.cleanup()

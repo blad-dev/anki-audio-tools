@@ -106,18 +106,30 @@ def test(args: argparse.Namespace) -> None:
         run("cargo", "test", "--locked", "-q", cwd=ENGINE)
 
 
-def _anki_env() -> dict[str, str]:
+def _anki_env(desktop: bool) -> dict[str, str]:
+    """Offscreen by default, so no windows open; --desktop lets Anki choose, as for users."""
     env = dict(os.environ)
-    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if not desktop:
+        env.setdefault("QT_QPA_PLATFORM", "offscreen")
     return env
 
 
 def test_e2e(args: argparse.Namespace) -> None:
-    run(anki_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/e2e", *args.rest, env=_anki_env())
+    run(
+        anki_python(),
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/e2e",
+        *args.rest,
+        env=_anki_env(args.desktop),
+    )
 
 
 def perf(args: argparse.Namespace) -> None:
-    env = _anki_env()
+    env = _anki_env(args.desktop)
     env["SNAPPY_PERF_SLACK"] = str(args.slack)
     run(anki_python(), "-m", "pytest", "-q", "-p", "no:randomly", "tests/perf", *args.rest, env=env)
 
@@ -164,10 +176,12 @@ def main() -> None:
         sub.add_argument("--no-rust-build", action="store_true", help="skip cargo (no FFmpeg build on this OS yet)")
         sub.set_defaults(func=func)
     sub = commands.add_parser("test-e2e")
+    sub.add_argument("--desktop", action="store_true", help="real windows on this display, not offscreen")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
     sub.set_defaults(func=test_e2e)
     sub = commands.add_parser("perf")
     sub.add_argument("--slack", type=float, default=1.0, help="multiply every limit (CI uses 3)")
+    sub.add_argument("--desktop", action="store_true", help="real windows on this display, not offscreen")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
     sub.set_defaults(func=perf)
     args, unknown = parser.parse_known_args()
