@@ -11,7 +11,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="${TARGET:-$(uname -m)-$(uname -s | tr '[:upper:]' '[:lower:]')}"
+MACHINE="$(uname -m)"; [[ "$MACHINE" == "arm64" ]] && MACHINE="aarch64"  # Rust's name, as build.rs expects
+TARGET="${TARGET:-$MACHINE-$(uname -s | tr '[:upper:]' '[:lower:]')}"
 BUILD="$HERE/build"
 DOWNLOADS="$BUILD/downloads"
 WORK="$BUILD/$TARGET"
