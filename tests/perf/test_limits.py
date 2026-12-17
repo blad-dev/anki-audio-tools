@@ -33,6 +33,10 @@ from tests.e2e.helpers import (
 from tests.perf.conftest import check, record
 
 REPS = 20
+# Owner decision 2026-12-17 (SPEC §4, P7): the page load of the dialog host's session window, which
+# happens once per session, may block longer; Qt WebEngine's first page load costs 10-15 ms there.
+# A second window's page load (dialog_host_extra_start_page) is still held to 4 ms.
+P7_EXCEPTIONS = {"dialog_host_start_page"}
 
 
 def _addon(suffix: str = "") -> Any:
@@ -391,7 +395,7 @@ def test_p10_empty_dialog_open(anki_mw) -> None:
         return dialog, frame - clicked
 
     def page_builds() -> int:
-        return sum(1 for item in _work() if item[0] == "dialog_host_start_page")
+        return sum(1 for item in _work() if item[0] in {"dialog_host_start_page", "dialog_host_extra_start_page"})
 
     # The kept window's memory: unique memory of Anki and its web processes without and with it.
     host.prepare()
@@ -523,6 +527,10 @@ def test_p7_no_main_thread_work_over_4_ms(anki_mw) -> None:
         if slow:
             which = ", ".join(f"#{index} {ms:.1f} ms" for index, ms in slow)
             record("P7", f"{name} over 4 ms: {which} of {len(items)} (info)", len(slow), 4e9, "")
-    worst = max(work, key=lambda item: item[1])
-    record("P7", f"longest main-thread work ({worst[0]}) of {len(work)}", worst[1], 4)
+    exempt = [item for item in work if item[0] in P7_EXCEPTIONS]
+    if exempt:
+        record("P7", "exception: session window's page load (info)", max(item[1] for item in exempt), 4e9)
+    counted = [item for item in work if item[0] not in P7_EXCEPTIONS]
+    worst = max(counted, key=lambda item: item[1])
+    record("P7", f"longest main-thread work ({worst[0]}) of {len(counted)}", worst[1], 4)
     check("P7")

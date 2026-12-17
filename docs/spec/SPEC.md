@@ -83,7 +83,7 @@ Everything not listed here must behave as in FEATURES.md.
 | P4 | A neural edit (denoise, voice only, Silero pauses) takes the model's own compute time **+ ≤ 20 ms**. Loading a model counts once per editing session. | Engine-reported compute time compared with end-to-end time |
 | P5 | Graph: **≤ 15 ms** for 3 s, **≤ 150 ms** for 60 s, from click to drawn. | Click to the first frame with the graph |
 | P6 | Play: **≤ 20 ms** from click until the audio element reports `playing`. | DOM events |
-| P7 | No piece of add-on work blocks Anki's main thread **> 4 ms**. | Instrumented `processEvents` and hook wrappers in test mode |
+| P7 | No piece of add-on work blocks Anki's main thread **> 4 ms**. Exception (owner, 2026-12-17): the page load of the dialog host's session window, once per session (10–15 ms on the reference desktop, inside Qt WebEngine). | Instrumented `processEvents` and hook wrappers in test mode |
 | P8 | Anki starts **≤ 5 ms** slower with the add-on. | Import plus `main_window_did_init` hook time |
 | P9 | Memory stays flat: over 500 card switches and 200 edits, the webview and the engine grow by ≤ 5 MB. The engine uses **≤ 30 MB** when idle. | Process RSS and JS heap |
 | P10 | Settings, Batch and Export open in **≤ 16 ms** once the hidden window is ready, and **≤ 150 ms** before that. The hidden window costs ≤ 20 MB. | Click to the first painted frame |

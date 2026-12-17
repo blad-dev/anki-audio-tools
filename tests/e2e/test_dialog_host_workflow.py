@@ -9,7 +9,7 @@ from tests.e2e.helpers import wait_for_condition
 
 def _page_builds() -> int:
     work = import_runtime_addon_module("").MAIN_THREAD_WORK
-    return sum(1 for item in work if item[0] == "dialog_host_start_page")
+    return sum(1 for item in work if item[0] in {"dialog_host_start_page", "dialog_host_extra_start_page"})
 
 
 def test_closing_a_dialog_keeps_its_window_for_the_next_open(anki_mw) -> None:

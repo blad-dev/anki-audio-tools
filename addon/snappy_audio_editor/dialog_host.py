@@ -35,6 +35,7 @@ class HostDialog(QDialog):
         self.web: AnkiWebView | None = None
         self.loaded = False
         self.in_use = False
+        self.session_window = False  # the window kept for the session, not a second one
         self.opened_at: float | None = None
         # A web view's first navigation costs Qt 3-4 ms of main-thread work, the page after it
         # about 1 ms: so about:blank first, as its own step, and the page once that has loaded.
@@ -45,7 +46,8 @@ class HostDialog(QDialog):
         if not self._steps:
             return "done"
         step = self._steps.pop(0)
-        waits = runtime.main_thread_work(f"dialog_host{step.__name__}")(step)()
+        kind = "" if self.session_window else "_extra"  # P7 exempts only the session window's page load
+        waits = runtime.main_thread_work(f"dialog_host{kind}{step.__name__}")(step)()
         return "wait" if waits else "next" if self._steps else "done"
 
     def stop_building(self) -> None:
@@ -109,6 +111,7 @@ class DialogHost:
         """Build the session's window in idle steps, once."""
         if self._kept is None:
             self._kept = HostDialog()
+            self._kept.session_window = True
             self.schedule_build(self._kept)
 
     def schedule_build(self, dialog: HostDialog) -> None:
@@ -128,9 +131,10 @@ class DialogHost:
         if dialog is None or dialog.in_use:
             # cold: shown now, its page follows in idle steps (≤ 150 ms)
             dialog = HostDialog()
-            self.schedule_build(dialog)
             if self._kept is None:
                 self._kept = dialog
+                dialog.session_window = True
+            self.schedule_build(dialog)
         dialog.in_use = True
         dialog.opened_at = time.perf_counter()
         dialog.setWindowTitle(f"{TITLE} — {view}")
