@@ -62,7 +62,9 @@ J="$(jobs)"
 # nasm: FFmpeg's x86 assembly. Built from source so every platform uses the same version.
 if [[ "$(uname -m)" == "x86_64" || "$(uname -m)" == "amd64" ]]; then
   src="$(unpack "$(fetch nasm)")"
-  (cd "$src" && ./configure --prefix="$PREFIX" >/dev/null && make -j"$J" nasm >/dev/null && install -m 755 nasm "$PREFIX/bin/nasm")
+  EXE=""; [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]] && EXE=".exe"
+  (cd "$src" && ./configure --prefix="$PREFIX" >/dev/null && make -j"$J" "nasm$EXE" >/dev/null \
+    && install -m 755 "nasm$EXE" "$PREFIX/bin/nasm$EXE")
 fi
 
 src="$(unpack "$(fetch lame)")"
