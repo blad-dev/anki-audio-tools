@@ -46,7 +46,6 @@ interface FieldControls {
   root: HTMLElement;
   status: HTMLElement;
   audio: HTMLAudioElement | null;
-  busy: boolean;
   history: Record<HistoryDirection, string[]>;
 }
 
@@ -100,10 +99,12 @@ function createTemplate(): HTMLTemplateElement {
 }
 
 const STYLE =
-  ".sae-controls{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:2px 0 6px}" +
+  ".sae-controls{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:4px 6px;" +
+  "border:1px solid var(--border,#999);border-radius:10px}" +
+  '.sae-controls[data-busy="true"]{border-style:dashed}' +
   ".sae-button{font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;" +
   "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
-  ".sae-button:disabled{opacity:.5;cursor:default}" +
+  ".sae-button:disabled{opacity:.45;cursor:not-allowed}" +
   ".sae-status{font-size:12px;color:var(--fg-subtle,#666)}" +
   '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00)}' +
   ".sae-split{position:relative;display:inline-flex}" +
@@ -124,6 +125,8 @@ class Runtime {
   private waiting: MountField[] = [];
   private observer: MutationObserver | null = null;
   private menu: OpenMenu | null = null;
+  // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
+  private busy: FieldControls | null = null;
   // History that arrived before its field mounted (Python reads it on a worker while the page loads).
   private early = new Map<number, HistoryEvent>();
   readonly timings: MountTiming[] = [];
@@ -194,10 +197,10 @@ class Runtime {
         root,
         status: root.querySelector(".sae-status") as HTMLElement,
         audio: null,
-        busy: false,
         history: { undo: [], redo: [] },
       };
       this.fields.set(field.ord, controls);
+      if (this.busy) this.setLocked(controls, true);
       const early = this.early.get(field.ord);
       if (early) this.applyHistory(controls, early);
     }
@@ -212,6 +215,7 @@ class Runtime {
 
   private dispose(): void {
     this.closeMenu(false);
+    this.busy = null;
     this.observer?.disconnect();
     this.observer = null;
     for (const field of this.fields.values()) {
@@ -257,7 +261,7 @@ class Runtime {
     if (this.menu && !inMenu) this.closeMenu(false);
     if (!button) return;
     const field = this.fieldFor(button);
-    if (!field || button.disabled || field.busy) return;
+    if (!field || button.disabled || this.busy) return;
     event.preventDefault();
     if (menuDirection === "undo" || menuDirection === "redo") {
       if (this.menu) {
@@ -284,26 +288,44 @@ class Runtime {
         audio.pause();
       }
     } else if (command && EDIT_OPS.has(command)) {
-      field.audio?.pause();
-      this.setBusy(field, true);
+      this.lock(field);
       this.setStatus(field, "processing", TEXT.processing);
       win.pycmd?.("snappy:" + JSON.stringify({ cmd: "edit", note: this.note, ord: field.ord, op: command }));
     }
   }
 
   private sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
-    field.audio?.pause();
-    this.setBusy(field, true);
+    this.lock(field);
     win.pycmd?.("snappy:" + JSON.stringify({ cmd: "history", note: this.note, ord: field.ord, direction, steps }));
   }
 
-  private setBusy(field: FieldControls, busy: boolean): void {
-    field.busy = busy;
-    if (busy && this.menu?.field === field) this.closeMenu(false);
+  // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
+  private lock(field: FieldControls): void {
+    this.busy = field;
+    this.closeMenu(false);
+    for (const each of this.fields.values()) {
+      each.audio?.pause();
+      this.setLocked(each, true);
+    }
+  }
+
+  // Only the busy field's result or final status ends the lock.
+  private unlock(field: FieldControls): void {
+    if (this.busy !== field) return;
+    this.busy = null;
+    for (const each of this.fields.values()) this.setLocked(each, false);
+  }
+
+  private setLocked(field: FieldControls, locked: boolean): void {
+    if (locked) {
+      field.root.dataset.busy = "true";
+    } else {
+      delete field.root.dataset.busy;
+    }
     field.root.querySelectorAll<HTMLButtonElement>("button").forEach((node) => {
-      node.disabled = busy;
+      node.disabled = locked;
     });
-    if (!busy) this.updateHistoryButtons(field);
+    if (!locked) this.updateHistoryButtons(field);
   }
 
   private updateHistoryButtons(field: FieldControls): void {
@@ -311,7 +333,7 @@ class Runtime {
       const node = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${direction}"]`);
       if (!node) continue;
       const empty = field.history[direction].length === 0;
-      node.disabled = field.busy || empty;
+      node.disabled = !!this.busy || empty;
       node.title = HISTORY[direction][empty ? 2 : 1];
     }
   }
@@ -391,7 +413,7 @@ class Runtime {
 
   private applyStatus(field: FieldControls, event: StatusEvent): void {
     this.setStatus(field, event.kind, event.code ? `${event.code}: ${event.text}` : event.text, event.title);
-    if (event.kind !== "processing") this.setBusy(field, false);
+    if (event.kind !== "processing") this.unlock(field);
   }
 
   private applyField(field: FieldControls, event: FieldEvent): void {
@@ -399,7 +421,7 @@ class Runtime {
     field.root.dataset.saeSource = event.filename;
     if (field.audio) this.prepare(field);
     this.setStatus(field, "info", event.text ?? "");
-    this.setBusy(field, false);
+    this.unlock(field);
   }
 }
 

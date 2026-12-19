@@ -47,6 +47,7 @@ class FieldSession:
         "current_filename",
         "history_size",
         "index",
+        "mtime_ns",
         "note_id",
         "ord",
         "persistent",
@@ -69,6 +70,8 @@ class FieldSession:
         self.history_size = DEFAULT_HISTORY_SIZE
         # Labels of the persistent undo chain (F-HIS-02), newest first; used while `undo` is empty.
         self.persistent: list[str] = []
+        # The current file's mtime when this session last saw it; None until known (F-HIS-01).
+        self.mtime_ns: int | None = None
         self._generation = 0
         self._pending: dict[int, EditState] = {}
 
@@ -100,6 +103,29 @@ class FieldSession:
 
     def abandon(self, generation: int) -> None:
         self._pending.pop(generation, None)
+
+    def cancel(self) -> None:
+        """Make any running edit stale: the editor moved on, so its result is neither copied nor shown."""
+        self._pending = {}
+        self._generation += 1
+
+    def sync(self, filename: str, mtime_ns: int | None) -> bool:
+        """Check the field's file before a command; True if it changed outside the add-on and the history reset.
+
+        F-HIS-01: another file in the field, or the same file with a new mtime, starts afresh from that file.
+        """
+        changed = filename != self.current_filename or (self.mtime_ns is not None and mtime_ns != self.mtime_ns)
+        self.mtime_ns = mtime_ns
+        if not changed:
+            return False
+        self.cancel()
+        self.undo.clear()
+        self.redo.clear()
+        self.persistent = []
+        self.base_filename = self.current_filename = filename
+        self.state = EditState()
+        self.summary = ""
+        return True
 
     def jump(self, direction: str, steps: int) -> str | None:
         """Undo or redo ``steps`` entries; the status text, or None (nothing changed) if there are fewer."""

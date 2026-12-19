@@ -8,6 +8,7 @@ from typing import Any
 
 from PyQt6.QtWidgets import QWidget
 
+from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
 
 
@@ -19,6 +20,35 @@ def basic_audio_note(anki_mw, audio_filename: str):
     note["Back"] = "Back"
     anki_mw.col.add_note(note, anki_mw.col.decks.id("Default"))
     return note
+
+
+def three_audio_field_note(anki_mw, audio_filenames: tuple[str, str, str]):
+    models = anki_mw.col.models
+    notetype = models.by_name("SAE E2E Three Audio Fields")
+    if notetype is None:
+        notetype = models.new("SAE E2E Three Audio Fields")
+        for name in ("One", "Two", "Three"):
+            models.add_field(notetype, models.new_field(name))
+        template = models.new_template("Card 1")
+        template["qfmt"] = "{{One}}"
+        template["afmt"] = "{{FrontSide}}<hr>{{Two}} {{Three}}"
+        models.add_template(notetype, template)
+        models.add(notetype)
+        notetype = models.by_name("SAE E2E Three Audio Fields")
+    note = anki_mw.col.new_note(notetype)
+    for index, filename in enumerate(audio_filenames):
+        note.fields[index] = f"Field {index + 1} [sound:{filename}]"
+    anki_mw.col.add_note(note, anki_mw.col.decks.id("Default"))
+    return note
+
+
+def editor_token(editor) -> str:
+    """The note token the page's commands carry, as Python issued it."""
+    return import_runtime_addon_module(".editor").SESSIONS[editor].token
+
+
+def status_js(ord_: int = 0) -> str:
+    return f"document.querySelector('.sae-controls[data-sae-ord=\"{ord_}\"] .sae-status')?.textContent"
 
 
 def sound_filename(field_html: str) -> str:

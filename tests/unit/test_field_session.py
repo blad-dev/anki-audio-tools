@@ -119,3 +119,46 @@ def test_restoring_a_persistent_row_sets_the_base_state_and_summary() -> None:
 )
 def test_history_size_is_normalized_like_the_original(value: object, expected: int) -> None:
     assert normalize_history_size(value) == expected
+
+
+def test_a_new_note_load_cancels_the_running_edit_so_its_result_is_stale() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    generation = fs.begin_edit(EditState(speed=1.5))
+    fs.cancel()
+    assert not fs.is_current(generation)
+    assert not fs.busy
+    assert fs.generation != generation
+
+
+def test_sync_learns_the_file_mtime_and_keeps_the_history_while_nothing_changed() -> None:
+    fs = _session_with_three_edits()
+    generation = fs.generation
+    assert fs.sync("c.mp3", 100) is False
+    assert fs.sync("c.mp3", 100) is False
+    assert fs.generation == generation
+    assert len(fs.undo) == 3
+
+
+@pytest.mark.parametrize(
+    ("filename", "mtime_ns"),
+    [("b.mp3", 200), ("other.wav", 100), ("other.wav", None)],
+    ids=["file rewritten", "other file", "other file, missing"],
+)
+def test_sync_resets_the_history_when_the_file_or_its_mtime_changed(filename: str, mtime_ns: int | None) -> None:
+    # F-HIS-01: the original resets its session when the field's file or its mtime changes.
+    fs = _session_with_three_edits()
+    fs.jump("undo", 1)
+    fs.persistent = ["Older edit"]
+    fs.sync("b.mp3", 100)
+    generation = fs.generation
+    assert fs.sync(filename, mtime_ns) is True
+    assert (fs.base_filename, fs.current_filename, fs.state, fs.summary) == (filename, filename, EditState(), "")
+    assert fs.menus() == ([], [])
+    assert fs.generation != generation
+    assert fs.sync(filename, mtime_ns) is False
+
+
+def test_sync_resets_for_another_file_before_any_mtime_is_known() -> None:
+    fs = _session_with_three_edits()
+    assert fs.sync("elsewhere.mp3", None) is True
+    assert fs.base_filename == "elsewhere.mp3"

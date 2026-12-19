@@ -42,12 +42,18 @@ EMPTY_UNDO_LABEL = "Previous edit"
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "requests", "token")
+    __slots__ = ("fields", "requests", "restoring", "token")
 
     def __init__(self, token: str, fields: dict[int, FieldSession]) -> None:
         self.token = token
         self.fields = fields
         self.requests: dict[int, int] = {}
+        self.restoring = False  # a persistent undo is being checked on the worker thread
+
+    @property
+    def busy(self) -> bool:
+        """One operation at a time in the whole editor (F-OPS-22)."""
+        return self.restoring or any(fs.busy for fs in self.fields.values())
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
@@ -60,9 +66,12 @@ def _config() -> dict[str, Any]:
 
 def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     previous = SESSIONS.get(editor)
-    if previous is not None and previous.requests and runtime._client is not None:
-        for request_id in previous.requests.values():
-            runtime._client.cancel(request_id)
+    if previous is not None:
+        for fs in previous.fields.values():
+            fs.cancel()  # a result already back is neither copied into media nor shown (F-OPS-22)
+        if previous.requests and runtime._client is not None:
+            for request_id in previous.requests.values():
+                runtime._client.cancel(request_id)
     note_id = int(getattr(note, "id", 0) or 0)
     found = audio_fields(list(note.fields))
     token = str(next(_tokens))
@@ -106,22 +115,51 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
     fs = session.fields.get(command.get("ord"))  # type: ignore[arg-type]
-    if fs is None:
+    if fs is None or command.get("cmd") not in ("edit", "history"):
         return (True, None)
-    if command.get("cmd") == "edit" and command.get("op") in EDIT_OPS:
+    if session.busy:
+        _send_status(context, session.token, fs.ord, "processing", STILL_PROCESSING)
+        return (True, None)
+    html = _sync(context, session.token, fs)
+    if html is None:
+        return (True, None)
+    if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
         _start_edit(context, session, fs, command["op"])
-    elif command.get("cmd") == "history":
-        _history(context, session, fs, command.get("direction"), command.get("steps"))
+    elif command["cmd"] == "history":
+        _history(context, session, fs, html, command.get("direction"), command.get("steps"))
     return (True, None)
 
 
-def _history(editor: Any, session: EditorSession, fs: FieldSession, direction: object, steps: object) -> None:
+def _mtime_ns(filename: str) -> int | None:
+    try:
+        return (_media_dir() / filename).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _sync(editor: Any, token: str, fs: FieldSession) -> str | None:
+    """The field's HTML once its file is checked; None (with an error shown) if it has no audio.
+
+    Another file in the field, or the same file changed on disk, resets the history (F-HIS-01).
+    """
+    html = editor.note.fields[fs.ord]
+    selected = select_first_sound_reference(html).selected
+    if selected is None:
+        _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        return None
+    if fs.sync(selected.filename, _mtime_ns(selected.filename)):
+        _send(editor, _history_event(token, fs))
+        if fs.note_id > 0:
+            _load_persistent(editor, token, fs)
+    return html
+
+
+def _history(
+    editor: Any, session: EditorSession, fs: FieldSession, old_html: str, direction: object, steps: object
+) -> None:
     """Undo or redo ``steps`` entries of this file's history (F-HIS-01, F-TB-19); the jump is validated here."""
     fs.history_size = normalize_history_size(_config().get("editor_history_size"))
     token = session.token
-    if fs.busy:
-        _send_status(editor, token, fs.ord, "processing", STILL_PROCESSING)
-        return
     if (
         direction not in NOTHING_TO
         or not isinstance(steps, int)
@@ -130,13 +168,10 @@ def _history(editor: Any, session: EditorSession, fs: FieldSession, direction: o
     ):
         _send_status(editor, token, fs.ord, "info", HISTORY_ITEM_UNAVAILABLE)
         return
-    old_html = editor.note.fields[fs.ord]
     selection = select_first_sound_reference(old_html)
-    if selection.selected is None:
-        _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
-        return
+    assert selection.selected is not None  # checked by _sync
     if direction == "undo" and not fs.undo:
-        _restore_persistent(editor, token, fs, old_html, steps)
+        _restore_persistent(editor, session, fs, old_html, steps)
         return
     text = fs.jump(str(direction), steps)
     if text is None:
@@ -192,12 +227,15 @@ def _load_persistent(editor: Any, token: str, fs: FieldSession) -> None:
     runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
 
 
-def _restore_persistent(editor: Any, token: str, fs: FieldSession, html: str, steps: int) -> None:
+def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, html: str, steps: int) -> None:
     """Undo ``steps`` rows of the persistent history; the worker checks the media fingerprints first."""
     editor_ref = weakref.ref(editor)
     generation = fs.generation
+    token = session.token
+    session.restoring = True
 
     def done(rows: list[Row] | None) -> None:
+        session.restoring = False
         editor = _field_for(editor_ref, token, fs, generation, html)
         if editor is None:
             return
@@ -380,6 +418,7 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
     values = [media.escape_media_filenames(value) for value in editor.note.fields]
     editor.web.eval(f"setFields({json.dumps(names)},{json.dumps(values)})")
     name = fs.current_filename
+    fs.mtime_ns = _mtime_ns(name)  # one stat: a later change on disk resets the history (F-HIS-01)
     field: FieldEvent = {
         "type": "field",
         "note": token,

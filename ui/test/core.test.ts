@@ -307,6 +307,55 @@ describe("Undo and redo", () => {
   });
 });
 
+describe("One operation at a time (F-OPS-22)", () => {
+  function allButtons(): HTMLButtonElement[] {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>(".sae-controls button"));
+  }
+
+  async function threeFields(): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [0, 1, 2].map((ord) => ({ ord, filename: `${ord}.mp3` })) });
+    return runtime;
+  }
+
+  it("an edit in one field locks every field's controls, marked busy, and other clicks send nothing", async () => {
+    const runtime = await threeFields();
+    button(0, "faster").click();
+    expect(allButtons().every((node) => node.disabled)).toBe(true);
+    expect(controls().map((node) => node.dataset.busy)).toEqual(["true", "true", "true"]);
+    button(1, "faster").click();
+    button(2, "volume-up").click();
+    expect(sent).toHaveLength(1);
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "0b.mp3", html: "[sound:0b.mp3]", text: "Increased speed to x1.5." });
+    expect([0, 1, 2].map((ord) => [button(ord, "play").disabled, button(ord, "faster").disabled])).toEqual([
+      [false, false],
+      [false, false],
+      [false, false],
+    ]);
+    expect(controls().map((node) => node.dataset.busy)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("only the busy field's own result or final status ends the lock", async () => {
+    const runtime = await threeFields();
+    button(0, "faster").click();
+    runtime.receive({ type: "status", note: "n1", ord: 1, kind: "info", text: "Nothing to undo yet." });
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "processing", text: "Still processing. Please wait." });
+    expect(button(2, "volume-up").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Audio processing failed.", code: "AQE-AUDIO-001" });
+    expect(button(2, "volume-up").disabled).toBe(false);
+  });
+
+  it("history that arrives for another field while locked shows once the lock ends", async () => {
+    const runtime = await threeFields();
+    button(0, "faster").click();
+    runtime.receive({ type: "history", note: "n1", ord: 1, undo: ["Previous edit"], redo: [] });
+    expect(button(1, "undo").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "failed" });
+    expect(button(1, "undo").disabled).toBe(false);
+    expect(button(1, "redo").disabled).toBe(true);
+  });
+});
+
 describe("Play", () => {
   function fakeAudio() {
     const calls: string[] = [];
@@ -347,5 +396,14 @@ describe("Play", () => {
     runtime.receive({ type: "field", note: "n1", ord: 0, filename: "new.mp3", html: "[sound:new.mp3]" });
     button(0, "play").click();
     expect(calls).toEqual(["play new.mp3"]);
+  });
+
+  it("an edit stops every field's playback", async () => {
+    const calls = fakeAudio();
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    button(1, "play").click();
+    button(0, "faster").click();
+    expect(calls).toEqual(["play b.mp3", "pause"]);
   });
 });

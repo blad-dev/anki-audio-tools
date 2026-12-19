@@ -32,7 +32,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_edit_current_from_filtered_deck_shows_audio_controls`
   - [ ] `test_edit_current_from_filtered_deck_recovers_when_fields_render_late`
 - **`editor_async_race_workflow`**: F-OPS-22
-  - [ ] `test_stale_standard_render_does_not_mutate_new_note_or_write_media`
+  - [x] `test_stale_standard_render_does_not_mutate_new_note_or_write_media`
   - [ ] `test_stale_region_delete_does_not_mutate_new_field_or_write_media`
 - **`editor_audible_playback_interactions_workflow`**: F-PLY-01, F-PLY-04
   - [ ] `test_audible_replacing_selection_during_repeat_cancels_the_old_region`
@@ -71,10 +71,10 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_post_edit_playback_waits_for_frontend_ready_event`
   - [ ] `test_post_edit_playback_ready_uses_the_rendered_graph_when_one_is_already_visible`
 - **`editor_processing_busy_workflow`**: F-OPS-22, F-STA-02
-  - [ ] `test_fast_clicks_are_ignored_while_processing`
-  - [ ] `test_three_audio_fields_fast_cross_clicks_lock_globally_and_do_not_corrupt_fields`
+  - [x] `test_fast_clicks_are_ignored_while_processing`
+  - [x] `test_three_audio_fields_fast_cross_clicks_lock_globally_and_do_not_corrupt_fields`
   - [ ] `test_processing_command_locks_playback_recording_history_graph_and_modification_controls`
-  - [ ] `test_still_processing_status_is_replaced_after_mid_render_undo_request`
+  - [x] `test_still_processing_status_is_replaced_after_mid_render_undo_request`
 - **`editor_processing_split_buttons_parameter_workflow`**: F-SPL
   - [ ] `test_grouped_volume_and_speed_split_buttons_apply_local_values_without_changing_settings`
   - [ ] `test_pause_split_button_applies_local_aggressiveness_without_changing_settings`

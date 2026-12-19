@@ -201,3 +201,37 @@ def test_processing_history_split_buttons_jump_multiple_steps(anki_mw) -> None:
     finally:
         editor.set_note(None)
         parent.close()
+
+
+def test_history_resets_when_the_field_gets_other_audio_outside_the_toolbar(anki_mw) -> None:
+    # F-HIS-01: the next edit starts from the field's new file, with a fresh state and history.
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_reset_source.wav"
+    other = media_dir / "editor_reset_other.wav"
+    generate_tone(source, 2.0)
+    generate_tone(other, 1.0)
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        click_and_wait_for_new_file(editor, note, media_dir, "faster", source.name)
+        wait_for_status(editor, "Increased speed to x1.5.")
+
+        editor.note.fields[0] = f"Typed [sound:{other.name}]"  # as Anki stores what the user typed
+        generated = click_and_wait_for_new_file(editor, note, media_dir, "faster", other.name)
+        wait_for_status(editor, "Increased speed to x1.5.")
+        assert generated.startswith("editor_reset_other__aqe_")
+        assert note.fields[0] == f"Typed [sound:{generated}]"
+
+        click_selector(editor.web, button_selector("undo"), timeout=5.0)
+        wait_for_status(editor, "Undid: Original audio.")
+        assert note.fields[0] == f"Typed [sound:{other.name}]"
+        wait_for_js_condition(
+            editor.web,
+            f"document.querySelector({json.dumps(button_selector('undo'))}).disabled",
+            lambda value: value is True,
+            timeout=5.0,
+        )
+    finally:
+        editor.set_note(None)
+        parent.close()
