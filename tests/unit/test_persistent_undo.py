@@ -1,0 +1,247 @@
+"""Persistent undo (F-HIS-02): the original's SQLite journal and its undo chains, on a temp folder."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from snappy_audio_editor import persistent_undo
+from snappy_audio_editor.operations import EditState
+from snappy_audio_editor.persistent_undo import (
+    Edit,
+    Journal,
+    PersistentUndo,
+    Target,
+    collection_id,
+    restored_field_html,
+    state_from_json,
+    state_to_json,
+)
+
+# The original's schema (main:addon/anki_audio_quick_editor/persistent_history.py), column for column.
+ORIGINAL_COLUMNS = [
+    ("id", "INTEGER", 0),
+    ("collection_id", "TEXT", 1),
+    ("note_id", "INTEGER", 1),
+    ("field_index", "INTEGER", 1),
+    ("operation_type", "TEXT", 1),
+    ("old_field_html", "TEXT", 1),
+    ("new_field_html", "TEXT", 1),
+    ("old_filename", "TEXT", 1),
+    ("new_filename", "TEXT", 1),
+    ("old_state_json", "TEXT", 1),
+    ("new_state_json", "TEXT", 1),
+    ("old_media_sha256", "TEXT", 1),
+    ("old_media_size", "INTEGER", 1),
+    ("new_media_sha256", "TEXT", 1),
+    ("new_media_size", "INTEGER", 1),
+    ("status_summary", "TEXT", 1),
+    ("created_at_ms", "INTEGER", 1),
+    ("undone_at_ms", "INTEGER", 0),
+    ("expired_at_ms", "INTEGER", 0),
+]
+
+
+class Service:
+    """A PersistentUndo whose results are collected instead of posted to Anki's main thread."""
+
+    def __init__(self, db: Path) -> None:
+        self.posted: list[Callable[[], None]] = []
+        self.undo = PersistentUndo(db, self.posted.append)
+
+    def run(self) -> None:
+        self.undo.wait()
+        while self.posted:
+            self.posted.pop(0)()
+
+    def chain(self, target: Target, limit: int = 100) -> list[str] | None:
+        result: list[list[str] | None] = []
+        self.undo.chain(
+            target, limit, lambda rows: result.append(None if rows is None else [r.new_filename for r in rows])
+        )
+        self.run()
+        return result[0]
+
+
+@pytest.fixture
+def media(tmp_path: Path) -> Path:
+    folder = tmp_path / "collection.media"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def service(tmp_path: Path):
+    svc = Service(tmp_path / "user_files" / "persistent_undo.sqlite3")
+    yield svc
+    svc.undo.close()
+
+
+def _file(media: Path, name: str, content: bytes | None = None) -> str:
+    (media / name).write_bytes(content if content is not None else name.encode() * 50)
+    return name
+
+
+def _html(name: str) -> str:
+    return f"Prompt [sound:{name}]"
+
+
+def _three_edits(service: Service, media: Path) -> None:
+    """source.wav → a.mp3 (faster) → b.mp3 (volume up) → c.mp3 (slower), as one editor session records them."""
+    names = [_file(media, n) for n in ("source.wav", "a.mp3", "b.mp3", "c.mp3")]
+    states = [EditState(), EditState(1.5), EditState(1.5, 15.0), EditState(1.0, 15.0)]
+    summaries = ["Increased speed to x1.5.", "Increased volume by 15 dB.", "Decreased speed to x1.5."]
+    for index, summary in enumerate(summaries):
+        service.undo.record(
+            Edit(
+                media_dir=media,
+                note_id=7,
+                ord=0,
+                old_html=_html(names[index]),
+                new_html=_html(names[index + 1]),
+                old_filename=names[index],
+                new_filename=names[index + 1],
+                base_filename="source.wav",
+                old_state=states[index],
+                new_state=states[index + 1],
+                summary=summary,
+            )
+        )
+    service.run()
+
+
+def test_the_database_has_the_original_schema(tmp_path: Path) -> None:
+    db = tmp_path / "user_files" / "persistent_undo.sqlite3"
+    journal = Journal(db)
+    journal.recent_undoable("c", 1, 0, limit=1)
+    journal.close()
+    with closing(sqlite3.connect(db)) as connection:
+        columns = [
+            (row[1], row[2], row[3]) for row in connection.execute("pragma table_info(persistent_undo_operations)")
+        ]
+        meta = dict(connection.execute("select key, value from persistent_undo_meta").fetchall())
+        indexes = [row[1] for row in connection.execute("pragma index_list(persistent_undo_operations)")]
+    assert columns == ORIGINAL_COLUMNS
+    assert meta == {"schema_version": "1"}
+    assert "persistent_undo_latest_idx" in indexes
+
+
+def test_an_edit_is_recorded_like_the_original_records_it(service: Service, media: Path, tmp_path: Path) -> None:
+    _three_edits(service, media)
+    with closing(sqlite3.connect(tmp_path / "user_files" / "persistent_undo.sqlite3")) as connection:
+        connection.row_factory = sqlite3.Row
+        row = dict(connection.execute("select * from persistent_undo_operations order by id limit 1").fetchone())
+    source = (media / "source.wav").read_bytes()
+    output = (media / "a.mp3").read_bytes()
+    assert row["collection_id"] == hashlib.sha256(str(media.resolve()).encode()).hexdigest()
+    assert (row["note_id"], row["field_index"], row["operation_type"]) == (7, 0, "standard-render")
+    assert (row["old_field_html"], row["new_field_html"]) == (_html("source.wav"), _html("a.mp3"))
+    assert (row["old_filename"], row["new_filename"]) == ("source.wav", "a.mp3")
+    assert (row["old_media_sha256"], row["old_media_size"]) == (hashlib.sha256(source).hexdigest(), len(source))
+    assert (row["new_media_sha256"], row["new_media_size"]) == (hashlib.sha256(output).hexdigest(), len(output))
+    assert row["status_summary"] == "Increased speed to x1.5."
+    assert row["created_at_ms"] > 1_700_000_000_000
+    assert (row["undone_at_ms"], row["expired_at_ms"]) == (None, None)
+    assert json.loads(row["new_state_json"]) == {
+        "left_trim_ms": 0,
+        "remove_internal_pauses_enabled": False,
+        "right_trim_ms": 0,
+        "source_file": "source.wav",
+        "speed": 1.5,
+        "volume_db": 0.0,
+    }
+
+
+def test_the_chain_runs_newest_first_from_the_field_as_it_is(service: Service, media: Path) -> None:
+    _three_edits(service, media)
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == ["c.mp3", "b.mp3", "a.mp3"]
+    assert service.chain(Target(media, 7, 0, _html("c.mp3")), limit=2) == ["c.mp3", "b.mp3"]
+    assert service.chain(Target(media, 7, 0, "Other text [sound:c.mp3]")) == ["c.mp3", "b.mp3", "a.mp3"]
+    assert service.chain(Target(media, 7, 0, _html("b.mp3"))) == []  # the newest row no longer applies
+    assert service.chain(Target(media, 7, 1, _html("c.mp3"))) == []
+    assert service.chain(Target(media, 8, 0, _html("c.mp3"))) == []
+
+
+def test_the_chain_stops_where_the_old_media_is_gone_or_changed(service: Service, media: Path) -> None:
+    _three_edits(service, media)
+    (media / "a.mp3").write_bytes(b"changed")
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == ["c.mp3"]
+    (media / "b.mp3").unlink()
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == []
+
+
+def test_undone_rows_leave_the_chain(service: Service, media: Path) -> None:
+    _three_edits(service, media)
+    rows: list = []
+    service.undo.chain(Target(media, 7, 0, _html("c.mp3")), 2, lambda found: rows.extend(found or []))
+    service.run()
+    service.undo.mark_undone([row.id for row in rows])
+    assert service.chain(Target(media, 7, 0, _html("a.mp3"))) == ["a.mp3"]
+
+
+def test_restored_field_html_prefers_the_recorded_html_and_else_swaps_the_reference(
+    service: Service, media: Path
+) -> None:
+    _three_edits(service, media)
+    rows: list = []
+    service.undo.chain(Target(media, 7, 0, _html("c.mp3")), 1, lambda found: rows.extend(found or []))
+    service.run()
+    assert restored_field_html(_html("c.mp3"), rows[0]) == _html("b.mp3")
+    assert restored_field_html("Edited <b>text</b> [sound:c.mp3] x", rows[0]) == "Edited <b>text</b> [sound:b.mp3] x"
+    assert restored_field_html("[sound:other.mp3]", rows[0]) is None
+    assert restored_field_html("no audio", rows[0]) is None
+
+
+def test_results_reach_the_main_thread_only_through_post(service: Service, media: Path) -> None:
+    _file(media, "a.mp3")
+    seen: list[object] = []
+    service.undo.chain(Target(media, 7, 0, _html("a.mp3")), 100, seen.append)
+    service.undo.wait()
+    assert seen == []
+    service.run()
+    assert seen == [[]]
+
+
+def test_without_sqlite_nothing_is_recorded_and_the_chain_is_none(
+    service: Service, media: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing() -> None:
+        raise ImportError("no sqlite3")
+
+    monkeypatch.setattr(persistent_undo, "_import_sqlite", missing)
+    _three_edits(service, media)
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            '{"left_trim_ms":0,"remove_internal_pauses_enabled":false,"right_trim_ms":0,'
+            '"source_file":"s.wav","speed":1.5,"volume_db":-15.0}',
+            ("s.wav", EditState(1.5, -15.0)),
+        ),
+        ("{}", ("old.mp3", EditState())),
+        ("[1]", ("old.mp3", EditState())),
+        ("not json", ("old.mp3", EditState())),
+        # The original's trims and pause removal have no v2 state yet: start fresh from the restored file.
+        ('{"source_file":"s.wav","speed":1.5,"volume_db":0,"left_trim_ms":120}', ("old.mp3", EditState())),
+        ('{"source_file":"s.wav","speed":1.5,"remove_internal_pauses_enabled":true}', ("old.mp3", EditState())),
+    ],
+)
+def test_states_written_by_the_original_are_read(raw: str, expected: tuple[str, EditState]) -> None:
+    assert state_from_json(raw, "old.mp3") == expected
+
+
+def test_state_json_round_trips() -> None:
+    raw = state_to_json("s.wav", EditState(2.25, 15.0))
+    assert state_from_json(raw, "x.mp3") == ("s.wav", EditState(2.25, 15.0))
+
+
+def test_collection_id_is_the_sha256_of_the_resolved_media_folder(media: Path) -> None:
+    assert collection_id(media / ".." / media.name) == hashlib.sha256(str(media.resolve()).encode()).hexdigest()

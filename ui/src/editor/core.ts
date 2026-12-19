@@ -66,6 +66,7 @@ type Pycmd = (message: string) => void;
 type SnappyWindow = Window & {
   __snappy?: Runtime;
   __snappyQ?: MountData[];
+  __snappyE?: BridgeEvent[];
   __snappyTest?: TestApi;
   pycmd?: Pycmd;
 };
@@ -123,6 +124,8 @@ class Runtime {
   private waiting: MountField[] = [];
   private observer: MutationObserver | null = null;
   private menu: OpenMenu | null = null;
+  // History that arrived before its field mounted (Python reads it on a worker while the page loads).
+  private early = new Map<number, HistoryEvent>();
   readonly timings: MountTiming[] = [];
 
   constructor() {
@@ -139,6 +142,7 @@ class Runtime {
     const started = performance.now();
     this.dispose();
     this.note = data.note;
+    this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
       win.__snappyTest = createTestApi(this);
@@ -158,7 +162,10 @@ class Runtime {
   receive(event: BridgeEvent): void {
     if (event.note !== this.note) return;
     const field = this.fields.get(event.ord);
-    if (!field) return;
+    if (!field) {
+      if (event.type === "history" && this.waiting.some((item) => item.ord === event.ord)) this.early.set(event.ord, event);
+      return;
+    }
     if (event.type === "field") {
       this.applyField(field, event);
     } else if (event.type === "history") {
@@ -181,7 +188,7 @@ class Runtime {
       root.dataset.saeOrd = String(field.ord);
       root.dataset.saeSource = field.filename;
       container.after(root);
-      this.fields.set(field.ord, {
+      const controls: FieldControls = {
         ord: field.ord,
         filename: field.filename,
         root,
@@ -189,7 +196,10 @@ class Runtime {
         audio: null,
         busy: false,
         history: { undo: [], redo: [] },
-      });
+      };
+      this.fields.set(field.ord, controls);
+      const early = this.early.get(field.ord);
+      if (early) this.applyHistory(controls, early);
     }
     this.waiting = still;
     if (!still.length && this.observer) {
@@ -421,4 +431,7 @@ const queued = win.__snappyQ ?? [];
 win.__snappyQ = [];
 const last = queued[queued.length - 1];
 if (last) runtime.mount(last);
+const events = win.__snappyE ?? [];
+win.__snappyE = [];
+for (const event of events) runtime.receive(event);
 loadMs = performance.now() - loadStarted;

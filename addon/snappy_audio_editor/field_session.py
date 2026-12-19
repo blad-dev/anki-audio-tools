@@ -111,22 +111,26 @@ class FieldSession:
         for _ in range(steps):
             self._push(target, self._entry())
             entry = source.pop()
-            self.base_filename = entry.base_filename
-            self.current_filename = entry.filename
-            self.state = entry.state
-            original = entry.filename == entry.base_filename
-            self.summary = entry.summary or (ORIGINAL_AUDIO if original else entry.filename)
-        self._generation += 1  # a result still on its way is stale now
+            self._show(entry.filename, entry.base_filename, entry.state, entry.summary)
         return _STATUS[direction].format(self.summary)
 
-    def restore(self, filename: str, base_filename: str, state: EditState, summary: str) -> None:
-        """Show a file from the persistent history; its chain is read again afterwards."""
+    def restore(self, filename: str, base_filename: str, state: EditState, summary: str) -> str:
+        """Show a file from the persistent history (its chain is read again afterwards); the status text."""
+        self._show(filename, base_filename, state, summary)
+        self.persistent = []
+        return _STATUS["undo"].format(self.summary)
+
+    @property
+    def generation(self) -> int:
+        """Changes whenever an edit starts or the history moves: work started before is stale."""
+        return self._generation
+
+    def _show(self, filename: str, base_filename: str, state: EditState, summary: str) -> None:
         self.current_filename = filename
         self.base_filename = base_filename
         self.state = state
-        self.summary = summary
-        self.persistent = []
-        self._generation += 1
+        self.summary = summary or (ORIGINAL_AUDIO if filename == base_filename else filename)
+        self._generation += 1  # a result still on its way is stale now
 
     def menus(self) -> tuple[list[str], list[str]]:
         """Undo and redo menu labels, newest first, at most `history_size` each."""

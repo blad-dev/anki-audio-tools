@@ -73,7 +73,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
   - note load, mounting and edits;
   - work on Anki's main thread (≤ 4 ms);
   - bundle size.
-- **Python pure logic stays import-safe**, with no Anki imports. Engine I/O runs only on the client's reader thread.
+- **Python pure logic stays import-safe**, with no Anki imports. Engine I/O runs only on the client's reader thread; persistent undo's SQLite and hashing only on its worker thread.
 - **Contracts are the source of truth** for messages between the engine, Python and the UI. Regenerate the types; never edit generated files.
 - **Commits:** one logical change each. The message says what changed for users and why, with measured numbers where speed is involved.
 - **Keep this file lean.** When commands or the structure change, replace the outdated lines here.

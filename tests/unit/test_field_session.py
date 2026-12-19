@@ -105,7 +105,9 @@ def test_persistent_rows_fill_the_undo_menu_only_while_memory_has_none() -> None
 def test_restoring_a_persistent_row_sets_the_base_state_and_summary() -> None:
     fs = FieldSession(7, 0, "c.mp3")
     fs.persistent = ["Decreased speed to x1.5.", "Increased volume by 15 dB."]
-    fs.restore("a.mp3", "source.wav", EditState(speed=1.5), "Increased volume by 15 dB.")
+    assert fs.restore("a.mp3", "source.wav", EditState(speed=1.5), "Increased volume by 15 dB.") == (
+        "Undid: Increased volume by 15 dB."
+    )
     assert (fs.current_filename, fs.base_filename, fs.state) == ("a.mp3", "source.wav", EditState(speed=1.5))
     assert fs.summary == "Increased volume by 15 dB."
     assert fs.persistent == []

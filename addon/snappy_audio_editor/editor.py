@@ -13,7 +13,7 @@ from aqt import mw
 
 from . import runtime
 from .editor_mount import audio_fields, bootstrap_js
-from .errors import AQE_AUDIO_PROCESSING_FAILED, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
+from .errors import AQE_AUDIO_PROCESSING_FAILED, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING, AQE_PERSISTENT_UNDO_UNAVAILABLE
 from .field_session import FieldSession, normalize_history_size
 from .operations import (
     EDIT_OPS,
@@ -23,6 +23,7 @@ from .operations import (
     processing_status,
     render_params,
 )
+from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import replace_sound_reference, select_first_sound_reference
 
 if TYPE_CHECKING:
@@ -34,6 +35,8 @@ _tokens = itertools.count(1)
 STILL_PROCESSING = "Still processing. Please wait."
 NOTHING_TO = {"undo": "Nothing to undo.", "redo": "Nothing to redo."}
 HISTORY_ITEM_UNAVAILABLE = "That history item is no longer available."
+PERSISTENT_UNDO_UNAVAILABLE = "Persistent undo is unavailable because this Anki build does not provide SQLite support."
+EMPTY_UNDO_LABEL = "Previous edit"
 
 
 class EditorSession:
@@ -63,9 +66,14 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     note_id = int(getattr(note, "id", 0) or 0)
     found = audio_fields(list(note.fields))
     token = str(next(_tokens))
-    SESSIONS[editor] = EditorSession(
+    session = SESSIONS[editor] = EditorSession(
         token, {item["ord"]: FieldSession(note_id, item["ord"], item["filename"]) for item in found}
     )
+    if note_id > 0:
+        history_size = normalize_history_size(_config().get("editor_history_size"))
+        for fs in session.fields.values():
+            fs.history_size = history_size
+            _load_persistent(editor, token, fs)
     data: dict[str, Any] = {"note": token, "fields": found}
     if runtime.TEST_MODE:
         data["test"] = True
@@ -73,8 +81,11 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
 
 
 def _send(editor: Any, *events: BridgeEvent) -> None:
-    calls = "".join(f"__snappy.receive({json.dumps(event, ensure_ascii=False)});" for event in events)
-    editor.web.eval(f"if(window.__snappy){{{calls}}}")
+    """Deliver ``events`` to the page; before editor-core.js has loaded they wait in __snappyE."""
+    editor.web.eval(
+        "(function(e){var w=window;if(w.__snappy)e.forEach(function(x){w.__snappy.receive(x)});"
+        f"else(w.__snappyE=w.__snappyE||[]).push.apply(w.__snappyE,e)}})({json.dumps(events, ensure_ascii=False)})"
+    )
 
 
 def _history_event(token: str, fs: FieldSession) -> HistoryEvent:
@@ -124,12 +135,89 @@ def _history(editor: Any, session: EditorSession, fs: FieldSession, direction: o
     if selection.selected is None:
         _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return
+    if direction == "undo" and not fs.undo:
+        _restore_persistent(editor, token, fs, old_html, steps)
+        return
     text = fs.jump(str(direction), steps)
     if text is None:
         reason = NOTHING_TO[str(direction)] if steps == 1 else HISTORY_ITEM_UNAVAILABLE
         _send_status(editor, token, fs.ord, "info", reason)
         return
     _show_file(editor, fs, token, replace_sound_reference(old_html, selection.selected, fs.current_filename), text)
+    if not fs.undo:
+        _load_persistent(editor, token, fs)  # back at the start of this session: older history may continue
+
+
+def _media_dir() -> Path:
+    assert mw is not None and mw.col is not None
+    return Path(mw.col.media.dir())
+
+
+def _field_for(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, generation: int, html: str | None) -> Any:
+    """The editor if it still shows this file as when the work started (F-UX-04), else None.
+
+    With ``html``, the field must still be exactly that; without, it must still show ``fs.current_filename``.
+    """
+    editor = editor_ref()
+    session = SESSIONS.get(editor) if editor is not None else None
+    if (
+        editor is None
+        or session is None
+        or session.token != token
+        or session.fields.get(fs.ord) is not fs
+        or editor.note is None
+        or fs.generation != generation
+    ):
+        return None
+    field_html = editor.note.fields[fs.ord]
+    if html is not None:
+        return editor if field_html == html else None
+    selected = select_first_sound_reference(field_html).selected
+    return editor if selected is not None and selected.filename == fs.current_filename else None
+
+
+def _load_persistent(editor: Any, token: str, fs: FieldSession) -> None:
+    """Read the persistent undo chain for this field on the worker thread, then show it (F-HIS-02)."""
+    html = editor.note.fields[fs.ord]
+    editor_ref = weakref.ref(editor)
+    generation = fs.generation
+
+    def done(rows: list[Row] | None) -> None:
+        editor = _field_for(editor_ref, token, fs, generation, None)
+        if editor is None or fs.undo or fs.busy:
+            return
+        fs.persistent = [row.status_summary.strip() or EMPTY_UNDO_LABEL for row in rows or []]
+        _send(editor, _history_event(token, fs))
+
+    runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
+
+
+def _restore_persistent(editor: Any, token: str, fs: FieldSession, html: str, steps: int) -> None:
+    """Undo ``steps`` rows of the persistent history; the worker checks the media fingerprints first."""
+    editor_ref = weakref.ref(editor)
+    generation = fs.generation
+
+    def done(rows: list[Row] | None) -> None:
+        editor = _field_for(editor_ref, token, fs, generation, html)
+        if editor is None:
+            return
+        if rows is None:
+            _send_error(editor, token, fs.ord, PERSISTENT_UNDO_UNAVAILABLE, AQE_PERSISTENT_UNDO_UNAVAILABLE)
+            return
+        restored: str | None = html
+        for row in rows[:steps]:
+            restored = restored_field_html(restored, row) if restored is not None else None
+        if len(rows) < steps or restored is None:
+            _send_status(editor, token, fs.ord, "info", NOTHING_TO["undo"] if steps == 1 else HISTORY_ITEM_UNAVAILABLE)
+            return
+        row = rows[steps - 1]
+        base_filename, state = state_from_json(row.old_state_json, row.old_filename)
+        text = fs.restore(row.old_filename, base_filename, state, row.status_summary)
+        runtime.persistent_undo().mark_undone([undone.id for undone in rows[:steps]])
+        _show_file(editor, fs, token, restored, text)
+        _load_persistent(editor, token, fs)
+
+    runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
 
 
 def _start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str) -> None:
@@ -260,8 +348,25 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
         _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         _trash(name)
         return
+    old_filename, old_state = fs.current_filename, fs.state
     fs.finish(generation, name, summary)
-    _show_file(editor, fs, token, replace_sound_reference(old_html, selection.selected, name), summary)
+    new_html = replace_sound_reference(old_html, selection.selected, name)
+    _show_file(editor, fs, token, new_html, summary)
+    runtime.persistent_undo().record(
+        Edit(
+            media_dir=_media_dir(),
+            note_id=fs.note_id,
+            ord=fs.ord,
+            old_html=old_html,
+            new_html=new_html,
+            old_filename=old_filename,
+            new_filename=name,
+            base_filename=fs.base_filename,
+            old_state=old_state,
+            new_state=fs.state,
+            summary=summary,
+        )
+    )
 
 
 def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: str) -> None:

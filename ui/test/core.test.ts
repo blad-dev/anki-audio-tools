@@ -45,6 +45,7 @@ beforeEach(() => {
   sent = [];
   window.pycmd = (message: string) => sent.push(message);
   delete window.__snappyQ;
+  delete (window as unknown as { __snappyE?: unknown }).__snappyE;
   delete window.__snappyTest;
   fieldsPage(3);
 });
@@ -267,6 +268,22 @@ describe("Undo and redo", () => {
     expect(items(0, "undo")).toHaveLength(0);
     runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Decreased speed to x1.5."], redo: [] });
     expect(items(0, "undo").map((node) => node.textContent)).toEqual(["Decreased speed to x1.5."]);
+  });
+
+  it("keep a history that arrives before the script or the field, and apply it when the field mounts", async () => {
+    document.body.innerHTML = "";
+    window.__snappyQ = [{ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] }];
+    (window as unknown as { __snappyE: unknown[] }).__snappyE = [
+      { type: "history", note: "n1", ord: 0, undo: ["Increased speed to x1.5."], redo: [] },
+      { type: "history", note: "old", ord: 0, undo: ["stale"], redo: [] },
+    ];
+    await loadRuntime();
+    expect((window as unknown as { __snappyE: unknown[] }).__snappyE).toEqual([]);
+    fieldsPage(1);
+    await Promise.resolve();
+    expect(button(0, "undo").disabled).toBe(false);
+    toggle(0, "undo").click();
+    expect(items(0, "undo").map((node) => node.textContent)).toEqual(["Increased speed to x1.5."]);
   });
 
   it("close the menu on Escape, on a second toggle click and on a click elsewhere", async () => {

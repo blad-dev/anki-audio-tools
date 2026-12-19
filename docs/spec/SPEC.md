@@ -231,7 +231,7 @@ Each module hides a lot behind a small interface.
 | `field_session` | Edit state, base file, history and stale checks; pure. |
 | `operations` | Turns an operation, its parameters and the config into an engine job, with the original's validation and clamping; pure. |
 | `media` | Naming, adding to media and replacing the first reference. |
-| `persistent_undo` | SQLite with the original's schema (F-HIS-02). |
+| `persistent_undo` | SQLite with the original's schema (F-HIS-02), on its own worker thread: every query, write and media hash runs there. |
 | `browser_batch`, `export`, `presets`, `triggers` | F-BAT, F-EXP, F-PRE, F-TRG. |
 | `reviewer` | F-REV, including the template filter. |
 | `dialog_host` | The pre-warmed hidden window (D12, P10). |
@@ -288,7 +288,7 @@ Each module hides a lot behind a small interface.
 2. It injects the bootstrap.
 3. The page mounts the controls.
 
-No engine call and no disk I/O happen at this point. Probing and analysis start only when needed: on graph, on opening a menu that shows metadata, on an edit, or with `show_graph_by_default`.
+No engine call and no disk I/O happen at this point. Probing and analysis start only when needed: on graph, on opening a menu that shows metadata, on an edit, or with `show_graph_by_default`. The one exception runs off the main thread: for a note already in the collection, the persistent undo worker reads each audio field's undo chain (an indexed query; media hashes only for notes with history) and sends it to the page, which enables Undo as the original did at load (F-HIS-02).
 
 **Edit:**
 1. Click; the UI disables the controls (F-OPS-22).

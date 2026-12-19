@@ -49,10 +49,10 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_editor_convert_split_button_creates_selected_format_without_changing_settings`
   - [ ] `test_editor_convert_same_extension_notifies_and_leaves_field_unchanged`
 - **`editor_persistent_history_workflow`**: F-HIS-02
-  - [ ] `test_processing_persistent_history_survives_editor_reopen`
+  - [x] `test_processing_persistent_history_survives_editor_reopen`
 - **`editor_persistent_undo_workflow`**: F-HIS-02
-  - [ ] `test_persistent_undo_restores_last_edit_after_reopening_editor`
-  - [ ] `test_persistent_undo_is_unavailable_after_original_media_is_removed`
+  - [x] `test_persistent_undo_restores_last_edit_after_reopening_editor`
+  - [x] `test_persistent_undo_is_unavailable_after_original_media_is_removed`
 - **`editor_playback_resume_behavior`**: F-PLY-04
   - [ ] `test_playback_completion_clears_status_and_returns_cursor_to_anchor`
   - [ ] `test_playback_starts_from_graph_positioned_cursor`

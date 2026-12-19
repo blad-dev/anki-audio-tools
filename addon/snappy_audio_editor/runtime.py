@@ -10,12 +10,15 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from aqt import mw
 
 from . import _GC_MS, TEST_MODE, record_work
 from .engine_client import EngineClient
+
+if TYPE_CHECKING:
+    from .persistent_undo import PersistentUndo
 
 ENGINE_VERSION = "0.1.0"
 ENGINE_START_DELAY_MS = 300
@@ -27,6 +30,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 _client: EngineClient | None = None
 _output_dir: Path | None = None
+_persistent_undo: PersistentUndo | None = None
 
 
 def main_thread_work(name: str) -> Callable[[F], F]:
@@ -81,6 +85,20 @@ def run_on_main(fn: Callable[[], None]) -> None:
     mw.taskman.run_on_main(main_thread_work("engine-callback")(fn))
 
 
+def persistent_undo() -> PersistentUndo:
+    """The persistent undo journal (F-HIS-02); its worker thread starts on first use."""
+    global _persistent_undo
+    if _persistent_undo is None:
+        from .persistent_undo import DB_FILENAME, PersistentUndo
+
+        def post(fn: Callable[[], None]) -> None:
+            assert mw is not None
+            mw.taskman.run_on_main(main_thread_work("persistent-undo-callback")(fn))
+
+        _persistent_undo = PersistentUndo(ADDON_DIR / "user_files" / DB_FILENAME, post)
+    return _persistent_undo
+
+
 def client() -> EngineClient:
     """The engine client, started now if Anki has not gone idle yet."""
     global _client
@@ -128,7 +146,10 @@ def _prepare_dialog_host() -> None:
 
 
 def shutdown() -> None:
-    global _client
+    global _client, _persistent_undo
+    if _persistent_undo is not None:
+        _persistent_undo.close()
+        _persistent_undo = None
     if _client is not None:
         _client.stop()
         _client = None
