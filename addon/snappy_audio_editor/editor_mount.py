@@ -13,7 +13,9 @@ from .errors import UnsupportedAudioError
 from .sound_refs import select_first_sound_reference
 
 if TYPE_CHECKING:
-    from .contracts import MountField
+    from .contracts import MountField, PlaySettings
+
+MAX_REPEAT_PAUSE_SECONDS = 10.0
 
 
 def audio_fields(fields: Sequence[str]) -> list[MountField]:
@@ -27,6 +29,17 @@ def audio_fields(fields: Sequence[str]) -> list[MountField]:
         if selection.selected is not None:
             found.append({"ord": ord_, "filename": selection.selected.filename})
     return found
+
+
+def play_settings(config: dict[str, Any]) -> PlaySettings:
+    """Each field's Play menu starts from these (F-PLY-02, F-TB-06); changing them there doesn't change config."""
+    pause = config.get("repeat_pause_seconds")
+    if isinstance(pause, bool) or not isinstance(pause, int | float):
+        pause = 0.0
+    return {
+        "repeat": bool(config.get("repeat_playback_by_default", True)),
+        "pause": max(0.0, min(MAX_REPEAT_PAUSE_SECONDS, round(float(pause), 1))),
+    }
 
 
 def _json(data: Any) -> str:

@@ -189,7 +189,15 @@ if TYPE_CHECKING:
         filename: str
 
 
+    class PlaySettings(TypedDict):
+        """Where each field's Play menu starts: Repeat, and the pause between repeats (F-PLY-02)."""
+
+        repeat: bool
+        pause: float
+
+
     class MountData(TypedDict):
         note: str
         fields: list[MountField]
+        play: NotRequired[PlaySettings]
         test: NotRequired[bool]

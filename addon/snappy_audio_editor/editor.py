@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from aqt import mw
 
 from . import runtime
-from .editor_mount import audio_fields, bootstrap_js
+from .editor_mount import audio_fields, bootstrap_js, play_settings
 from .errors import AQE_AUDIO_PROCESSING_FAILED, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING, AQE_PERSISTENT_UNDO_UNAVAILABLE
 from .field_session import FieldSession, normalize_history_size
 from .operations import (
@@ -78,12 +78,13 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     session = SESSIONS[editor] = EditorSession(
         token, {item["ord"]: FieldSession(note_id, item["ord"], item["filename"]) for item in found}
     )
+    config = _config() if found else {}
     if note_id > 0:
-        history_size = normalize_history_size(_config().get("editor_history_size"))
+        history_size = normalize_history_size(config.get("editor_history_size"))
         for fs in session.fields.values():
             fs.history_size = history_size
             _load_persistent(editor, token, fs)
-    data: dict[str, Any] = {"note": token, "fields": found}
+    data: dict[str, Any] = {"note": token, "fields": found, "play": play_settings(config)}
     if runtime.TEST_MODE:
         data["test"] = True
     return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'))}"

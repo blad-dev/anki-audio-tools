@@ -63,7 +63,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 ## Environment
 
 - Anki for tests is in `.venv-tests/venv`: Anki 26.11, Qt 6.11, Python 3.13.
-- Run e2e with `QT_QPA_PLATFORM=offscreen` locally, so no windows open on the owner's desktop. CI uses `xvfb-run`.
+- Run e2e with `QT_QPA_PLATFORM=offscreen` locally, so no windows open on the owner's desktop. CI uses `xvfb-run`. Offscreen, `dev.py test-e2e` and `dev.py perf` add `--disable-gpu`: real `<audio>` crashes Chromium's GPU thread there now and then.
 - On this Debian machine, the system `ffmpeg` and `ffprobe` (7.1) take ~80 ms just to start. v2 must never start a program per operation.
 
 ## Working rules

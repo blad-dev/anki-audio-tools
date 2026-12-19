@@ -159,8 +159,15 @@ export interface MountField {
   filename: string;
 }
 
+/** Where each field's Play menu starts: Repeat, and the pause between repeats (F-PLY-02). */
+export interface PlaySettings {
+  repeat: boolean;
+  pause: number;
+}
+
 export interface MountData {
   note: string;
   fields: Array<MountField>;
+  play?: PlaySettings;
   test?: boolean;
 }

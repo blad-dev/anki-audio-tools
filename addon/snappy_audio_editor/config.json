@@ -8,5 +8,7 @@
   "min_volume_db": -40.0,
   "max_volume_db": 40.0,
   "show_ffmpeg_commands": false,
-  "editor_history_size": 100
+  "editor_history_size": 100,
+  "repeat_playback_by_default": true,
+  "repeat_pause_seconds": 0.0
 }

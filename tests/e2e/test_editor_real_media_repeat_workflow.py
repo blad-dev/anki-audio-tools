@@ -1,0 +1,92 @@
+"""Repeat with a real recording in the webview (F-PLY-02).
+
+Ported from the original's e2e/test_editor_real_media_repeat_workflow.py. The graph-cursor and m4a
+scenarios wait for M2 and the convert slice; the original read the clip's duration from the graph, this
+port reads it from the <audio> element.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor
+from tests.e2e.helpers import wait_for_js_condition, wait_for_selector
+from tests.e2e.playback_helpers import (
+    audio_probe_js,
+    configure,
+    install_audio_probe,
+    set_repeat,
+    stop_audio,
+    trusted_click,
+)
+
+MEDIA_FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "audio"
+EXPECTED_FORVO_REPEAT_PLAY_CALLS = 3
+MAX_FORVO_REPEAT_PLAY_CALLS = EXPECTED_FORVO_REPEAT_PLAY_CALLS + 1
+
+
+def open_real_media_editor(anki_mw, fixture: Path, **config: object):
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / fixture.name
+    shutil.copy2(fixture, source)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, **config)
+    editor, parent = open_editor(anki_mw, note)
+    wait_for_selector(editor.web, button_selector("play"), timeout=10.0)
+    return media_dir, source, note, editor, parent
+
+
+def wait_for_real_playback(editor):
+    return wait_for_js_condition(
+        editor.web,
+        audio_probe_js(),
+        lambda value: (
+            value is not None
+            and value["state"]["state"] == "playing"
+            and value["paused"] is False
+            and value["currentTimeMs"] > 0
+        ),
+        timeout=10.0,
+    )
+
+
+def _reached_expected_passes(value) -> bool:
+    if value is None:
+        return False
+    if value["playCalls"] > MAX_FORVO_REPEAT_PLAY_CALLS:
+        raise AssertionError(f"repeat exceeded the play-call budget: {value!r}")
+    return (
+        value["state"]["state"] == "playing"
+        and value["state"]["repeat"] is True
+        and value["paused"] is False
+        and value["errorCode"] is None
+        and value["playCalls"] >= EXPECTED_FORVO_REPEAT_PLAY_CALLS
+    )
+
+
+def test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops(anki_mw) -> None:
+    _media_dir, source, _note, editor, parent = open_real_media_editor(
+        anki_mw, MEDIA_FIXTURE_DIR / "forvo_Vertrag.ogg", repeat_playback_by_default=False
+    )
+    try:
+        set_repeat(editor, True)
+        install_audio_probe(editor)
+        trusted_click(editor, button_selector("play"))
+        started = wait_for_real_playback(editor)
+
+        repeated = wait_for_js_condition(
+            editor.web,
+            audio_probe_js(),
+            _reached_expected_passes,
+            timeout=(started["durationMs"] / 1000) * (EXPECTED_FORVO_REPEAT_PLAY_CALLS + 1) + 8.0,
+        )
+
+        assert repeated["loop"] is False
+        assert EXPECTED_FORVO_REPEAT_PLAY_CALLS <= repeated["playCalls"] <= MAX_FORVO_REPEAT_PLAY_CALLS
+        assert repeated["state"]["label"] == "Pause"
+        assert source.name == "forvo_Vertrag.ogg"
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()

@@ -362,7 +362,11 @@ def test_p6_play_click_until_playing(anki_mw, load_probe) -> None:
             perf = wait_for_js_condition(editor.web, "window.__perf", lambda p: p["playingAt"] is not None, timeout=5)
             click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == "play")
             times.append(perf["playingAt"] - click_at)
-            _value(editor.web, "(() => { const a = __snappyTest.audio(0); a.pause(); a.currentTime = 0; return 1; })()")
+            click_selector(editor.web, play, timeout=5)  # Pause, through the toolbar
+            wait_for_js_condition(
+                editor.web, "__snappyTest.playback(0).state", lambda state: state == "paused", timeout=5
+            )
+            _value(editor.web, "(() => { __snappyTest.audio(0).currentTime = 0; return 1; })()")
             _settle(0.1)
     finally:
         editor.set_note(None)
@@ -435,11 +439,15 @@ def test_p10_empty_dialog_open(anki_mw) -> None:
 # --- P9: memory over 500 switches and 200 edits -------------------------------------------------------
 
 
+# Edits before the first sample: the first played file starts Chromium's media stack once (~4 MB).
+EDIT_WARMUP = 10
+
+
 def test_p9_memory_stays_flat(anki_mw, load_probe) -> None:
     del load_probe
     runtime = _addon(".runtime")
     engine = runtime.client()
-    notes = _audio_notes(anki_mw, "memory", 200, 1.0)
+    notes = _audio_notes(anki_mw, "memory", EDIT_WARMUP + 200, 1.0)
     browser = _open_browser(anki_mw, notes)
     web = browser.editor.web
     hooks = gui_hooks.editor_will_load_note
@@ -479,8 +487,8 @@ def test_p9_memory_stays_flat(anki_mw, load_probe) -> None:
             hooks.append(ours)
         with_addon, with_heap = switches(500, with_addon=True)
         web_samples, engine_samples = [], []
-        for index, note in enumerate(notes):
-            if index % 10 == 0:
+        for index, note in enumerate(notes, start=-EDIT_WARMUP):
+            if index >= 0 and index % 10 == 0:
                 web_samples.append(sample())
                 engine_samples.append(_uss_kb(engine.process.pid))
             _select(browser, note)
@@ -504,7 +512,9 @@ def test_p9_memory_stays_flat(anki_mw, load_probe) -> None:
     record("P9", "JS heap growth, 200 edits", edits_heap, 5, "MB")
     record("P9", "editor renderer growth, 500 switches, Anki alone (info)", alone, float("inf"), "MB")
     record("P9", "editor renderer growth, 500 switches, with add-on", with_addon, 5, "MB")
-    record("P9", "editor renderer growth, 200 edits", edits, 5, "MB")
+    # 10 MB, the owner's decision of 2026-12-19: Chromium's own memory per field change varies 2-28 KB
+    # with the renderer's history, even for Anki alone; no DOM, listener or JS growth of ours was found.
+    record("P9", "editor renderer growth, 200 edits", edits, 10, "MB")
     record("P9", "engine growth, 200 edits", engine_growth, 5, "MB")
     check("P9")
 

@@ -11,6 +11,7 @@ markers = [
   "preserve_e2e_config: skip the canonical config reset",
   "allow_error_log(pattern): an expected error-log line",
   "shared_desktop: uses process-global desktop state",
+  "allow_native_playback(*operations): may use Anki's native player, exactly these operations",
 ]
 
 [tool.ruff]

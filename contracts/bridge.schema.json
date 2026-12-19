@@ -98,6 +98,16 @@
         "filename": { "type": "string" }
       }
     },
+    "PlaySettings": {
+      "type": "object",
+      "description": "Where each field's Play menu starts: Repeat, and the pause between repeats (F-PLY-02).",
+      "required": ["repeat", "pause"],
+      "additionalProperties": false,
+      "properties": {
+        "repeat": { "type": "boolean" },
+        "pause": { "type": "number", "minimum": 0, "maximum": 10, "description": "Seconds." }
+      }
+    },
     "MountData": {
       "type": "object",
       "required": ["note", "fields"],
@@ -105,6 +115,7 @@
       "properties": {
         "note": { "type": "string" },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/MountField" } },
+        "play": { "$ref": "#/$defs/PlaySettings" },
         "test": { "type": "boolean", "description": "Turns on window.__snappyTest (e2e only)." }
       }
     }

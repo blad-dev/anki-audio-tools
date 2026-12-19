@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 
-from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js
+import pytest
+from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js, play_settings
 
 URL = "/_addons/1000000003/web/editor-core.js"
 
@@ -51,3 +52,19 @@ def test_the_bootstrap_stays_under_1_kb_for_a_typical_note() -> None:
 def test_filenames_cannot_break_out_of_the_script() -> None:
     js = bootstrap_js({"note": "1", "fields": [{"ord": 0, "filename": "</script><b>x.mp3"}]}, URL)
     assert "</script>" not in js
+
+
+def test_play_settings_default_to_repeat_without_a_pause() -> None:
+    # F-PLY-02, F-TB-06: the original's shipped defaults.
+    assert play_settings({}) == {"repeat": True, "pause": 0.0}
+
+
+@pytest.mark.parametrize(
+    ("pause", "expected"),
+    [(2.34, 2.3), (-1, 0.0), (11, 10.0), (3, 3.0), (True, 0.0), ("2", 0.0), (None, 0.0)],
+)
+def test_play_settings_clamp_the_pause_to_0_to_10_seconds_like_the_original(pause: object, expected: float) -> None:
+    assert play_settings({"repeat_playback_by_default": False, "repeat_pause_seconds": pause}) == {
+        "repeat": False,
+        "pause": expected,
+    }

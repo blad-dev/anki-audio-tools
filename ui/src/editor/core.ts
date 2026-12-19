@@ -12,6 +12,7 @@ import type {
   HistoryEvent,
   MountData,
   MountField,
+  PlaySettings,
   StatusEvent,
   StatusKind,
 } from "../shared/contracts";
@@ -21,9 +22,19 @@ let loadMs = 0;
 
 const TEXT = {
   play: "Play",
+  pause: "Pause",
   playTitle: "Play or pause the current audio",
+  playMenu: "Play quick settings",
+  repeat: "Repeat",
+  repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
+  repeatPause: "Pause between repeats",
   processing: "Processing...",
+  missing: "The referenced audio file was not found in Anki's media folder.",
+  unsupported: "This audio format cannot be played in Snappy Audio Editor.",
+  unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
+  unavailable: "Browser audio is unavailable.",
 };
+const MAX_REPEAT_PAUSE = 10;
 
 // The undo and redo split buttons (F-TB-19): label, tooltip, and the reason shown while disabled.
 const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, string]>> = {
@@ -40,6 +51,9 @@ const EDITS: ReadonlyArray<readonly [EditOp, string, string]> = [
 ];
 const EDIT_OPS = new Set<string>(EDITS.map(([op]) => op));
 
+type PlayState = "stopped" | "playing" | "paused";
+type MenuKind = HistoryDirection | "play";
+
 interface FieldControls {
   ord: number;
   filename: string;
@@ -47,11 +61,18 @@ interface FieldControls {
   status: HTMLElement;
   audio: HTMLAudioElement | null;
   history: Record<HistoryDirection, string[]>;
+  // Playback (F-PLY-01..03): Repeat and its pause are this field's own, from the Play menu (F-TB-06).
+  state: PlayState;
+  repeat: boolean;
+  pause: number;
+  wait: ReturnType<typeof setTimeout> | null;
+  afterEdit: boolean;
+  exhausted: boolean;
 }
 
 interface OpenMenu {
   field: FieldControls;
-  direction: HistoryDirection;
+  kind: MenuKind;
   node: HTMLElement;
 }
 
@@ -80,7 +101,10 @@ function createTemplate(): HTMLTemplateElement {
   const template = document.createElement("template");
   template.innerHTML =
     '<div class="sae-controls" role="toolbar">' +
-    `<button type="button" class="sae-button" data-sae-command="play" title="${TEXT.playTitle}">${TEXT.play}</button>` +
+    '<span class="sae-split" data-sae-split="play">' +
+    `<button type="button" class="sae-button sae-split-main" data-sae-command="play" title="${TEXT.playTitle}">${TEXT.play}</button>` +
+    `<button type="button" class="sae-button sae-split-toggle" data-sae-menu="play" aria-haspopup="menu" aria-expanded="false" aria-label="${TEXT.playMenu}" title="${TEXT.playMenu}.">▾</button>` +
+    "</span>" +
     EDITS.map(
       ([op, label, title]) => `<button type="button" class="sae-button" data-sae-command="${op}" title="${title}">${label}</button>`,
     ).join("") +
@@ -115,11 +139,14 @@ const STYLE =
   "background:var(--canvas-elevated,var(--canvas,#fff));box-shadow:0 2px 8px rgba(0,0,0,.25)}" +
   ".sae-menu-item{font:inherit;font-size:12px;text-align:left;padding:4px 8px;border:0;border-radius:3px;" +
   "background:transparent;color:var(--fg,inherit);cursor:pointer}" +
-  ".sae-menu-item:hover,.sae-menu-item:focus-visible{background:var(--button-hover-bg,rgba(128,128,128,.2))}";
+  ".sae-menu-item:hover,.sae-menu-item:focus-visible{background:var(--button-hover-bg,rgba(128,128,128,.2))}" +
+  '.sae-menu-item[aria-checked="true"]::before{content:"✓ "}.sae-menu-item[aria-checked="false"]::before{content:"   "}' +
+  ".sae-menu-field{font-size:12px;padding:4px 8px;white-space:nowrap}.sae-menu-field input{width:4em;margin:0 4px}";
 
 class Runtime {
   private template = createTemplate();
   private note = "";
+  private play: PlaySettings = { repeat: true, pause: 0 };
   private test = false;
   private fields = new Map<number, FieldControls>();
   private waiting: MountField[] = [];
@@ -136,6 +163,7 @@ class Runtime {
     document.addEventListener("pointerover", (event) => this.prepareFrom(event.target));
     document.addEventListener("focusin", (event) => this.prepareFrom(event.target));
     document.addEventListener("keydown", (event) => this.onKeyDown(event), true);
+    document.addEventListener("change", (event) => this.onChange(event));
     const style = document.createElement("style");
     style.textContent = STYLE;
     document.head.appendChild(style);
@@ -145,6 +173,7 @@ class Runtime {
     const started = performance.now();
     this.dispose();
     this.note = data.note;
+    this.play = data.play ?? { repeat: true, pause: 0 };
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
@@ -198,6 +227,12 @@ class Runtime {
         status: root.querySelector(".sae-status") as HTMLElement,
         audio: null,
         history: { undo: [], redo: [] },
+        state: "stopped",
+        repeat: this.play.repeat,
+        pause: this.play.pause,
+        wait: null,
+        afterEdit: false,
+        exhausted: false,
       };
       this.fields.set(field.ord, controls);
       if (this.busy) this.setLocked(controls, true);
@@ -219,7 +254,11 @@ class Runtime {
     this.observer?.disconnect();
     this.observer = null;
     for (const field of this.fields.values()) {
-      field.audio?.pause();
+      this.stopPlayback(field);
+      if (field.audio) {
+        field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
+        field.audio.load?.();
+      }
       field.root.remove();
     }
     this.fields.clear();
@@ -241,21 +280,27 @@ class Runtime {
   private prepare(field: FieldControls): HTMLAudioElement {
     const url = mediaUrl(field.filename);
     if (!field.audio) {
-      field.audio = document.createElement("audio");
-      field.audio.preload = "auto";
-      field.audio.hidden = true;
-      field.root.appendChild(field.audio);
+      const audio = (field.audio = document.createElement("audio"));
+      audio.preload = "auto";
+      audio.hidden = true;
+      audio.addEventListener("ended", () => this.onEnded(field, audio));
+      audio.addEventListener("error", () => {
+        if (field.state === "playing") void this.explainError(field, audio);
+      });
+      field.root.appendChild(audio);
     }
     if (field.audio.getAttribute("src") !== url) {
       field.audio.setAttribute("src", url);
       field.audio.load?.();
+      field.exhausted = false;
     }
     return field.audio;
   }
 
   private onClick(event: Event): void {
     const target = event.target instanceof Element ? event.target : null;
-    const button = target?.closest<HTMLButtonElement>("[data-sae-command],[data-sae-menu],[data-sae-history]") ?? null;
+    const button =
+      target?.closest<HTMLButtonElement>("[data-sae-command],[data-sae-menu],[data-sae-history],[data-sae-repeat]") ?? null;
     const menuDirection = button?.dataset.saeMenu;
     const inMenu = !!this.menu && !!target && (this.menu.node.contains(target) || target === this.toggleOf(this.menu));
     if (this.menu && !inMenu) this.closeMenu(false);
@@ -263,12 +308,17 @@ class Runtime {
     const field = this.fieldFor(button);
     if (!field || button.disabled || this.busy) return;
     event.preventDefault();
-    if (menuDirection === "undo" || menuDirection === "redo") {
+    if (menuDirection === "undo" || menuDirection === "redo" || menuDirection === "play") {
       if (this.menu) {
         this.closeMenu(false);
       } else {
         this.openMenu(field, menuDirection);
       }
+      return;
+    }
+    if (button.dataset.saeRepeat !== undefined) {
+      field.repeat = !field.repeat;
+      button.setAttribute("aria-checked", String(field.repeat));
       return;
     }
     const history = button.dataset.saeHistory;
@@ -281,11 +331,10 @@ class Runtime {
     if (command === "undo" || command === "redo") {
       this.sendHistory(field, command, 1);
     } else if (command === "play") {
-      const audio = this.prepare(field);
-      if (audio.paused) {
-        void audio.play().catch(() => undefined);
+      if (field.state === "playing") {
+        this.pausePlayback(field);
       } else {
-        audio.pause();
+        this.startPlayback(field, field.state === "stopped", false);
       }
     } else if (command && EDIT_OPS.has(command)) {
       this.lock(field);
@@ -304,7 +353,7 @@ class Runtime {
     this.busy = field;
     this.closeMenu(false);
     for (const each of this.fields.values()) {
-      each.audio?.pause();
+      this.stopPlayback(each);
       this.setLocked(each, true);
     }
   }
@@ -341,40 +390,163 @@ class Runtime {
   private applyHistory(field: FieldControls, event: HistoryEvent): void {
     field.history = { undo: event.undo, redo: event.redo };
     this.updateHistoryButtons(field);
-    if (this.menu?.field === field) this.fillMenu(this.menu);
+    if (this.menu?.field === field && this.menu.kind !== "play") this.fillMenu(this.menu);
   }
 
   private toggleOf(menu: OpenMenu): HTMLButtonElement | null {
-    return menu.field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${menu.direction}"]`);
+    return menu.field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${menu.kind}"]`);
   }
 
-  private openMenu(field: FieldControls, direction: HistoryDirection): void {
-    const toggle = field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${direction}"]`);
+  private openMenu(field: FieldControls, kind: MenuKind): void {
+    const toggle = field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${kind}"]`);
     if (!toggle) return;
     const node = document.createElement("div");
     node.className = "sae-menu";
     node.setAttribute("role", "menu");
-    node.setAttribute("aria-label", `${HISTORY[direction][0]} history`);
+    node.setAttribute("aria-label", kind === "play" ? TEXT.playMenu : `${HISTORY[kind][0]} history`);
     toggle.after(node);
     toggle.setAttribute("aria-expanded", "true");
-    this.menu = { field, direction, node };
+    this.menu = { field, kind, node };
     this.fillMenu(this.menu);
-    node.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    node.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
   }
 
   private fillMenu(menu: OpenMenu): void {
-    menu.node.replaceChildren(
-      ...menu.field.history[menu.direction].map((label, index) => {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "sae-menu-item";
-        item.setAttribute("role", "menuitem");
-        item.dataset.saeHistory = menu.direction;
-        item.dataset.saeSteps = String(index + 1);
-        item.textContent = label;
-        return item;
-      }),
-    );
+    const field = menu.field;
+    const item = (role: string, text: string): HTMLButtonElement => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.className = "sae-menu-item";
+      node.setAttribute("role", role);
+      node.textContent = text;
+      return node;
+    };
+    const kind = menu.kind;
+    if (kind !== "play") {
+      menu.node.replaceChildren(
+        ...field.history[kind].map((label, index) => {
+          const node = item("menuitem", label);
+          node.dataset.saeHistory = kind;
+          node.dataset.saeSteps = String(index + 1);
+          return node;
+        }),
+      );
+      return;
+    }
+    const repeat = item("menuitemcheckbox", TEXT.repeat);
+    repeat.dataset.saeRepeat = "";
+    repeat.title = TEXT.repeatTitle;
+    repeat.setAttribute("aria-checked", String(field.repeat));
+    const label = document.createElement("label");
+    label.className = "sae-menu-field";
+    label.append(TEXT.repeatPause);
+    const input = document.createElement("input");
+    Object.assign(input, { type: "number", min: "0", max: String(MAX_REPEAT_PAUSE), step: "0.1", value: String(field.pause) });
+    input.dataset.saeRepeatPause = "";
+    label.append(input, "s");
+    menu.node.replaceChildren(repeat, label);
+  }
+
+  private onChange(event: Event): void {
+    const input = event.target instanceof HTMLInputElement && event.target.dataset.saeRepeatPause !== undefined ? event.target : null;
+    const field = input ? this.fieldFor(input) : null;
+    if (!input || !field) return;
+    const value = Number(input.value);
+    field.pause = Number.isFinite(value) ? Math.round(Math.min(MAX_REPEAT_PAUSE, Math.max(0, value)) * 10) / 10 : 0;
+    input.value = String(field.pause);
+  }
+
+  private setPlayState(field: FieldControls, state: PlayState): void {
+    field.state = state;
+    const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="play"]');
+    if (button) button.textContent = state === "playing" ? TEXT.pause : TEXT.play;
+  }
+
+  private startPlayback(field: FieldControls, fromStart: boolean, afterEdit: boolean): void {
+    const audio = this.prepare(field);
+    this.clearWait(field);
+    field.afterEdit = afterEdit;
+    if (audio.error) {
+      void this.explainError(field, audio);
+      return;
+    }
+    if (fromStart) this.rewind(field, audio);
+    this.setPlayState(field, "playing");
+    this.playAudio(field, audio);
+  }
+
+  // A clip played to its end is reloaded before it plays again: Qt WebEngine can't replay it from Anki's media
+  // server. A fresh or reloaded source is at 0 already, and seeking before its metadata loads breaks Ogg playback.
+  private rewind(field: FieldControls, audio: HTMLAudioElement): void {
+    if (field.exhausted) {
+      field.exhausted = false;
+      audio.load?.();
+    } else if (audio.currentTime !== 0) {
+      audio.currentTime = 0;
+    }
+  }
+
+  // A refused play (no autoplay without a gesture) leaves the field stopped; an AbortError is our own pause.
+  private playAudio(field: FieldControls, audio: HTMLAudioElement): void {
+    void audio.play()?.catch((error: unknown) => {
+      if ((error as Error | null)?.name === "NotAllowedError" && field.audio === audio) this.stopPlayback(field);
+    });
+  }
+
+  private pausePlayback(field: FieldControls): void {
+    this.clearWait(field);
+    field.audio?.pause();
+    this.setPlayState(field, "paused");
+  }
+
+  private stopPlayback(field: FieldControls): void {
+    this.clearWait(field);
+    field.audio?.pause();
+    this.setPlayState(field, "stopped");
+  }
+
+  private clearWait(field: FieldControls): void {
+    if (field.wait !== null) clearTimeout(field.wait);
+    field.wait = null;
+  }
+
+  // Repeat replays the whole clip after the field's pause; the button reads Pause while it waits (F-PLY-02).
+  private onEnded(field: FieldControls, audio: HTMLAudioElement): void {
+    if (field.audio !== audio) return;
+    field.exhausted = true;
+    if (field.state !== "playing") return;
+    if (!field.repeat) {
+      this.setPlayState(field, "stopped");
+      return;
+    }
+    field.wait = setTimeout(() => {
+      field.wait = null;
+      if (field.state !== "playing") return;
+      this.rewind(field, audio);
+      this.playAudio(field, audio);
+    }, field.pause * 1000);
+  }
+
+  // A missing file answers 404 from Anki's media server; anything else is the format or the browser.
+  private async explainError(field: FieldControls, audio: HTMLAudioElement): Promise<void> {
+    this.stopPlayback(field);
+    const src = audio.getAttribute("src") ?? "";
+    const mediaError = audio.error?.code ?? 0;
+    let missing = false;
+    try {
+      missing = (await fetch(src, { method: "HEAD" })).status === 404;
+    } catch {
+      // unknown: treat it as the browser's
+    }
+    if (this.fields.get(field.ord) !== field || audio.getAttribute("src") !== src) return;
+    const unsupported = mediaError === 3 || mediaError === 4;
+    if (missing) {
+      this.setStatus(field, "error", `AQE-MEDIA-002: ${TEXT.missing}`);
+    } else if (unsupported) {
+      this.setStatus(field, "error", `AQE-PLAYBACK-002: ${field.afterEdit ? TEXT.unsupportedAfterEdit : TEXT.unsupported}`);
+    } else {
+      this.setStatus(field, "error", TEXT.unavailable);
+    }
   }
 
   private closeMenu(refocus: boolean): void {
@@ -396,8 +568,9 @@ class Runtime {
       this.closeMenu(true);
       return;
     }
-    const items = Array.from(menu.node.querySelectorAll<HTMLElement>("[role=menuitem]"));
+    const items = Array.from(menu.node.querySelectorAll<HTMLElement>("[role^=menuitem]"));
     const index = items.indexOf(document.activeElement as HTMLElement);
+    if (index < 0 && document.activeElement instanceof HTMLInputElement) return; // arrows step the number
     const next =
       event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? -1 : null;
     if (next === null || !items.length) return;
@@ -419,9 +592,9 @@ class Runtime {
   private applyField(field: FieldControls, event: FieldEvent): void {
     field.filename = event.filename;
     field.root.dataset.saeSource = event.filename;
-    if (field.audio) this.prepare(field);
     this.setStatus(field, "info", event.text ?? "");
     this.unlock(field);
+    this.startPlayback(field, true, true); // play after an edit, undo or redo (F-PLY-03, F-HIS-01)
   }
 }
 
@@ -430,6 +603,7 @@ interface TestApi {
   timings: MountTiming[];
   playing(ord: number): boolean;
   audio(ord: number): HTMLAudioElement | null;
+  playback(ord: number): { state: PlayState; repeat: boolean; pause: number; label: string; src: string | null } | null;
 }
 
 function createTestApi(runtime: Runtime): TestApi {
@@ -444,6 +618,13 @@ function createTestApi(runtime: Runtime): TestApi {
       return !!audio && !audio.paused;
     },
     audio: (ord) => fields.get(ord)?.audio ?? null,
+    playback: (ord) => {
+      const field = fields.get(ord);
+      if (!field) return null;
+      const label = field.root.querySelector('[data-sae-command="play"]')?.textContent ?? "";
+      const src = field.audio?.getAttribute("src") ?? null;
+      return { state: field.state, repeat: field.repeat, pause: field.pause, label, src };
+    },
   };
 }
 

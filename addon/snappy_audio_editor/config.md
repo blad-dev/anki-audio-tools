@@ -1,1 +1,1 @@
-Snappy Audio Editor settings. M1 in progress: the speed and volume keys, `show_ffmpeg_commands` and `editor_history_size` (undo/redo entries per file, 1–100) are used.
+Snappy Audio Editor settings. M1 in progress: the speed and volume keys, `show_ffmpeg_commands`, `editor_history_size` (undo/redo entries per file, 1–100), `repeat_playback_by_default` and `repeat_pause_seconds` (0–10 s; where each field's Play menu starts) are used.

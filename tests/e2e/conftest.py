@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import time
+import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -308,14 +309,39 @@ def _fail_on_unexpected_error_channels(request):
 
 
 @pytest.fixture(autouse=True)
-def _guard_unfaked_native_playback(monkeypatch):
-    """Editor playback is HTML <audio> (F-PLY-01); Anki's native player must stay untouched."""
+def _guard_unfaked_native_playback(monkeypatch, request):
+    """Editor playback is HTML <audio> (F-PLY-01, F-PLY-06): the add-on never drives Anki's native player.
+
+    Anki's own calls (it stops the player on every main-window state change) pass through. A test marked
+    ``allow_native_playback(*operations)`` may use the player itself, and must use exactly those operations.
+    """
     from aqt.sound import av_player
 
-    def refuse(*_args, **_kwargs):
-        pytest.fail("Unexpected native av_player call; editor playback must use browser audio.")
+    marker = request.node.get_closest_marker("allow_native_playback")
+    used: list[str] = []
+    operations = {
+        "start": "play_tags",
+        "seek": "seek_relative",
+        "pause": "toggle_pause",
+        "stop": "stop_and_clear_queue",
+    }
+    addon_dir = f"{os.sep}addons21{os.sep}{ADDON_NUMERIC_ID}{os.sep}"
+    for operation, name in operations.items():
+        original = getattr(av_player, name)
 
-    monkeypatch.setattr(av_player, "play_tags", refuse)
+        def guarded(*args, operation=operation, name=name, original=original, **kwargs):
+            if marker is not None:
+                used.append(operation)
+                return None
+            if any(addon_dir in frame.filename for frame in traceback.extract_stack()):
+                pytest.fail(f"The add-on called av_player.{name}(); editor playback must use browser audio.")
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(av_player, name, guarded)
+    yield
+    if marker is not None:
+        expected = [value for value in marker.args if isinstance(value, str)]
+        assert used == expected, f"native playback operations: expected {expected}, observed {used}"
 
 
 @pytest.fixture(autouse=True)

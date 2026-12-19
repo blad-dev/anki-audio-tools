@@ -388,14 +388,14 @@ describe("Play", () => {
     expect(calls).toEqual(["play a%20b/%C3%BC.mp3", "pause"]);
   });
 
-  it("plays the edited file after an edit", async () => {
+  it("plays the edited file after an edit, and Play then pauses it", async () => {
     const calls = fakeAudio();
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
     button(0, "faster").click();
     runtime.receive({ type: "field", note: "n1", ord: 0, filename: "new.mp3", html: "[sound:new.mp3]" });
     button(0, "play").click();
-    expect(calls).toEqual(["play new.mp3"]);
+    expect(calls).toEqual(["play new.mp3", "pause"]);
   });
 
   it("an edit stops every field's playback", async () => {
@@ -405,5 +405,214 @@ describe("Play", () => {
     button(1, "play").click();
     button(0, "faster").click();
     expect(calls).toEqual(["play b.mp3", "pause"]);
+  });
+});
+
+describe("Playback (F-PLY-01..03, F-TB-06)", () => {
+  type Playback = { state: string; repeat: boolean; pause: number; label: string; src: string | null };
+  const api = () => (window as unknown as { __snappyTest: { playback(ord: number): Playback } }).__snappyTest;
+
+  function fakeAudio() {
+    const calls: string[] = [];
+    let time = 0;
+    let seeks = 0;
+    const proto = window.HTMLMediaElement.prototype;
+    const paused = new WeakMap<HTMLMediaElement, boolean>();
+    vi.spyOn(proto, "play").mockImplementation(function (this: HTMLMediaElement) {
+      calls.push(`play ${this.getAttribute("src")} at ${this.currentTime}`);
+      paused.set(this, false);
+      return Promise.resolve();
+    });
+    vi.spyOn(proto, "pause").mockImplementation(function (this: HTMLMediaElement) {
+      paused.set(this, true);
+    });
+    const loaded = new WeakMap<HTMLMediaElement, string | null>();
+    vi.spyOn(proto, "load").mockImplementation(function (this: HTMLMediaElement) {
+      const src = this.getAttribute("src");
+      if (loaded.get(this) === src) calls.push(`load ${src}`); // a reload of the same source
+      loaded.set(this, src);
+      time = 0;
+    });
+    vi.spyOn(proto, "paused", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return paused.get(this) ?? true;
+    });
+    vi.spyOn(proto, "currentTime", "get").mockImplementation(() => time);
+    vi.spyOn(proto, "currentTime", "set").mockImplementation((value: number) => {
+      seeks += 1;
+      time = value;
+    });
+    return { calls, setTime: (value: number) => (time = value), seeks: () => seeks };
+  }
+
+  function audio(ord: number): HTMLAudioElement {
+    return document.querySelector<HTMLAudioElement>(`.sae-controls[data-sae-ord="${ord}"] audio`)!;
+  }
+
+  function playMenu(ord: number): HTMLElement {
+    document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="play"]`)!.click();
+    return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
+  }
+
+  async function mounted(repeat: boolean, pause = 0): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({
+      note: "n1",
+      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }],
+      play: { repeat, pause },
+      test: true,
+    });
+    return runtime;
+  }
+
+  it("Play becomes Pause while playing and Play again when the clip ends without repeat", async () => {
+    const { calls, setTime, seeks } = fakeAudio();
+    await mounted(false);
+    expect(api().playback(0)).toEqual({ state: "stopped", repeat: false, pause: 0, label: "Play", src: null });
+    button(0, "play").click();
+    expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause", src: "a.mp3" });
+    expect(button(0, "play").title).toBe("Play or pause the current audio");
+    setTime(1);
+    audio(0).dispatchEvent(new Event("ended"));
+    expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+    button(0, "play").click();
+    expect(calls).toEqual(["play a.mp3 at 0", "load a.mp3", "play a.mp3 at 0"]);
+    expect(seeks()).toBe(0); // a fresh or reloaded source starts at 0: seeking before metadata breaks Ogg
+  });
+
+  it("a note change frees each field's media at once", async () => {
+    fakeAudio();
+    const runtime = await mounted(false);
+    button(0, "play").click();
+    const old = audio(0);
+    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "c.mp3" }] });
+    expect(old.paused).toBe(true);
+    expect(old.hasAttribute("src")).toBe(false);
+    expect(old.isConnected).toBe(false);
+  });
+
+  it("Play after a stop rewinds a clip that is part-way through", async () => {
+    const { calls, setTime, seeks } = fakeAudio();
+    const runtime = await mounted(false);
+    button(0, "play").click();
+    setTime(0.4);
+    button(0, "faster").click(); // an edit stops playback (F-OPS-22)
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Audio processing failed." });
+    button(0, "play").click();
+    expect(calls).toEqual(["play a.mp3 at 0", "play a.mp3 at 0"]);
+    expect(seeks()).toBe(1);
+  });
+
+  it("Pause and Play resume where the audio was", async () => {
+    const { calls, setTime } = fakeAudio();
+    await mounted(false);
+    button(0, "play").click();
+    setTime(0.4);
+    button(0, "play").click();
+    expect(api().playback(0)).toMatchObject({ state: "paused", label: "Play" });
+    button(0, "play").click();
+    expect(calls).toEqual(["play a.mp3 at 0", "play a.mp3 at 0.4"]);
+  });
+
+  it("Repeat reloads the finished clip and plays it again after the pause between repeats; Pause cancels the wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls } = fakeAudio();
+      await mounted(true, 1.5);
+      button(0, "play").click();
+      audio(0).dispatchEvent(new Event("ended"));
+      expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause" });
+      vi.advanceTimersByTime(1499);
+      expect(calls).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(calls).toEqual(["play a.mp3 at 0", "load a.mp3", "play a.mp3 at 0"]);
+      expect(audio(0).loop).toBe(false);
+      audio(0).dispatchEvent(new Event("ended"));
+      button(0, "play").click();
+      vi.advanceTimersByTime(5000);
+      expect(calls).toHaveLength(3);
+      expect(api().playback(0)).toMatchObject({ state: "paused", label: "Play" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the Play menu sets Repeat and the pause for its field only, starting from the mount settings", async () => {
+    await mounted(true, 0.5);
+    const menu = playMenu(0);
+    expect(menu.getAttribute("role")).toBe("menu");
+    const repeat = menu.querySelector<HTMLButtonElement>("[data-sae-repeat]")!;
+    expect(repeat.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(repeat.getAttribute("aria-checked")).toBe("true");
+    expect(repeat.textContent).toContain("Repeat");
+    repeat.click();
+    expect(repeat.getAttribute("aria-checked")).toBe("false");
+    const pause = menu.querySelector<HTMLInputElement>("[data-sae-repeat-pause]")!;
+    expect([pause.value, pause.min, pause.max]).toEqual(["0.5", "0", "10"]);
+    pause.value = "12";
+    pause.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(pause.value).toBe("10");
+    expect(api().playback(0)).toMatchObject({ repeat: false, pause: 10 });
+    expect(api().playback(1)).toMatchObject({ repeat: true, pause: 0.5 });
+    expect(sent).toEqual([]);
+  });
+
+  it("after an edit or an undo the new file plays from the start; a failed edit plays nothing", async () => {
+    const { calls } = fakeAudio();
+    const runtime = await mounted(true);
+    button(0, "faster").click();
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Increased speed to x1.5." });
+    expect(calls).toEqual(["play a2.mp3 at 0"]);
+    expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause", repeat: true });
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Previous edit"], redo: [] });
+    button(0, "undo").click();
+    expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a.mp3", html: "[sound:a.mp3]", text: "Undid: Original audio." });
+    expect(calls).toEqual(["play a2.mp3 at 0", "play a.mp3 at 0"]);
+    button(1, "faster").click();
+    runtime.receive({ type: "status", note: "n1", ord: 1, kind: "error", text: "Audio processing failed.", code: "AQE-AUDIO-001" });
+    expect(calls).toHaveLength(2);
+    expect(api().playback(1).state).toBe("stopped");
+  });
+
+  it.each([
+    [404, 4, "AQE-MEDIA-002: The referenced audio file was not found in Anki's media folder."],
+    [200, 4, "AQE-PLAYBACK-002: This audio format cannot be played in Snappy Audio Editor."],
+    [200, 2, "Browser audio is unavailable."],
+  ])("a file the page can't play (HTTP %i, media error %i) shows why and stops", async (httpStatus, mediaError, text) => {
+    fakeAudio();
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      fetched.push(`${init.method} ${url}`);
+      return Promise.resolve({ status: httpStatus });
+    });
+    try {
+      await mounted(false);
+      button(0, "play").click();
+      Object.defineProperty(audio(0), "error", { value: { code: mediaError }, configurable: true });
+      audio(0).dispatchEvent(new Event("error"));
+      await vi.waitFor(() => expect(status(0).textContent).toBe(text));
+      expect(status(0).dataset.kind).toBe("error");
+      expect(fetched).toEqual(["HEAD a.mp3"]);
+      expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a load error while nothing plays shows on the next Play click", async () => {
+    const { calls } = fakeAudio();
+    vi.stubGlobal("fetch", () => Promise.resolve({ status: 404 }));
+    try {
+      await mounted(false);
+      controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
+      Object.defineProperty(audio(0), "error", { value: { code: 4 }, configurable: true });
+      audio(0).dispatchEvent(new Event("error"));
+      expect(status(0).textContent).toBe("");
+      button(0, "play").click();
+      await vi.waitFor(() => expect(status(0).textContent).toContain("AQE-MEDIA-002"));
+      expect(calls).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

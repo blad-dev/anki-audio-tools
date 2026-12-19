@@ -61,14 +61,14 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_cursor_drag_updates_session_and_play_uses_html_audio`
   - [ ] `test_drag_to_70_percent_play_starts_html_audio_at_cursor`
   - [ ] `test_play_from_zero_uses_original_file_without_segment`
-  - [ ] `test_play_without_graph_shown_uses_html_pause_button_until_playback_ends`
-  - [ ] `test_play_after_field_changes_to_missing_media_shows_error`
+  - [x] `test_play_without_graph_shown_uses_html_pause_button_until_playback_ends`
+  - [x] `test_play_after_field_changes_to_missing_media_shows_error`
   - [ ] `test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek`
   - [ ] `test_pause_drag_then_play_restarts_from_dragged_cursor`
 - **`editor_post_edit_playback_workflow`**: F-PLY-03
-  - [ ] `test_standard_edit_plays_new_generated_audio`
+  - [x] `test_standard_edit_plays_new_generated_audio`
   - [ ] `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`
-  - [ ] `test_post_edit_playback_waits_for_frontend_ready_event`
+  - [x] `test_post_edit_playback_waits_for_frontend_ready_event`
   - [ ] `test_post_edit_playback_ready_uses_the_rendered_graph_when_one_is_already_visible`
 - **`editor_processing_busy_workflow`**: F-OPS-22, F-STA-02
   - [x] `test_fast_clicks_are_ignored_while_processing`
@@ -89,11 +89,11 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_real_repeat_post_edit_operation_keeps_generated_audio_local`
   - [ ] `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`
   - [ ] `test_real_repeat_speed_sequence_without_intermediate_playback_waits`
-  - [ ] `test_real_hidden_repeat_speed_sequence_uses_generated_html_audio`
-  - [ ] `test_real_hidden_repeat_rapid_speed_sequence_uses_last_generated_html_audio`
+  - [x] `test_real_hidden_repeat_speed_sequence_uses_generated_html_audio`
+  - [x] `test_real_hidden_repeat_rapid_speed_sequence_uses_last_generated_html_audio`
 - **`editor_real_media_repeat_workflow`**: F-PLY-02
   - [ ] `test_real_mp3_playback_advances_graph_cursor_without_test_driver`
-  - [ ] `test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops`
+  - [x] `test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops`
   - [ ] `test_real_m4a_reports_browser_audio_error_in_local_webview`
 - **`editor_real_media_transform_stress_workflow`**: F-OPS-05..07
   - [ ] `test_real_repeat_survives_mixed_generated_transform_stress`
@@ -108,7 +108,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_processing_undo_redo_and_new_edit_clears_redo`
   - [x] `test_processing_history_split_buttons_jump_multiple_steps`
 - **`native_playback_guard`**: F-PLY-06
-  - [ ] `test_approved_native_playback_seam_records_every_operation`
+  - [x] `test_approved_native_playback_seam_records_every_operation`
 
 ## M2
 

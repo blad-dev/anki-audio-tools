@@ -114,7 +114,19 @@ def _anki_env(desktop: bool) -> dict[str, str]:
     return env
 
 
+def _offscreen_env(desktop: bool) -> dict[str, str]:
+    env = _anki_env(desktop)
+    if env.get("QT_QPA_PLATFORM") == "offscreen":
+        # Offscreen Qt keeps losing Chromium's GL contexts, and real <audio> playback then crashes the in-process
+        # GPU thread now and then (SIGSEGV in Chrome_InProcGpuThread, about 1 run in 3). Users have a real platform.
+        env["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(
+            filter(None, [env.get("QTWEBENGINE_CHROMIUM_FLAGS"), "--disable-gpu"])
+        )
+    return env
+
+
 def test_e2e(args: argparse.Namespace) -> None:
+    env = _offscreen_env(args.desktop)
     run(
         anki_python(),
         "-m",
@@ -124,12 +136,12 @@ def test_e2e(args: argparse.Namespace) -> None:
         "no:cacheprovider",
         "tests/e2e",
         *args.rest,
-        env=_anki_env(args.desktop),
+        env=env,
     )
 
 
 def perf(args: argparse.Namespace) -> None:
-    env = _anki_env(args.desktop)
+    env = _offscreen_env(args.desktop)
     env["SNAPPY_PERF_SLACK"] = str(args.slack)
     run(anki_python(), "-m", "pytest", "-q", "-p", "no:randomly", "tests/perf", *args.rest, env=env)
 
