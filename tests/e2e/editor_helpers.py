@@ -120,6 +120,12 @@ def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) ->
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
+    # A click does not activate a window under X11 (the window manager does that; xvfb has none), so
+    # activate it first, as a user's window is; offscreen treats every shown window as active anyway.
+    window = editor.web.window()
+    window.activateWindow()
+    if not QTest.qWaitForWindowActive(window, 5000):
+        raise TimeoutError("editor window not active")
     trusted_pointer_to_selector(editor.web, f'.field-container[data-index="{ord_}"] .rich-text-input', click=True)
     wait_for_condition(lambda: QApplication.focusWidget() is not None, timeout=5.0, message="field not focused")
     widget = QApplication.focusWidget()
