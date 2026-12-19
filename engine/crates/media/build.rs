@@ -36,7 +36,18 @@ fn main() {
         .compile("sae_media");
 
     println!("cargo:rustc-link-search=native={}", lib.display());
-    for name in ["avformat", "avfilter", "avcodec", "swresample", "avutil", "mp3lame"] {
+    for name in [
+        "avformat",
+        "avfilter",
+        "avcodec",
+        "swresample",
+        "avutil",
+        "mp3lame",
+        "vorbisenc",
+        "vorbis",
+        "opus",
+        "ogg",
+    ] {
         println!("cargo:rustc-link-lib=static={name}");
     }
     match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the static FFmpeg 8.1.1 (with LAME 3.100) that the engine links.
+# Build the static FFmpeg 8.1.1 (with LAME, libogg, libvorbis and libopus) that the engine links.
 #
 # Sources are pinned in sources.lock by URL and sha256. The result goes to
 #   engine/third_party/build/<target>/prefix/{include,lib,bin}
@@ -73,6 +73,21 @@ src="$(unpack "$(fetch lame)")"
 (cd "$src" && CFLAGS="-O2" ./configure --prefix="$PREFIX" --enable-static --disable-shared --with-pic \
   --disable-frontend --disable-decoder --disable-gtktest >/dev/null && make -j"$J" >/dev/null && make install >/dev/null)
 
+# libogg, libvorbis and libopus: the libvorbis and libopus encoders of F-OPS-04 (.ogg, .oga, .opus, .webm).
+src="$(unpack "$(fetch libogg)")"
+(cd "$src" && ./configure --prefix="$PREFIX" --enable-static --disable-shared --with-pic >/dev/null \
+  && make -j"$J" >/dev/null && make install >/dev/null)
+src="$(unpack "$(fetch libvorbis)")"
+# configure adds -force_cpusubtype_ALL on macOS, which Apple Silicon toolchains reject.
+sed -i.orig 's/-force_cpusubtype_ALL//g' "$src/configure"
+(cd "$src" && ./configure --prefix="$PREFIX" --enable-static --disable-shared --with-pic \
+  --with-ogg="$PREFIX" --disable-docs --disable-examples --disable-oggtest >/dev/null \
+  && make -j"$J" >/dev/null && make install >/dev/null)
+src="$(unpack "$(fetch libopus)")"
+(cd "$src" && ./configure --prefix="$PREFIX" --enable-static --disable-shared --with-pic \
+  --disable-doc --disable-extra-programs >/dev/null && make -j"$J" >/dev/null && make install >/dev/null)
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+
 # Exactly the components of SPEC §5.1 "Building the engine". lavfi/sine/null are for the
 # test-only ffmpeg CLI (tone generation, decode checks); the engine never uses them.
 DECODERS="aac aac_latm alac flac mp1 mp1float mp2 mp2float mp3 mp3float opus vorbis
@@ -80,8 +95,8 @@ DECODERS="aac aac_latm alac flac mp1 mp1float mp2 mp2float mp3 mp3float opus vor
   pcm_f32le pcm_f32be pcm_f64le pcm_f64be pcm_alaw pcm_mulaw adpcm_ms adpcm_ima_wav gsm_ms"
 DEMUXERS="aac flac mp3 mov ogg wav matroska w64"
 PARSERS="aac aac_latm flac mpegaudio opus vorbis"
-ENCODERS="libmp3lame aac flac pcm_s16le pcm_s24le"
-MUXERS="mp3 adts ipod mp4 wav flac ogg opus webm null"
+ENCODERS="libmp3lame aac flac pcm_s16le pcm_s24le libvorbis libopus"
+MUXERS="mp3 adts ipod mp4 wav flac ogg oga opus webm null"
 FILTERS="atrim asetpts volume atempo concat asplit silencedetect loudnorm anullsrc aresample
   aformat anull sine"
 list() { local kind="$1"; shift; for item in $*; do printf -- "--enable-%s=%s " "$kind" "$item"; done; }
@@ -97,7 +112,7 @@ src="$(unpack "$(fetch ffmpeg)")"
     --disable-autodetect --disable-everything --disable-doc --disable-network \
     --disable-debug --disable-swscale \
     --enable-ffmpeg --enable-ffprobe --disable-ffplay \
-    --enable-libmp3lame --enable-protocol=file --enable-protocol=pipe --enable-indev=lavfi \
+    --enable-libmp3lame --enable-libvorbis --enable-libopus --enable-protocol=file --enable-protocol=pipe --enable-indev=lavfi \
     $(list decoder $DECODERS) $(list demuxer $DEMUXERS) $(list parser $PARSERS) \
     $(list encoder $ENCODERS) $(list muxer $MUXERS) $(list filter $FILTERS) \
     >"$WORK/ffmpeg-configure.log"

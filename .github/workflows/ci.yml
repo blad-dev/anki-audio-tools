@@ -179,10 +179,12 @@ jobs:
           update: false
           install: >-
             make diffutils tar xz curl
-            mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf
       - name: Build static FFmpeg 8.1.1
         env:
           TARGET: x86_64-windows
         run: bash engine/third_party/build_ffmpeg.sh
       - name: Smoke test
-        run: engine/third_party/build/x86_64-windows/prefix/bin/ffmpeg.exe -hide_banner -encoders | grep -E "libmp3lame|aac"
+        run: |
+          encoders="$(engine/third_party/build/x86_64-windows/prefix/bin/ffmpeg.exe -hide_banner -encoders)"
+          for name in libmp3lame aac libvorbis libopus; do grep -qw "$name" <<<"$encoders" || { echo "missing $name"; exit 1; }; done

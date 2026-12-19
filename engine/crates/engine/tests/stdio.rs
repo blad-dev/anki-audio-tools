@@ -175,6 +175,119 @@ fn probe_reports_what_ffprobe_reports() {
     );
 }
 
+/// FFmpeg gives every Ogg stream a random serial number (unless bitexact), so two CLI runs differ:
+/// set the serial of each page to 0 and recompute its CRC. Everything else must stay identical.
+fn normalize_ogg(mut bytes: Vec<u8>) -> Vec<u8> {
+    fn crc(data: &[u8]) -> u32 {
+        data.iter().fold(0u32, |mut crc, &byte| {
+            crc ^= u32::from(byte) << 24;
+            for _ in 0..8 {
+                crc = if crc & 0x8000_0000 != 0 {
+                    (crc << 1) ^ 0x04c1_1db7
+                } else {
+                    crc << 1
+                };
+            }
+            crc
+        })
+    }
+    let mut at = 0;
+    while at < bytes.len() {
+        assert_eq!(&bytes[at..at + 4], b"OggS", "Ogg page expected at byte {at}");
+        let segments = bytes[at + 26] as usize;
+        let body: usize = bytes[at + 27..at + 27 + segments].iter().map(|&n| n as usize).sum();
+        let end = at + 27 + segments + body;
+        bytes[at + 14..at + 18].fill(0);
+        bytes[at + 22..at + 26].fill(0);
+        let sum = crc(&bytes[at..end]);
+        bytes[at + 22..at + 26].copy_from_slice(&sum.to_le_bytes());
+        at = end;
+    }
+    bytes
+}
+
+/// Matroska writes random SegmentUID, TrackUID and TagTrackUID values (unless bitexact):
+/// zero their payloads in the header, before the first Cluster.
+fn normalize_webm(mut bytes: Vec<u8>) -> Vec<u8> {
+    let header_end = bytes
+        .windows(4)
+        .position(|w| w == [0x1F, 0x43, 0xB6, 0x75])
+        .expect("no Cluster");
+    let mut at = 0;
+    while at + 3 < header_end {
+        if matches!(bytes[at..at + 2], [0x73, 0xA4] | [0x73, 0xC5] | [0x63, 0xC5]) {
+            let size_byte = bytes[at + 2];
+            let width = size_byte.leading_zeros() as usize + 1;
+            assert_eq!(width, 1, "UID with a long size field at byte {at}");
+            let size = (size_byte & 0x7F) as usize;
+            bytes[at + 3..at + 3 + size].fill(0);
+            at += 3 + size;
+        } else {
+            at += 1;
+        }
+    }
+    bytes
+}
+
+/// The file bytes, with the random IDs FFmpeg's Ogg and Matroska muxers write set to fixed values.
+fn comparable_bytes(path: &Path) -> Vec<u8> {
+    let bytes = std::fs::read(path).unwrap();
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("ogg" | "oga" | "opus") => normalize_ogg(bytes),
+        Some("webm") => normalize_webm(bytes),
+        _ => bytes,
+    }
+}
+
+/// Renders `source` at 1.5x with the "source" format, then runs the `ffmpeg_equivalent`
+/// command line through the FFmpeg CLI and checks that both files have the same bytes
+/// (apart from the random stream IDs of Ogg and WebM, see `comparable_bytes`).
+fn assert_render_matches_cli(engine: &mut Engine, id: u64, dir: &Path, source: &Path, expected_ext: &str) {
+    let out_dir = dir.join(format!("out{id}"));
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let reply = engine.call(
+        id,
+        "render",
+        json!({"source": source, "output_dir": out_dir, "output_stem": "result",
+               "steps": [{"op": "speed", "speed": 1.5}], "format": "source"}),
+    );
+    let name = source.file_name().unwrap().to_str().unwrap();
+    let ok = &reply["ok"];
+    assert!(ok.is_object(), "{name}: {reply}");
+    let output = PathBuf::from(ok["output"].as_str().unwrap());
+    assert_eq!(output, out_dir.join(format!("result.{expected_ext}")), "{name}");
+    assert_eq!(ok["format"], expected_ext, "{name}");
+
+    let argv: Vec<String> = ok["ffmpeg_equivalent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        argv[..6],
+        ["ffmpeg", "-y", "-i", source.to_str().unwrap(), "-vn", "-filter:a"],
+        "{name}"
+    );
+    assert!(
+        argv[6].starts_with("atrim=start=0.000:end=") && argv[6].ends_with(",asetpts=PTS-STARTPTS,atempo=1.500"),
+        "{name}: {}",
+        argv[6]
+    );
+    assert_eq!(argv.last().unwrap(), output.to_str().unwrap(), "{name}");
+    let reference = dir.join(format!("reference{id}.{expected_ext}"));
+    let mut cli: Vec<&str> = argv[1..argv.len() - 1].iter().map(String::as_str).collect();
+    cli.push(reference.to_str().unwrap());
+    ffmpeg(&cli);
+    assert!(
+        comparable_bytes(&output) == comparable_bytes(&reference),
+        "{name}: bytes differ from the CLI ({})",
+        argv.join(" ")
+    );
+    assert_eq!(ok["duration_ms"], ffprobe_duration_ms(&output), "{name}");
+    assert!(ok["compute_ms"].as_f64().unwrap() > 0.0);
+}
+
 #[test]
 fn render_speed_writes_the_same_bytes_as_the_originals_command_line() {
     let dir = temp_dir("render");
@@ -187,42 +300,46 @@ fn render_speed_writes_the_same_bytes_as_the_originals_command_line() {
     ];
     let (mut engine, _, _) = Engine::start();
     for (index, source) in sources.iter().enumerate() {
-        let out_dir = dir.join(format!("out{index}"));
-        std::fs::create_dir_all(&out_dir).unwrap();
-        let reply = engine.call(
-            10 + index as u64,
-            "render",
-            json!({"source": source, "output_dir": out_dir, "output_stem": "result",
-                   "steps": [{"op": "speed", "speed": 1.5}], "format": "source"}),
-        );
-        let ok = &reply["ok"];
-        let output = PathBuf::from(ok["output"].as_str().unwrap());
         let ext = source.extension().unwrap().to_str().unwrap();
-        assert_eq!(output, out_dir.join(format!("result.{ext}")));
-        assert_eq!(ok["format"], ext);
+        assert_render_matches_cli(&mut engine, 10 + index as u64, &dir, source, ext);
+    }
+}
 
-        let argv: Vec<String> = ok["ffmpeg_equivalent"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a.as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(
-            argv[..6],
-            ["ffmpeg", "-y", "-i", source.to_str().unwrap(), "-vn", "-filter:a"]
-        );
-        assert_eq!(argv[6], "atrim=start=0.000:end=3.000,asetpts=PTS-STARTPTS,atempo=1.500");
-        assert_eq!(argv.last().unwrap(), output.to_str().unwrap());
-        let reference = dir.join(format!("reference{index}.{ext}"));
-        let mut cli: Vec<&str> = argv[1..argv.len() - 1].iter().map(String::as_str).collect();
-        cli.push(reference.to_str().unwrap());
-        ffmpeg(&cli);
-        assert!(
-            std::fs::read(&output).unwrap() == std::fs::read(&reference).unwrap(),
-            "{ext}: bytes differ from the CLI"
-        );
-        assert_eq!(ok["duration_ms"], ffprobe_duration_ms(&output), "{ext}");
-        assert!(ok["compute_ms"].as_f64().unwrap() > 0.0);
+#[test]
+fn render_speed_of_ogg_opus_and_webm_writes_the_same_bytes_as_the_originals_command_line() {
+    // F-OPS-03/04: .ogg keeps Opus when the source is Opus, else Vorbis; .oga, .opus and .webm get Opus.
+    let dir = temp_dir("render-ogg");
+    let sources = [
+        tone(&dir, "vorbis.ogg", 3.0, &["-c:a", "libvorbis", "-b:a", "96k"]),
+        tone(
+            &dir,
+            "stereo-vorbis.ogg",
+            3.0,
+            &["-ac", "2", "-ar", "48000", "-c:a", "libvorbis"],
+        ),
+        tone(&dir, "opus-in.ogg", 3.0, &["-c:a", "libopus", "-b:a", "64k"]),
+        tone(&dir, "flac-in.ogg", 3.0, &["-c:a", "flac"]),
+        // Vorbis at 44.1 kHz in .oga or .webm fails in the original too: libopus gets `-ar 44100`.
+        tone(
+            &dir,
+            "vorbis-48k.oga",
+            3.0,
+            &["-ar", "48000", "-c:a", "libvorbis", "-f", "ogg"],
+        ),
+        tone(&dir, "opus-in.oga", 3.0, &["-c:a", "libopus", "-f", "ogg"]),
+        tone(&dir, "clip.opus", 3.0, &["-c:a", "libopus"]),
+        tone(
+            &dir,
+            "stereo.opus",
+            3.0,
+            &["-ac", "2", "-c:a", "libopus", "-b:a", "96k"],
+        ),
+        tone(&dir, "clip.webm", 3.0, &["-c:a", "libopus"]),
+    ];
+    let (mut engine, _, _) = Engine::start();
+    for (index, source) in sources.iter().enumerate() {
+        let ext = source.extension().unwrap().to_str().unwrap();
+        assert_render_matches_cli(&mut engine, 20 + index as u64, &dir, source, ext);
     }
 }
 
@@ -290,30 +407,6 @@ fn bad_input_gets_coded_errors_and_the_engine_keeps_serving() {
 
     let stats = engine.call(6, "stats", json!({}));
     assert!(stats["ok"]["rss_bytes"].as_u64().unwrap() > 0);
-}
-
-#[test]
-fn ogg_and_opus_sources_get_a_plain_not_supported_yet_message() {
-    // libvorbis and libopus come in M1; until then the user sees a plain message, not "Unknown encoder"
-    let dir = temp_dir("ogg");
-    let ogg = tone(&dir, "clip.ogg", 0.5, &["-c:a", "flac"]);
-    let opus = tone(&dir, "clip.opus", 0.5, &["-c:a", "flac", "-f", "ogg"]);
-    let (mut engine, _, _) = Engine::start();
-    for (id, source, message) in [
-        (1, &ogg, "Ogg audio is not supported yet"),
-        (2, &opus, "Opus audio is not supported yet"),
-    ] {
-        let reply = engine.call(
-            id,
-            "render",
-            json!({"source": source, "output_dir": dir, "output_stem": "out",
-                   "steps": [{"op": "speed", "speed": 1.5}], "format": "source"}),
-        );
-        assert_eq!(
-            (reply["error"]["code"].as_str(), reply["error"]["message"].as_str()),
-            (Some("AQE-AUDIO-001"), Some(message))
-        );
-    }
 }
 
 #[test]

@@ -187,7 +187,7 @@ The Rust workspace is in `engine/`. The C and C++ libraries are built from **pin
 - **FFmpeg 8.1.1.** Static, `--disable-everything`. Exactly these are enabled:
   - the decoders, demuxers and parsers for F-FLD-01, including video containers (audio only, as the original's `-vn`);
   - the encoders libmp3lame (LAME 3.100), native aac, flac, pcm_s16le, pcm_s24le, libvorbis and libopus;
-  - the muxers mp3, adts, ipod/mp4, wav, flac, ogg, opus and webm;
+  - the muxers mp3, adts, ipod/mp4, wav, flac, ogg, oga, opus and webm;
   - the filters atrim, asetpts, volume, atempo, concat, asplit, silencedetect, loudnorm, anullsrc, aresample and aformat, plus abuffer/abuffersink.
 
   **Rule:** a script enumerates every command line the original's output policy can produce (from `main:addon/anki_audio_quick_editor/audio_output_policy.py` and its callers), and the engine build must support all of them.

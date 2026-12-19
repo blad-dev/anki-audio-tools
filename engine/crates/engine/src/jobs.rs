@@ -259,15 +259,6 @@ fn render(p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<R
     let source = Path::new(&p.source);
     let probed = probes.get(source)?;
     let policy = resolve_output_policy(p.format, &probed.meta);
-    // M1 adds libvorbis and libopus to the static build (owner, 2026-12-17)
-    let not_yet = match policy.encoder.as_str() {
-        "libvorbis" => Some("Ogg audio is not supported yet"),
-        "libopus" => Some("Opus audio is not supported yet"),
-        _ => None,
-    };
-    if let Some(message) = not_yet {
-        return Err(Failure::new(ErrorCode::AudioProcessingFailed, message));
-    }
     let speed: f64 = p.steps.iter().map(|Step::Speed { speed }| *speed).product();
     if !(speed.is_finite() && speed > 0.0) {
         return Err(Failure::new(ErrorCode::Protocol, "invalid speed"));
