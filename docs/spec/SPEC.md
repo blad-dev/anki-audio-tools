@@ -64,6 +64,7 @@ Everything not listed here must behave as in FEATURES.md.
 | C4 | The Batch "Target field" help text says what it does: "Where to put the graph image." Only graph uses it. | F-BAT-02 |
 | C5 | `ffmpeg_path` is dropped, because FFmpeg is inside the engine. "Show ffmpeg commands" stays and shows an equivalent `ffmpeg` command line that reproduces the edit by hand. | F-SET-05, F-STA-01 |
 | C6 | The links of D13. The managed runtime (F-RUN-01) becomes the engine pack of §7. The fallback analyzer and its warning disappear (D7). | F-RUN, F-GRA-01 |
+| C7 | A Vorbis source in .oga or .webm keeps Vorbis (libvorbis, same sample rate and channels), as .ogg already did. The original asked libopus for the source's rate, which Opus can't encode at 44.1 kHz, so such files could not be edited. | F-OPS-04 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);

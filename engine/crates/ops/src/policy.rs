@@ -100,6 +100,12 @@ pub fn resolve_output_policy(requested: OutputFormat, meta: &SourceMeta) -> Outp
             });
             policy.bitrate(meta, 128_000);
         }
+        // C7: a Vorbis source keeps Vorbis in .oga and .webm (the original asked libopus for
+        // rates Opus cannot encode, such as 44.1 kHz). The opus muxer takes Opus only.
+        "oga" | "webm" if meta.codec.as_deref() == Some("vorbis") => {
+            policy.encode("libvorbis");
+            policy.bitrate(meta, 128_000);
+        }
         "oga" | "opus" | "webm" => {
             policy.encode("libopus");
             policy.bitrate(meta, 128_000);

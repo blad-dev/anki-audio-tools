@@ -189,7 +189,7 @@ These apply to every operation (`audio_operations.py`, `audio_rendering.py`, `au
   - wav: pcm_s16le, or pcm_s24le for high bit depth.
   - flac: `-compression_level 5`.
   - ogg: libopus if the source is opus, otherwise libvorbis, at 128k.
-  - opus/webm: libopus.
+  - opus/webm: libopus (also oga; v2 keeps libvorbis for a Vorbis source in oga/webm, SPEC C7).
   - The source sample rate and channel count are kept.
 - **F-OPS-05: Accumulating edits.** Speed, volume and pause removal accumulate in an edit state:
   - Speed is multiplied or divided and clamped to `min_speed`…`max_speed`.

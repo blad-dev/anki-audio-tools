@@ -71,6 +71,23 @@ fn every_preservable_source_format_has_the_originals_codec() {
 }
 
 #[test]
+fn vorbis_in_oga_and_webm_stays_vorbis() {
+    // C7: the original asked libopus for the Vorbis source's rate (e.g. 44.1 kHz), which Opus
+    // cannot encode, so these files could not be edited. Like .ogg, a Vorbis source keeps Vorbis.
+    for ext in ["oga", "webm"] {
+        let (format, argv) = args(OutputFormat::Source, &meta(ext, "vorbis", 44100, 2, None));
+        assert_eq!(format, ext);
+        assert_eq!(
+            argv,
+            ["-codec:a", "libvorbis", "-b:a", "128k", "-ar", "44100", "-ac", "2"],
+            "{ext}"
+        );
+        let (_, argv) = args(OutputFormat::Source, &meta(ext, "opus", 48000, 2, None));
+        assert_eq!(argv[1], "libopus", "{ext}");
+    }
+}
+
+#[test]
 fn high_bit_depth_wav_stays_24_bit() {
     let mut source = meta("wav", "pcm_s24le", 48000, 2, None);
     source.bits_per_raw_sample = Some(24);

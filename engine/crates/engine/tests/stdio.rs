@@ -307,7 +307,8 @@ fn render_speed_writes_the_same_bytes_as_the_originals_command_line() {
 
 #[test]
 fn render_speed_of_ogg_opus_and_webm_writes_the_same_bytes_as_the_originals_command_line() {
-    // F-OPS-03/04: .ogg keeps Opus when the source is Opus, else Vorbis; .oga, .opus and .webm get Opus.
+    // F-OPS-03/04 and C7: .ogg gets Opus for an Opus source, else Vorbis; .oga and .webm get
+    // Vorbis for a Vorbis source, else Opus; .opus always gets Opus.
     let dir = temp_dir("render-ogg");
     let sources = [
         tone(&dir, "vorbis.ogg", 3.0, &["-c:a", "libvorbis", "-b:a", "96k"]),
@@ -319,13 +320,7 @@ fn render_speed_of_ogg_opus_and_webm_writes_the_same_bytes_as_the_originals_comm
         ),
         tone(&dir, "opus-in.ogg", 3.0, &["-c:a", "libopus", "-b:a", "64k"]),
         tone(&dir, "flac-in.ogg", 3.0, &["-c:a", "flac"]),
-        // Vorbis at 44.1 kHz in .oga or .webm fails in the original too: libopus gets `-ar 44100`.
-        tone(
-            &dir,
-            "vorbis-48k.oga",
-            3.0,
-            &["-ar", "48000", "-c:a", "libvorbis", "-f", "ogg"],
-        ),
+        tone(&dir, "vorbis.oga", 3.0, &["-c:a", "libvorbis", "-f", "ogg"]),
         tone(&dir, "opus-in.oga", 3.0, &["-c:a", "libopus", "-f", "ogg"]),
         tone(&dir, "clip.opus", 3.0, &["-c:a", "libopus"]),
         tone(
@@ -335,6 +330,7 @@ fn render_speed_of_ogg_opus_and_webm_writes_the_same_bytes_as_the_originals_comm
             &["-ac", "2", "-c:a", "libopus", "-b:a", "96k"],
         ),
         tone(&dir, "clip.webm", 3.0, &["-c:a", "libopus"]),
+        tone(&dir, "vorbis.webm", 3.0, &["-ac", "2", "-c:a", "libvorbis"]),
     ];
     let (mut engine, _, _) = Engine::start();
     for (index, source) in sources.iter().enumerate() {
