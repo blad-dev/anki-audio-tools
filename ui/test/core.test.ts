@@ -20,9 +20,13 @@ function fieldsPage(count: number): void {
   ).join("")}</div>`;
 }
 
-async function loadRuntime(): Promise<Runtime> {
+// ``lazy``: the menus (editor-lazy.js) are already on the page, as after their first use.
+async function loadRuntime(lazy = true): Promise<Runtime> {
   vi.resetModules();
   delete window.__snappy;
+  delete (window as { __snappyLazy?: unknown }).__snappyLazy;
+  document.head.querySelectorAll("script").forEach((node) => node.remove());
+  if (lazy) await import("../src/editor/lazy");
   await import("../src/editor/core");
   return (window as Window).__snappy as Runtime;
 }
@@ -1311,5 +1315,46 @@ describe("Compress Audio (F-TB-12)", () => {
     runtime.receive({ type: "defaults", note: "n1", ord: 1, quick });
     expect(button(0, "reduce-size").title).toBe("Compress audio with Aggressive compression");
     expect(button(1, "reduce-size").title).toBe("Compress audio with Gentle compression");
+  });
+});
+
+describe("menus load on first use (P12, SPEC §5.3)", () => {
+  const lazyScripts = () => Array.from(document.head.querySelectorAll<HTMLScriptElement>("script")).filter((node) => node.src.endsWith("editor-lazy.js"));
+  const toggle = (ord: number, kind: string) => document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="${kind}"]`)!;
+
+  it("mounts without the menus, fetches them once at the first toggle and opens that menu when they arrive", async () => {
+    const runtime = await loadRuntime(false);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    expect(lazyScripts()).toHaveLength(0);
+    toggle(0, "speed").click();
+    toggle(0, "speed").click();
+    expect(lazyScripts()).toHaveLength(1);
+    expect(document.querySelector(".sae-menu")).toBeNull();
+    await import("../src/editor/lazy");
+    lazyScripts()[0].dispatchEvent(new Event("load"));
+    expect(document.querySelector('[data-testid="sae-split-0-speed-value"]')).not.toBeNull();
+    expect(toggle(0, "speed").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("drops a menu asked for on a note that is gone by the time the menus arrive", async () => {
+    const runtime = await loadRuntime(false);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    toggle(0, "play").click();
+    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "b.mp3" }] });
+    await import("../src/editor/lazy");
+    lazyScripts()[0].dispatchEvent(new Event("load"));
+    expect(document.querySelector(".sae-menu")).toBeNull();
+    toggle(0, "play").click();
+    expect(document.querySelector(".sae-menu")).not.toBeNull();
+    expect(lazyScripts()).toHaveLength(1);
+  });
+
+  it("starts fetching the menus when the pointer reaches a toggle, so the click finds them loaded", async () => {
+    const runtime = await loadRuntime(false);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    button(0, "faster").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(lazyScripts()).toHaveLength(0);
+    toggle(0, "volume").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(lazyScripts()).toHaveLength(1);
   });
 });

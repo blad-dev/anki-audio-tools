@@ -30,17 +30,22 @@ def wait_for_playback(editor, predicate, ord_: int = 0, timeout: float = 10.0):
 
 
 def set_repeat(editor, enabled: bool, ord_: int = 0) -> None:
-    """Tick or untick Repeat in the field's Play menu, as a user does, and close the menu."""
+    """Tick or untick Repeat in the field's Play menu, as a user does, and close the menu.
+
+    The first menu of a page opens once editor-lazy.js has arrived (P12), so this waits for it.
+    """
     root = f'.sae-controls[data-sae-ord="{ord_}"]'
+    toggle = json.dumps(root + ' [data-sae-menu="play"]')
+    repeat = json.dumps(root + " [data-sae-repeat]")
+    run_js(editor.web, f"document.querySelector({toggle}).click()")
+    wait_for_js_condition(editor.web, f"!!document.querySelector({repeat})", lambda found: found is True)
     run_js(
         editor.web,
         f"""
         (() => {{
-          const toggle = document.querySelector({json.dumps(root + ' [data-sae-menu="play"]')});
-          toggle.click();
-          const repeat = document.querySelector({json.dumps(root + " [data-sae-repeat]")});
+          const repeat = document.querySelector({repeat});
           if (repeat.getAttribute("aria-checked") !== {json.dumps(str(enabled).lower())}) repeat.click();
-          toggle.click();
+          document.querySelector({toggle}).click();
         }})()
         """,
     )

@@ -41,6 +41,37 @@ def test_next_note_reuses_the_loaded_editor_program(anki_mw) -> None:
         parent.close()
 
 
+def test_menus_load_on_first_use_once_per_page(anki_mw) -> None:
+    """P12, SPEC §5.3: the popovers live in editor-lazy.js, fetched at the first menu and kept across notes."""
+    media_dir = Path(anki_mw.col.media.dir())
+    sources = ("editor_lazy_first.wav", "editor_lazy_second.wav")
+    for source in sources:
+        generate_tone(media_dir / source, 0.4)
+    first, second = (basic_audio_note(anki_mw, source) for source in sources)
+    lazy_scripts = "document.querySelectorAll('script[src$=\"/editor-lazy.js\"]').length"
+    speed_toggle = '.sae-controls[data-sae-ord="0"] [data-sae-menu="speed"]'
+    popover = '[data-testid="sae-split-0-speed-value"]'
+
+    editor, parent = open_editor(anki_mw, first)
+    try:
+        wait_for_single_controls(editor, sources[0])
+        wait_for_js_condition(editor.web, lazy_scripts, lambda value: value == 0)
+        click_selector(editor.web, speed_toggle)
+        wait_for_js_condition(editor.web, f"!!document.querySelector('{popover}')", lambda value: value is True)
+
+        editor.set_note(second, hide=False, focusTo=0)
+        wait_for_single_controls(editor, sources[1])
+        click_selector(editor.web, speed_toggle)
+        wait_for_js_condition(
+            editor.web,
+            f"!!document.querySelector('{popover}') && {lazy_scripts} === 1",
+            lambda value: value is True,
+        )
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 def test_skipped_notes_get_no_controls(anki_mw) -> None:
     """After rapid switching, exactly one set of controls exists, for the current note,
     and no stale engine work is applied."""

@@ -3,15 +3,14 @@
 // Python's bootstrap calls window.__snappy.mount(data) for every note (or queues data in
 // window.__snappyQ until this script has loaded). Mounting is synchronous: the toolbar is
 // cloned from one pre-parsed <template>, and one delegated listener per document handles
-// every control. Python answers edits through window.__snappy.receive(event).
+// every control. Python answers edits through window.__snappy.receive(event). The split buttons' menus are
+// in editor-lazy.js, fetched at their first use (P12).
 import type {
   BridgeCommand,
   BridgeEvent,
   EditOp,
   ConvertFormat,
   ShareTarget,
-  SizeReductionMode,
-  SourceInfoEvent,
   FieldEvent,
   HistoryDirection,
   HistoryEvent,
@@ -27,32 +26,48 @@ import type {
   ToolbarCommand,
 } from "../shared/contracts";
 import { icon, type IconName } from "./icons";
+import {
+  type ChoiceKind,
+  type FieldControls,
+  type MenuHost,
+  type MenuKind,
+  type Menus,
+  type MenusFactory,
+  type PlayState,
+  QUICK_KEY,
+  QUICK_OF,
+  SHARE_TITLE,
+  TITLES,
+  compressTitle,
+  convertTitle,
+  formatLabel,
+  isChoice,
+  isEdit,
+  isMenuKind,
+  levelLabel,
+} from "./shared";
 
 const loadStarted = performance.now();
 let loadMs = 0;
+// editor-lazy.js sits beside this file (/_addons/<package>/web/).
+const LAZY_URL = ((document.currentScript as HTMLScriptElement | null)?.src || "editor-core.js").replace(
+  /editor-core\.js(?=[?#]|$)/,
+  "editor-lazy.js",
+);
 
 const TEXT = {
-  bitrateHelp: "Sets the MP3 bitrate cap passed as -b:a. The renderer still avoids increasing known source bitrate.",
-  sampleRateHelp: "Sets the sample-rate cap passed as -ar. The renderer omits upsampling when the source is already lower.",
-  channelsHelp: "Sets the channel cap passed as -ac. Mono saves the most space; stereo preserves left/right separation.",
-  sourceInfoLoading: "Loading source info...",
   play: "Play",
   pause: "Pause",
   playTitle: "Play or pause the current audio",
   playMenu: "Play quick settings",
-  repeat: "Repeat",
-  repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
-  repeatPause: "Pause between repeats",
   processing: "Processing...",
   missing: "The referenced audio file was not found in Anki's media folder.",
   unsupported: "This audio format cannot be played in Snappy Audio Editor.",
   unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
   unavailable: "Browser audio is unavailable.",
   noAudio: "AQE-MEDIA-001: The field no longer has audio.",
-  saveDefaults: "Promote these settings to default",
   convertToMp3: "Convert to MP3",
 };
-const MAX_REPEAT_PAUSE = 10;
 
 // The undo and redo split buttons (F-TB-19): label, tooltip, and the reason shown while disabled.
 const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, string]>> = {
@@ -64,7 +79,7 @@ const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, strin
 const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconName]>> = {
   play: [TEXT.play, TEXT.playTitle, "play"],
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
-  share: ["Share", "Share this file online and copy the link to the clipboard", "share"],
+  share: ["Share", SHARE_TITLE, "share"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
@@ -76,150 +91,7 @@ const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconNam
 };
 const ALL_TEXT: ToolbarButton[] = (Object.keys(BUTTONS) as ToolbarCommand[]).map((command) => ({ command, mode: "text" }));
 
-type QuickKind = "speed" | "volume";
-
-// The Convert popover's formats (F-TB-11): the original's labels and descriptions; "source" is the Settings-only
-// "Same as source", which converts nothing.
-const FORMATS: ReadonlyArray<readonly [ConvertFormat, string]> = [
-  ["mp3", "Most portable. Guaranteed to work in AnkiMobile and broadly supported everywhere."],
-  ["m4a", "Small modern file with good quality, especially on Apple devices."],
-  ["wav", "Uncompressed and large. Best for temporary editing, not daily review media."],
-  ["flac", "Lossless and smaller than WAV. Good for archiving, but less portable than MP3."],
-];
-
-function formatLabel(format: ConvertFormat): string {
-  return format === "source" ? "Same as source" : format.toUpperCase();
-}
-
-function convertTitle(format: ConvertFormat): string {
-  return `Create a new ${formatLabel(format)} file`;
-}
-
 const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
-
-// Compress Audio (F-TB-12, F-OPS-18): the levels with the original's tooltips, and each level's own caps.
-const LEVELS: ReadonlyArray<readonly [SizeReductionMode, string]> = [
-  ["gentle", "Keeps stereo and normal sample rates when possible.\nBest when you only need modest savings."],
-  ["normal", "Good default for phone review clips.\nUses lower bitrate and mono when safe."],
-  ["aggressive", "Smallest files with more audible quality loss.\nUseful for throwaway or very space-constrained decks."],
-];
-type SampleRate = QuickSettings["size_reduction_sample_rate_hz"];
-const LEVEL_CAPS: Readonly<Record<SizeReductionMode, readonly [number, SampleRate, number]>> = {
-  gentle: [96, 44100, 2],
-  normal: [64, 32000, 1],
-  aggressive: [40, 22050, 1],
-};
-const SAMPLE_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
-const CAPS = ["size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
-type CapKey = (typeof CAPS)[number];
-const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
-
-function levelLabel(mode: SizeReductionMode): string {
-  return mode[0].toUpperCase() + mode.slice(1);
-}
-
-function compressTitle(mode: SizeReductionMode): string {
-  return `Compress audio with ${levelLabel(mode)} compression`;
-}
-
-// A cap brought into its setting (F-OPS-18): 16–320 kbps, the nearest MP3 sample rate, 1–2 channels.
-function clampCap(key: CapKey, raw: number): number {
-  const value = Math.round(raw);
-  if (key === "size_reduction_sample_rate_hz") {
-    return SAMPLE_RATES.reduce((best, rate) => (Math.abs(rate - value) < Math.abs(best - value) ? rate : best));
-  }
-  const [low, high] = key === "size_reduction_bitrate_kbps" ? [16, 320] : [1, 2];
-  return Math.min(high, Math.max(low, value));
-}
-
-// The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
-// does what the split's primary button does.
-type ChoiceKind = "convert" | "share" | "reduce-size";
-interface ChoiceSpec {
-  key: "output_format" | "share_target" | "size_reduction_mode";
-  title: string;
-  description: string;
-  options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
-  run: string;
-}
-const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
-  convert: {
-    key: "output_format",
-    title: "Convert",
-    description: "Converts to a different format.",
-    options: FORMATS.map(([format, tooltip]) => [format, formatLabel(format), tooltip] as const),
-    run: "Run",
-  },
-  share: {
-    key: "share_target",
-    title: "Share",
-    description: "Share this file online. The link will be copied to the clipboard.",
-    options: [
-      ["catbox", "Catbox", "Permanent public upload while the Catbox service keeps it available.\nUse this when you want a link that should last."],
-      ["litterbox", "Litterbox (3 days)", "Temporary public upload that expires after about 3 days.\nUse this for quick sharing when the link does not need to last."],
-    ],
-    run: "Upload and copy link",
-  },
-  "reduce-size": {
-    key: "size_reduction_mode",
-    title: "Compress Audio",
-    description: "Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.",
-    options: LEVELS.map(([mode, tooltip]) => [mode, levelLabel(mode), tooltip] as const),
-    run: "Run",
-  },
-};
-
-function isChoice(kind: string | undefined): kind is ChoiceKind {
-  return kind === "convert" || kind === "share" || kind === "reduce-size";
-}
-
-// The Speed and Volume popovers (F-TB-16, F-TB-17): the ranges of the original's Settings fields.
-interface QuickSpec {
-  key: "speed_step" | "volume_step_db";
-  title: string;
-  description: string;
-  inputLabel: string;
-  min: number;
-  max: number;
-  step: number;
-  presets: readonly number[];
-  format: (value: number) => string;
-  runs: ReadonlyArray<readonly [EditOp, string]>;
-}
-
-const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
-  speed: {
-    key: "speed_step",
-    title: "Speed",
-    description: "How much faster or slower to make the audio.",
-    inputLabel: "Speed factor",
-    min: 1.01,
-    max: 5,
-    step: 0.01,
-    presets: [1.25, 1.5, 2, 3, 5],
-    format: (value) => `x${value}`,
-    runs: [
-      ["slower", "Make slower"],
-      ["faster", "Make faster"],
-    ],
-  },
-  volume: {
-    key: "volume_step_db",
-    title: "Volume",
-    description: "How much louder or quieter to make the audio.",
-    inputLabel: "Volume step (dB)",
-    min: 1,
-    max: 40,
-    step: 0.5,
-    presets: [3, 6, 15, 24, 40],
-    format: (value) => `${value} dB`,
-    runs: [
-      ["volume-down", "Make quieter"],
-      ["volume-up", "Make louder"],
-    ],
-  },
-};
-const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
 const DEFAULT_QUICK: QuickSettings = {
   speed_step: 1.5,
   volume_step_db: 15,
@@ -230,51 +102,6 @@ const DEFAULT_QUICK: QuickSettings = {
   size_reduction_sample_rate_hz: 32000,
   size_reduction_channels: 1,
 };
-
-type PlayState = "stopped" | "playing" | "paused";
-type MenuKind = HistoryDirection | "play" | QuickKind | ChoiceKind;
-
-function isEdit(command: string | undefined): command is EditOp {
-  return command !== undefined && Object.prototype.hasOwnProperty.call(QUICK_OF, command);
-}
-
-function isMenuKind(kind: string | undefined): kind is MenuKind {
-  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume" || isChoice(kind);
-}
-
-function clampQuick(spec: QuickSpec, value: number): number {
-  return Math.min(spec.max, Math.max(spec.min, Math.round(value * 100) / 100));
-}
-
-interface SourceInfo {
-  filename: string;
-  text: string | null; // null: Python has not answered yet
-  error: boolean;
-}
-
-interface FieldControls {
-  ord: number;
-  filename: string | null; // null: the user removed the field's audio by hand
-  root: HTMLElement;
-  status: HTMLElement;
-  audio: HTMLAudioElement | null;
-  history: Record<HistoryDirection, string[]>;
-  // Playback (F-PLY-01..03): Repeat and its pause are this field's own, from the Play menu (F-TB-06).
-  state: PlayState;
-  repeat: boolean;
-  pause: number;
-  wait: ReturnType<typeof setTimeout> | null;
-  afterEdit: boolean;
-  exhausted: boolean;
-  recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
-  info: SourceInfo | null; // the Compress popover's line about the current file (F-TB-12)
-}
-
-interface OpenMenu {
-  field: FieldControls;
-  kind: MenuKind;
-  node: HTMLElement;
-}
 
 interface MountTiming {
   note: string;
@@ -288,6 +115,7 @@ type SnappyWindow = Window & {
   __snappyQ?: MountData[];
   __snappyE?: BridgeEvent[];
   __snappyTest?: TestApi;
+  __snappyLazy?: MenusFactory;
   pycmd?: Pycmd;
 };
 
@@ -328,12 +156,12 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
         index += 1;
         group += commandButton(toolbar[index]);
       }
-      const title = QUICK[kind].title;
+      const title = TITLES[kind];
       html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${title} quick settings`, `${title} quick settings.`)}</span>`;
     } else if (command === "play") {
       html += `<span class="sae-split" data-sae-split="play">${commandButton(item)}${toggleButton("play", "menu", TEXT.playMenu, `${TEXT.playMenu}.`)}</span>`;
     } else if (isChoice(command)) {
-      const label = `${CHOICES[command].title} quick settings`;
+      const label = `${TITLES[command]} quick settings`;
       html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, "dialog", label, `${label}.`)}</span>`;
     } else if (command === "show-file") {
       html += commandButton(item);
@@ -356,32 +184,16 @@ const STYLE =
   ".sae-button:disabled{opacity:.45;cursor:not-allowed}" +
   ".sae-status{font-size:12px;color:var(--fg-subtle,#666)}" +
   '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00)}' +
-  ".sae-button>svg,.sae-pop-button>svg{display:block}" +
+  ".sae-button>svg{display:block}" +
   ".sae-split{display:inline-flex}" +
   ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
   ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
-  ".sae-split-toggle{padding:2px 3px}" +
-  ".sae-menu{position:fixed;z-index:10000;display:flex;flex-direction:column;min-width:180px;" +
-  "max-height:320px;overflow:auto;padding:4px;border:1px solid var(--border,#999);border-radius:4px;" +
-  "background:var(--canvas-elevated,var(--canvas,#fff));box-shadow:0 2px 8px rgba(0,0,0,.25)}" +
-  ".sae-menu-item{font:inherit;font-size:12px;text-align:left;padding:4px 8px;border:0;border-radius:3px;" +
-  "background:transparent;color:var(--fg,inherit);cursor:pointer}" +
-  ".sae-menu-item:hover,.sae-menu-item:focus-visible{background:var(--button-hover-bg,rgba(128,128,128,.2))}" +
-  '.sae-menu-item[aria-checked="true"]::before{content:"✓ "}.sae-menu-item[aria-checked="false"]::before{content:"   "}' +
-  ".sae-menu-field{font-size:12px;padding:4px 8px;white-space:nowrap}.sae-menu-field input{width:4em;margin:0 4px}" +
-  ".sae-popover{min-width:240px;gap:6px;padding:8px;font-size:12px}" +
-  ".sae-pop-head{display:flex;align-items:center;gap:6px}.sae-pop-head input{width:5em}.sae-pop-head .sae-pop-save{margin-left:auto}" +
-  ".sae-pop-desc{margin:0;color:var(--fg-subtle,#666)}.sae-pop-range{display:flex;justify-content:space-between;color:var(--fg-subtle,#666)}" +
-  ".sae-pop-row{display:flex;flex-wrap:wrap;gap:4px}" +
-  ".sae-advanced summary{cursor:pointer}.sae-advanced .sae-menu-field{justify-content:space-between}.sae-source-info{margin:4px 0}" +
-  ".sae-pop-button{font:inherit;font-size:12px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;cursor:pointer;" +
-  "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
-  '.sae-pop-button[aria-pressed="true"]{background:var(--button-hover-bg,rgba(128,128,128,.25))}';
+  ".sae-split-toggle{padding:2px 3px}";
 
-class Runtime {
+class Runtime implements MenuHost {
   private templates = new Map<string, HTMLTemplateElement>();
   private template = this.templateFor(ALL_TEXT);
-  private note = "";
+  note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
   private quick: QuickSettings = DEFAULT_QUICK;
   // The values each field position set in its popovers; they outlive the note, as in the original.
@@ -392,7 +204,11 @@ class Runtime {
   private observer: MutationObserver | null = null;
   // The previous note's toolbars, kept in the page until the new note claims them by field position.
   private spare = new Map<number, { root: HTMLElement; template: HTMLTemplateElement }>();
-  private menu: OpenMenu | null = null;
+  // The split buttons' menus, once editor-lazy.js has arrived; ``lazy`` is its script while it loads, and
+  // ``pending`` the menu the user asked for meanwhile.
+  private menus: Menus | null = null;
+  private lazy: HTMLScriptElement | null = null;
+  private pending: { field: FieldControls; kind: MenuKind } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   private busy: FieldControls | null = null;
   // History that arrived before its field mounted (Python reads it on a worker while the page loads).
@@ -403,12 +219,6 @@ class Runtime {
     document.addEventListener("click", (event) => this.onClick(event), true);
     document.addEventListener("pointerover", (event) => this.prepareFrom(event.target));
     document.addEventListener("focusin", (event) => this.prepareFrom(event.target));
-    document.addEventListener("keydown", (event) => this.onKeyDown(event), true);
-    document.addEventListener("change", (event) => this.onChange(event));
-    document.addEventListener("input", (event) => this.onInput(event));
-    const place = () => this.menu && this.placeMenu();
-    document.addEventListener("scroll", place, { capture: true, passive: true });
-    window.addEventListener("resize", place, { passive: true });
     const style = document.createElement("style");
     style.textContent = STYLE;
     document.head.appendChild(style);
@@ -462,7 +272,7 @@ class Runtime {
     } else if (event.type === "source") {
       this.applySource(field, event);
     } else if (event.type === "source-info") {
-      this.applySourceInfo(field, event);
+      this.menus?.sourceInfo(field, event);
     } else {
       this.applyStatus(field, event);
     }
@@ -478,24 +288,18 @@ class Runtime {
     return template;
   }
 
-  private quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K] {
+  quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K] {
     return this.local.get(ord)?.[key] ?? this.quick[key];
   }
 
-  private setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void {
+  setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void {
     const values = this.local.get(ord) ?? {};
     values[key] = value;
     this.local.set(ord, values);
   }
 
-  // A Compress cap the user sets makes the whole level and caps the field's own, as the original's
-  // sizeReductionEdited did: new defaults then leave all four alone (F-SPL-06).
-  private setCompress(ord: number, values: Partial<Pick<QuickSettings, (typeof COMPRESS_KEYS)[number]>>): void {
-    for (const key of COMPRESS_KEYS) this.setLocal(ord, key, (values[key] ?? this.quickValue(ord, key)) as never);
-  }
-
   // Convert and Compress name the field's format and level (F-TB-11, F-TB-12); written only when changed (P1).
-  private syncTitles(field: FieldControls): void {
+  syncTitles(field: FieldControls): void {
     const titles: ReadonlyArray<readonly [string, string]> = [
       ["convert", convertTitle(this.quickValue(field.ord, "output_format"))],
       ["reduce-size", compressTitle(this.quickValue(field.ord, "size_reduction_mode"))],
@@ -516,8 +320,7 @@ class Runtime {
         if (values[key] === quick[key]) delete values[key];
       }
     }
-    if (this.menu && this.menu.kind in QUICK) this.syncQuick(this.menu);
-    if (isChoice(this.menu?.kind)) this.syncChoice(this.menu!);
+    this.menus?.refresh();
     for (const field of this.fields.values()) this.syncTitles(field);
   }
 
@@ -559,7 +362,6 @@ class Runtime {
         afterEdit: false,
         exhausted: false,
         recover: null,
-        info: null,
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
@@ -580,7 +382,7 @@ class Runtime {
   }
 
   private dispose(): void {
-    this.closeMenu(false);
+    this.closeMenus();
     this.busy = null;
     this.observer?.disconnect();
     this.observer = null;
@@ -618,9 +420,46 @@ class Runtime {
     return field && field.root === root ? field : null;
   }
 
+  // The pointer or focus reaching a toolbar prepares its audio (P6); reaching a split toggle fetches the menus.
   private prepareFrom(target: EventTarget | null): void {
     const field = this.fieldFor(target);
-    if (field) this.prepare(field);
+    if (!field) return;
+    this.prepare(field);
+    if ((target as Element).closest("[data-sae-menu]")) this.loadMenus();
+  }
+
+  // The menus now, or null while editor-lazy.js loads (it is fetched once per page and kept).
+  private loadMenus(): Menus | null {
+    if (this.menus) return this.menus;
+    const factory = win.__snappyLazy;
+    if (factory) {
+      this.menus = factory(this);
+      return this.menus;
+    }
+    if (!this.lazy) {
+      const script = (this.lazy = document.createElement("script"));
+      const failed = () => {
+        script.remove();
+        this.lazy = null;
+        this.pending = null;
+      };
+      script.src = LAZY_URL;
+      script.onerror = failed;
+      script.onload = () => {
+        const menus = this.loadMenus();
+        const wanted = this.pending;
+        this.pending = null;
+        if (!menus) failed();
+        else if (wanted && !this.busy && this.fields.get(wanted.field.ord) === wanted.field) menus.open(wanted.field, wanted.kind);
+      };
+      document.head.appendChild(script);
+    }
+    return null;
+  }
+
+  private closeMenus(): void {
+    this.pending = null;
+    this.menus?.close(false);
   }
 
   private prepare(field: FieldControls): HTMLAudioElement | null {
@@ -646,77 +485,26 @@ class Runtime {
 
   private onClick(event: Event): void {
     const target = event.target instanceof Element ? event.target : null;
-    const button =
-      target?.closest<HTMLButtonElement>(
-        "[data-sae-command],[data-sae-menu],[data-sae-history],[data-sae-repeat],[data-sae-preset],[data-sae-run],[data-sae-save]," +
-          "[data-sae-choice],[data-sae-recover]",
-      ) ?? null;
-    const menuKind = button?.dataset.saeMenu;
-    const inMenu = !!this.menu && !!target && (this.menu.node.contains(target) || !!this.toggleOf(this.menu)?.contains(target));
-    if (this.menu && !inMenu) this.closeMenu(false);
+    if (this.menus?.click(event, target)) return;
+    const button = target?.closest<HTMLButtonElement>("[data-sae-command],[data-sae-menu],[data-sae-recover]") ?? null;
     if (!button) return;
     const field = this.fieldFor(button);
     if (!field || button.disabled || this.busy) return;
     event.preventDefault();
-    if (isMenuKind(menuKind)) {
-      if (this.menu) {
-        this.closeMenu(false);
-      } else {
-        this.openMenu(field, menuKind);
+    const menuKind = button.dataset.saeMenu;
+    if (menuKind !== undefined) {
+      if (!isMenuKind(menuKind)) return;
+      if (this.menus?.isOpen()) {
+        this.menus.close(false);
+        return;
       }
-      return;
-    }
-    if (this.menu && button.dataset.saePreset !== undefined) {
-      this.setQuick(this.menu, Number(button.dataset.saePreset), null);
-      return;
-    }
-    const choice = button.dataset.saeChoice;
-    if (this.menu && isChoice(this.menu.kind) && choice !== undefined) {
-      if (this.menu.kind === "reduce-size") {
-        const [bitrate, rate, channels] = LEVEL_CAPS[choice as SizeReductionMode];
-        this.setCompress(field.ord, {
-          size_reduction_mode: choice as SizeReductionMode,
-          size_reduction_bitrate_kbps: bitrate,
-          size_reduction_sample_rate_hz: rate,
-          size_reduction_channels: channels,
-        });
-      } else {
-        this.setLocal(field.ord, CHOICES[this.menu.kind].key, choice as never);
-      }
-      this.syncTitles(field);
-      this.syncChoice(this.menu);
-      return;
-    }
-    if (button.dataset.saeSave !== undefined && this.menu) {
-      const kind = this.menu.kind;
-      const keys: readonly QuickKey[] =
-        kind === "reduce-size" ? COMPRESS_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK[kind as QuickKind].key];
-      const values = Object.fromEntries(keys.map((key) => [key, this.quickValue(field.ord, key)]));
-      this.send({ cmd: "defaults", note: this.note, ord: field.ord, values });
+      const menus = this.loadMenus();
+      if (menus) menus.open(field, menuKind);
+      else this.pending = { field, kind: menuKind };
       return;
     }
     if (button.dataset.saeRecover !== undefined) {
       this.startConvert(field, "mp3", button.dataset.saeRecover);
-      return;
-    }
-    const run = button.dataset.saeRun;
-    if (isEdit(run)) {
-      this.startEdit(field, run);
-      return;
-    }
-    if (isChoice(run)) {
-      this.runChoice(field, run);
-      return;
-    }
-    if (button.dataset.saeRepeat !== undefined) {
-      field.repeat = !field.repeat;
-      button.setAttribute("aria-checked", String(field.repeat));
-      return;
-    }
-    const history = button.dataset.saeHistory;
-    if (history === "undo" || history === "redo") {
-      this.closeMenu(false);
-      this.sendHistory(field, history, Number(button.dataset.saeSteps));
       return;
     }
     const command = button.dataset.saeCommand;
@@ -737,18 +525,18 @@ class Runtime {
     }
   }
 
-  private send(command: BridgeCommand): void {
+  send(command: BridgeCommand): void {
     win.pycmd?.("snappy:" + JSON.stringify(command));
   }
 
   // An edit carries the field's own Speed or Volume value (F-SPL-01); Python clamps it again (F-SPL-03).
-  private startEdit(field: FieldControls, op: EditOp): void {
+  startEdit(field: FieldControls, op: EditOp): void {
     this.lock(field);
     this.setStatus(field, "processing", TEXT.processing);
-    this.send({ cmd: "edit", note: this.note, ord: field.ord, op, value: this.quickValue(field.ord, QUICK[QUICK_OF[op]].key) });
+    this.send({ cmd: "edit", note: this.note, ord: field.ord, op, value: this.quickValue(field.ord, QUICK_KEY[QUICK_OF[op]]) });
   }
 
-  private runChoice(field: FieldControls, kind: ChoiceKind): void {
+  runChoice(field: FieldControls, kind: ChoiceKind): void {
     if (kind === "convert") {
       this.startConvert(field, this.quickValue(field.ord, "output_format"));
       return;
@@ -783,7 +571,7 @@ class Runtime {
       : { cmd: "convert", note: this.note, ord: field.ord, format, source });
   }
 
-  private sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
+  sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
     this.lock(field);
     this.send({ cmd: "history", note: this.note, ord: field.ord, direction, steps });
   }
@@ -791,7 +579,7 @@ class Runtime {
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
   private lock(field: FieldControls): void {
     this.busy = field;
-    this.closeMenu(false);
+    this.closeMenus();
     for (const each of this.fields.values()) {
       this.stopPlayback(each);
       this.setLocked(each, true);
@@ -830,324 +618,7 @@ class Runtime {
   private applyHistory(field: FieldControls, event: HistoryEvent): void {
     field.history = { undo: event.undo, redo: event.redo };
     this.updateHistoryButtons(field);
-    if (this.menu?.field === field && (this.menu.kind === "undo" || this.menu.kind === "redo")) this.fillMenu(this.menu);
-  }
-
-  private toggleOf(menu: OpenMenu): HTMLButtonElement | null {
-    return menu.field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${menu.kind}"]`);
-  }
-
-  private openMenu(field: FieldControls, kind: MenuKind): void {
-    const toggle = field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${kind}"]`);
-    if (!toggle) return;
-    const node = document.createElement("div");
-    node.className = "sae-menu";
-    node.setAttribute("role", kind === "speed" || kind === "volume" || isChoice(kind) ? "dialog" : "menu");
-    node.setAttribute("aria-label", toggle.getAttribute("aria-label") ?? "");
-    toggle.after(node);
-    toggle.setAttribute("aria-expanded", "true");
-    this.menu = { field, kind, node };
-    this.fillMenu(this.menu);
-    this.placeMenu();
-    node.querySelector<HTMLElement>("[role^=menuitem],input")?.focus();
-  }
-
-  // Fixed, not absolute: Anki's field list scrolls (overflow:auto) and would cut a menu off at the last field.
-  // Below its split button, or above it when only there is room; kept beside the button while the page scrolls.
-  private placeMenu(): void {
-    const menu = this.menu;
-    const split = menu?.node.parentElement;
-    if (!menu || !split) return;
-    const anchor = split.getBoundingClientRect();
-    const { width, height } = menu.node.getBoundingClientRect();
-    const below = innerHeight - anchor.bottom - 2;
-    const top = height > below && anchor.top - 2 > below ? anchor.top - 2 - height : anchor.bottom + 2;
-    menu.node.style.top = `${Math.max(0, top)}px`;
-    menu.node.style.left = `${Math.max(0, Math.min(anchor.left, innerWidth - width))}px`;
-  }
-
-  private fillMenu(menu: OpenMenu): void {
-    const field = menu.field;
-    const item = (role: string, text: string): HTMLButtonElement => {
-      const node = document.createElement("button");
-      node.type = "button";
-      node.className = "sae-menu-item";
-      node.setAttribute("role", role);
-      node.textContent = text;
-      return node;
-    };
-    const kind = menu.kind;
-    if (kind === "speed" || kind === "volume") {
-      this.fillQuick(menu, kind);
-      return;
-    }
-    if (isChoice(kind)) {
-      this.fillChoice(menu, kind, item);
-      return;
-    }
-    if (kind !== "play") {
-      menu.node.replaceChildren(
-        ...field.history[kind].map((label, index) => {
-          const node = item("menuitem", label);
-          node.dataset.saeHistory = kind;
-          node.dataset.saeSteps = String(index + 1);
-          return node;
-        }),
-      );
-      return;
-    }
-    const repeat = item("menuitemcheckbox", TEXT.repeat);
-    repeat.dataset.saeRepeat = "";
-    repeat.title = TEXT.repeatTitle;
-    repeat.setAttribute("aria-checked", String(field.repeat));
-    const label = document.createElement("label");
-    label.className = "sae-menu-field";
-    label.append(TEXT.repeatPause);
-    const input = document.createElement("input");
-    Object.assign(input, { type: "number", min: "0", max: String(MAX_REPEAT_PAUSE), step: "0.1", value: String(field.pause) });
-    input.dataset.saeRepeatPause = "";
-    label.append(input, "s");
-    menu.node.replaceChildren(repeat, label);
-  }
-
-  // The Speed or Volume popover: a number field, a slider, presets, run buttons and Promote (F-SPL-01..04).
-  private fillQuick(menu: OpenMenu, kind: QuickKind): void {
-    const spec = QUICK[kind];
-    const ord = menu.field.ord;
-    const id = (name: string): string => `sae-split-${ord}-${kind}-${name}`;
-    const range = (type: "number" | "range", name: string): HTMLInputElement => {
-      const input = document.createElement("input");
-      Object.assign(input, { type, min: String(spec.min), max: String(spec.max), step: String(spec.step) });
-      input.dataset.testid = id(name);
-      input.dataset.saeQuick = name;
-      input.setAttribute("aria-label", spec.inputLabel);
-      return input;
-    };
-    const button = (text: string, data: string, value: string, testid: string): HTMLButtonElement => {
-      const node = document.createElement("button");
-      node.type = "button";
-      node.className = "sae-pop-button";
-      node.textContent = text;
-      node.dataset[data] = value;
-      node.dataset.testid = id(testid);
-      return node;
-    };
-    const head = document.createElement("div");
-    head.className = "sae-pop-head";
-    const title = document.createElement("strong");
-    title.textContent = spec.title;
-    const value = range("number", "value");
-    const unit = document.createElement("label");
-    if (kind === "speed") {
-      unit.append("x", value);
-    } else {
-      unit.append(value, "dB");
-    }
-    head.append(title, unit, this.saveButton(id("save-default")));
-    const description = document.createElement("p");
-    description.className = "sae-pop-desc";
-    description.textContent = spec.description;
-    const ends = document.createElement("div");
-    ends.className = "sae-pop-range";
-    for (const end of [spec.min, spec.max]) {
-      const span = document.createElement("span");
-      span.textContent = spec.format(end);
-      ends.append(span);
-    }
-    const presets = document.createElement("div");
-    presets.className = "sae-pop-row";
-    for (const preset of spec.presets) {
-      const node = button(spec.format(preset), "saePreset", String(preset), `preset-${preset}`);
-      node.title = spec.format(preset);
-      presets.append(node);
-    }
-    const runs = document.createElement("div");
-    runs.className = "sae-pop-row";
-    for (const [op, text] of spec.runs) {
-      if (menu.field.root.querySelector(`[data-sae-command="${op}"]`)) runs.append(button(text, "saeRun", op, `run-${op}`));
-    }
-    menu.node.classList.add("sae-popover");
-    menu.node.replaceChildren(head, description, range("range", "slider"), ends, presets, runs);
-    this.syncQuick(menu);
-  }
-
-  // A pick-one popover: the values with the field's own checked, Promote and a run button (F-SPL-01, F-SPL-04).
-  private fillChoice(menu: OpenMenu, kind: ChoiceKind, item: (role: string, text: string) => HTMLButtonElement): void {
-    const spec = CHOICES[kind];
-    const id = (name: string): string => `sae-split-${menu.field.ord}-${kind}-${name}`;
-    const head = document.createElement("div");
-    head.className = "sae-pop-head";
-    const title = document.createElement("strong");
-    title.textContent = spec.title;
-    head.append(title, this.saveButton(id("save-default")));
-    const description = document.createElement("p");
-    description.className = "sae-pop-desc";
-    description.textContent = spec.description;
-    const options = spec.options.map(([value, label, tooltip]) => {
-      const node = item("menuitemradio", label);
-      node.dataset.saeChoice = value;
-      node.dataset.testid = id(`preset-${value}`);
-      node.title = tooltip;
-      return node;
-    });
-    const run = document.createElement("button");
-    run.type = "button";
-    run.className = "sae-pop-button";
-    run.textContent = spec.run;
-    run.dataset.saeRun = kind;
-    run.dataset.testid = id(`run-${kind}`);
-    const runs = document.createElement("div");
-    runs.className = "sae-pop-row";
-    runs.append(run);
-    menu.node.classList.add("sae-popover");
-    menu.node.replaceChildren(head, description, ...options, ...(kind === "reduce-size" ? [this.advanced(menu)] : []), runs);
-    this.syncChoice(menu);
-  }
-
-  // Compress's Advanced Params: the source's current values, then the caps (F-TB-12). Closed at first, as
-  // the original's; opening it asks Python for the source once per file.
-  private advanced(menu: OpenMenu): HTMLDetailsElement {
-    const id = (name: string): string => `sae-split-${menu.field.ord}-reduce-size-size-reduction-${name}`;
-    const details = document.createElement("details");
-    details.className = "sae-advanced";
-    details.dataset.testid = id("advanced-params");
-    const summary = document.createElement("summary");
-    summary.textContent = "Advanced Params";
-    const info = document.createElement("p");
-    info.className = "sae-pop-desc sae-source-info";
-    info.hidden = true;
-    const cap = (key: CapKey, name: string, text: string, help: string, control: HTMLInputElement | HTMLSelectElement) => {
-      const label = document.createElement("label");
-      label.className = "sae-menu-field";
-      label.title = help;
-      control.dataset.saeCap = key;
-      control.dataset.testid = id(name);
-      label.append(text, control);
-      return label;
-    };
-    const bitrate = document.createElement("input");
-    Object.assign(bitrate, { type: "number", min: "16", max: "320", step: "1" });
-    const select = (options: ReadonlyArray<readonly [number, string]>): HTMLSelectElement => {
-      const node = document.createElement("select");
-      for (const [value, text] of options) node.append(new Option(text, String(value)));
-      return node;
-    };
-    details.append(
-      summary,
-      info,
-      cap("size_reduction_bitrate_kbps", "bitrate-kbps", "Bitrate cap (kbps)", TEXT.bitrateHelp, bitrate),
-      cap("size_reduction_sample_rate_hz", "sample-rate-hz", "Sample rate cap (Hz)", TEXT.sampleRateHelp,
-        select(SAMPLE_RATES.map((rate) => [rate, String(rate)] as const))),
-      cap("size_reduction_channels", "channels", "Channel cap", TEXT.channelsHelp, select([[1, "Mono"], [2, "Stereo"]])),
-    );
-    details.addEventListener("toggle", () => {
-      if (details.open) this.requestSourceInfo(menu.field);
-    });
-    return details;
-  }
-
-  private requestSourceInfo(field: FieldControls): void {
-    if (field.filename === null) return;
-    if (field.info?.filename !== field.filename) {
-      field.info = { filename: field.filename, text: null, error: false };
-      this.send({ cmd: "source-info", note: this.note, ord: field.ord });
-    }
-    this.showSourceInfo(field);
-  }
-
-  private applySourceInfo(field: FieldControls, event: SourceInfoEvent): void {
-    if (!field.info || field.info.filename !== field.filename) return;
-    field.info.text = event.text;
-    field.info.error = event.error;
-    this.showSourceInfo(field);
-  }
-
-  private showSourceInfo(field: FieldControls): void {
-    const menu = this.menu;
-    const node = menu?.field === field ? menu.node.querySelector<HTMLElement>(".sae-source-info") : null;
-    const info = field.info;
-    if (!node || !info || info.filename !== field.filename) return;
-    const state = info.text === null ? "-loading" : info.error ? "-error" : "";
-    node.hidden = false;
-    node.textContent = info.text ?? TEXT.sourceInfoLoading;
-    node.dataset.testid = `sae-split-${field.ord}-reduce-size-size-reduction-source-metadata${state}`;
-  }
-
-  private saveButton(testid: string): HTMLButtonElement {
-    const save = document.createElement("button");
-    save.type = "button";
-    save.className = "sae-pop-button sae-pop-save";
-    save.dataset.saeSave = "";
-    save.dataset.testid = testid;
-    save.innerHTML = icon("save");
-    save.title = TEXT.saveDefaults;
-    save.setAttribute("aria-label", TEXT.saveDefaults);
-    return save;
-  }
-
-  // The checked value, Compress's caps, and the run button's tooltip: the primary button's (F-TB-11).
-  private syncChoice(menu: OpenMenu): void {
-    const kind = menu.kind as ChoiceKind;
-    const value = this.quickValue(menu.field.ord, CHOICES[kind].key);
-    menu.node.querySelectorAll<HTMLElement>("[data-sae-choice]").forEach((node) => {
-      node.setAttribute("aria-checked", String(node.dataset.saeChoice === value));
-    });
-    menu.node.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-sae-cap]").forEach((node) => {
-      node.value = String(this.quickValue(menu.field.ord, node.dataset.saeCap as CapKey));
-    });
-    const run = menu.node.querySelector<HTMLElement>("[data-sae-run]");
-    if (!run) return;
-    if (kind === "convert") run.title = convertTitle(value as ConvertFormat);
-    else if (kind === "reduce-size") run.title = compressTitle(value as SizeReductionMode);
-    else run.title = BUTTONS.share[1];
-  }
-
-  // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.
-  private syncQuick(menu: OpenMenu, typing: HTMLInputElement | null = null): void {
-    const spec = QUICK[menu.kind as QuickKind];
-    const value = this.quickValue(menu.field.ord, spec.key);
-    menu.node.querySelectorAll<HTMLInputElement>("[data-sae-quick]").forEach((input) => {
-      if (input !== typing) input.value = String(value);
-    });
-    menu.node.querySelectorAll<HTMLElement>("[data-sae-preset]").forEach((node) => {
-      node.setAttribute("aria-pressed", String(Number(node.dataset.saePreset) === value));
-    });
-  }
-
-  private setQuick(menu: OpenMenu, raw: number, typing: HTMLInputElement | null): void {
-    const spec = QUICK[menu.kind as QuickKind];
-    if (!Number.isFinite(raw)) return;
-    this.setLocal(menu.field.ord, spec.key, clampQuick(spec, raw));
-    this.syncQuick(menu, typing);
-  }
-
-  private onInput(event: Event): void {
-    const input = event.target instanceof HTMLInputElement ? event.target : null;
-    const menu = this.menu;
-    if (!input || input.dataset.saeQuick === undefined || !menu?.node.contains(input) || input.value.trim() === "") return;
-    this.setQuick(menu, Number(input.value), input);
-  }
-
-  private onChange(event: Event): void {
-    const control = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement ? event.target : null;
-    const key = control?.dataset.saeCap as CapKey | undefined;
-    if (control && key && this.menu?.node.contains(control)) {
-      const raw = Number(control.value);
-      if (Number.isFinite(raw) && control.value.trim() !== "") this.setCompress(this.menu.field.ord, { [key]: clampCap(key, raw) });
-      this.syncChoice(this.menu);
-      return;
-    }
-    const target = event.target instanceof HTMLInputElement ? event.target : null;
-    if (target?.dataset.saeQuick !== undefined && this.menu?.node.contains(target)) {
-      this.syncQuick(this.menu); // typing ended: show the clamped value
-      return;
-    }
-    const input = target?.dataset.saeRepeatPause !== undefined ? target : null;
-    const field = input ? this.fieldFor(input) : null;
-    if (!input || !field) return;
-    const value = Number(input.value);
-    field.pause = Number.isFinite(value) ? Math.round(Math.min(MAX_REPEAT_PAUSE, Math.max(0, value)) * 10) / 10 : 0;
-    input.value = String(field.pause);
+    this.menus?.historyChanged(field);
   }
 
   private setPlayState(field: FieldControls, state: PlayState): void {
@@ -1266,35 +737,6 @@ class Runtime {
     action.disabled = this.busy !== null;
     field.status.after(action);
     field.recover = action;
-  }
-
-  private closeMenu(refocus: boolean): void {
-    const menu = this.menu;
-    if (!menu) return;
-    this.menu = null;
-    menu.node.remove();
-    const toggle = this.toggleOf(menu);
-    toggle?.setAttribute("aria-expanded", "false");
-    if (refocus) toggle?.focus();
-  }
-
-  private onKeyDown(event: KeyboardEvent): void {
-    const menu = this.menu;
-    if (!menu) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      this.closeMenu(true);
-      return;
-    }
-    const items = Array.from(menu.node.querySelectorAll<HTMLElement>("[role^=menuitem]"));
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    if (index < 0 && document.activeElement instanceof HTMLInputElement) return; // arrows step the number
-    const next =
-      event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? -1 : null;
-    if (next === null || !items.length) return;
-    event.preventDefault();
-    items[(next + items.length) % items.length].focus();
   }
 
   private setStatus(field: FieldControls, kind: StatusKind, text: string, title = ""): void {

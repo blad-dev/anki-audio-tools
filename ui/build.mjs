@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outdir = join(here, "..", "addon", "snappy_audio_editor", "web");
-const bundles = { "editor-core": "src/editor/core.ts", dialogs: "src/dialogs/host.ts" };
+const bundles = { "editor-core": "src/editor/core.ts", "editor-lazy": "src/editor/lazy.ts", dialogs: "src/dialogs/host.ts" };
 
 await build({
   entryPoints: Object.fromEntries(Object.entries(bundles).map(([name, path]) => [name, join(here, path)])),

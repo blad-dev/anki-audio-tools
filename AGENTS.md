@@ -35,7 +35,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 |---|---|
 | `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. |
 | `addon/snappy_audio_editor/` | The thin Python package Anki loads. |
-| `ui/` | TypeScript, no framework: the editor runtime and the dialogs. |
+| `ui/` | TypeScript, no framework: the editor runtime (`editor/core.ts`; menus and popovers in `editor/lazy.ts`, loaded on first use; `editor/shared.ts` between them) and the dialogs. |
 | `contracts/` | JSON Schemas for the engine protocol, the bridge and the config. Types are generated from them. |
 | `tests/` | unit, e2e (real Anki), perf, corpus, diff, upgrade |
 | `scripts/dev.py` | The only task runner. |

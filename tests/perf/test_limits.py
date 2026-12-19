@@ -226,6 +226,8 @@ def test_p12_bundle_and_p2_first_editor(anki_mw, load_probe) -> None:
     del load_probe
     size = (ADDON_DIR / "web" / "editor-core.js").stat().st_size
     record("P12", "editor-core.js minified size", size / 1024, 40, "KB")
+    lazy = (ADDON_DIR / "web" / "editor-lazy.js").stat().st_size
+    record("P12", "editor-lazy.js minified size (menus, popovers)", lazy / 1024, 150, "KB")
     (note,) = _audio_notes(anki_mw, "first", 1)
     load_ms, first_ms = [], []
     for _ in range(REPS):

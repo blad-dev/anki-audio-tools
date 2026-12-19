@@ -1,0 +1,101 @@
+// What editor-core.js and editor-lazy.js both use (SPEC §5.3). Each bundle carries its own copy of the small
+// helpers below; everything else crosses between them only through MenuHost and Menus.
+import type {
+  BridgeCommand,
+  ConvertFormat,
+  EditOp,
+  HistoryDirection,
+  QuickKey,
+  QuickSettings,
+  SizeReductionMode,
+  SourceInfoEvent,
+} from "../shared/contracts";
+
+export type QuickKind = "speed" | "volume";
+export type ChoiceKind = "convert" | "share" | "reduce-size";
+export type MenuKind = HistoryDirection | "play" | QuickKind | ChoiceKind;
+export type PlayState = "stopped" | "playing" | "paused";
+
+export interface FieldControls {
+  ord: number;
+  filename: string | null; // null: the user removed the field's audio by hand
+  root: HTMLElement;
+  status: HTMLElement;
+  audio: HTMLAudioElement | null;
+  history: Record<HistoryDirection, string[]>;
+  // Playback (F-PLY-01..03): Repeat and its pause are this field's own, from the Play menu (F-TB-06).
+  state: PlayState;
+  repeat: boolean;
+  pause: number;
+  wait: ReturnType<typeof setTimeout> | null;
+  afterEdit: boolean;
+  exhausted: boolean;
+  recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
+}
+
+// What the menus may ask of the runtime in editor-core.js.
+export interface MenuHost {
+  readonly note: string;
+  quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K];
+  setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void;
+  syncTitles(field: FieldControls): void;
+  send(command: BridgeCommand): void;
+  startEdit(field: FieldControls, op: EditOp): void;
+  runChoice(field: FieldControls, kind: ChoiceKind): void;
+  sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void;
+}
+
+// The split buttons' menus and popovers, from editor-lazy.js.
+export interface Menus {
+  open(field: FieldControls, kind: MenuKind): void;
+  close(refocus: boolean): void;
+  isOpen(): boolean;
+  /** A click anywhere: closes the menu when outside it; true when the click belonged to the menu. */
+  click(event: Event, target: Element | null): boolean;
+  /** New defaults (F-SPL-06): an open popover shows the field's values again. */
+  refresh(): void;
+  historyChanged(field: FieldControls): void;
+  sourceInfo(field: FieldControls, event: SourceInfoEvent): void;
+}
+
+export type MenusFactory = (host: MenuHost) => Menus;
+
+// Popover and split titles (the original's texts).
+export const TITLES: Readonly<Record<QuickKind | ChoiceKind, string>> = {
+  speed: "Speed",
+  volume: "Volume",
+  convert: "Convert",
+  share: "Share",
+  "reduce-size": "Compress Audio",
+};
+export const SHARE_TITLE = "Share this file online and copy the link to the clipboard";
+export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };
+export const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
+
+export function isEdit(command: string | undefined): command is EditOp {
+  return command !== undefined && Object.prototype.hasOwnProperty.call(QUICK_OF, command);
+}
+
+export function isChoice(kind: string | undefined): kind is ChoiceKind {
+  return kind === "convert" || kind === "share" || kind === "reduce-size";
+}
+
+export function isMenuKind(kind: string | undefined): kind is MenuKind {
+  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume" || isChoice(kind);
+}
+
+export function formatLabel(format: ConvertFormat): string {
+  return format === "source" ? "Same as source" : format.toUpperCase();
+}
+
+export function convertTitle(format: ConvertFormat): string {
+  return `Create a new ${formatLabel(format)} file`;
+}
+
+export function levelLabel(mode: SizeReductionMode): string {
+  return mode[0].toUpperCase() + mode.slice(1);
+}
+
+export function compressTitle(mode: SizeReductionMode): string {
+  return `Compress audio with ${levelLabel(mode)} compression`;
+}
