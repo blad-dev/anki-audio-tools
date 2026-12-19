@@ -102,7 +102,7 @@ export interface StatsResult {
 
 export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
-export type BridgeCommand = EditCommand;
+export type BridgeCommand = EditCommand | HistoryCommand;
 
 export interface EditCommand {
   cmd: "edit";
@@ -111,9 +111,20 @@ export interface EditCommand {
   op: EditOp;
 }
 
+export type HistoryDirection = "undo" | "redo";
+
+/** Undo or redo `steps` entries of a field's history; the primary button sends 1 (F-TB-19). Python validates the jump. */
+export interface HistoryCommand {
+  cmd: "history";
+  note: string;
+  ord: number;
+  direction: HistoryDirection;
+  steps: number;
+}
+
 export type StatusKind = "idle" | "processing" | "info" | "error";
 
-export type BridgeEvent = StatusEvent | FieldEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent;
 
 export interface StatusEvent {
   type: "status";
@@ -132,6 +143,15 @@ export interface FieldEvent {
   filename: string;
   html: string;
   text?: string;
+}
+
+/** The labels of a field's undo and redo menus, newest first; an empty list disables the button (F-HIS). */
+export interface HistoryEvent {
+  type: "history";
+  note: string;
+  ord: number;
+  undo: Array<string>;
+  redo: Array<string>;
 }
 
 export interface MountField {

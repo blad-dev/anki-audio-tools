@@ -12,7 +12,8 @@
     "EditOp": { "type": "string", "enum": ["slower", "faster", "volume-down", "volume-up"] },
     "BridgeCommand": {
       "oneOf": [
-        { "$ref": "#/$defs/EditCommand" }
+        { "$ref": "#/$defs/EditCommand" },
+        { "$ref": "#/$defs/HistoryCommand" }
       ]
     },
     "EditCommand": {
@@ -26,11 +27,26 @@
         "op": { "$ref": "#/$defs/EditOp" }
       }
     },
+    "HistoryDirection": { "type": "string", "enum": ["undo", "redo"] },
+    "HistoryCommand": {
+      "type": "object",
+      "description": "Undo or redo `steps` entries of a field's history; the primary button sends 1 (F-TB-19). Python validates the jump.",
+      "required": ["cmd", "note", "ord", "direction", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "history" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "direction": { "$ref": "#/$defs/HistoryDirection" },
+        "steps": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
     "StatusKind": { "type": "string", "enum": ["idle", "processing", "info", "error"] },
     "BridgeEvent": {
       "oneOf": [
         { "$ref": "#/$defs/StatusEvent" },
-        { "$ref": "#/$defs/FieldEvent" }
+        { "$ref": "#/$defs/FieldEvent" },
+        { "$ref": "#/$defs/HistoryEvent" }
       ]
     },
     "StatusEvent": {
@@ -58,6 +74,19 @@
         "filename": { "type": "string", "description": "The new audio file in the media folder." },
         "html": { "type": "string", "description": "The new field HTML." },
         "text": { "type": "string", "description": "Status text to show." }
+      }
+    },
+    "HistoryEvent": {
+      "type": "object",
+      "description": "The labels of a field's undo and redo menus, newest first; an empty list disables the button (F-HIS).",
+      "required": ["type", "note", "ord", "undo", "redo"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "history" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "undo": { "type": "array", "items": { "type": "string" } },
+        "redo": { "type": "array", "items": { "type": "string" } }
       }
     },
     "MountField": {

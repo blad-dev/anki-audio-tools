@@ -1,14 +1,60 @@
-"""Per-field edit state, base file and stale checks; pure (SPEC §5.2, F-FLD-04, F-OPS-22)."""
+"""Per-file edit state, base file, history and stale checks; pure (SPEC §5.2, F-FLD-04, F-OPS-22, F-HIS-01)."""
 
 from __future__ import annotations
 
 from .operations import EditState
+from .records import Record
+
+MIN_HISTORY_SIZE = 1
+MAX_HISTORY_SIZE = 100
+DEFAULT_HISTORY_SIZE = 100
+
+ORIGINAL_AUDIO = "Original audio."
+_EMPTY_LABEL = {"undo": "Previous edit", "redo": "Restored edit"}
+_STATUS = {"undo": "Undid: {}", "redo": "Redid: {}"}
+
+
+def normalize_history_size(value: object) -> int:
+    """`editor_history_size` clamped to 1–100; anything unusable means the default (the original's rule)."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return DEFAULT_HISTORY_SIZE
+    try:
+        parsed = int(value)
+    except ValueError:
+        return DEFAULT_HISTORY_SIZE
+    return min(MAX_HISTORY_SIZE, max(MIN_HISTORY_SIZE, parsed))
+
+
+class HistoryEntry(Record):
+    """A file the field showed, with what re-renders it: base file and edit state."""
+
+    __slots__ = ("base_filename", "filename", "state", "summary")
+
+    def __init__(self, base_filename: str, filename: str, state: EditState, summary: str) -> None:
+        self.base_filename = base_filename
+        self.filename = filename
+        self.state = state
+        self.summary = summary
 
 
 class FieldSession:
     """One audio file of a field: several files in a field each get one (SPEC C8)."""
 
-    __slots__ = ("_generation", "_pending", "base_filename", "current_filename", "index", "note_id", "ord", "state")
+    __slots__ = (
+        "_generation",
+        "_pending",
+        "base_filename",
+        "current_filename",
+        "history_size",
+        "index",
+        "note_id",
+        "ord",
+        "persistent",
+        "redo",
+        "state",
+        "summary",
+        "undo",
+    )
 
     def __init__(self, note_id: int, ord: int, base_filename: str, index: int = 0) -> None:
         self.note_id = note_id
@@ -17,6 +63,12 @@ class FieldSession:
         self.base_filename = base_filename
         self.current_filename = base_filename
         self.state = EditState()
+        self.summary = ""
+        self.undo: list[HistoryEntry] = []
+        self.redo: list[HistoryEntry] = []
+        self.history_size = DEFAULT_HISTORY_SIZE
+        # Labels of the persistent undo chain (F-HIS-02), newest first; used while `undo` is empty.
+        self.persistent: list[str] = []
         self._generation = 0
         self._pending: dict[int, EditState] = {}
 
@@ -24,6 +76,10 @@ class FieldSession:
     def key(self) -> str:
         """The engine's field key: a newer job for the same key cancels the older one."""
         return f"{self.note_id}:{self.ord}:{self.index}"
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._pending)
 
     def begin_edit(self, new_state: EditState) -> int:
         self._generation += 1
@@ -33,9 +89,55 @@ class FieldSession:
     def is_current(self, generation: int) -> bool:
         return generation == self._generation and generation in self._pending
 
-    def finish(self, generation: int, filename: str) -> None:
+    def finish(self, generation: int, filename: str, summary: str) -> None:
+        """The edit's file is in the field: the old one goes on the undo stack, and redo is gone."""
+        self._push(self.undo, self._entry())
+        self.redo.clear()
+        self.persistent = []
         self.state = self._pending.pop(generation)
         self.current_filename = filename
+        self.summary = summary
 
     def abandon(self, generation: int) -> None:
         self._pending.pop(generation, None)
+
+    def jump(self, direction: str, steps: int) -> str | None:
+        """Undo or redo ``steps`` entries; the status text, or None (nothing changed) if there are fewer."""
+        if direction not in _STATUS:
+            return None
+        source, target = (self.undo, self.redo) if direction == "undo" else (self.redo, self.undo)
+        if steps < 1 or len(source) < steps:
+            return None
+        for _ in range(steps):
+            self._push(target, self._entry())
+            entry = source.pop()
+            self.base_filename = entry.base_filename
+            self.current_filename = entry.filename
+            self.state = entry.state
+            original = entry.filename == entry.base_filename
+            self.summary = entry.summary or (ORIGINAL_AUDIO if original else entry.filename)
+        self._generation += 1  # a result still on its way is stale now
+        return _STATUS[direction].format(self.summary)
+
+    def restore(self, filename: str, base_filename: str, state: EditState, summary: str) -> None:
+        """Show a file from the persistent history; its chain is read again afterwards."""
+        self.current_filename = filename
+        self.base_filename = base_filename
+        self.state = state
+        self.summary = summary
+        self.persistent = []
+        self._generation += 1
+
+    def menus(self) -> tuple[list[str], list[str]]:
+        """Undo and redo menu labels, newest first, at most `history_size` each."""
+        limit = self.history_size
+        undo = [entry.summary.strip() or _EMPTY_LABEL["undo"] for entry in reversed(self.undo[-limit:])]
+        redo = [entry.summary.strip() or _EMPTY_LABEL["redo"] for entry in reversed(self.redo[-limit:])]
+        return (undo or self.persistent[:limit], redo)
+
+    def _entry(self) -> HistoryEntry:
+        return HistoryEntry(self.base_filename, self.current_filename, self.state, self.summary)
+
+    def _push(self, stack: list[HistoryEntry], entry: HistoryEntry) -> None:
+        stack.append(entry)
+        del stack[: max(0, len(stack) - self.history_size)]

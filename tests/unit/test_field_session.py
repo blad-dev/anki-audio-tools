@@ -1,0 +1,119 @@
+"""In-memory undo/redo of one audio file (F-HIS-01, F-TB-19): the original's UndoHistory semantics."""
+
+from __future__ import annotations
+
+import pytest
+from snappy_audio_editor.field_session import FieldSession, normalize_history_size
+from snappy_audio_editor.operations import EditState
+
+
+def _edit(fs: FieldSession, speed: float, filename: str, summary: str) -> None:
+    generation = fs.begin_edit(EditState(speed=speed))
+    fs.finish(generation, filename, summary)
+
+
+def _session_with_three_edits() -> FieldSession:
+    fs = FieldSession(7, 0, "source.wav")
+    _edit(fs, 1.5, "a.mp3", "Increased speed to x1.5.")
+    _edit(fs, 2.25, "b.mp3", "Increased volume by 15 dB.")
+    _edit(fs, 1.5, "c.mp3", "Decreased speed to x1.5.")
+    return fs
+
+
+def test_a_new_session_has_nothing_to_undo_or_redo() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    assert fs.menus() == ([], [])
+    assert fs.jump("undo", 1) is None
+    assert fs.jump("redo", 1) is None
+
+
+def test_undo_menu_lists_the_states_it_returns_to_newest_first() -> None:
+    # The original labels an undo entry with the summary of the state it restores; the
+    # original audio has none, so its row reads "Previous edit".
+    fs = _session_with_three_edits()
+    assert fs.menus() == (["Increased volume by 15 dB.", "Increased speed to x1.5.", "Previous edit"], [])
+
+
+def test_undo_restores_the_previous_file_state_and_summary() -> None:
+    fs = _session_with_three_edits()
+    assert fs.jump("undo", 1) == "Undid: Increased volume by 15 dB."
+    assert (fs.current_filename, fs.state, fs.summary) == ("b.mp3", EditState(speed=2.25), "Increased volume by 15 dB.")
+    assert fs.menus() == (["Increased speed to x1.5.", "Previous edit"], ["Decreased speed to x1.5."])
+
+
+def test_undo_to_the_original_says_original_audio() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    _edit(fs, 1.5, "a.mp3", "Increased speed to x1.5.")
+    assert fs.jump("undo", 1) == "Undid: Original audio."
+    assert (fs.current_filename, fs.state, fs.base_filename) == ("source.wav", EditState(), "source.wav")
+    assert fs.menus() == ([], ["Increased speed to x1.5."])
+
+
+def test_redo_moves_forward_and_a_new_edit_clears_redo() -> None:
+    fs = _session_with_three_edits()
+    fs.jump("undo", 1)
+    assert fs.jump("redo", 1) == "Redid: Decreased speed to x1.5."
+    assert fs.current_filename == "c.mp3"
+    fs.jump("undo", 1)
+    _edit(fs, 3.0, "d.mp3", "Increased volume by 15 dB.")
+    assert fs.menus()[1] == []
+    assert fs.jump("redo", 1) is None
+
+
+def test_a_jump_moves_several_steps_and_reports_the_last_one() -> None:
+    fs = _session_with_three_edits()
+    assert fs.jump("undo", 2) == "Undid: Increased speed to x1.5."
+    assert fs.current_filename == "a.mp3"
+    assert fs.menus() == (["Previous edit"], ["Increased volume by 15 dB.", "Decreased speed to x1.5."])
+    assert fs.jump("redo", 2) == "Redid: Decreased speed to x1.5."
+    assert fs.current_filename == "c.mp3"
+
+
+def test_a_jump_past_the_end_changes_nothing() -> None:
+    fs = _session_with_three_edits()
+    assert fs.jump("undo", 4) is None
+    assert fs.current_filename == "c.mp3"
+    assert fs.jump("sideways", 1) is None
+
+
+def test_history_keeps_only_the_configured_number_of_entries() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    fs.history_size = 2
+    for index in range(4):
+        _edit(fs, 1.0 + index, f"{index}.mp3", f"edit {index}")
+    assert fs.menus()[0] == ["edit 2", "edit 1"]
+    assert fs.jump("undo", 3) is None
+
+
+def test_busy_while_an_edit_renders() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    generation = fs.begin_edit(EditState(speed=1.5))
+    assert fs.busy
+    fs.abandon(generation)
+    assert not fs.busy
+
+
+def test_persistent_rows_fill_the_undo_menu_only_while_memory_has_none() -> None:
+    fs = FieldSession(7, 0, "a.mp3")
+    fs.persistent = ["Increased speed to x1.5."]
+    assert fs.menus() == (["Increased speed to x1.5."], [])
+    _edit(fs, 1.5, "b.mp3", "Increased volume by 15 dB.")
+    assert fs.persistent == []
+    assert fs.menus() == (["Previous edit"], [])
+
+
+def test_restoring_a_persistent_row_sets_the_base_state_and_summary() -> None:
+    fs = FieldSession(7, 0, "c.mp3")
+    fs.persistent = ["Decreased speed to x1.5.", "Increased volume by 15 dB."]
+    fs.restore("a.mp3", "source.wav", EditState(speed=1.5), "Increased volume by 15 dB.")
+    assert (fs.current_filename, fs.base_filename, fs.state) == ("a.mp3", "source.wav", EditState(speed=1.5))
+    assert fs.summary == "Increased volume by 15 dB."
+    assert fs.persistent == []
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(100, 100), (0, 1), (500, 100), ("7", 7), (12.9, 12), (True, 100), (None, 100), ("x", 100)],
+)
+def test_history_size_is_normalized_like_the_original(value: object, expected: int) -> None:
+    assert normalize_history_size(value) == expected

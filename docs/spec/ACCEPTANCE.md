@@ -106,7 +106,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_undo_redo_workflow`**: F-HIS-01, F-TB-19
   - [ ] `test_undo_restores_previous_generated_reference`
   - [ ] `test_processing_undo_redo_and_new_edit_clears_redo`
-  - [ ] `test_processing_history_split_buttons_jump_multiple_steps`
+  - [x] `test_processing_history_split_buttons_jump_multiple_steps`
 - **`native_playback_guard`**: F-PLY-06
   - [ ] `test_approved_native_playback_seam_records_every_operation`
 

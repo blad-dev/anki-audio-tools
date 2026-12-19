@@ -60,12 +60,14 @@ describe("mounting", () => {
     const first = controls()[0];
     expect(first.previousElementSibling?.getAttribute("data-index")).toBe("0");
     expect(first.getAttribute("role")).toBe("toolbar");
-    expect(Array.from(first.querySelectorAll("button")).map((node) => [node.dataset.saeCommand, node.textContent])).toEqual([
+    expect(Array.from(first.querySelectorAll("[data-sae-command]")).map((node) => [node.getAttribute("data-sae-command"), node.textContent])).toEqual([
       ["play", "Play"],
       ["slower", "Slower"],
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
       ["volume-up", "Volume +"],
+      ["undo", "Undo"],
+      ["redo", "Redo"],
     ]);
     expect(button(0, "slower").title).toBe("Create a new file with slower audio");
     expect(button(0, "faster").title).toBe("Create a new file with faster audio");
@@ -176,6 +178,115 @@ describe("Edits", () => {
     expect(status(0).textContent).toBe("AQE-AUDIO-001: Audio processing failed.");
     expect(status(0).dataset.kind).toBe("error");
     expect(button(0, "faster").disabled).toBe(false);
+  });
+});
+
+describe("Undo and redo", () => {
+  function commands(): unknown[] {
+    return sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  }
+
+  function toggle(ord: number, direction: string): HTMLButtonElement {
+    return document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="${direction}"]`)!;
+  }
+
+  function items(ord: number, direction: string): HTMLButtonElement[] {
+    return Array.from(
+      document.querySelectorAll<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-history="${direction}"]`),
+    );
+  }
+
+  async function mounted(): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    return runtime;
+  }
+
+  it("start disabled with the reason as tooltip, next to a history menu toggle", async () => {
+    await mounted();
+    expect(button(0, "undo").disabled).toBe(true);
+    expect(button(0, "undo").title).toBe("Nothing to undo yet");
+    expect(button(0, "redo").disabled).toBe(true);
+    expect(button(0, "redo").title).toBe("Nothing to redo yet");
+    expect(toggle(0, "undo").getAttribute("aria-label")).toBe("Undo history");
+    expect(toggle(0, "undo").getAttribute("aria-haspopup")).toBe("menu");
+    expect(toggle(0, "undo").getAttribute("aria-expanded")).toBe("false");
+    expect(toggle(0, "redo").getAttribute("aria-label")).toBe("Redo history");
+  });
+
+  it("follow the field's history events, and ignore other notes' and fields'", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Previous edit"], redo: [] });
+    runtime.receive({ type: "history", note: "old", ord: 1, undo: ["x"], redo: ["y"] });
+    expect(button(0, "undo").disabled).toBe(false);
+    expect(button(0, "undo").title).toBe("Undo the last action and restore the previous file");
+    expect(button(0, "redo").disabled).toBe(true);
+    expect(button(1, "undo").disabled).toBe(true);
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: [], redo: ["Increased speed to x1.5."] });
+    expect(button(0, "undo").disabled).toBe(true);
+    expect(button(0, "redo").disabled).toBe(false);
+    expect(button(0, "redo").title).toBe("Redo the last undone action and restore the next file");
+  });
+
+  it("send one step and wait for Python like an edit", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Previous edit"], redo: [] });
+    button(0, "undo").click();
+    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, direction: "undo", steps: 1 }]);
+    expect(button(0, "faster").disabled).toBe(true);
+    expect(toggle(0, "undo").disabled).toBe(true);
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: [], redo: ["Increased speed to x1.5."] });
+    expect(button(0, "redo").disabled).toBe(true);
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a.mp3", html: "[sound:a.mp3]", text: "Undid: Original audio." });
+    expect(status(0).textContent).toBe("Undid: Original audio.");
+    expect(button(0, "faster").disabled).toBe(false);
+    expect(button(0, "undo").disabled).toBe(true);
+    expect(button(0, "redo").disabled).toBe(false);
+  });
+
+  it("list the history newest first and jump several steps from the menu", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Increased volume by 15 dB.", "Increased speed to x1.5."], redo: [] });
+    toggle(0, "undo").click();
+    const menu = document.querySelector<HTMLElement>('.sae-controls[data-sae-ord="0"] [role="menu"]')!;
+    expect(menu.getAttribute("aria-label")).toBe("Undo history");
+    expect(toggle(0, "undo").getAttribute("aria-expanded")).toBe("true");
+    expect(items(0, "undo").map((node) => [node.textContent, node.dataset.saeSteps, node.getAttribute("role")])).toEqual([
+      ["Increased volume by 15 dB.", "1", "menuitem"],
+      ["Increased speed to x1.5.", "2", "menuitem"],
+    ]);
+    items(0, "undo")[1].click();
+    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, direction: "undo", steps: 2 }]);
+    expect(items(0, "undo")).toHaveLength(0);
+    expect(toggle(0, "undo").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("refresh an open menu when the history arrives later", async () => {
+    const runtime = await mounted();
+    toggle(0, "undo").click();
+    expect(items(0, "undo")).toHaveLength(0);
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Decreased speed to x1.5."], redo: [] });
+    expect(items(0, "undo").map((node) => node.textContent)).toEqual(["Decreased speed to x1.5."]);
+  });
+
+  it("close the menu on Escape, on a second toggle click and on a click elsewhere", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["a", "b"], redo: ["c"] });
+    toggle(0, "undo").click();
+    expect(document.activeElement).toBe(items(0, "undo")[0]);
+    items(0, "undo")[0].dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement).toBe(items(0, "undo")[1]);
+    items(0, "undo")[1].dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(items(0, "undo")).toHaveLength(0);
+    expect(document.activeElement).toBe(toggle(0, "undo"));
+    toggle(0, "undo").click();
+    toggle(0, "undo").click();
+    expect(items(0, "undo")).toHaveLength(0);
+    toggle(0, "redo").click();
+    expect(items(0, "redo").map((node) => node.textContent)).toEqual(["c"]);
+    document.querySelector<HTMLElement>(".field")!.click();
+    expect(items(0, "redo")).toHaveLength(0);
+    expect(sent).toEqual([]);
   });
 });
 

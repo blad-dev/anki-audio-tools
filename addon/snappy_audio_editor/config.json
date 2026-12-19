@@ -7,5 +7,6 @@
   "volume_step_db": 15.0,
   "min_volume_db": -40.0,
   "max_volume_db": 40.0,
-  "show_ffmpeg_commands": false
+  "show_ffmpeg_commands": false,
+  "editor_history_size": 100
 }

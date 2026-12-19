@@ -10,6 +10,7 @@ METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
+HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand'
 
 
     class EditCommand(TypedDict):
@@ -135,10 +136,23 @@ if TYPE_CHECKING:
         op: EditOp
 
 
+    HistoryDirection: TypeAlias = 'Literal["undo", "redo"]'
+
+
+    class HistoryCommand(TypedDict):
+        """Undo or redo `steps` entries of a field's history; the primary button sends 1 (F-TB-19). Python validates the jump."""
+
+        cmd: Literal["history"]
+        note: str
+        ord: int
+        direction: HistoryDirection
+        steps: int
+
+
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent'
 
 
     class StatusEvent(TypedDict):
@@ -158,6 +172,16 @@ if TYPE_CHECKING:
         filename: str
         html: str
         text: NotRequired[str]
+
+
+    class HistoryEvent(TypedDict):
+        """The labels of a field's undo and redo menus, newest first; an empty list disables the button (F-HIS)."""
+
+        type: Literal["history"]
+        note: str
+        ord: int
+        undo: list[str]
+        redo: list[str]
 
 
     class MountField(TypedDict):

@@ -132,7 +132,7 @@ def test_a_newer_edit_makes_older_results_stale() -> None:
     second = session.begin_edit(session.state.apply("faster", EditConfig()))
     assert not session.is_current(first)
     assert session.is_current(second)
-    session.finish(second, "clip__aqe_new.mp3")
+    session.finish(second, "clip__aqe_new.mp3", "Increased speed to x1.5.")
     assert session.current_filename == "clip__aqe_new.mp3"
     assert session.base_filename == "clip.mp3"
     assert session.state.speed == 1.5
