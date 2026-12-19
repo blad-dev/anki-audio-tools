@@ -7,8 +7,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES, TOOLBAR_COMMAND_VALUES
-from .operations import STEP_RANGES, EditConfig, clamp_step
+from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES, SIZE_REDUCTION_MODE_VALUES, TOOLBAR_COMMAND_VALUES
+from .operations import (
+    SIZE_REDUCTION_CAPS,
+    SIZE_REDUCTION_PRESETS,
+    SIZE_REDUCTION_SAMPLE_RATES,
+    STEP_RANGES,
+    EditConfig,
+    clamp_step,
+)
 
 if TYPE_CHECKING:
     from .contracts import QuickSettings, ToolbarButton
@@ -92,7 +99,22 @@ def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
     return buttons
 
 
-_CHOICES = {"output_format": CONVERT_FORMAT_VALUES, "share_target": SHARE_TARGET_VALUES}
+_CHOICES = {
+    "output_format": CONVERT_FORMAT_VALUES,
+    "share_target": SHARE_TARGET_VALUES,
+    "size_reduction_mode": SIZE_REDUCTION_MODE_VALUES,
+}
+
+
+def _cap(key: str, value: object) -> int | None:
+    """A Compress cap brought into its setting's range (F-OPS-18): whole numbers only, as the original's."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value):
+        return None
+    number = int(value)
+    if key == "size_reduction_sample_rate_hz":
+        return min(SIZE_REDUCTION_SAMPLE_RATES, key=lambda rate: (abs(rate - number), rate))
+    low, high = (16, 320) if key == "size_reduction_bitrate_kbps" else (1, 2)
+    return max(low, min(high, number))
 
 
 def quick_value(key: str, value: object) -> float | str | None:
@@ -102,6 +124,8 @@ def quick_value(key: str, value: object) -> float | str | None:
     if choices is not None:
         choice = value.strip().lower() if isinstance(value, str) else None
         return choice if choice in choices else None
+    if key in SIZE_REDUCTION_CAPS:
+        return _cap(key, value)
     return clamp_step(key, value) if key in STEP_RANGES else None
 
 
@@ -111,9 +135,21 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
     speed = clamp_step("speed_step", config.get("speed_step"))
     volume = clamp_step("volume_step_db", config.get("volume_step_db"))
     output_format = quick_value("output_format", config.get("output_format"))
-    return {
+    settings = {
         "speed_step": defaults.speed_step if speed is None else speed,
         "volume_step_db": defaults.volume_step_db if volume is None else volume,
         "output_format": cast("Any", output_format or "source"),
         "share_target": cast("Any", quick_value("share_target", config.get("share_target")) or "litterbox"),
+        **compress_settings(config),
     }
+    return cast("QuickSettings", settings)
+
+
+def compress_settings(config: dict[str, Any]) -> dict[str, Any]:
+    """The Compress level and caps; a cap without a saved value is the level's own (F-OPS-18)."""
+    mode = str(quick_value("size_reduction_mode", config.get("size_reduction_mode")) or "normal")
+    settings: dict[str, Any] = {"size_reduction_mode": mode}
+    for key, preset in zip(SIZE_REDUCTION_CAPS, SIZE_REDUCTION_PRESETS[mode], strict=True):
+        cap = _cap(key, config.get(key))
+        settings[key] = preset if cap is None else cap
+    return settings

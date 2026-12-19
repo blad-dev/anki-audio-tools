@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = ("engine", "bridge")
@@ -73,11 +74,12 @@ def python_source() -> str:
     """Constants at module level; the types only for type checkers, so importing costs nothing (P7)."""
     constants: list[str] = []
     types: list[str] = []
+    seen: dict[str, Any] = {}
     for name in SCHEMAS:
         schema = _load(name)
         if "x-protocol" in schema:
             constants += [f"{name.upper()}_PROTOCOL = {schema['x-protocol']}"]
-        for def_name, node in schema["$defs"].items():
+        for def_name, node in _definitions(schema, seen):
             if _is_record(node):
                 types += ["", f"class {def_name}(TypedDict):"]
                 if node.get("description"):
@@ -112,9 +114,10 @@ def python_source() -> str:
 
 def typescript_source() -> str:
     lines = [f"// {HEADER}", ""]
+    seen: dict[str, Any] = {}
     for name in SCHEMAS:
         schema = _load(name)
-        for def_name, node in schema["$defs"].items():
+        for def_name, node in _definitions(schema, seen):
             if _is_record(node):
                 if node.get("description"):
                     lines.append(f"/** {node['description']} */")
@@ -127,6 +130,19 @@ def typescript_source() -> str:
             else:
                 lines += [f"export type {def_name} = {_ts_type(node)};", ""]
     return _tidy("\n".join(lines))
+
+
+def _definitions(schema: dict[str, Any], seen: dict[str, Any]) -> list[tuple[str, Any]]:
+    """The schema's definitions not yet emitted; one both schemas define must be the same in both."""
+    fresh = []
+    for def_name, node in schema["$defs"].items():
+        if def_name in seen:
+            if seen[def_name] != node:
+                raise SystemExit(f"codegen: {def_name} differs between the schemas")
+            continue
+        seen[def_name] = node
+        fresh.append((def_name, node))
+    return fresh
 
 
 def _constant(name: str) -> str:

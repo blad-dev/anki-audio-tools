@@ -100,6 +100,12 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
     assert_valid("RenderParams", &params);
     let parsed: RenderParams = serde_json::from_value(params.clone()).unwrap();
     assert_eq!(serde_json::to_value(parsed).unwrap(), params);
+    let compress = json!({"source": "/a.mp3", "output_dir": "/t", "output_stem": "a__aqe_x", "format": "mp3",
+                          "steps": [{"op": "compress", "mode": "gentle", "bitrate_kbps": 96,
+                                     "sample_rate_hz": 44100, "channels": 2}]});
+    assert_valid("RenderParams", &compress);
+    let parsed: RenderParams = serde_json::from_value(compress.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), compress);
     for format in ["source", "mp3", "m4a", "wav", "flac"] {
         assert_valid("OutputFormat", &json!(format));
         let _: OutputFormat = serde_json::from_value(json!(format)).unwrap();
@@ -123,4 +129,7 @@ fn messages_outside_the_schema_are_rejected_by_both() {
         &json!({"source": "a", "output_dir": "b", "output_stem": "c", "steps": [], "format": "ogg"}),
     );
     assert!(serde_json::from_value::<OutputFormat>(json!("ogg")).is_err());
+    let loud = json!({"op": "compress", "mode": "loud", "bitrate_kbps": 96, "sample_rate_hz": 44100, "channels": 2});
+    assert_invalid("Step", &loud);
+    assert!(serde_json::from_value::<Step>(loud).is_err());
 }

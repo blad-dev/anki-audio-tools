@@ -102,7 +102,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_share_button_uses_saved_default_target`
   - [x] `test_share_target_state_is_isolated_per_field`
 - **`editor_size_reduction_workflow`**: F-OPS-18
-  - [ ] `test_compress_audio_button_renders_compressed_mp3_with_real_ffmpeg`
+  - [x] `test_compress_audio_button_renders_compressed_mp3_with_real_ffmpeg`
 - **`editor_undo_redo_workflow`**: F-HIS-01, F-TB-19
   - [ ] `test_undo_restores_previous_generated_reference`
   - [ ] `test_processing_undo_redo_and_new_edit_clears_redo`

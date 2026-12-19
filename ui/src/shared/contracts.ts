@@ -65,7 +65,18 @@ export interface ProbeResult {
   sample_fmt: string | null;
 }
 
-export type Step = SpeedStep | VolumeStep;
+export type Step = SpeedStep | VolumeStep | CompressStep;
+
+export type SizeReductionMode = "gentle" | "normal" | "aggressive";
+
+/** Compress Audio (F-OPS-18): always MP3, planned from the probed source; never raises a known bitrate, sample rate or channel count. Alone in its render. */
+export interface CompressStep {
+  op: "compress";
+  mode: SizeReductionMode;
+  bitrate_kbps: number;
+  sample_rate_hz: 8000 | 11025 | 12000 | 16000 | 22050 | 24000 | 32000 | 44100 | 48000;
+  channels: number;
+}
 
 export interface SpeedStep {
   op: "speed";
@@ -102,7 +113,25 @@ export interface StatsResult {
 
 export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand;
+
+/** Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them. */
+export interface CompressCommand {
+  cmd: "compress";
+  note: string;
+  ord: number;
+  mode: SizeReductionMode;
+  bitrate_kbps: number;
+  sample_rate_hz: number;
+  channels: number;
+}
+
+/** The Compress popover's Advanced Params opened: Python answers with a SourceInfoEvent (F-TB-12). */
+export interface SourceInfoCommand {
+  cmd: "source-info";
+  note: string;
+  ord: number;
+}
 
 export type ShareTarget = "catbox" | "litterbox";
 
@@ -140,15 +169,14 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels";
 
-/** Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it. */
+/** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
   cmd: "defaults";
   note: string;
   ord: number;
-  key: QuickKey;
-  value: number | string;
+  values: Record<string, unknown>;
 }
 
 export type HistoryDirection = "undo" | "redo";
@@ -164,7 +192,7 @@ export interface HistoryCommand {
 
 export type StatusKind = "idle" | "processing" | "info" | "error";
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent;
 
 export interface StatusEvent {
   type: "status";
@@ -221,15 +249,28 @@ export interface DefaultsEvent {
   quick: QuickSettings;
 }
 
-/** Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-16, F-TB-17). */
+/** The field's current file as the Compress popover shows it, or why it could not be read (F-TB-12). */
+export interface SourceInfoEvent {
+  type: "source-info";
+  note: string;
+  ord: number;
+  text: string;
+  error: boolean;
+}
+
+/** Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17). */
 export interface QuickSettings {
   speed_step: number;
   volume_step_db: number;
   output_format: ConvertFormat;
   share_target: ShareTarget;
+  size_reduction_mode: SizeReductionMode;
+  size_reduction_bitrate_kbps: number;
+  size_reduction_sample_rate_hz: 8000 | 11025 | 12000 | 16000 | 22050 | 24000 | 32000 | 44100 | 48000;
+  size_reduction_channels: number;
 }
 
-export type ToolbarCommand = "play" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "undo" | "redo";
+export type ToolbarCommand = "play" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "reduce-size" | "undo" | "redo";
 
 export interface ToolbarButton {
   command: ToolbarCommand;

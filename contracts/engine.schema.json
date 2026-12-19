@@ -129,11 +129,26 @@
       }
     },
     "Step": {
-      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed.",
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress step stands alone.",
       "oneOf": [
         { "$ref": "#/$defs/SpeedStep" },
-        { "$ref": "#/$defs/VolumeStep" }
+        { "$ref": "#/$defs/VolumeStep" },
+        { "$ref": "#/$defs/CompressStep" }
       ]
+    },
+    "SizeReductionMode": { "type": "string", "enum": ["gentle", "normal", "aggressive"] },
+    "CompressStep": {
+      "type": "object",
+      "description": "Compress Audio (F-OPS-18): always MP3, planned from the probed source; never raises a known bitrate, sample rate or channel count. Alone in its render.",
+      "required": ["op", "mode", "bitrate_kbps", "sample_rate_hz", "channels"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "compress" },
+        "mode": { "$ref": "#/$defs/SizeReductionMode" },
+        "bitrate_kbps": { "type": "integer", "minimum": 16, "maximum": 320 },
+        "sample_rate_hz": { "type": "integer", "enum": [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000] },
+        "channels": { "type": "integer", "minimum": 1, "maximum": 2 }
+      }
     },
     "SpeedStep": {
       "type": "object",

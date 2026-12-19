@@ -9,7 +9,10 @@ use std::time::{Instant, SystemTime};
 
 use serde_json::{json, Value};
 use snappy_media::{MediaError, RenderSpec};
-use snappy_ops::{duration_ms_from_us, edit_filter_chain, resolve_output_policy, visible_extension, Edit, SourceMeta};
+use snappy_ops::{
+    duration_ms_from_us, edit_filter_chain, resolve_output_policy, size_reduction_policy, visible_extension, Edit,
+    SourceMeta,
+};
 use snappy_protocol::{
     Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult, Request,
     StatsResult, Step,
@@ -272,6 +275,7 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
                 edit.volume_db = *db;
                 std::mem::replace(&mut volume_seen, true)
             }
+            Step::Compress { .. } => return Err(Failure::new(ErrorCode::Protocol, "compress stands alone")),
         };
         if seen {
             return Err(Failure::new(ErrorCode::Protocol, "a step kind appears twice"));
@@ -283,8 +287,23 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
 fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<RenderResult, Failure> {
     let source = Path::new(&p.source);
     let probed = probes.get(source)?;
-    let policy = resolve_output_policy(p.format, &probed.meta);
-    let edit = edit_of(&p.steps)?;
+    let compress = match p.steps.as_slice() {
+        [Step::Compress {
+            mode,
+            bitrate_kbps,
+            sample_rate_hz,
+            channels,
+        }] => Some(
+            size_reduction_policy(&probed.meta, *mode, *bitrate_kbps, *sample_rate_hz, *channels)
+                .map_err(|message| Failure::new(ErrorCode::AudioProcessingFailed, message))?,
+        ),
+        _ => None,
+    };
+    let compressing = compress.is_some();
+    let (policy, edit) = match compress {
+        Some(policy) => (policy, Edit::default()),
+        None => (resolve_output_policy(p.format, &probed.meta), edit_of(&p.steps)?),
+    };
     let filters = edit_filter_chain(probed.result.duration_ms, &edit);
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
     let spec = RenderSpec {
@@ -315,6 +334,14 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) ->
         let _ = std::fs::remove_file(&output);
         return Err(Failure::new(ErrorCode::Cancelled, "cancelled"));
     }
+    // The original kept the note unchanged when compressing did not save space (F-OPS-18).
+    if compressing && file_len(&output) >= file_len(source) {
+        let _ = std::fs::remove_file(&output);
+        return Err(Failure::new(
+            ErrorCode::AudioProcessingFailed,
+            "Size reduction did not make a smaller file; note was left unchanged.",
+        ));
+    }
     let duration_ms = probe(&output)?.result.duration_ms;
 
     Ok(RenderResult {
@@ -324,6 +351,10 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) ->
         ffmpeg_equivalent: argv,
         compute_ms,
     })
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |meta| meta.len())
 }
 
 #[cfg(target_os = "linux")]

@@ -1,6 +1,6 @@
 // Toolbar icons, as the original drew them (F-TB-03). SVG markup, so a toolbar is still one cloned template.
 //
-// Lucide 1.3.0 (ISC, https://lucide.dev): play, pause, folder-open, share, file-audio, snail, volume-1, volume-2, undo-2,
+// Lucide 1.3.0 (ISC, https://lucide.dev): play, pause, folder-open, share, file-audio, minimize-2, snail, volume-1, volume-2, undo-2,
 // redo-2, chevron-down, save. The hare is the original's: Framework7's hare (MIT) with outline motion lines. Notices are in
 // addon/snappy_audio_editor/THIRD_PARTY_NOTICES.md.
 
@@ -13,6 +13,7 @@ const LUCIDE = {
     '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 ' +
     '2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
   share: '<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>',
+  "minimize-2": '<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>',
   "file-audio":
     '<path d="M4 6.835V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-.343"/>' +
     '<path d="M14 2v5a1 1 0 0 0 1 1h5"/>' +

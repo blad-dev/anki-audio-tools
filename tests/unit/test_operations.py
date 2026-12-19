@@ -12,6 +12,8 @@ from snappy_audio_editor.operations import (
     EditConfig,
     EditState,
     already_in_format,
+    compress_params,
+    compress_summary,
     convert_params,
     convert_summary,
     make_output_stem,
@@ -19,6 +21,7 @@ from snappy_audio_editor.operations import (
     processing_status,
     render_params,
     share_status,
+    source_info_text,
 )
 
 NOW = datetime(2026, 12, 17, 20, 1, 2, 345678)
@@ -192,3 +195,42 @@ def test_convert_renders_the_current_file_without_edit_steps() -> None:
 )
 def test_the_share_status_says_where_the_link_is(target: str, copied: bool, text: str) -> None:
     assert share_status(target, "clip.mp3", "https://x/clip.mp3", copied=copied) == text
+
+
+# --- Compress Audio (F-TB-12, F-OPS-18) ---
+
+
+def test_compress_renders_the_current_file_as_mp3_with_the_fields_caps() -> None:
+    caps = {
+        "size_reduction_mode": "gentle",
+        "size_reduction_bitrate_kbps": 96,
+        "size_reduction_sample_rate_hz": 44100,
+        "size_reduction_channels": 2,
+    }
+    assert compress_params("/m/clip.wav", "/out", "clip__aqe_x", caps) == {
+        "source": "/m/clip.wav",
+        "output_dir": "/out",
+        "output_stem": "clip__aqe_x",
+        "steps": [{"op": "compress", "mode": "gentle", "bitrate_kbps": 96, "sample_rate_hz": 44100, "channels": 2}],
+        "format": "mp3",
+    }
+
+
+def test_compress_says_which_level_it_used() -> None:
+    assert compress_summary("normal") == "Compressed audio with Normal level."
+    assert compress_summary("aggressive") == "Compressed audio with Aggressive level."
+
+
+@pytest.mark.parametrize(
+    ("bit_rate", "sample_rate", "channels", "size", "text"),
+    [
+        (320_000, 44100, 2, 1_234_567, "Current: 320 kbps, 44100 Hz, channels 2, size 1.2 MB (1,234,567 bytes)"),
+        (None, None, None, 512, "Current: unknown, unknown, channels unknown, size 512 bytes (512 bytes)"),
+        (400, 8000, 1, 2048, "Current: 1 kbps, 8000 Hz, channels 1, size 2 KB (2,048 bytes)"),
+        (64_000, 16000, 1, 0, "Current: 64 kbps, 16000 Hz, channels 1, size unknown"),
+    ],
+)
+def test_the_source_info_line_reads_like_the_originals(
+    bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int, text: str
+) -> None:
+    assert source_info_text(bit_rate, sample_rate, channels, size) == text

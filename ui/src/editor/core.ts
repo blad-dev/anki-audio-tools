@@ -10,6 +10,8 @@ import type {
   EditOp,
   ConvertFormat,
   ShareTarget,
+  SizeReductionMode,
+  SourceInfoEvent,
   FieldEvent,
   HistoryDirection,
   HistoryEvent,
@@ -30,6 +32,10 @@ const loadStarted = performance.now();
 let loadMs = 0;
 
 const TEXT = {
+  bitrateHelp: "Sets the MP3 bitrate cap passed as -b:a. The renderer still avoids increasing known source bitrate.",
+  sampleRateHelp: "Sets the sample-rate cap passed as -ar. The renderer omits upsampling when the source is already lower.",
+  channelsHelp: "Sets the channel cap passed as -ac. Mono saves the most space; stereo preserves left/right separation.",
+  sourceInfoLoading: "Loading source info...",
   play: "Play",
   pause: "Pause",
   playTitle: "Play or pause the current audio",
@@ -64,6 +70,7 @@ const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconNam
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
   "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
   convert: ["Convert", convertTitle("source"), "file-audio"],
+  "reduce-size": ["Compress Audio", compressTitle("normal"), "minimize-2"],
   undo: [HISTORY.undo[0], HISTORY.undo[2], "undo-2"],
   redo: [HISTORY.redo[0], HISTORY.redo[2], "redo-2"],
 };
@@ -90,11 +97,46 @@ function convertTitle(format: ConvertFormat): string {
 
 const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
 
+// Compress Audio (F-TB-12, F-OPS-18): the levels with the original's tooltips, and each level's own caps.
+const LEVELS: ReadonlyArray<readonly [SizeReductionMode, string]> = [
+  ["gentle", "Keeps stereo and normal sample rates when possible.\nBest when you only need modest savings."],
+  ["normal", "Good default for phone review clips.\nUses lower bitrate and mono when safe."],
+  ["aggressive", "Smallest files with more audible quality loss.\nUseful for throwaway or very space-constrained decks."],
+];
+type SampleRate = QuickSettings["size_reduction_sample_rate_hz"];
+const LEVEL_CAPS: Readonly<Record<SizeReductionMode, readonly [number, SampleRate, number]>> = {
+  gentle: [96, 44100, 2],
+  normal: [64, 32000, 1],
+  aggressive: [40, 22050, 1],
+};
+const SAMPLE_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
+const CAPS = ["size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
+type CapKey = (typeof CAPS)[number];
+const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
+
+function levelLabel(mode: SizeReductionMode): string {
+  return mode[0].toUpperCase() + mode.slice(1);
+}
+
+function compressTitle(mode: SizeReductionMode): string {
+  return `Compress audio with ${levelLabel(mode)} compression`;
+}
+
+// A cap brought into its setting (F-OPS-18): 16–320 kbps, the nearest MP3 sample rate, 1–2 channels.
+function clampCap(key: CapKey, raw: number): number {
+  const value = Math.round(raw);
+  if (key === "size_reduction_sample_rate_hz") {
+    return SAMPLE_RATES.reduce((best, rate) => (Math.abs(rate - value) < Math.abs(best - value) ? rate : best));
+  }
+  const [low, high] = key === "size_reduction_bitrate_kbps" ? [16, 320] : [1, 2];
+  return Math.min(high, Math.max(low, value));
+}
+
 // The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
 // does what the split's primary button does.
-type ChoiceKind = "convert" | "share";
+type ChoiceKind = "convert" | "share" | "reduce-size";
 interface ChoiceSpec {
-  key: "output_format" | "share_target";
+  key: "output_format" | "share_target" | "size_reduction_mode";
   title: string;
   description: string;
   options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
@@ -118,10 +160,17 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     ],
     run: "Upload and copy link",
   },
+  "reduce-size": {
+    key: "size_reduction_mode",
+    title: "Compress Audio",
+    description: "Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.",
+    options: LEVELS.map(([mode, tooltip]) => [mode, levelLabel(mode), tooltip] as const),
+    run: "Run",
+  },
 };
 
 function isChoice(kind: string | undefined): kind is ChoiceKind {
-  return kind === "convert" || kind === "share";
+  return kind === "convert" || kind === "share" || kind === "reduce-size";
 }
 
 // The Speed and Volume popovers (F-TB-16, F-TB-17): the ranges of the original's Settings fields.
@@ -171,7 +220,16 @@ const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   },
 };
 const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
-const DEFAULT_QUICK: QuickSettings = { speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox" };
+const DEFAULT_QUICK: QuickSettings = {
+  speed_step: 1.5,
+  volume_step_db: 15,
+  output_format: "source",
+  share_target: "litterbox",
+  size_reduction_mode: "normal",
+  size_reduction_bitrate_kbps: 64,
+  size_reduction_sample_rate_hz: 32000,
+  size_reduction_channels: 1,
+};
 
 type PlayState = "stopped" | "playing" | "paused";
 type MenuKind = HistoryDirection | "play" | QuickKind | ChoiceKind;
@@ -186,6 +244,12 @@ function isMenuKind(kind: string | undefined): kind is MenuKind {
 
 function clampQuick(spec: QuickSpec, value: number): number {
   return Math.min(spec.max, Math.max(spec.min, Math.round(value * 100) / 100));
+}
+
+interface SourceInfo {
+  filename: string;
+  text: string | null; // null: Python has not answered yet
+  error: boolean;
 }
 
 interface FieldControls {
@@ -203,6 +267,7 @@ interface FieldControls {
   afterEdit: boolean;
   exhausted: boolean;
   recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
+  info: SourceInfo | null; // the Compress popover's line about the current file (F-TB-12)
 }
 
 interface OpenMenu {
@@ -308,6 +373,7 @@ const STYLE =
   ".sae-pop-head{display:flex;align-items:center;gap:6px}.sae-pop-head input{width:5em}.sae-pop-head .sae-pop-save{margin-left:auto}" +
   ".sae-pop-desc{margin:0;color:var(--fg-subtle,#666)}.sae-pop-range{display:flex;justify-content:space-between;color:var(--fg-subtle,#666)}" +
   ".sae-pop-row{display:flex;flex-wrap:wrap;gap:4px}" +
+  ".sae-advanced summary{cursor:pointer}.sae-advanced .sae-menu-field{justify-content:space-between}.sae-source-info{margin:4px 0}" +
   ".sae-pop-button{font:inherit;font-size:12px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;cursor:pointer;" +
   "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
   '.sae-pop-button[aria-pressed="true"]{background:var(--button-hover-bg,rgba(128,128,128,.25))}';
@@ -395,6 +461,8 @@ class Runtime {
       this.applyHistory(field, event);
     } else if (event.type === "source") {
       this.applySource(field, event);
+    } else if (event.type === "source-info") {
+      this.applySourceInfo(field, event);
     } else {
       this.applyStatus(field, event);
     }
@@ -420,11 +488,22 @@ class Runtime {
     this.local.set(ord, values);
   }
 
-  // The Convert button names the field's format (F-TB-11); written only when it changed (P1).
+  // A Compress cap the user sets makes the whole level and caps the field's own, as the original's
+  // sizeReductionEdited did: new defaults then leave all four alone (F-SPL-06).
+  private setCompress(ord: number, values: Partial<Pick<QuickSettings, (typeof COMPRESS_KEYS)[number]>>): void {
+    for (const key of COMPRESS_KEYS) this.setLocal(ord, key, (values[key] ?? this.quickValue(ord, key)) as never);
+  }
+
+  // Convert and Compress name the field's format and level (F-TB-11, F-TB-12); written only when changed (P1).
   private syncTitles(field: FieldControls): void {
-    const convert = field.root.querySelector<HTMLButtonElement>('[data-sae-command="convert"]');
-    const title = convertTitle(this.quickValue(field.ord, "output_format"));
-    if (convert && convert.title !== title) convert.title = title;
+    const titles: ReadonlyArray<readonly [string, string]> = [
+      ["convert", convertTitle(this.quickValue(field.ord, "output_format"))],
+      ["reduce-size", compressTitle(this.quickValue(field.ord, "size_reduction_mode"))],
+    ];
+    for (const [command, title] of titles) {
+      const button = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
+      if (button && button.title !== title) button.title = title;
+    }
   }
 
   // New defaults reach every field position that has not set its own value (F-SPL-06); a value equal to the
@@ -480,6 +559,7 @@ class Runtime {
         afterEdit: false,
         exhausted: false,
         recover: null,
+        info: null,
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
@@ -592,15 +672,27 @@ class Runtime {
     }
     const choice = button.dataset.saeChoice;
     if (this.menu && isChoice(this.menu.kind) && choice !== undefined) {
-      this.setLocal(field.ord, CHOICES[this.menu.kind].key, choice as never);
+      if (this.menu.kind === "reduce-size") {
+        const [bitrate, rate, channels] = LEVEL_CAPS[choice as SizeReductionMode];
+        this.setCompress(field.ord, {
+          size_reduction_mode: choice as SizeReductionMode,
+          size_reduction_bitrate_kbps: bitrate,
+          size_reduction_sample_rate_hz: rate,
+          size_reduction_channels: channels,
+        });
+      } else {
+        this.setLocal(field.ord, CHOICES[this.menu.kind].key, choice as never);
+      }
       this.syncTitles(field);
       this.syncChoice(this.menu);
       return;
     }
     if (button.dataset.saeSave !== undefined && this.menu) {
       const kind = this.menu.kind;
-      const key = isChoice(kind) ? CHOICES[kind].key : QUICK[kind as QuickKind].key;
-      this.send({ cmd: "defaults", note: this.note, ord: field.ord, key, value: this.quickValue(field.ord, key) });
+      const keys: readonly QuickKey[] =
+        kind === "reduce-size" ? COMPRESS_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK[kind as QuickKind].key];
+      const values = Object.fromEntries(keys.map((key) => [key, this.quickValue(field.ord, key)]));
+      this.send({ cmd: "defaults", note: this.note, ord: field.ord, values });
       return;
     }
     if (button.dataset.saeRecover !== undefined) {
@@ -659,6 +751,21 @@ class Runtime {
   private runChoice(field: FieldControls, kind: ChoiceKind): void {
     if (kind === "convert") {
       this.startConvert(field, this.quickValue(field.ord, "output_format"));
+      return;
+    }
+    if (kind === "reduce-size") {
+      const mode = this.quickValue(field.ord, "size_reduction_mode");
+      this.lock(field);
+      this.setStatus(field, "processing", `Compressing audio with ${levelLabel(mode)} compression...`);
+      this.send({
+        cmd: "compress",
+        note: this.note,
+        ord: field.ord,
+        mode,
+        bitrate_kbps: this.quickValue(field.ord, "size_reduction_bitrate_kbps"),
+        sample_rate_hz: this.quickValue(field.ord, "size_reduction_sample_rate_hz"),
+        channels: this.quickValue(field.ord, "size_reduction_channels"),
+      });
       return;
     }
     const target = this.quickValue(field.ord, "share_target");
@@ -893,8 +1000,77 @@ class Runtime {
     runs.className = "sae-pop-row";
     runs.append(run);
     menu.node.classList.add("sae-popover");
-    menu.node.replaceChildren(head, description, ...options, runs);
+    menu.node.replaceChildren(head, description, ...options, ...(kind === "reduce-size" ? [this.advanced(menu)] : []), runs);
     this.syncChoice(menu);
+  }
+
+  // Compress's Advanced Params: the source's current values, then the caps (F-TB-12). Closed at first, as
+  // the original's; opening it asks Python for the source once per file.
+  private advanced(menu: OpenMenu): HTMLDetailsElement {
+    const id = (name: string): string => `sae-split-${menu.field.ord}-reduce-size-size-reduction-${name}`;
+    const details = document.createElement("details");
+    details.className = "sae-advanced";
+    details.dataset.testid = id("advanced-params");
+    const summary = document.createElement("summary");
+    summary.textContent = "Advanced Params";
+    const info = document.createElement("p");
+    info.className = "sae-pop-desc sae-source-info";
+    info.hidden = true;
+    const cap = (key: CapKey, name: string, text: string, help: string, control: HTMLInputElement | HTMLSelectElement) => {
+      const label = document.createElement("label");
+      label.className = "sae-menu-field";
+      label.title = help;
+      control.dataset.saeCap = key;
+      control.dataset.testid = id(name);
+      label.append(text, control);
+      return label;
+    };
+    const bitrate = document.createElement("input");
+    Object.assign(bitrate, { type: "number", min: "16", max: "320", step: "1" });
+    const select = (options: ReadonlyArray<readonly [number, string]>): HTMLSelectElement => {
+      const node = document.createElement("select");
+      for (const [value, text] of options) node.append(new Option(text, String(value)));
+      return node;
+    };
+    details.append(
+      summary,
+      info,
+      cap("size_reduction_bitrate_kbps", "bitrate-kbps", "Bitrate cap (kbps)", TEXT.bitrateHelp, bitrate),
+      cap("size_reduction_sample_rate_hz", "sample-rate-hz", "Sample rate cap (Hz)", TEXT.sampleRateHelp,
+        select(SAMPLE_RATES.map((rate) => [rate, String(rate)] as const))),
+      cap("size_reduction_channels", "channels", "Channel cap", TEXT.channelsHelp, select([[1, "Mono"], [2, "Stereo"]])),
+    );
+    details.addEventListener("toggle", () => {
+      if (details.open) this.requestSourceInfo(menu.field);
+    });
+    return details;
+  }
+
+  private requestSourceInfo(field: FieldControls): void {
+    if (field.filename === null) return;
+    if (field.info?.filename !== field.filename) {
+      field.info = { filename: field.filename, text: null, error: false };
+      this.send({ cmd: "source-info", note: this.note, ord: field.ord });
+    }
+    this.showSourceInfo(field);
+  }
+
+  private applySourceInfo(field: FieldControls, event: SourceInfoEvent): void {
+    if (!field.info || field.info.filename !== field.filename) return;
+    field.info.text = event.text;
+    field.info.error = event.error;
+    this.showSourceInfo(field);
+  }
+
+  private showSourceInfo(field: FieldControls): void {
+    const menu = this.menu;
+    const node = menu?.field === field ? menu.node.querySelector<HTMLElement>(".sae-source-info") : null;
+    const info = field.info;
+    if (!node || !info || info.filename !== field.filename) return;
+    const state = info.text === null ? "-loading" : info.error ? "-error" : "";
+    node.hidden = false;
+    node.textContent = info.text ?? TEXT.sourceInfoLoading;
+    node.dataset.testid = `sae-split-${field.ord}-reduce-size-size-reduction-source-metadata${state}`;
   }
 
   private saveButton(testid: string): HTMLButtonElement {
@@ -909,15 +1085,21 @@ class Runtime {
     return save;
   }
 
-  // The checked value, and the run button's tooltip: the primary button's (F-TB-11).
+  // The checked value, Compress's caps, and the run button's tooltip: the primary button's (F-TB-11).
   private syncChoice(menu: OpenMenu): void {
     const kind = menu.kind as ChoiceKind;
     const value = this.quickValue(menu.field.ord, CHOICES[kind].key);
     menu.node.querySelectorAll<HTMLElement>("[data-sae-choice]").forEach((node) => {
       node.setAttribute("aria-checked", String(node.dataset.saeChoice === value));
     });
+    menu.node.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-sae-cap]").forEach((node) => {
+      node.value = String(this.quickValue(menu.field.ord, node.dataset.saeCap as CapKey));
+    });
     const run = menu.node.querySelector<HTMLElement>("[data-sae-run]");
-    if (run) run.title = kind === "convert" ? convertTitle(value as ConvertFormat) : BUTTONS.share[1];
+    if (!run) return;
+    if (kind === "convert") run.title = convertTitle(value as ConvertFormat);
+    else if (kind === "reduce-size") run.title = compressTitle(value as SizeReductionMode);
+    else run.title = BUTTONS.share[1];
   }
 
   // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.
@@ -947,6 +1129,14 @@ class Runtime {
   }
 
   private onChange(event: Event): void {
+    const control = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement ? event.target : null;
+    const key = control?.dataset.saeCap as CapKey | undefined;
+    if (control && key && this.menu?.node.contains(control)) {
+      const raw = Number(control.value);
+      if (Number.isFinite(raw) && control.value.trim() !== "") this.setCompress(this.menu.field.ord, { [key]: clampCap(key, raw) });
+      this.syncChoice(this.menu);
+      return;
+    }
     const target = event.target instanceof HTMLInputElement ? event.target : null;
     if (target?.dataset.saeQuick !== undefined && this.menu?.node.contains(target)) {
       this.syncQuick(this.menu); // typing ended: show the clamped value

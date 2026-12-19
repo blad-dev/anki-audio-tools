@@ -30,6 +30,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "share", "mode": "icon"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
+        {"command": "reduce-size", "mode": "text"},
         {"command": "undo", "mode": "icon"},
         {"command": "redo", "mode": "icon"},
     ]
@@ -75,6 +76,10 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "volume_step_db": 15.0,
         "output_format": "source",
         "share_target": "litterbox",
+        "size_reduction_mode": "normal",
+        "size_reduction_bitrate_kbps": 64,
+        "size_reduction_sample_rate_hz": 32000,
+        "size_reduction_channels": 1,
     }
     config = {"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac", "share_target": "catbox"}
     assert quick_settings(config) == {
@@ -82,7 +87,19 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "volume_step_db": 6.5,
         "output_format": "flac",
         "share_target": "catbox",
+        "size_reduction_mode": "normal",
+        "size_reduction_bitrate_kbps": 64,
+        "size_reduction_sample_rate_hz": 32000,
+        "size_reduction_channels": 1,
     }
+
+
+def test_compress_caps_without_a_saved_value_follow_the_saved_level() -> None:
+    gentle = quick_settings({"size_reduction_mode": "gentle"})
+    assert (gentle["size_reduction_bitrate_kbps"], gentle["size_reduction_sample_rate_hz"]) == (96, 44100)
+    assert gentle["size_reduction_channels"] == 2
+    custom = quick_settings({"size_reduction_mode": "aggressive", "size_reduction_bitrate_kbps": 32})
+    assert (custom["size_reduction_bitrate_kbps"], custom["size_reduction_sample_rate_hz"]) == (32, 22050)
 
 
 @pytest.mark.parametrize(
@@ -108,11 +125,25 @@ def test_steps_are_clamped_to_the_settings_ranges_and_junk_is_refused(
 
 
 def test_quick_settings_clamp_a_hand_edited_config() -> None:
-    assert quick_settings({"speed_step": 0.1, "volume_step_db": "loud", "output_format": "ogg", "share_target": 1}) == {
+    config = {
+        "speed_step": 0.1,
+        "volume_step_db": "loud",
+        "output_format": "ogg",
+        "share_target": 1,
+        "size_reduction_mode": "max",
+        "size_reduction_bitrate_kbps": 999,
+        "size_reduction_sample_rate_hz": 30000,
+        "size_reduction_channels": "two",
+    }
+    assert quick_settings(config) == {
         "speed_step": 1.01,
         "volume_step_db": 15.0,
         "output_format": "source",
         "share_target": "litterbox",
+        "size_reduction_mode": "normal",
+        "size_reduction_bitrate_kbps": 320,
+        "size_reduction_sample_rate_hz": 32000,
+        "size_reduction_channels": 1,
     }
 
 
@@ -127,6 +158,18 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         ("output_format", 3, None),
         ("share_target", "catbox", "catbox"),
         ("share_target", "dropbox", None),
+        ("size_reduction_mode", " Aggressive ", "aggressive"),
+        ("size_reduction_mode", "max", None),
+        ("size_reduction_bitrate_kbps", 8, 16),
+        ("size_reduction_bitrate_kbps", 999, 320),
+        ("size_reduction_bitrate_kbps", 64.0, 64),
+        ("size_reduction_bitrate_kbps", 64.5, None),
+        ("size_reduction_bitrate_kbps", True, None),
+        ("size_reduction_sample_rate_hz", 30000, 32000),
+        ("size_reduction_sample_rate_hz", 44100, 44100),
+        ("size_reduction_sample_rate_hz", "44100", None),
+        ("size_reduction_channels", 5, 2),
+        ("size_reduction_channels", 0, 1),
         ("speed_step", "fast", None),
         ("nope", 1, None),
     ],

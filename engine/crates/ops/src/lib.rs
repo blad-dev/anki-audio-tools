@@ -1,8 +1,10 @@
 //! Pure operation planning: filter chains and the output codec policy. No FFmpeg here.
 
 mod policy;
+mod size_reduction;
 
 pub use policy::{resolve_output_policy, visible_extension, OutputPolicy, SourceMeta};
+pub use size_reduction::size_reduction_policy;
 
 /// `atempo` filters for a speed factor, each within atempo's 0.5–2.0 (F-OPS-07).
 pub fn atempo_filters(speed: f64) -> Vec<String> {

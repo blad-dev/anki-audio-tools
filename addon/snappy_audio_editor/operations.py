@@ -10,10 +10,13 @@ import os
 import shlex
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .contracts import EDIT_OP_VALUES, OUTPUT_FORMAT_VALUES
 from .records import Record
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 _PRESERVABLE = frozenset({"mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "webm"})
 _TRAILING_VISIBLE_EXTENSION_CHARS = ". \t\r\n\v\f"
@@ -132,6 +135,66 @@ def already_in_format(current_filename: str, target: str) -> str | None:
 
 def convert_summary(target: str) -> str:
     return f"Converted audio to {format_label(target)}."
+
+
+# Compress Audio (F-TB-12, F-OPS-18): each level's own caps (kbps, Hz, channels), where its popover starts.
+SIZE_REDUCTION_PRESETS: dict[str, tuple[int, int, int]] = {
+    "gentle": (96, 44100, 2),
+    "normal": (64, 32000, 1),
+    "aggressive": (40, 22050, 1),
+}
+SIZE_REDUCTION_SAMPLE_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
+SIZE_REDUCTION_CAPS = ("size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels")
+
+
+def compress_params(source_path: str, output_dir: str, output_stem: str, caps: Mapping[str, Any]) -> dict[str, Any]:
+    """The engine `render` params that compress the current file to MP3 with a field's level and caps."""
+    step = {
+        "op": "compress",
+        "mode": caps["size_reduction_mode"],
+        "bitrate_kbps": caps["size_reduction_bitrate_kbps"],
+        "sample_rate_hz": caps["size_reduction_sample_rate_hz"],
+        "channels": caps["size_reduction_channels"],
+    }
+    return {
+        "source": source_path,
+        "output_dir": output_dir,
+        "output_stem": output_stem,
+        "steps": [step],
+        "format": "mp3",
+    }
+
+
+def compress_summary(mode: str) -> str:
+    return f"Compressed audio with {mode.capitalize()} level."
+
+
+def source_info_text(bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int) -> str:
+    """The Compress popover's line about the current file, as the original's formatSourceMetadata wrote it."""
+
+    def known(value: int | None, text: Callable[[int], str]) -> str:
+        return text(value) if value is not None and value > 0 else "unknown"
+
+    return "Current: {}, {}, channels {}, size {}".format(
+        known(bit_rate, lambda rate: f"{max(1, _js_round(rate / 1000))} kbps"),
+        known(sample_rate, lambda rate: f"{rate} Hz"),
+        known(channels, str),
+        known(size, _file_size),
+    )
+
+
+def _js_round(value: float) -> int:
+    return math.floor(value + 0.5)
+
+
+def _file_size(size: int) -> str:
+    units = ("bytes", "KB", "MB", "GB", "TB")
+    scaled, unit = float(size), 0
+    while scaled >= 1024 and unit < len(units) - 1:
+        scaled /= 1024
+        unit += 1
+    compact = f"{_js_round(scaled)} bytes" if unit == 0 else f"{scaled:.1f}".removesuffix(".0") + f" {units[unit]}"
+    return f"{compact} ({size:,} bytes)"
 
 
 _SHARE_NAME = {"catbox": "Catbox", "litterbox": "Litterbox"}

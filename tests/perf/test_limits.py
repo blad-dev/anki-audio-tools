@@ -1,4 +1,5 @@
-"""M0 speed limits in real Anki: P1, P2, P3 (Faster), P6, P7, P8, P9, P10 (empty dialog), P11, P12.
+"""M0 speed limits in real Anki: P1, P2, P3 (Faster, Convert, Compress Audio), P6, P7, P8, P9, P10 (empty dialog),
+P11, P12.
 
 Times inside the page come from the page's own clock (MutationObserver, event listeners);
 Python only waits. Each value is the median of ≥ 20 repetitions; P7 is the maximum. The tests
@@ -311,12 +312,25 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
     check("P1", "P2")
 
 
-# --- P3: Faster ---------------------------------------------------------------------------------------
+# --- P3: simple edits ----------------------------------------------------------------------------------
 
 
-def test_p3_faster_click_until_field_holds_new_file(anki_mw, load_probe) -> None:
+@pytest.mark.parametrize(
+    ("command", "label", "config"),
+    [
+        ("faster", "Faster", {}),
+        ("convert", "Convert to WAV", {"output_format": "wav"}),
+        ("reduce-size", "Compress Audio", {}),
+    ],
+)
+def test_p3_click_until_field_holds_new_file(
+    anki_mw, load_probe, command: str, label: str, config: dict[str, object]
+) -> None:
     del load_probe
-    notes = _audio_notes(anki_mw, "faster", REPS + 2, 3.0)
+    manager = anki_mw.addonManager
+    saved = manager.getConfig(ADDON_NUMERIC_ID) or {}
+    manager.writeConfig(ADDON_NUMERIC_ID, {**saved, **config})
+    notes = _audio_notes(anki_mw, command, REPS + 2, 3.0)
     editor, parent = open_editor(anki_mw, notes[0])
     times = []
     try:
@@ -324,8 +338,8 @@ def test_p3_faster_click_until_field_holds_new_file(anki_mw, load_probe) -> None
             editor.set_note(note)
             _last_load(editor.web)
             source = sound_filename(note["Front"])
-            click_selector(editor.web, button_selector("faster"), timeout=5)
-            wait_for_condition(lambda n=note, s=source: sound_filename(n.fields[0]) != s, timeout=10, message="faster")
+            click_selector(editor.web, button_selector(command), timeout=5)
+            wait_for_condition(lambda n=note, s=source: sound_filename(n.fields[0]) != s, timeout=10, message=command)
             new_name = sound_filename(note.fields[0])
             perf = wait_for_js_condition(
                 editor.web,
@@ -333,14 +347,15 @@ def test_p3_faster_click_until_field_holds_new_file(anki_mw, load_probe) -> None
                 lambda p, n=new_name: any(n in call["args"] for call in p["sets"]),
                 timeout=5,
             )
-            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == "faster")
+            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == command)
             set_at = next(c["at"] for c in perf["sets"] if new_name in c["args"])
             times.append(set_at - click_at)
             _settle(0.05)
     finally:
         editor.set_note(None)
         parent.close()
-    record("P3", "Faster on a 3 s clip: click → field holds new file (median)", statistics.median(times[2:]), 40)
+        manager.writeConfig(ADDON_NUMERIC_ID, saved)
+    record("P3", f"{label} on a 3 s clip: click → field holds new file (median)", statistics.median(times[2:]), 40)
     check("P3")
 
 

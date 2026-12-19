@@ -36,6 +36,18 @@ def test_bootstrap_mounts_or_queues_and_loads_the_core_once() -> None:
     assert "__snappyQ" in js and "__snappy.mount" in js
 
 
+def test_the_config_rides_along_only_when_given_and_every_mount_merges_the_page_copy() -> None:
+    # SPEC §5.3: per-switch data stays small; each distinct literal the page compiles stays in its heap (P9).
+    data = {"note": "7", "fields": [{"ord": 0, "filename": "a.mp3"}]}
+    config = {"play": {"repeat": True, "pause": 0.0}, "quick": {"speed_step": 0.1}}
+    first = bootstrap_js(data, URL, config)
+    later = bootstrap_js(data, URL)
+    assert first.startswith("window.__snappyC=" + json.dumps(config, separators=(",", ":")) + ";")
+    assert "window.__snappyC=" not in later and "Object.assign({},w.__snappyC,d)" in later
+    empty = bootstrap_js({"note": "8", "fields": []}, URL, config)
+    assert empty.startswith("window.__snappyC=") and "__snappyC" in empty.split(";", 1)[1]
+
+
 def test_a_note_without_audio_only_clears_controls_and_loads_nothing() -> None:
     js = bootstrap_js({"note": "8", "fields": []}, URL)
     assert URL not in js

@@ -17,8 +17,37 @@
         { "$ref": "#/$defs/DefaultsCommand" },
         { "$ref": "#/$defs/ConvertCommand" },
         { "$ref": "#/$defs/RevealCommand" },
-        { "$ref": "#/$defs/ShareCommand" }
+        { "$ref": "#/$defs/ShareCommand" },
+        { "$ref": "#/$defs/CompressCommand" },
+        { "$ref": "#/$defs/SourceInfoCommand" }
       ]
+    },
+    "SizeReductionMode": { "type": "string", "enum": ["gentle", "normal", "aggressive"] },
+    "CompressCommand": {
+      "type": "object",
+      "description": "Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them.",
+      "required": ["cmd", "note", "ord", "mode", "bitrate_kbps", "sample_rate_hz", "channels"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "compress" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "mode": { "$ref": "#/$defs/SizeReductionMode" },
+        "bitrate_kbps": { "type": "number" },
+        "sample_rate_hz": { "type": "number" },
+        "channels": { "type": "number" }
+      }
+    },
+    "SourceInfoCommand": {
+      "type": "object",
+      "description": "The Compress popover's Advanced Params opened: Python answers with a SourceInfoEvent (F-TB-12).",
+      "required": ["cmd", "note", "ord"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "source-info" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 }
+      }
     },
     "ShareTarget": { "type": "string", "enum": ["catbox", "litterbox"] },
     "ShareCommand": {
@@ -76,18 +105,28 @@
         }
       }
     },
-    "QuickKey": { "type": "string", "enum": ["speed_step", "volume_step_db", "output_format", "share_target"] },
+    "QuickKey": {
+      "type": "string",
+      "enum": [
+        "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"
+      ]
+    },
     "DefaultsCommand": {
       "type": "object",
-      "description": "Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it.",
-      "required": ["cmd", "note", "ord", "key", "value"],
+      "description": "Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them.",
+      "required": ["cmd", "note", "ord", "values"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "defaults" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
-        "key": { "$ref": "#/$defs/QuickKey" },
-        "value": { "type": ["number", "string"] }
+        "values": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/QuickKey" },
+          "additionalProperties": { "type": ["number", "string"] }
+        }
       }
     },
     "HistoryDirection": { "type": "string", "enum": ["undo", "redo"] },
@@ -111,7 +150,8 @@
         { "$ref": "#/$defs/FieldEvent" },
         { "$ref": "#/$defs/HistoryEvent" },
         { "$ref": "#/$defs/SourceEvent" },
-        { "$ref": "#/$defs/DefaultsEvent" }
+        { "$ref": "#/$defs/DefaultsEvent" },
+        { "$ref": "#/$defs/SourceInfoEvent" }
       ]
     },
     "StatusEvent": {
@@ -200,22 +240,42 @@
         "quick": { "$ref": "#/$defs/QuickSettings" }
       }
     },
+    "SourceInfoEvent": {
+      "type": "object",
+      "description": "The field's current file as the Compress popover shows it, or why it could not be read (F-TB-12).",
+      "required": ["type", "note", "ord", "text", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "source-info" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" },
+        "error": { "type": "boolean" }
+      }
+    },
     "QuickSettings": {
       "type": "object",
-      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-16, F-TB-17).",
-      "required": ["speed_step", "volume_step_db", "output_format", "share_target"],
+      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17).",
+      "required": [
+        "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"
+      ],
       "additionalProperties": false,
       "properties": {
         "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
         "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 },
         "output_format": { "$ref": "#/$defs/ConvertFormat" },
-        "share_target": { "$ref": "#/$defs/ShareTarget" }
+        "share_target": { "$ref": "#/$defs/ShareTarget" },
+        "size_reduction_mode": { "$ref": "#/$defs/SizeReductionMode" },
+        "size_reduction_bitrate_kbps": { "type": "integer", "minimum": 16, "maximum": 320 },
+        "size_reduction_sample_rate_hz": { "type": "integer", "enum": [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000] },
+        "size_reduction_channels": { "type": "integer", "minimum": 1, "maximum": 2 }
       }
     },
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01).",
-      "enum": ["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]
+      "enum": ["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]
     },
     "ToolbarButton": {
       "type": "object",

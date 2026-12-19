@@ -30,6 +30,8 @@ from .operations import (
     EditConfig,
     EditState,
     already_in_format,
+    compress_params,
+    compress_summary,
     convert_params,
     convert_summary,
     make_output_stem,
@@ -37,6 +39,7 @@ from .operations import (
     processing_status,
     render_params,
     share_status,
+    source_info_text,
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import replace_sound_reference, select_first_sound_reference
@@ -59,7 +62,15 @@ SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
 RECOVERY_STALE = "The audio changed before conversion. Try playing it again, then convert the current file."
 REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
 SHARE_INVALID_TARGET = "Unsupported share target."
-COMMANDS = frozenset({"edit", "history", "defaults", "convert", "reveal", "share"})
+SOURCE_INFO_FAILED = "Could not inspect source info."
+COMMANDS = frozenset({"edit", "history", "defaults", "convert", "reveal", "share", "compress", "source-info"})
+# CompressCommand's fields and the quick settings they come from (F-TB-12)
+COMPRESS_FIELDS = {
+    "mode": "size_reduction_mode",
+    "bitrate_kbps": "size_reduction_bitrate_kbps",
+    "sample_rate_hz": "size_reduction_sample_rate_hz",
+    "channels": "size_reduction_channels",
+}
 
 
 class EditorSession:
@@ -82,6 +93,9 @@ class EditorSession:
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
+# The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
+PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+_WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
 
 
 def _config() -> dict[str, Any]:
@@ -109,16 +123,38 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
         for fs in session.fields.values():
             fs.history_size = history_size
             _load_persistent(editor, token, fs)
-    data: dict[str, Any] = {
-        "note": token,
-        "fields": found,
-        "play": play_settings(config),
-        "toolbar": toolbar_buttons(config),
-        "quick": quick_settings(config),
-    }
-    if runtime.TEST_MODE:
-        data["test"] = True
-    return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'))}"
+    page_config: dict[str, Any] | None = None
+    if found:
+        page_config = {
+            "play": play_settings(config),
+            "toolbar": toolbar_buttons(config),
+            "quick": quick_settings(config),
+        }
+        if runtime.TEST_MODE:
+            page_config["test"] = True
+        key = json.dumps(page_config, sort_keys=True)
+        if PAGE_CONFIG.get(editor) == key:
+            page_config = None
+        else:
+            _watch_page(editor)
+            PAGE_CONFIG[editor] = key
+    data = {"note": token, "fields": found}
+    return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'), page_config)}"
+
+
+def _watch_page(editor: Any) -> None:
+    """A reloaded editor page has lost its config, so the next note sends it again."""
+    if editor in _WATCHED:
+        return
+    _WATCHED.add(editor)
+    ref = weakref.ref(editor)
+
+    def forget() -> None:
+        alive = ref()
+        if alive is not None:
+            PAGE_CONFIG.pop(alive, None)
+
+    editor.web.loadStarted.connect(forget)
 
 
 def _send(editor: Any, *events: BridgeEvent) -> None:
@@ -150,7 +186,10 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     if fs is None or command.get("cmd") not in COMMANDS:
         return (True, None)
     if command["cmd"] == "defaults":
-        _save_default(context, session, fs, command.get("key"), command.get("value"))
+        _save_defaults(context, session, fs, command.get("values"))
+        return (True, None)
+    if command["cmd"] == "source-info":
+        _source_info(context, session, fs)
         return (True, None)
     if session.busy:
         _send_status(context, session.token, fs.ord, "processing", STILL_PROCESSING)
@@ -167,6 +206,8 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         _reveal(context, session, fs)
     elif command["cmd"] == "share":
         _share(context, session, fs, command.get("target"))
+    elif command["cmd"] == "compress":
+        _compress(context, session, fs, command)
     elif command["cmd"] == "history":
         _history(context, session, fs, html, command.get("direction"), command.get("steps"))
     return (True, None)
@@ -329,14 +370,15 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
     runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
 
 
-def _save_default(editor: Any, session: EditorSession, fs: FieldSession, key: object, value: object) -> None:
-    """Promote a field's quick setting to the default (F-SPL-04); the page's untouched fields follow (F-SPL-06)."""
+def _save_defaults(editor: Any, session: EditorSession, fs: FieldSession, values: object) -> None:
+    """Promote a field's quick settings to the defaults, all or none (F-SPL-04); the page's untouched fields
+    follow (F-SPL-06)."""
     assert mw is not None
-    step = quick_value(key, value) if isinstance(key, str) else None
-    if step is None:
+    checked = {key: quick_value(key, value) for key, value in values.items()} if isinstance(values, dict) else {}
+    if not checked or None in checked.values():
         _send_error(editor, session.token, fs.ord, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
         return
-    config = {**_config(), key: step}
+    config = {**_config(), **checked}
     mw.addonManager.writeConfig(__name__, config)
     _send(
         editor,
@@ -379,6 +421,47 @@ def _convert(editor: Any, session: EditorSession, fs: FieldSession, target: obje
         str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, target), target
     )
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, convert_summary(target))
+
+
+def _compress(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
+    """Compress the current file to MP3 with the field's level and caps; the result is the new base (F-TB-12,
+    F-OPS-06, F-OPS-18). A value out of its setting falls back to the saved one, as the original's did."""
+    assert mw is not None and mw.col is not None
+    saved = quick_settings(_config())
+    caps = {key: quick_value(key, command.get(field)) for field, key in COMPRESS_FIELDS.items()}
+    caps = {key: saved[key] if value is None else value for key, value in caps.items()}  # type: ignore[literal-required]
+    current = Path(mw.col.media.dir()) / fs.current_filename
+    params = compress_params(
+        str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, "mp3"), caps
+    )
+    summary = compress_summary(str(caps["size_reduction_mode"]))
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
+
+
+def _source_info(editor: Any, session: EditorSession, fs: FieldSession) -> None:
+    """Probe the field's current file for the Compress popover (F-TB-12); the page shows the answer."""
+    path = _media_dir() / fs.current_filename
+    editor_ref = weakref.ref(editor)
+
+    def describe(reply: dict[str, Any]) -> dict[str, Any]:  # reader thread: stat stays off the main thread
+        probe = reply.get("ok")
+        if not isinstance(probe, dict):
+            return {}
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return {}
+        return {"text": source_info_text(probe.get("bit_rate"), probe.get("sample_rate"), probe.get("channels"), size)}
+
+    def done(described: dict[str, Any]) -> None:
+        text = described.get("text")
+        editor = editor_ref()
+        if editor is None or SESSIONS.get(editor) is not session:
+            return
+        event = {"type": "source-info", "note": session.token, "ord": fs.ord}
+        _send(editor, {**event, "text": text or SOURCE_INFO_FAILED, "error": text is None})  # type: ignore[typeddict-item]
+
+    runtime.client().request("probe", {"path": str(path)}, callback=done, lane="background", on_reply=describe)
 
 
 def _reveal(editor: Any, session: EditorSession, fs: FieldSession) -> None:

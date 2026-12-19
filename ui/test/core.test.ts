@@ -70,6 +70,7 @@ describe("mounting", () => {
       ["volume-down", "Volume -"],
       ["volume-up", "Volume +"],
       ["convert", "Convert"],
+      ["reduce-size", "Compress Audio"],
       ["undo", "Undo"],
       ["redo", "Redo"],
     ]);
@@ -789,7 +790,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
     expect(labels()).toEqual([
       "Play", "Options", "Folder", "Share", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
-      "Undo", "Options", "Redo", "Options",
+      "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });
 });
@@ -932,7 +933,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     open(0, "volume");
     type(input(0, "volume", "slider"), "6");
     part(0, "volume", "save-default")!.click();
-    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, key: "volume_step_db", value: 6 }]);
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, values: { volume_step_db: 6 } }]);
     expect(document.querySelector(".sae-menu")).not.toBeNull();
     runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { speed_step: 2, volume_step_db: 6 } });
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Saved quick settings as defaults." });
@@ -1027,7 +1028,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     open(0);
     part(0, "preset-wav")!.click();
     part(0, "save-default")!.click();
-    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, key: "output_format", value: "wav" }]);
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, values: { output_format: "wav" } }]);
     runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { ...QUICK, output_format: "wav" } });
     expect(button(2, "convert").title).toBe("Create a new WAV file");
   });
@@ -1157,6 +1158,158 @@ describe("Share (F-TB-09)", () => {
     open(1);
     part(1, "preset-catbox")!.click();
     part(1, "save-default")!.click();
-    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 1, key: "share_target", value: "catbox" }]);
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 1, values: { share_target: "catbox" } }]);
+  });
+});
+
+describe("Compress Audio (F-TB-12)", () => {
+  const TOOLBAR = ["play", "reduce-size", "undo"].map((command) => ({ command, mode: "text" }));
+
+  function commands(): Record<string, unknown>[] {
+    return sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  }
+
+  function part<T extends HTMLElement = HTMLElement>(ord: number, name: string): T {
+    const node = document.querySelector<T>(`[data-testid="sae-split-${ord}-reduce-size-${name}"]`);
+    expect(node, name).not.toBeNull();
+    return node!;
+  }
+
+  function open(ord: number): HTMLElement {
+    document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="reduce-size"]`)!.click();
+    return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
+  }
+
+  function openAdvanced(ord: number): HTMLDetailsElement {
+    const details = part<HTMLDetailsElement>(ord, "size-reduction-advanced-params");
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    return details;
+  }
+
+  async function mounted(quick: Record<string, unknown> = {}): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({
+      note: "n1",
+      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }],
+      toolbar: TOOLBAR,
+      quick,
+    } as unknown as MountData);
+    return runtime;
+  }
+
+  it("compresses with the field's level and caps, and names the level", async () => {
+    const runtime = await mounted();
+    expect(button(0, "reduce-size").title).toBe("Compress audio with Normal compression");
+    button(0, "reduce-size").click();
+    expect(commands()).toEqual([
+      { cmd: "compress", note: "n1", ord: 0, mode: "normal", bitrate_kbps: 64, sample_rate_hz: 32000, channels: 1 },
+    ]);
+    expect(status(0).textContent).toBe("Compressing audio with Normal compression...");
+    expect(button(1, "reduce-size").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "idle", text: "" });
+    expect(button(1, "reduce-size").disabled).toBe(false);
+  });
+
+  it("the popover offers the three levels; a level resets the caps to its own (F-OPS-18)", async () => {
+    await mounted();
+    const menu = open(0);
+    expect(menu.textContent).toContain("Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.");
+    const levels = () =>
+      Array.from(menu.querySelectorAll<HTMLElement>("[data-sae-choice]")).map((node) => [node.textContent, node.getAttribute("aria-checked")]);
+    expect(levels()).toEqual([
+      ["Gentle", "false"],
+      ["Normal", "true"],
+      ["Aggressive", "false"],
+    ]);
+    expect(part(0, "preset-gentle").title).toBe("Keeps stereo and normal sample rates when possible.\nBest when you only need modest savings.");
+    expect(part<HTMLInputElement>(0, "size-reduction-bitrate-kbps").value).toBe("64");
+    part(0, "preset-aggressive").click();
+    expect(levels()[2]).toEqual(["Aggressive", "true"]);
+    expect(button(0, "reduce-size").title).toBe("Compress audio with Aggressive compression");
+    expect(part<HTMLInputElement>(0, "size-reduction-bitrate-kbps").value).toBe("40");
+    expect(part<HTMLSelectElement>(0, "size-reduction-sample-rate-hz").value).toBe("22050");
+    expect(part<HTMLSelectElement>(0, "size-reduction-channels").value).toBe("1");
+    expect(button(1, "reduce-size").title).toBe("Compress audio with Normal compression");
+  });
+
+  it("Advanced Params caps are the field's own, clamped, and the run button uses them", async () => {
+    await mounted();
+    open(0);
+    const bitrate = part<HTMLInputElement>(0, "size-reduction-bitrate-kbps");
+    expect([bitrate.min, bitrate.max]).toEqual(["16", "320"]);
+    bitrate.value = "999";
+    bitrate.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(bitrate.value).toBe("320");
+    const rate = part<HTMLSelectElement>(0, "size-reduction-sample-rate-hz");
+    expect(Array.from(rate.options).map((option) => option.value)).toEqual(
+      ["8000", "11025", "12000", "16000", "22050", "24000", "32000", "44100", "48000"],
+    );
+    rate.value = "44100";
+    rate.dispatchEvent(new Event("change", { bubbles: true }));
+    const channels = part<HTMLSelectElement>(0, "size-reduction-channels");
+    expect(Array.from(channels.options).map((option) => [option.value, option.textContent])).toEqual([["1", "Mono"], ["2", "Stereo"]]);
+    channels.value = "2";
+    channels.dispatchEvent(new Event("change", { bubbles: true }));
+    const run = part(0, "run-reduce-size");
+    expect([run.textContent, run.title]).toEqual(["Run", "Compress audio with Normal compression"]);
+    run.click();
+    expect(commands()).toEqual([
+      { cmd: "compress", note: "n1", ord: 0, mode: "normal", bitrate_kbps: 320, sample_rate_hz: 44100, channels: 2 },
+    ]);
+  });
+
+  it("opening Advanced Params asks Python for the source info once per file", async () => {
+    const runtime = await mounted();
+    open(0);
+    openAdvanced(0);
+    expect(commands()).toEqual([{ cmd: "source-info", note: "n1", ord: 0 }]);
+    expect(part(0, "size-reduction-source-metadata-loading").textContent).toBe("Loading source info...");
+    const text = "Current: 320 kbps, 44100 Hz, channels 2, size 1.2 MB (1,234,567 bytes)";
+    runtime.receive({ type: "source-info", note: "n1", ord: 0, text, error: false });
+    expect(part(0, "size-reduction-source-metadata").textContent).toBe(text);
+    open(0); // closes
+    open(0);
+    openAdvanced(0);
+    expect(part(0, "size-reduction-source-metadata").textContent).toBe(text);
+    expect(commands()).toHaveLength(1);
+    open(1);
+    openAdvanced(1);
+    runtime.receive({ type: "source-info", note: "n1", ord: 1, text: "Could not inspect source info.", error: true });
+    expect(part(1, "size-reduction-source-metadata-error").textContent).toBe("Could not inspect source info.");
+  });
+
+  it("Promote saves the level and all three caps at once (F-SPL-04)", async () => {
+    await mounted();
+    open(1);
+    part(1, "preset-gentle").click();
+    part(1, "save-default").click();
+    expect(commands()).toEqual([
+      {
+        cmd: "defaults",
+        note: "n1",
+        ord: 1,
+        values: {
+          size_reduction_mode: "gentle",
+          size_reduction_bitrate_kbps: 96,
+          size_reduction_sample_rate_hz: 44100,
+          size_reduction_channels: 2,
+        },
+      },
+    ]);
+  });
+
+  it("fields the user has not touched follow new defaults", async () => {
+    const runtime = await mounted();
+    open(0);
+    part(0, "preset-aggressive").click();
+    open(0);
+    const quick = {
+      speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox",
+      size_reduction_mode: "gentle", size_reduction_bitrate_kbps: 96, size_reduction_sample_rate_hz: 44100, size_reduction_channels: 2,
+    };
+    runtime.receive({ type: "defaults", note: "n1", ord: 1, quick });
+    expect(button(0, "reduce-size").title).toBe("Compress audio with Aggressive compression");
+    expect(button(1, "reduce-size").title).toBe("Compress audio with Gentle compression");
   });
 });

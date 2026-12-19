@@ -388,6 +388,58 @@ fn render_volume_and_speed_write_the_same_bytes_as_the_originals_command_line() 
 }
 
 #[test]
+fn compress_writes_a_smaller_mp3_with_the_same_bytes_as_its_command_line() {
+    // F-OPS-18: normal caps a 192 kbps 48 kHz stereo MP3 to 64 kbps, 32 kHz, mono.
+    let dir = temp_dir("render-compress");
+    let source = tone(&dir, "clip.mp3", 2.0, &["-ac", "2", "-ar", "48000", "-b:a", "192k"]);
+    let (mut engine, _, _) = Engine::start();
+    let reply = engine.call(
+        1,
+        "render",
+        json!({"source": source, "output_dir": dir, "output_stem": "small", "format": "mp3",
+               "steps": [{"op": "compress", "mode": "normal", "bitrate_kbps": 64, "sample_rate_hz": 32000, "channels": 1}]}),
+    );
+    let ok = &reply["ok"];
+    assert_eq!(ok["format"], "mp3", "{reply}");
+    let output = PathBuf::from(ok["output"].as_str().unwrap());
+    let argv: Vec<String> = serde_json::from_value(ok["ffmpeg_equivalent"].clone()).unwrap();
+    let codec = argv.iter().position(|a| a == "-codec:a").unwrap();
+    assert_eq!(
+        argv[codec..argv.len() - 1],
+        ["-codec:a", "libmp3lame", "-b:a", "64k", "-ar", "32000", "-ac", "1"]
+    );
+    let reference = dir.join("reference.mp3");
+    let mut cli: Vec<&str> = argv[1..argv.len() - 1].iter().map(String::as_str).collect();
+    cli.push(reference.to_str().unwrap());
+    ffmpeg(&cli);
+    assert!(
+        std::fs::read(&output).unwrap() == std::fs::read(&reference).unwrap(),
+        "{}",
+        argv.join(" ")
+    );
+    assert!(std::fs::metadata(&output).unwrap().len() < std::fs::metadata(&source).unwrap().len());
+}
+
+#[test]
+fn compress_refuses_audio_that_is_already_compact_and_writes_nothing() {
+    let dir = temp_dir("render-compact");
+    let source = tone(&dir, "clip.mp3", 1.0, &["-ac", "1", "-ar", "16000", "-b:a", "24k"]);
+    let (mut engine, _, _) = Engine::start();
+    let reply = engine.call(
+        1,
+        "render",
+        json!({"source": source, "output_dir": dir, "output_stem": "small", "format": "mp3",
+               "steps": [{"op": "compress", "mode": "aggressive", "bitrate_kbps": 40, "sample_rate_hz": 22050, "channels": 1}]}),
+    );
+    assert_eq!(reply["error"]["code"], "AQE-AUDIO-001", "{reply}");
+    assert_eq!(
+        reply["error"]["message"],
+        "Audio is already compact for aggressive size reduction."
+    );
+    assert!(!dir.join("small.mp3").exists());
+}
+
+#[test]
 fn render_reports_its_command_line_before_the_result() {
     // F-STA-01, C5: the status shows the equivalent command line while processing.
     let dir = temp_dir("render-progress");
@@ -413,6 +465,11 @@ fn render_rejects_invalid_volume_and_duplicate_steps() {
         (2, json!([{"op": "volume", "db": 3.0}, {"op": "volume", "db": 3.0}])),
         (3, json!([{"op": "speed", "speed": 1.5}, {"op": "speed", "speed": 1.5}])),
         (4, json!([{"op": "speed", "speed": 0.0}])),
+        (
+            5,
+            json!([{"op": "compress", "mode": "normal", "bitrate_kbps": 64, "sample_rate_hz": 32000, "channels": 1},
+                   {"op": "speed", "speed": 1.5}]),
+        ),
     ] {
         let reply = engine.call(
             id,

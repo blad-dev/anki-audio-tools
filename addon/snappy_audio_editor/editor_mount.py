@@ -47,12 +47,17 @@ def _json(data: Any) -> str:
     return text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def bootstrap_js(data: dict[str, Any], script_url: str) -> str:
-    """Mount ``data`` now, or queue it and load editor-core.js once per page."""
+def bootstrap_js(data: dict[str, Any], script_url: str, config: dict[str, Any] | None = None) -> str:
+    """Mount ``data`` now, or queue it and load editor-core.js once per page.
+
+    ``config`` (play, toolbar, quick settings) is stored on the page only when given, so a switch sends just
+    this note's fields: the page keeps every distinct script it ran, literals included (SPEC §5.3, P9).
+    """
+    keep = f"window.__snappyC={_json(config)};" if config is not None else ""
     if not data["fields"]:
-        return f"window.__snappy&&__snappy.mount({_json(data)});"
+        return f"{keep}window.__snappy&&__snappy.mount(Object.assign({{}},window.__snappyC,{_json(data)}));"
     return (
-        "(function(d){var w=window;if(w.__snappy){w.__snappy.mount(d);return}"
+        keep + "(function(d){var w=window;d=Object.assign({},w.__snappyC,d);if(w.__snappy){w.__snappy.mount(d);return}"
         "(w.__snappyQ=w.__snappyQ||[]).push(d);if(w.__snappyL)return;w.__snappyL=1;"
         "var s=document.createElement('script');s.src=" + json.dumps(script_url) + ";document.head.appendChild(s)})"
         f"({_json(data)});"

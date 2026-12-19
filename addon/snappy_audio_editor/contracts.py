@@ -8,14 +8,15 @@ ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
 METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
+SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo")
+TOOLBAR_COMMAND_VALUES = ("play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -90,7 +91,20 @@ if TYPE_CHECKING:
         sample_fmt: str | None
 
 
-    Step: TypeAlias = 'SpeedStep | VolumeStep'
+    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep'
+
+
+    SizeReductionMode: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
+
+
+    class CompressStep(TypedDict):
+        """Compress Audio (F-OPS-18): always MP3, planned from the probed source; never raises a known bitrate, sample rate or channel count. Alone in its render."""
+
+        op: Literal["compress"]
+        mode: SizeReductionMode
+        bitrate_kbps: int
+        sample_rate_hz: Literal[8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
+        channels: int
 
 
     class SpeedStep(TypedDict):
@@ -130,7 +144,27 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand'
+
+
+    class CompressCommand(TypedDict):
+        """Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them."""
+
+        cmd: Literal["compress"]
+        note: str
+        ord: int
+        mode: SizeReductionMode
+        bitrate_kbps: float
+        sample_rate_hz: float
+        channels: float
+
+
+    class SourceInfoCommand(TypedDict):
+        """The Compress popover's Advanced Params opened: Python answers with a SourceInfoEvent (F-TB-12)."""
+
+        cmd: Literal["source-info"]
+        note: str
+        ord: int
 
 
     ShareTarget: TypeAlias = 'Literal["catbox", "litterbox"]'
@@ -174,17 +208,16 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"]'
 
 
     class DefaultsCommand(TypedDict):
-        """Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it."""
+        """Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them."""
 
         cmd: Literal["defaults"]
         note: str
         ord: int
-        key: QuickKey
-        value: float | str
+        values: dict[str, Any]
 
 
     HistoryDirection: TypeAlias = 'Literal["undo", "redo"]'
@@ -203,7 +236,7 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent'
 
 
     class StatusEvent(TypedDict):
@@ -265,16 +298,30 @@ if TYPE_CHECKING:
         quick: QuickSettings
 
 
+    class SourceInfoEvent(TypedDict):
+        """The field's current file as the Compress popover shows it, or why it could not be read (F-TB-12)."""
+
+        type: Literal["source-info"]
+        note: str
+        ord: int
+        text: str
+        error: bool
+
+
     class QuickSettings(TypedDict):
-        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-16, F-TB-17)."""
+        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17)."""
 
         speed_step: float
         volume_step_db: float
         output_format: ConvertFormat
         share_target: ShareTarget
+        size_reduction_mode: SizeReductionMode
+        size_reduction_bitrate_kbps: int
+        size_reduction_sample_rate_hz: Literal[8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
+        size_reduction_channels: int
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]'
 
 
     class ToolbarButton(TypedDict):

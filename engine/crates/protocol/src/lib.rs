@@ -127,8 +127,27 @@ pub struct ProbeResult {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
-    Speed { speed: f64 },
-    Volume { db: f64 },
+    Speed {
+        speed: f64,
+    },
+    Volume {
+        db: f64,
+    },
+    /// Compress Audio (F-OPS-18): alone in its render.
+    Compress {
+        mode: SizeReductionMode,
+        bitrate_kbps: u32,
+        sample_rate_hz: u32,
+        channels: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SizeReductionMode {
+    Gentle,
+    Normal,
+    Aggressive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
