@@ -41,7 +41,7 @@ The English locale `main:addon/anki_audio_quick_editor/locales/en.json` is the c
 ## F-FLD: Which fields get controls
 
 - **F-FLD-01: Supported extensions.** A field gets controls when its HTML contains a `[sound:…]` reference with one of these extensions: aac, flac, m4a, mp3, oga, ogg, opus, wav, webm (`sound_refs.py`).
-- **F-FLD-02: Only the first reference counts.** Only the first supported reference is edited and replaced. If the first reference has an unsupported extension, the field gets no controls.
+- **F-FLD-02: Only the first reference counts.** Only the first supported reference is edited and replaced; unsupported references before it are skipped. If no reference has a supported extension, the field gets no controls. v2 lets the user pick any supported file instead (SPEC C8).
 - **F-FLD-03: Parsing.** The parser tolerates `]` inside filenames and HTML entities.
 - **F-FLD-04: Per-field state.** State is kept separately for each field ord:
   - quick settings

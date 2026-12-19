@@ -65,6 +65,7 @@ Everything not listed here must behave as in FEATURES.md.
 | C5 | `ffmpeg_path` is dropped, because FFmpeg is inside the engine. "Show ffmpeg commands" stays and shows an equivalent `ffmpeg` command line that reproduces the edit by hand. | F-SET-05, F-STA-01 |
 | C6 | The links of D13. The managed runtime (F-RUN-01) becomes the engine pack of §7. The fallback analyzer and its warning disappear (D7). | F-RUN, F-GRA-01 |
 | C7 | A Vorbis source in .oga or .webm keeps Vorbis (libvorbis, same sample rate and channels), as .ogg already did. The original asked libopus for the source's rate, which Opus can't encode at 44.1 kHz, so such files could not be edited. | F-OPS-04 |
+| C8 | **Several audio files in one field.** A field with two or more supported files gets one toolbar with a file picker: a chip with the position and name (`1/2 sentence.mp3 ▾`) picks the file that the toolbar, graph and history act on. It starts on the first file; fields with one file look as before. Each file has its own edit state, undo/redo and persistent undo, and an edit replaces only that file's reference. Persistent undo keeps the original's schema: a file's history is the chain of `old_filename` → `new_filename` rows in its note and field. Batch, triggers, reviewer and export keep the first file until their milestones decide. | F-FLD-02, F-HIS |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
