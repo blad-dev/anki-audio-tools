@@ -5,6 +5,7 @@
 // cloned from one pre-parsed <template>, and one delegated listener per document handles
 // every control. Python answers edits through window.__snappy.receive(event).
 import type {
+  BridgeCommand,
   BridgeEvent,
   EditOp,
   FieldEvent,
@@ -13,10 +14,15 @@ import type {
   MountData,
   MountField,
   PlaySettings,
+  QuickKey,
+  QuickSettings,
   SourceEvent,
   StatusEvent,
   StatusKind,
+  ToolbarButton,
+  ToolbarCommand,
 } from "../shared/contracts";
+import { icon, type IconName } from "./icons";
 
 const loadStarted = performance.now();
 let loadMs = 0;
@@ -35,6 +41,7 @@ const TEXT = {
   unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
   unavailable: "Browser audio is unavailable.",
   noAudio: "AQE-MEDIA-001: The field no longer has audio.",
+  saveDefaults: "Promote these settings to default",
 };
 const MAX_REPEAT_PAUSE = 10;
 
@@ -44,17 +51,83 @@ const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, strin
   redo: ["Redo", "Redo the last undone action and restore the next file", "Nothing to redo yet"],
 };
 
-// Label and tooltip of each edit, in toolbar order (the original's texts).
-const EDITS: ReadonlyArray<readonly [EditOp, string, string]> = [
-  ["slower", "Slower", "Create a new file with slower audio"],
-  ["faster", "Faster", "Create a new file with faster audio"],
-  ["volume-down", "Volume -", "Create a new file with quieter audio"],
-  ["volume-up", "Volume +", "Create a new file with louder audio"],
-];
-const EDIT_OPS = new Set<string>(EDITS.map(([op]) => op));
+// Label, tooltip and icon of each toolbar button, in toolbar order (the original's texts and icons, F-TB-01).
+const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconName]>> = {
+  play: [TEXT.play, TEXT.playTitle, "play"],
+  slower: ["Slower", "Create a new file with slower audio", "snail"],
+  faster: ["Faster", "Create a new file with faster audio", "hare"],
+  "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
+  "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
+  undo: [HISTORY.undo[0], HISTORY.undo[2], "undo-2"],
+  redo: [HISTORY.redo[0], HISTORY.redo[2], "redo-2"],
+};
+const ALL_TEXT: ToolbarButton[] = (Object.keys(BUTTONS) as ToolbarCommand[]).map((command) => ({ command, mode: "text" }));
+
+type QuickKind = "speed" | "volume";
+
+// The Speed and Volume popovers (F-TB-16, F-TB-17): the ranges of the original's Settings fields.
+interface QuickSpec {
+  key: QuickKey;
+  title: string;
+  description: string;
+  inputLabel: string;
+  min: number;
+  max: number;
+  step: number;
+  presets: readonly number[];
+  format: (value: number) => string;
+  runs: ReadonlyArray<readonly [EditOp, string]>;
+}
+
+const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
+  speed: {
+    key: "speed_step",
+    title: "Speed",
+    description: "How much faster or slower to make the audio.",
+    inputLabel: "Speed factor",
+    min: 1.01,
+    max: 5,
+    step: 0.01,
+    presets: [1.25, 1.5, 2, 3, 5],
+    format: (value) => `x${value}`,
+    runs: [
+      ["slower", "Make slower"],
+      ["faster", "Make faster"],
+    ],
+  },
+  volume: {
+    key: "volume_step_db",
+    title: "Volume",
+    description: "How much louder or quieter to make the audio.",
+    inputLabel: "Volume step (dB)",
+    min: 1,
+    max: 40,
+    step: 0.5,
+    presets: [3, 6, 15, 24, 40],
+    format: (value) => `${value} dB`,
+    runs: [
+      ["volume-down", "Make quieter"],
+      ["volume-up", "Make louder"],
+    ],
+  },
+};
+const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
+const DEFAULT_QUICK: QuickSettings = { speed_step: 1.5, volume_step_db: 15 };
 
 type PlayState = "stopped" | "playing" | "paused";
-type MenuKind = HistoryDirection | "play";
+type MenuKind = HistoryDirection | "play" | QuickKind;
+
+function isEdit(command: string | undefined): command is EditOp {
+  return command !== undefined && Object.prototype.hasOwnProperty.call(QUICK_OF, command);
+}
+
+function isMenuKind(kind: string | undefined): kind is MenuKind {
+  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume";
+}
+
+function clampQuick(spec: QuickSpec, value: number): number {
+  return Math.min(spec.max, Math.max(spec.min, Math.round(value * 100) / 100));
+}
 
 interface FieldControls {
   ord: number;
@@ -99,28 +172,48 @@ function mediaUrl(filename: string): string {
   return encodeURIComponent(filename).replace(/%2F/g, "/");
 }
 
-function createTemplate(): HTMLTemplateElement {
+// Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
+// icon with the label as its accessible name.
+function commandButton({ command, mode }: ToolbarButton): string {
+  const [label, title, iconName] = BUTTONS[command];
+  const disabled = command === "undo" || command === "redo" ? " disabled" : "";
+  // aria-label before disabled, as a kept toolbar's reset writes them (see reset).
+  const named = mode === "icon" ? ` aria-label="${label}"` : "";
+  return `<button type="button" class="sae-button" data-sae-command="${command}" title="${title}"${named}${disabled}>${mode === "icon" ? icon(iconName) : label}</button>`;
+}
+
+function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: string, title: string): string {
+  return (
+    `<button type="button" class="sae-button sae-split-toggle" data-sae-menu="${kind}" aria-haspopup="${popup}" aria-expanded="false" ` +
+    `aria-label="${ariaLabel}" title="${title}">${icon("chevron-down")}</button>`
+  );
+}
+
+// One template per toolbar configuration; every mount clones it (P1). Slower+Faster and Volume -/+ share a
+// popover (F-TB-16, F-TB-17); Play, Undo and Redo are split buttons of their own (F-TB-06, F-TB-19).
+function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement {
+  let html = "";
+  for (let index = 0; index < toolbar.length; index += 1) {
+    const item = toolbar[index];
+    const command = item.command;
+    if (isEdit(command)) {
+      const kind = QUICK_OF[command];
+      let group = commandButton(item);
+      while (index + 1 < toolbar.length && isEdit(toolbar[index + 1].command) && QUICK_OF[toolbar[index + 1].command as EditOp] === kind) {
+        index += 1;
+        group += commandButton(toolbar[index]);
+      }
+      const title = QUICK[kind].title;
+      html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${title} quick settings`, `${title} quick settings.`)}</span>`;
+    } else if (command === "play") {
+      html += `<span class="sae-split" data-sae-split="play">${commandButton(item)}${toggleButton("play", "menu", TEXT.playMenu, `${TEXT.playMenu}.`)}</span>`;
+    } else {
+      const label = `${HISTORY[command][0]} history`;
+      html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, "menu", label, label)}</span>`;
+    }
+  }
   const template = document.createElement("template");
-  template.innerHTML =
-    '<div class="sae-controls" role="toolbar">' +
-    '<span class="sae-split" data-sae-split="play">' +
-    `<button type="button" class="sae-button sae-split-main" data-sae-command="play" title="${TEXT.playTitle}">${TEXT.play}</button>` +
-    `<button type="button" class="sae-button sae-split-toggle" data-sae-menu="play" aria-haspopup="menu" aria-expanded="false" aria-label="${TEXT.playMenu}" title="${TEXT.playMenu}.">▾</button>` +
-    "</span>" +
-    EDITS.map(
-      ([op, label, title]) => `<button type="button" class="sae-button" data-sae-command="${op}" title="${title}">${label}</button>`,
-    ).join("") +
-    (["undo", "redo"] as const)
-      .map(
-        (direction) =>
-          `<span class="sae-split" data-sae-split="${direction}">` +
-          `<button type="button" class="sae-button sae-split-main" data-sae-command="${direction}" disabled title="${HISTORY[direction][2]}">${HISTORY[direction][0]}</button>` +
-          `<button type="button" class="sae-button sae-split-toggle" data-sae-menu="${direction}" aria-haspopup="menu" aria-expanded="false" aria-label="${HISTORY[direction][0]} history" title="${HISTORY[direction][0]} history">▾</button>` +
-          "</span>",
-      )
-      .join("") +
-    '<span class="sae-status" role="status" aria-live="polite"></span>' +
-    "</div>";
+  template.innerHTML = `<div class="sae-controls" role="toolbar">${html}<span class="sae-status" role="status" aria-live="polite"></span></div>`;
   return template;
 }
 
@@ -133,26 +226,41 @@ const STYLE =
   ".sae-button:disabled{opacity:.45;cursor:not-allowed}" +
   ".sae-status{font-size:12px;color:var(--fg-subtle,#666)}" +
   '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00)}' +
-  ".sae-split{position:relative;display:inline-flex}" +
-  ".sae-split-main{border-top-right-radius:0;border-bottom-right-radius:0}" +
-  ".sae-split-toggle{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0;padding:2px 4px}" +
-  ".sae-menu{position:absolute;top:100%;left:0;z-index:20;display:flex;flex-direction:column;min-width:180px;" +
-  "max-height:320px;overflow:auto;margin-top:2px;padding:4px;border:1px solid var(--border,#999);border-radius:4px;" +
+  ".sae-button>svg,.sae-pop-button>svg{display:block}" +
+  ".sae-split{display:inline-flex}" +
+  ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
+  ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
+  ".sae-split-toggle{padding:2px 3px}" +
+  ".sae-menu{position:fixed;z-index:10000;display:flex;flex-direction:column;min-width:180px;" +
+  "max-height:320px;overflow:auto;padding:4px;border:1px solid var(--border,#999);border-radius:4px;" +
   "background:var(--canvas-elevated,var(--canvas,#fff));box-shadow:0 2px 8px rgba(0,0,0,.25)}" +
   ".sae-menu-item{font:inherit;font-size:12px;text-align:left;padding:4px 8px;border:0;border-radius:3px;" +
   "background:transparent;color:var(--fg,inherit);cursor:pointer}" +
   ".sae-menu-item:hover,.sae-menu-item:focus-visible{background:var(--button-hover-bg,rgba(128,128,128,.2))}" +
   '.sae-menu-item[aria-checked="true"]::before{content:"✓ "}.sae-menu-item[aria-checked="false"]::before{content:"   "}' +
-  ".sae-menu-field{font-size:12px;padding:4px 8px;white-space:nowrap}.sae-menu-field input{width:4em;margin:0 4px}";
+  ".sae-menu-field{font-size:12px;padding:4px 8px;white-space:nowrap}.sae-menu-field input{width:4em;margin:0 4px}" +
+  ".sae-popover{min-width:240px;gap:6px;padding:8px;font-size:12px}" +
+  ".sae-pop-head{display:flex;align-items:center;gap:6px}.sae-pop-head input{width:5em}.sae-pop-head .sae-pop-save{margin-left:auto}" +
+  ".sae-pop-desc{margin:0;color:var(--fg-subtle,#666)}.sae-pop-range{display:flex;justify-content:space-between;color:var(--fg-subtle,#666)}" +
+  ".sae-pop-row{display:flex;flex-wrap:wrap;gap:4px}" +
+  ".sae-pop-button{font:inherit;font-size:12px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;cursor:pointer;" +
+  "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
+  '.sae-pop-button[aria-pressed="true"]{background:var(--button-hover-bg,rgba(128,128,128,.25))}';
 
 class Runtime {
-  private template = createTemplate();
+  private templates = new Map<string, HTMLTemplateElement>();
+  private template = this.templateFor(ALL_TEXT);
   private note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
+  private quick: QuickSettings = DEFAULT_QUICK;
+  // The values each field position set in its Speed/Volume popover; they outlive the note, as in the original.
+  private local = new Map<number, Partial<Record<QuickKey, number>>>();
   private test = false;
   private fields = new Map<number, FieldControls>();
   private waiting: MountField[] = [];
   private observer: MutationObserver | null = null;
+  // The previous note's toolbars, kept in the page until the new note claims them by field position.
+  private spare = new Map<number, { root: HTMLElement; template: HTMLTemplateElement }>();
   private menu: OpenMenu | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   private busy: FieldControls | null = null;
@@ -166,6 +274,10 @@ class Runtime {
     document.addEventListener("focusin", (event) => this.prepareFrom(event.target));
     document.addEventListener("keydown", (event) => this.onKeyDown(event), true);
     document.addEventListener("change", (event) => this.onChange(event));
+    document.addEventListener("input", (event) => this.onInput(event));
+    const place = () => this.menu && this.placeMenu();
+    document.addEventListener("scroll", place, { capture: true, passive: true });
+    window.addEventListener("resize", place, { passive: true });
     const style = document.createElement("style");
     style.textContent = STYLE;
     document.head.appendChild(style);
@@ -176,6 +288,8 @@ class Runtime {
     this.dispose();
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
+    this.quick = data.quick ?? DEFAULT_QUICK;
+    this.template = this.templateFor(data.toolbar ?? ALL_TEXT);
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
@@ -185,6 +299,12 @@ class Runtime {
     this.timings.push(timing);
     if (this.timings.length > 1000) this.timings.shift();
     this.waiting = data.fields.slice();
+    for (const [ord, spare] of this.spare) {
+      if (!this.waiting.some((field) => field.ord === ord)) {
+        spare.root.remove();
+        this.spare.delete(ord);
+      }
+    }
     this.mountReady(timing);
     if (this.waiting.length) {
       this.observer = new MutationObserver(() => this.mountReady(timing));
@@ -195,6 +315,10 @@ class Runtime {
 
   receive(event: BridgeEvent): void {
     if (event.note !== this.note) return;
+    if (event.type === "defaults") {
+      this.applyDefaults(event.quick);
+      return;
+    }
     const field = this.fields.get(event.ord);
     if (!field) {
       if (event.type === "history" && this.waiting.some((item) => item.ord === event.ord)) this.early.set(event.ord, event);
@@ -211,6 +335,32 @@ class Runtime {
     }
   }
 
+  private templateFor(toolbar: readonly ToolbarButton[]): HTMLTemplateElement {
+    const key = toolbar.map((item) => `${item.command}:${item.mode}`).join(",");
+    let template = this.templates.get(key);
+    if (!template) {
+      template = createTemplate(toolbar);
+      this.templates.set(key, template);
+    }
+    return template;
+  }
+
+  private quickValue(ord: number, key: QuickKey): number {
+    return this.local.get(ord)?.[key] ?? this.quick[key];
+  }
+
+  // New defaults reach every field position that has not set its own value (F-SPL-06); a value equal to the
+  // new default is no longer the field's own.
+  private applyDefaults(quick: QuickSettings): void {
+    this.quick = quick;
+    for (const values of this.local.values()) {
+      for (const key of Object.keys(values) as QuickKey[]) {
+        if (values[key] === quick[key]) delete values[key];
+      }
+    }
+    if (this.menu && this.menu.kind in QUICK) this.syncQuick(this.menu);
+  }
+
   private mountReady(timing: MountTiming): void {
     const started = performance.now();
     const still: MountField[] = [];
@@ -220,10 +370,21 @@ class Runtime {
         still.push(field);
         continue;
       }
-      const root = (this.template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
-      root.dataset.saeOrd = String(field.ord);
+      // A field Anki kept keeps its toolbar: cloning and laying out a new one on every switch froze the page
+      // past P1. Resetting gives exactly what a new clone shows.
+      const spare = this.spare.get(field.ord);
+      this.spare.delete(field.ord);
+      const kept = spare?.template === this.template && spare.root.previousElementSibling === container;
+      let root: HTMLElement;
+      if (spare && kept) {
+        root = spare.root;
+      } else {
+        spare?.root.remove();
+        root = (this.template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+        root.dataset.saeOrd = String(field.ord);
+        container.after(root);
+      }
       root.dataset.saeSource = field.filename;
-      container.after(root);
       const controls: FieldControls = {
         ord: field.ord,
         filename: field.filename,
@@ -239,13 +400,16 @@ class Runtime {
         exhausted: false,
       };
       this.fields.set(field.ord, controls);
+      if (kept) this.reset(controls);
       if (this.busy) this.setLocked(controls, true);
       const early = this.early.get(field.ord);
       if (early) this.applyHistory(controls, early);
     }
     this.waiting = still;
-    if (!still.length && this.observer) {
-      this.observer.disconnect();
+    if (!still.length) {
+      for (const spare of this.spare.values()) spare.root.remove();
+      this.spare.clear();
+      this.observer?.disconnect();
       this.observer = null;
     }
     if (this.fields.size && timing.mountedAt === null) timing.mountedAt = performance.now();
@@ -262,11 +426,25 @@ class Runtime {
       if (field.audio) {
         field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
         field.audio.load?.();
+        field.audio.remove();
       }
-      field.root.remove();
+      this.spare.set(field.ord, { root: field.root, template: this.template });
     }
     this.fields.clear();
-    document.querySelectorAll(".sae-controls").forEach((node) => node.remove());
+    const spares = new Set(Array.from(this.spare.values(), (spare) => spare.root));
+    document.querySelectorAll<HTMLElement>(".sae-controls").forEach((node) => {
+      if (!spares.has(node)) node.remove();
+    });
+  }
+
+  // A kept toolbar back to its template state; playback and menus were already stopped and closed by dispose.
+  private reset(field: FieldControls): void {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && field.root.contains(active)) active.blur();
+    this.setLocked(field, false);
+    delete field.status.dataset.kind;
+    field.status.textContent = "";
+    field.status.removeAttribute("title");
   }
 
   private fieldFor(target: EventTarget | null): FieldControls | null {
@@ -305,20 +483,36 @@ class Runtime {
   private onClick(event: Event): void {
     const target = event.target instanceof Element ? event.target : null;
     const button =
-      target?.closest<HTMLButtonElement>("[data-sae-command],[data-sae-menu],[data-sae-history],[data-sae-repeat]") ?? null;
-    const menuDirection = button?.dataset.saeMenu;
-    const inMenu = !!this.menu && !!target && (this.menu.node.contains(target) || target === this.toggleOf(this.menu));
+      target?.closest<HTMLButtonElement>(
+        "[data-sae-command],[data-sae-menu],[data-sae-history],[data-sae-repeat],[data-sae-preset],[data-sae-run],[data-sae-save]",
+      ) ?? null;
+    const menuKind = button?.dataset.saeMenu;
+    const inMenu = !!this.menu && !!target && (this.menu.node.contains(target) || !!this.toggleOf(this.menu)?.contains(target));
     if (this.menu && !inMenu) this.closeMenu(false);
     if (!button) return;
     const field = this.fieldFor(button);
     if (!field || button.disabled || this.busy) return;
     event.preventDefault();
-    if (menuDirection === "undo" || menuDirection === "redo" || menuDirection === "play") {
+    if (isMenuKind(menuKind)) {
       if (this.menu) {
         this.closeMenu(false);
       } else {
-        this.openMenu(field, menuDirection);
+        this.openMenu(field, menuKind);
       }
+      return;
+    }
+    if (this.menu && button.dataset.saePreset !== undefined) {
+      this.setQuick(this.menu, Number(button.dataset.saePreset), null);
+      return;
+    }
+    if (button.dataset.saeSave !== undefined && this.menu) {
+      const key = QUICK[this.menu.kind as QuickKind].key;
+      this.send({ cmd: "defaults", note: this.note, ord: field.ord, key, value: this.quickValue(field.ord, key) });
+      return;
+    }
+    const run = button.dataset.saeRun;
+    if (isEdit(run)) {
+      this.startEdit(field, run);
       return;
     }
     if (button.dataset.saeRepeat !== undefined) {
@@ -341,16 +535,25 @@ class Runtime {
       } else {
         this.startPlayback(field, field.state === "stopped", false);
       }
-    } else if (command && EDIT_OPS.has(command)) {
-      this.lock(field);
-      this.setStatus(field, "processing", TEXT.processing);
-      win.pycmd?.("snappy:" + JSON.stringify({ cmd: "edit", note: this.note, ord: field.ord, op: command }));
+    } else if (isEdit(command)) {
+      this.startEdit(field, command);
     }
+  }
+
+  private send(command: BridgeCommand): void {
+    win.pycmd?.("snappy:" + JSON.stringify(command));
+  }
+
+  // An edit carries the field's own Speed or Volume value (F-SPL-01); Python clamps it again (F-SPL-03).
+  private startEdit(field: FieldControls, op: EditOp): void {
+    this.lock(field);
+    this.setStatus(field, "processing", TEXT.processing);
+    this.send({ cmd: "edit", note: this.note, ord: field.ord, op, value: this.quickValue(field.ord, QUICK[QUICK_OF[op]].key) });
   }
 
   private sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
     this.lock(field);
-    win.pycmd?.("snappy:" + JSON.stringify({ cmd: "history", note: this.note, ord: field.ord, direction, steps }));
+    this.send({ cmd: "history", note: this.note, ord: field.ord, direction, steps });
   }
 
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
@@ -395,7 +598,7 @@ class Runtime {
   private applyHistory(field: FieldControls, event: HistoryEvent): void {
     field.history = { undo: event.undo, redo: event.redo };
     this.updateHistoryButtons(field);
-    if (this.menu?.field === field && this.menu.kind !== "play") this.fillMenu(this.menu);
+    if (this.menu?.field === field && (this.menu.kind === "undo" || this.menu.kind === "redo")) this.fillMenu(this.menu);
   }
 
   private toggleOf(menu: OpenMenu): HTMLButtonElement | null {
@@ -407,13 +610,28 @@ class Runtime {
     if (!toggle) return;
     const node = document.createElement("div");
     node.className = "sae-menu";
-    node.setAttribute("role", "menu");
-    node.setAttribute("aria-label", kind === "play" ? TEXT.playMenu : `${HISTORY[kind][0]} history`);
+    node.setAttribute("role", kind === "speed" || kind === "volume" ? "dialog" : "menu");
+    node.setAttribute("aria-label", toggle.getAttribute("aria-label") ?? "");
     toggle.after(node);
     toggle.setAttribute("aria-expanded", "true");
     this.menu = { field, kind, node };
     this.fillMenu(this.menu);
-    node.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
+    this.placeMenu();
+    node.querySelector<HTMLElement>("[role^=menuitem],input")?.focus();
+  }
+
+  // Fixed, not absolute: Anki's field list scrolls (overflow:auto) and would cut a menu off at the last field.
+  // Below its split button, or above it when only there is room; kept beside the button while the page scrolls.
+  private placeMenu(): void {
+    const menu = this.menu;
+    const split = menu?.node.parentElement;
+    if (!menu || !split) return;
+    const anchor = split.getBoundingClientRect();
+    const { width, height } = menu.node.getBoundingClientRect();
+    const below = innerHeight - anchor.bottom - 2;
+    const top = height > below && anchor.top - 2 > below ? anchor.top - 2 - height : anchor.bottom + 2;
+    menu.node.style.top = `${Math.max(0, top)}px`;
+    menu.node.style.left = `${Math.max(0, Math.min(anchor.left, innerWidth - width))}px`;
   }
 
   private fillMenu(menu: OpenMenu): void {
@@ -427,6 +645,10 @@ class Runtime {
       return node;
     };
     const kind = menu.kind;
+    if (kind === "speed" || kind === "volume") {
+      this.fillQuick(menu, kind);
+      return;
+    }
     if (kind !== "play") {
       menu.node.replaceChildren(
         ...field.history[kind].map((label, index) => {
@@ -452,8 +674,107 @@ class Runtime {
     menu.node.replaceChildren(repeat, label);
   }
 
+  // The Speed or Volume popover: a number field, a slider, presets, run buttons and Promote (F-SPL-01..04).
+  private fillQuick(menu: OpenMenu, kind: QuickKind): void {
+    const spec = QUICK[kind];
+    const ord = menu.field.ord;
+    const id = (name: string): string => `sae-split-${ord}-${kind}-${name}`;
+    const range = (type: "number" | "range", name: string): HTMLInputElement => {
+      const input = document.createElement("input");
+      Object.assign(input, { type, min: String(spec.min), max: String(spec.max), step: String(spec.step) });
+      input.dataset.testid = id(name);
+      input.dataset.saeQuick = name;
+      input.setAttribute("aria-label", spec.inputLabel);
+      return input;
+    };
+    const button = (text: string, data: string, value: string, testid: string): HTMLButtonElement => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.className = "sae-pop-button";
+      node.textContent = text;
+      node.dataset[data] = value;
+      node.dataset.testid = id(testid);
+      return node;
+    };
+    const head = document.createElement("div");
+    head.className = "sae-pop-head";
+    const title = document.createElement("strong");
+    title.textContent = spec.title;
+    const value = range("number", "value");
+    const unit = document.createElement("label");
+    if (kind === "speed") {
+      unit.append("x", value);
+    } else {
+      unit.append(value, "dB");
+    }
+    const save = button("", "saeSave", "", "save-default");
+    save.classList.add("sae-pop-save");
+    save.innerHTML = icon("save");
+    save.title = TEXT.saveDefaults;
+    save.setAttribute("aria-label", TEXT.saveDefaults);
+    head.append(title, unit, save);
+    const description = document.createElement("p");
+    description.className = "sae-pop-desc";
+    description.textContent = spec.description;
+    const ends = document.createElement("div");
+    ends.className = "sae-pop-range";
+    for (const end of [spec.min, spec.max]) {
+      const span = document.createElement("span");
+      span.textContent = spec.format(end);
+      ends.append(span);
+    }
+    const presets = document.createElement("div");
+    presets.className = "sae-pop-row";
+    for (const preset of spec.presets) {
+      const node = button(spec.format(preset), "saePreset", String(preset), `preset-${preset}`);
+      node.title = spec.format(preset);
+      presets.append(node);
+    }
+    const runs = document.createElement("div");
+    runs.className = "sae-pop-row";
+    for (const [op, text] of spec.runs) {
+      if (menu.field.root.querySelector(`[data-sae-command="${op}"]`)) runs.append(button(text, "saeRun", op, `run-${op}`));
+    }
+    menu.node.classList.add("sae-popover");
+    menu.node.replaceChildren(head, description, range("range", "slider"), ends, presets, runs);
+    this.syncQuick(menu);
+  }
+
+  // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.
+  private syncQuick(menu: OpenMenu, typing: HTMLInputElement | null = null): void {
+    const spec = QUICK[menu.kind as QuickKind];
+    const value = this.quickValue(menu.field.ord, spec.key);
+    menu.node.querySelectorAll<HTMLInputElement>("[data-sae-quick]").forEach((input) => {
+      if (input !== typing) input.value = String(value);
+    });
+    menu.node.querySelectorAll<HTMLElement>("[data-sae-preset]").forEach((node) => {
+      node.setAttribute("aria-pressed", String(Number(node.dataset.saePreset) === value));
+    });
+  }
+
+  private setQuick(menu: OpenMenu, raw: number, typing: HTMLInputElement | null): void {
+    const spec = QUICK[menu.kind as QuickKind];
+    if (!Number.isFinite(raw)) return;
+    const values = this.local.get(menu.field.ord) ?? {};
+    values[spec.key] = clampQuick(spec, raw);
+    this.local.set(menu.field.ord, values);
+    this.syncQuick(menu, typing);
+  }
+
+  private onInput(event: Event): void {
+    const input = event.target instanceof HTMLInputElement ? event.target : null;
+    const menu = this.menu;
+    if (!input || input.dataset.saeQuick === undefined || !menu?.node.contains(input) || input.value.trim() === "") return;
+    this.setQuick(menu, Number(input.value), input);
+  }
+
   private onChange(event: Event): void {
-    const input = event.target instanceof HTMLInputElement && event.target.dataset.saeRepeatPause !== undefined ? event.target : null;
+    const target = event.target instanceof HTMLInputElement ? event.target : null;
+    if (target?.dataset.saeQuick !== undefined && this.menu?.node.contains(target)) {
+      this.syncQuick(this.menu); // typing ended: show the clamped value
+      return;
+    }
+    const input = target?.dataset.saeRepeatPause !== undefined ? target : null;
     const field = input ? this.fieldFor(input) : null;
     if (!input || !field) return;
     const value = Number(input.value);
@@ -462,9 +783,17 @@ class Runtime {
   }
 
   private setPlayState(field: FieldControls, state: PlayState): void {
+    if (field.state === state) return;
     field.state = state;
     const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="play"]');
-    if (button) button.textContent = state === "playing" ? TEXT.pause : TEXT.play;
+    if (!button) return;
+    const label = state === "playing" ? TEXT.pause : TEXT.play;
+    if (button.hasAttribute("aria-label")) {
+      button.setAttribute("aria-label", label);
+      button.innerHTML = icon(state === "playing" ? "pause" : "play");
+    } else {
+      button.textContent = label;
+    }
   }
 
   private startPlayback(field: FieldControls, fromStart: boolean, afterEdit: boolean): void {

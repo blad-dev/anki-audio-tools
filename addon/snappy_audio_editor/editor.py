@@ -17,12 +17,15 @@ from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
     AQE_PERSISTENT_UNDO_UNAVAILABLE,
+    AQE_SETTINGS_INVALID_PAYLOAD,
     UnsupportedAudioError,
 )
 from .field_session import FieldSession, normalize_history_size
 from .operations import (
     EDIT_OPS,
+    STEP_RANGES,
     EditConfig,
+    clamp_step,
     make_output_stem,
     operation_summary,
     processing_status,
@@ -30,6 +33,7 @@ from .operations import (
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import replace_sound_reference, select_first_sound_reference
+from .toolbar import quick_settings, toolbar_buttons
 
 if TYPE_CHECKING:
     from .contracts import BridgeEvent, FieldEvent, HistoryEvent, SourceEvent, StatusKind
@@ -43,6 +47,8 @@ HISTORY_ITEM_UNAVAILABLE = "That history item is no longer available."
 PERSISTENT_UNDO_UNAVAILABLE = "Persistent undo is unavailable because this Anki build does not provide SQLite support."
 EMPTY_UNDO_LABEL = "Previous edit"
 NO_AUDIO = "The field no longer has audio."
+SPLIT_DEFAULTS_SAVED = "Saved quick settings as defaults."
+SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
 
 
 class EditorSession:
@@ -91,7 +97,13 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
         for fs in session.fields.values():
             fs.history_size = history_size
             _load_persistent(editor, token, fs)
-    data: dict[str, Any] = {"note": token, "fields": found, "play": play_settings(config)}
+    data: dict[str, Any] = {
+        "note": token,
+        "fields": found,
+        "play": play_settings(config),
+        "toolbar": toolbar_buttons(config),
+        "quick": quick_settings(config),
+    }
     if runtime.TEST_MODE:
         data["test"] = True
     return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'))}"
@@ -123,7 +135,10 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
     fs = session.fields.get(command.get("ord"))  # type: ignore[arg-type]
-    if fs is None or command.get("cmd") not in ("edit", "history"):
+    if fs is None or command.get("cmd") not in ("edit", "history", "defaults"):
+        return (True, None)
+    if command["cmd"] == "defaults":
+        _save_default(context, session, fs, command.get("key"), command.get("value"))
         return (True, None)
     if session.busy:
         _send_status(context, session.token, fs.ord, "processing", STILL_PROCESSING)
@@ -133,7 +148,7 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         _send_error(context, session.token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return (True, None)
     if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
-        _start_edit(context, session, fs, command["op"])
+        _start_edit(context, session, fs, command["op"], command.get("value"))
     elif command["cmd"] == "history":
         _history(context, session, fs, html, command.get("direction"), command.get("steps"))
     return (True, None)
@@ -296,11 +311,27 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
     runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
 
 
-def _start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str) -> None:
-    """Re-render the base file with the accumulated state after ``op`` (F-OPS-05)."""
+def _save_default(editor: Any, session: EditorSession, fs: FieldSession, key: object, value: object) -> None:
+    """Promote a field's quick setting to the default (F-SPL-04); the page's untouched fields follow (F-SPL-06)."""
+    assert mw is not None
+    step = clamp_step(key, value) if isinstance(key, str) and key in STEP_RANGES else None
+    if step is None:
+        _send_error(editor, session.token, fs.ord, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
+        return
+    config = {**_config(), key: step}
+    mw.addonManager.writeConfig(__name__, config)
+    _send(
+        editor,
+        {"type": "defaults", "note": session.token, "ord": fs.ord, "quick": quick_settings(config)},
+        {"type": "status", "note": session.token, "ord": fs.ord, "kind": "info", "text": SPLIT_DEFAULTS_SAVED},
+    )
+
+
+def _start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str, value: object = None) -> None:
+    """Re-render the base file with the accumulated state after ``op`` (F-OPS-05), with the field's own step."""
     assert mw is not None and mw.col is not None
     config = _config()
-    edit_config = EditConfig.from_config(config)
+    edit_config = EditConfig.from_config(config).with_value(op, value)
     generation = fs.begin_edit(fs.state.apply(op, edit_config))
     source = Path(mw.col.media.dir()) / fs.base_filename
     if not source.is_file():

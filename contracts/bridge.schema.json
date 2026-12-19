@@ -13,7 +13,8 @@
     "BridgeCommand": {
       "oneOf": [
         { "$ref": "#/$defs/EditCommand" },
-        { "$ref": "#/$defs/HistoryCommand" }
+        { "$ref": "#/$defs/HistoryCommand" },
+        { "$ref": "#/$defs/DefaultsCommand" }
       ]
     },
     "EditCommand": {
@@ -24,7 +25,25 @@
         "cmd": { "const": "edit" },
         "note": { "type": "string", "description": "Note token of the mounted controls; stale tokens are ignored." },
         "ord": { "type": "integer", "minimum": 0 },
-        "op": { "$ref": "#/$defs/EditOp" }
+        "op": { "$ref": "#/$defs/EditOp" },
+        "value": {
+          "type": "number",
+          "description": "The field's quick setting for the op: speed factor or dB step (F-SPL-01). Python clamps it (F-SPL-03)."
+        }
+      }
+    },
+    "QuickKey": { "type": "string", "enum": ["speed_step", "volume_step_db"] },
+    "DefaultsCommand": {
+      "type": "object",
+      "description": "Promote a field's quick setting to the default (F-SPL-04). Python clamps and saves it.",
+      "required": ["cmd", "note", "ord", "key", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "defaults" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "key": { "$ref": "#/$defs/QuickKey" },
+        "value": { "type": "number" }
       }
     },
     "HistoryDirection": { "type": "string", "enum": ["undo", "redo"] },
@@ -47,7 +66,8 @@
         { "$ref": "#/$defs/StatusEvent" },
         { "$ref": "#/$defs/FieldEvent" },
         { "$ref": "#/$defs/HistoryEvent" },
-        { "$ref": "#/$defs/SourceEvent" }
+        { "$ref": "#/$defs/SourceEvent" },
+        { "$ref": "#/$defs/DefaultsEvent" }
       ]
     },
     "StatusEvent": {
@@ -124,6 +144,42 @@
         "pause": { "type": "number", "minimum": 0, "maximum": 10, "description": "Seconds." }
       }
     },
+    "DefaultsEvent": {
+      "type": "object",
+      "description": "The saved quick-setting defaults; fields whose value the user has not changed follow them (F-SPL-06).",
+      "required": ["type", "note", "ord", "quick"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "defaults" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0, "description": "The field that promoted its value." },
+        "quick": { "$ref": "#/$defs/QuickSettings" }
+      }
+    },
+    "QuickSettings": {
+      "type": "object",
+      "description": "Where each field's Speed and Volume popovers start (F-TB-16, F-TB-17).",
+      "required": ["speed_step", "volume_step_db"],
+      "additionalProperties": false,
+      "properties": {
+        "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
+        "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 }
+      }
+    },
+    "ToolbarCommand": {
+      "type": "string",
+      "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01).",
+      "enum": ["play", "slower", "faster", "volume-down", "volume-up", "undo", "redo"]
+    },
+    "ToolbarButton": {
+      "type": "object",
+      "required": ["command", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "$ref": "#/$defs/ToolbarCommand" },
+        "mode": { "type": "string", "enum": ["text", "icon"] }
+      }
+    },
     "MountData": {
       "type": "object",
       "required": ["note", "fields"],
@@ -132,6 +188,12 @@
         "note": { "type": "string" },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/MountField" } },
         "play": { "$ref": "#/$defs/PlaySettings" },
+        "toolbar": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ToolbarButton" },
+          "description": "Visible buttons in toolbar order (F-TB-03); without it every built button shows as text."
+        },
+        "quick": { "$ref": "#/$defs/QuickSettings" },
         "test": { "type": "boolean", "description": "Turns on window.__snappyTest (e2e only)." }
       }
     }

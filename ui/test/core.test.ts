@@ -1,7 +1,7 @@
 // The editor runtime as the page sees it: mount, toolbar, Play, edits and status (SPEC §5.3).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MountData } from "../src/shared/contracts";
+import type { MountData, ToolbarButton } from "../src/shared/contracts";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
 declare global {
@@ -101,6 +101,52 @@ describe("mounting", () => {
     expect(controls()).toHaveLength(0);
   });
 
+  // P1: laying out a new toolbar on every switch froze the page past the limit; a kept one only changes state.
+  it("keeps a field's toolbar across notes while its field stays, reset to exactly what a new one shows", async () => {
+    const runtime = await loadRuntime();
+    const toolbar: ToolbarButton[] = [
+      { command: "play", mode: "icon" },
+      { command: "faster", mode: "text" },
+      { command: "undo", mode: "icon" },
+    ];
+    runtime.mount({ note: "z", fields: [{ ord: 0, filename: "z.mp3" }], toolbar } as MountData);
+    const fresh = controls()[0].outerHTML;
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }], toolbar } as MountData);
+    const kept = controls()[0];
+    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["x.mp3"], redo: [] });
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "boom", code: "AQE-AUDIO-001", title: "t" });
+    button(0, "faster").click();
+    document.querySelector<HTMLButtonElement>('[data-sae-menu="undo"]')?.click();
+    expect(kept.outerHTML).not.toBe(fresh);
+    runtime.mount({ note: "z", fields: [{ ord: 0, filename: "z.mp3" }], toolbar } as MountData);
+    expect(controls()).toEqual([kept]);
+    expect(kept.outerHTML).toBe(fresh);
+    button(0, "faster").click();
+    expect(sent[sent.length - 1]).toContain('"note":"z"');
+  });
+
+  it("builds a new toolbar when Anki rebuilt the fields, moved one, or the toolbar changed", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n0", fields: [{ ord: 0, filename: "a.mp3" }] });
+    const gone = controls()[0];
+    fieldsPage(3);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    expect(controls()[0]).not.toBe(gone);
+    const [first, second] = controls();
+    const moved = document.querySelector('.field-container[data-index="1"]') as HTMLElement;
+    document.querySelector(".fields")?.append(moved);
+    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    expect(controls()[0]).toBe(first);
+    expect(controls()[1]).not.toBe(second);
+    expect(second.isConnected).toBe(false);
+    expect(controls()[1].previousElementSibling).toBe(moved);
+    runtime.mount({ note: "n3", fields: [{ ord: 0, filename: "a.mp3" }], toolbar: [{ command: "play", mode: "icon" }] } as MountData);
+    expect(controls()).toHaveLength(1);
+    expect(controls()[0]).not.toBe(first);
+    runtime.mount({ note: "n4", fields: [{ ord: 2, filename: "c.mp3" }] });
+    expect(controls().map((node) => node.dataset.saeOrd)).toEqual(["2"]);
+  });
+
   it("mounts notes queued by the bootstrap before the script loaded", async () => {
     window.__snappyQ = [
       { note: "old", fields: [{ ord: 0, filename: "old.mp3" }] },
@@ -126,7 +172,8 @@ describe("Edits", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
     button(0, op).click();
-    expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([{ cmd: "edit", note: "n1", ord: 0, op }]);
+    const value = op === "slower" || op === "faster" ? 1.5 : 15;
+    expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([{ cmd: "edit", note: "n1", ord: 0, op, value }]);
     expect(button(0, op).disabled).toBe(true);
   });
 
@@ -147,7 +194,7 @@ describe("Edits", () => {
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
     button(0, "faster").click();
     expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([
-      { cmd: "edit", note: "n1", ord: 0, op: "faster" },
+      { cmd: "edit", note: "n1", ord: 0, op: "faster", value: 1.5 },
     ]);
     expect(sent[0].startsWith("snappy:")).toBe(true);
     expect(button(0, "faster").disabled).toBe(true);
@@ -659,5 +706,254 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(status(0).textContent).toBe("Processing...");
     runtime.receive({ type: "field", note: "n1", ord: 0, filename: "c2.mp3", html: "[sound:c2.mp3]" });
     expect(button(1, "play").disabled).toBe(false);
+  });
+});
+
+describe("Toolbar (F-TB-01..03)", () => {
+  type Button = { command: string; mode: "text" | "icon" };
+
+  function visibleButtons(ord = 0): HTMLButtonElement[] {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-button`));
+  }
+
+  function labels(ord = 0): string[] {
+    return visibleButtons(ord).map((node) =>
+      node.dataset.saeMenu ? "Options" : (node.getAttribute("aria-label") ?? node.textContent ?? ""),
+    );
+  }
+
+  async function mountWith(toolbar: Button[]): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }], toolbar } as MountData);
+    return runtime;
+  }
+
+  it("shows only the configured buttons, in toolbar order, with an Options toggle per split", async () => {
+    await mountWith([
+      { command: "play", mode: "text" },
+      { command: "slower", mode: "text" },
+      { command: "faster", mode: "text" },
+      { command: "undo", mode: "text" },
+      { command: "redo", mode: "text" },
+    ]);
+    expect(labels()).toEqual(["Play", "Options", "Slower", "Faster", "Options", "Undo", "Options", "Redo", "Options"]);
+    expect(button(0, "volume-up")).toBeNull();
+    expect(visibleButtons().map((node) => node.querySelectorAll("svg").length)).toEqual([0, 1, 0, 0, 1, 0, 1, 0, 1]);
+  });
+
+  it("draws icon-mode buttons as an icon named by the label, text-mode buttons as the label alone", async () => {
+    await mountWith([
+      { command: "play", mode: "icon" },
+      { command: "volume-down", mode: "icon" },
+      { command: "volume-up", mode: "text" },
+    ]);
+    const play = button(0, "play");
+    expect(play.querySelectorAll("svg")).toHaveLength(1);
+    expect(play.getAttribute("aria-label")).toBe("Play");
+    expect(play.textContent).toBe("");
+    expect(button(0, "volume-up").textContent).toBe("Volume +");
+    expect(button(0, "volume-down").querySelector("svg")?.dataset.icon).toBe("volume-1");
+    expect(button(0, "volume-up").querySelector("svg")).toBeNull();
+    const strokes = Array.from(document.querySelectorAll(".sae-controls svg")).map((node) => node.getAttribute("stroke"));
+    expect(strokes.length).toBeGreaterThan(0);
+    expect(strokes.every((stroke) => stroke === "currentColor")).toBe(true);
+  });
+
+  it("an icon-mode Play shows the pause icon while playing", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+      Object.defineProperty(this, "paused", { configurable: true, value: false });
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
+    await mountWith([{ command: "play", mode: "icon" }]);
+    button(0, "play").click();
+    expect(button(0, "play").querySelector("svg")?.dataset.icon).toBe("pause");
+    expect(button(0, "play").getAttribute("aria-label")).toBe("Pause");
+    button(0, "play").click();
+    expect(button(0, "play").querySelector("svg")?.dataset.icon).toBe("play");
+    vi.restoreAllMocks();
+  });
+
+  it("an empty list leaves only the status line", async () => {
+    await mountWith([]);
+    expect(visibleButtons()).toEqual([]);
+    expect(status(0)).not.toBeNull();
+  });
+
+  it("without a toolbar in the mount data every built command shows as text", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    expect(labels()).toEqual([
+      "Play", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Undo", "Options", "Redo", "Options",
+    ]);
+  });
+});
+
+describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
+  const TOOLBAR = ["play", "slower", "faster", "volume-down", "volume-up", "undo", "redo"].map((command) => ({ command, mode: "text" }));
+
+  function commands(): Record<string, unknown>[] {
+    return sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  }
+
+  function part(ord: number, slug: string, name: string): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`[data-testid="sae-split-${ord}-${slug}-${name}"]`);
+  }
+
+  function input(ord: number, slug: string, name: "value" | "slider"): HTMLInputElement {
+    return part(ord, slug, name) as HTMLInputElement;
+  }
+
+  function open(ord: number, slug: string): HTMLElement {
+    document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="${slug}"]`)!.click();
+    return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
+  }
+
+  function type(node: HTMLInputElement, value: string, event = "input"): void {
+    node.value = value;
+    node.dispatchEvent(new Event(event, { bubbles: true }));
+  }
+
+  async function mounted(quick = { speed_step: 1.5, volume_step_db: 6 }): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({
+      note: "n1",
+      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 2, filename: "c.mp3" }],
+      toolbar: TOOLBAR,
+      quick,
+    } as MountData);
+    return runtime;
+  }
+
+  it("groups Slower with Faster and Volume - with Volume + behind one Options toggle each", async () => {
+    await mounted();
+    const speed = document.querySelector('.sae-controls[data-sae-ord="0"] [data-sae-split="speed"]')!;
+    expect(Array.from(speed.querySelectorAll("[data-sae-command]")).map((node) => node.getAttribute("data-sae-command"))).toEqual([
+      "slower",
+      "faster",
+    ]);
+    const volume = document.querySelector('.sae-controls[data-sae-ord="0"] [data-sae-split="volume"]')!;
+    expect(volume.querySelector('[data-sae-menu="volume"]')?.getAttribute("title")).toBe("Volume quick settings.");
+  });
+
+  it("the Speed popover starts from the config step, with its range, presets and run buttons", async () => {
+    await mounted();
+    const menu = open(0, "speed");
+    expect(menu.getAttribute("role")).toBe("dialog");
+    expect(menu.textContent).toContain("How much faster or slower to make the audio.");
+    const value = input(0, "speed", "value");
+    expect([value.value, value.min, value.max, value.step]).toEqual(["1.5", "1.01", "5", "0.01"]);
+    expect(input(0, "speed", "slider").value).toBe("1.5");
+    expect(["1.25", "1.5", "2", "3", "5"].map((preset) => part(0, "speed", `preset-${preset}`)?.getAttribute("aria-pressed"))).toEqual([
+      "false", "true", "false", "false", "false",
+    ]);
+    expect(part(0, "speed", "run-slower")?.textContent).toBe("Make slower");
+    expect(part(0, "speed", "run-faster")?.textContent).toBe("Make faster");
+    expect(part(0, "speed", "save-default")?.getAttribute("aria-label")).toBe("Promote these settings to default");
+  });
+
+  it("the Volume popover has its own range and presets", async () => {
+    await mounted();
+    open(0, "volume");
+    const value = input(0, "volume", "value");
+    expect([value.value, value.min, value.max, value.step]).toEqual(["6", "1", "40", "0.5"]);
+    expect(["3", "6", "15", "24", "40"].every((preset) => part(0, "volume", `preset-${preset}`) !== null)).toBe(true);
+    expect(part(0, "volume", "run-volume-down")?.textContent).toBe("Make quieter");
+    expect(part(0, "volume", "run-volume-up")?.textContent).toBe("Make louder");
+  });
+
+  it("a typed value is the field's own: the edit sends it, the slider follows, config is untouched", async () => {
+    await mounted();
+    open(0, "volume");
+    type(input(0, "volume", "value"), "6.5");
+    expect(input(0, "volume", "slider").value).toBe("6.5");
+    button(0, "volume-up").click();
+    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, op: "volume-up", value: 6.5 }]);
+  });
+
+  it("presets and the slider set the value; the other field keeps its own", async () => {
+    const runtime = await mounted();
+    open(0, "speed");
+    part(0, "speed", "preset-2")!.click();
+    expect(input(0, "speed", "value").value).toBe("2");
+    expect(part(0, "speed", "preset-2")?.getAttribute("aria-pressed")).toBe("true");
+    type(input(0, "speed", "slider"), "3.2");
+    expect(input(0, "speed", "value").value).toBe("3.2");
+    button(0, "slower").click();
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "done" });
+    button(2, "slower").click();
+    expect(commands().map((command) => command.value)).toEqual([3.2, 1.5]);
+  });
+
+  it("a run button in the popover dispatches with the value and closes the popover (F-SPL-02)", async () => {
+    await mounted();
+    open(0, "speed");
+    part(0, "speed", "preset-3")!.click();
+    part(0, "speed", "run-faster")!.click();
+    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, op: "faster", value: 3 }]);
+    expect(document.querySelector(".sae-menu")).toBeNull();
+  });
+
+  it("clamps typed values to the range and shows the clamped value once typing ends (F-SPL-03)", async () => {
+    await mounted();
+    open(0, "volume");
+    type(input(0, "volume", "value"), "99");
+    expect(input(0, "volume", "slider").value).toBe("40");
+    type(input(0, "volume", "value"), "99", "change");
+    expect(input(0, "volume", "value").value).toBe("40");
+    type(input(0, "volume", "value"), "", "change");
+    expect(input(0, "volume", "value").value).toBe("40");
+  });
+
+  it("one popover at a time; it closes on Escape and on an outside click", async () => {
+    await mounted();
+    open(0, "speed");
+    open(0, "volume");
+    expect(document.querySelectorAll(".sae-menu")).toHaveLength(1);
+    expect(part(0, "volume", "value")).not.toBeNull();
+    input(0, "volume", "value").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.querySelector(".sae-menu")).toBeNull();
+    open(0, "volume");
+    input(0, "volume", "value").click();
+    expect(document.querySelector(".sae-menu")).not.toBeNull();
+    document.body.click();
+    expect(document.querySelector(".sae-menu")).toBeNull();
+  });
+
+  it("Promote sends the value; the saved defaults reach every field the user has not changed (F-SPL-04, F-SPL-06)", async () => {
+    const runtime = await mounted({ speed_step: 1.5, volume_step_db: 3 });
+    open(2, "speed");
+    part(2, "speed", "preset-5")!.click();
+    open(0, "volume");
+    type(input(0, "volume", "slider"), "6");
+    part(0, "volume", "save-default")!.click();
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, key: "volume_step_db", value: 6 }]);
+    expect(document.querySelector(".sae-menu")).not.toBeNull();
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { speed_step: 2, volume_step_db: 6 } });
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Saved quick settings as defaults." });
+    expect(status(0).textContent).toBe("Saved quick settings as defaults.");
+    open(2, "volume");
+    expect(input(2, "volume", "value").value).toBe("6");
+    open(2, "speed");
+    expect(input(2, "speed", "value").value).toBe("5");
+    open(0, "speed");
+    expect(input(0, "speed", "value").value).toBe("2");
+  });
+
+  it("a field's values stay with its position when the next note loads, like the original", async () => {
+    const runtime = await mounted();
+    open(0, "speed");
+    part(0, "speed", "preset-3")!.click();
+    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "d.mp3" }], toolbar: TOOLBAR, quick: { speed_step: 1.5, volume_step_db: 6 } } as MountData);
+    button(0, "faster").click();
+    expect(commands()).toEqual([{ cmd: "edit", note: "n2", ord: 0, op: "faster", value: 3 }]);
+  });
+
+  it("a busy toolbar opens no popover", async () => {
+    await mounted();
+    button(0, "faster").click();
+    document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="2"] [data-sae-menu="speed"]')!.click();
+    expect(document.querySelector(".sae-menu")).toBeNull();
   });
 });

@@ -57,8 +57,44 @@ def import_runtime_addon_module(module_suffix: str = ""):
     return importlib.import_module(f"{ADDON_NUMERIC_ID}{module_suffix}")
 
 
+# The original's e2e toolbar (its e2e/editor_note_helpers.py): more buttons than a user's default, as text.
+E2E_VISIBLE_EDITOR_BUTTONS = (
+    "aqe:play",
+    "aqe:analyze",
+    "aqe:chorusing-previous",
+    "aqe:chorusing-next",
+    "aqe:show-file",
+    "aqe:share",
+    "aqe:preset",
+    "aqe:convert",
+    "aqe:reduce-size",
+    "aqe:remove-pauses",
+    "aqe:denoise-standard",
+    "aqe:pitch-hum",
+    "aqe:slower",
+    "aqe:faster",
+    "aqe:volume-down",
+    "aqe:volume-up",
+    "aqe:delete-selection",
+    "aqe:delete-rest",
+    "aqe:undo",
+    "aqe:redo",
+    "aqe:settings",
+)
+E2E_EDITOR_BUTTON_MODES = {
+    command: "icon"
+    if command in {"aqe:record-voice", "aqe:play-recording", "aqe:delete-selection", "aqe:delete-rest"}
+    else "text"
+    for command in (*E2E_VISIBLE_EDITOR_BUTTONS, "aqe:record-voice", "aqe:play-recording")
+}
+
+
 def _canonical_default_config(mw) -> dict[str, object]:
-    return copy.deepcopy(mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID) or {})
+    """The add-on's defaults with the original e2e suite's toolbar; a test sets the user's toolbar itself."""
+    config = copy.deepcopy(mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID) or {})
+    config["visible_editor_buttons"] = list(E2E_VISIBLE_EDITOR_BUTTONS)
+    config["editor_button_modes"] = dict(E2E_EDITOR_BUTTON_MODES)
+    return config
 
 
 def _save_config_through_runtime_path(config: dict[str, object]) -> None:

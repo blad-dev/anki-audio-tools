@@ -10,8 +10,10 @@ METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
+TOOLBAR_COMMAND_VALUES = ("play", "slower", "faster", "volume-down", "volume-up", "undo", "redo")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -126,7 +128,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand'
 
 
     class EditCommand(TypedDict):
@@ -134,6 +136,20 @@ if TYPE_CHECKING:
         note: str
         ord: int
         op: EditOp
+        value: NotRequired[float]
+
+
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db"]'
+
+
+    class DefaultsCommand(TypedDict):
+        """Promote a field's quick setting to the default (F-SPL-04). Python clamps and saves it."""
+
+        cmd: Literal["defaults"]
+        note: str
+        ord: int
+        key: QuickKey
+        value: float
 
 
     HistoryDirection: TypeAlias = 'Literal["undo", "redo"]'
@@ -152,7 +168,7 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent'
 
 
     class StatusEvent(TypedDict):
@@ -205,8 +221,34 @@ if TYPE_CHECKING:
         pause: float
 
 
+    class DefaultsEvent(TypedDict):
+        """The saved quick-setting defaults; fields whose value the user has not changed follow them (F-SPL-06)."""
+
+        type: Literal["defaults"]
+        note: str
+        ord: int
+        quick: QuickSettings
+
+
+    class QuickSettings(TypedDict):
+        """Where each field's Speed and Volume popovers start (F-TB-16, F-TB-17)."""
+
+        speed_step: float
+        volume_step_db: float
+
+
+    ToolbarCommand: TypeAlias = 'Literal["play", "slower", "faster", "volume-down", "volume-up", "undo", "redo"]'
+
+
+    class ToolbarButton(TypedDict):
+        command: ToolbarCommand
+        mode: Literal["text", "icon"]
+
+
     class MountData(TypedDict):
         note: str
         fields: list[MountField]
         play: NotRequired[PlaySettings]
+        toolbar: NotRequired[list[ToolbarButton]]
+        quick: NotRequired[QuickSettings]
         test: NotRequired[bool]

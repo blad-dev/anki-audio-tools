@@ -29,6 +29,67 @@ FINAL_STATUS = {
 }
 
 
+# The original's toolbar under its e2e config. Labels of features v2 has not built yet are left out until they
+# land; the scenario is ticked once NOT_YET_BUILT is empty.
+SHIPPED_TOOLBAR_LABELS = [
+    "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options",
+    "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options",
+    "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options", "Compress Audio", "Options",
+    "Undo", "Options", "Redo", "Options", "Settings",
+]  # fmt: skip
+NOT_YET_BUILT = {"Graph", "Folder", "Share", "Denoise", "Shorten Pauses", "Back", "Forward", "Pitch Hum", "Convert",
+                 "Compress Audio", "Settings"}  # fmt: skip
+
+
+def _built_labels(labels: list[str]) -> list[str]:
+    """The shipped labels without the unbuilt buttons and the Options toggle each of them has."""
+    built: list[str] = []
+    skipped = False
+    for label in labels:
+        if label in NOT_YET_BUILT or (label == "Options" and skipped):
+            skipped = label != "Options"
+            continue
+        skipped = False
+        built.append(label)
+    return built
+
+
+def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_each_button_source.wav"
+    generate_tone(source, 2.0)
+    original_bytes = source.read_bytes()
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        state = wait_for_js_condition(
+            editor.web,
+            """
+            (() => {
+              const buttons = Array.from(document.querySelectorAll('.sae-controls .sae-button'))
+                .filter((node) => getComputedStyle(node).display !== 'none' && node.getClientRects().length > 0);
+              return {
+                labels: buttons.map((node) => node.dataset.saeMenu ? 'Options'
+                  : (node.getAttribute('aria-label') || node.textContent || '').trim()),
+                iconsPerButton: buttons.map((node) => node.querySelectorAll('svg').length),
+                strokes: buttons.flatMap((button) => Array.from(button.querySelectorAll('svg'))
+                  .map((node) => node.getAttribute('stroke') || '')),
+              };
+            })()
+            """,
+            lambda value: isinstance(value, dict) and len(value["labels"]) > 0,
+            timeout=5.0,
+        )
+        assert state["labels"] == _built_labels(SHIPPED_TOOLBAR_LABELS)
+        assert state["iconsPerButton"] == [1 if label == "Options" else 0 for label in state["labels"]]
+        assert state["strokes"] and all(stroke == "currentColor" for stroke in state["strokes"])
+        assert source.read_bytes() == original_bytes
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 @pytest.mark.parametrize("command", ["slower", "faster", "volume-down", "volume-up"])
 def test_processing_button_changes_decoded_audio_semantics(anki_mw, command: str) -> None:
     media_dir = Path(anki_mw.col.media.dir())

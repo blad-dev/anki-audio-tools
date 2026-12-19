@@ -5,6 +5,7 @@ Port of the original's AudioEditState speed and volume rules, output naming and 
 
 from __future__ import annotations
 
+import math
 import os
 import shlex
 from datetime import datetime
@@ -20,6 +21,23 @@ _MAX_NAME = 120
 
 
 EDIT_OPS = EDIT_OP_VALUES
+
+# The ranges of the Settings fields and the Speed/Volume popovers (F-TB-16, F-TB-17).
+STEP_RANGES: dict[str, tuple[float, float]] = {"speed_step": (1.01, 5.0), "volume_step_db": (1.0, 40.0)}
+_STEP_KEY = {
+    "slower": "speed_step",
+    "faster": "speed_step",
+    "volume-down": "volume_step_db",
+    "volume-up": "volume_step_db",
+}
+
+
+def clamp_step(key: str, value: object) -> float | None:
+    """``value`` clamped to the range of ``key`` and rounded to hundredths; None if it is not a number (F-SPL-03)."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    low, high = STEP_RANGES[key]
+    return round(min(high, max(low, float(value))), 2)
 
 
 class EditConfig(Record):
@@ -47,6 +65,16 @@ class EditConfig(Record):
     def from_config(cls, config: dict[str, Any]) -> EditConfig:
         defaults = cls()
         return cls(**{name: float(config.get(name, getattr(defaults, name))) for name in cls.__slots__})
+
+    def with_value(self, op: str, value: object) -> EditConfig:
+        """This config with the field's own step for ``op`` (F-SPL-01); a value that is not a number changes nothing."""
+        key = _STEP_KEY[op]
+        step = clamp_step(key, value)
+        if step is None:
+            return self
+        values = {name: getattr(self, name) for name in self.__slots__}
+        values[key] = step
+        return EditConfig(**values)
 
 
 class EditState(Record):

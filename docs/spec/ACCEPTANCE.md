@@ -76,11 +76,11 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_processing_command_locks_playback_recording_history_graph_and_modification_controls`
   - [x] `test_still_processing_status_is_replaced_after_mid_render_undo_request`
 - **`editor_processing_split_buttons_parameter_workflow`**: F-SPL
-  - [ ] `test_grouped_volume_and_speed_split_buttons_apply_local_values_without_changing_settings`
+  - [x] `test_grouped_volume_and_speed_split_buttons_apply_local_values_without_changing_settings`
   - [ ] `test_pause_split_button_applies_local_aggressiveness_without_changing_settings`
 - **`editor_processing_split_buttons_workflow`**: F-SPL
-  - [ ] `test_volume_split_button_uses_settings_default_and_local_value`
-  - [ ] `test_split_tooltip_save_icon_promotes_local_volume_value_to_settings`
+  - [x] `test_volume_split_button_uses_settings_default_and_local_value`
+  - [x] `test_split_tooltip_save_icon_promotes_local_volume_value_to_settings`
 - **`editor_processing_workflow`**: F-OPS-05..09, F-STA-01
   - [ ] `test_processing_toolbar_exposes_the_shipped_operation_contract`
   - [ ] `test_processing_button_changes_decoded_audio_semantics`

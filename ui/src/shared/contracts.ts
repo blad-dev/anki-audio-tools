@@ -102,13 +102,25 @@ export interface StatsResult {
 
 export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
-export type BridgeCommand = EditCommand | HistoryCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand;
 
 export interface EditCommand {
   cmd: "edit";
   note: string;
   ord: number;
   op: EditOp;
+  value?: number;
+}
+
+export type QuickKey = "speed_step" | "volume_step_db";
+
+/** Promote a field's quick setting to the default (F-SPL-04). Python clamps and saves it. */
+export interface DefaultsCommand {
+  cmd: "defaults";
+  note: string;
+  ord: number;
+  key: QuickKey;
+  value: number;
 }
 
 export type HistoryDirection = "undo" | "redo";
@@ -124,7 +136,7 @@ export interface HistoryCommand {
 
 export type StatusKind = "idle" | "processing" | "info" | "error";
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent;
 
 export interface StatusEvent {
   type: "status";
@@ -173,9 +185,32 @@ export interface PlaySettings {
   pause: number;
 }
 
+/** The saved quick-setting defaults; fields whose value the user has not changed follow them (F-SPL-06). */
+export interface DefaultsEvent {
+  type: "defaults";
+  note: string;
+  ord: number;
+  quick: QuickSettings;
+}
+
+/** Where each field's Speed and Volume popovers start (F-TB-16, F-TB-17). */
+export interface QuickSettings {
+  speed_step: number;
+  volume_step_db: number;
+}
+
+export type ToolbarCommand = "play" | "slower" | "faster" | "volume-down" | "volume-up" | "undo" | "redo";
+
+export interface ToolbarButton {
+  command: ToolbarCommand;
+  mode: "text" | "icon";
+}
+
 export interface MountData {
   note: string;
   fields: Array<MountField>;
   play?: PlaySettings;
+  toolbar?: Array<ToolbarButton>;
+  quick?: QuickSettings;
   test?: boolean;
 }
