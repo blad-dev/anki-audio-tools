@@ -63,10 +63,12 @@ describe("mounting", () => {
     expect(first.getAttribute("role")).toBe("toolbar");
     expect(Array.from(first.querySelectorAll("[data-sae-command]")).map((node) => [node.getAttribute("data-sae-command"), node.textContent])).toEqual([
       ["play", "Play"],
+      ["show-file", "Folder"],
       ["slower", "Slower"],
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
       ["volume-up", "Volume +"],
+      ["convert", "Convert"],
       ["undo", "Undo"],
       ["redo", "Redo"],
     ]);
@@ -785,7 +787,8 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Undo", "Options", "Redo", "Options",
+      "Play", "Options", "Folder", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
+      "Undo", "Options", "Redo", "Options",
     ]);
   });
 });
@@ -955,5 +958,124 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     button(0, "faster").click();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="2"] [data-sae-menu="speed"]')!.click();
     expect(document.querySelector(".sae-menu")).toBeNull();
+  });
+});
+
+describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
+  const TOOLBAR = ["play", "show-file", "convert", "undo"].map((command) => ({ command, mode: "text" }));
+  const QUICK = { speed_step: 1.5, volume_step_db: 15, output_format: "mp3" };
+
+  function commands(): Record<string, unknown>[] {
+    return sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  }
+
+  function part(ord: number, name: string): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`[data-testid="sae-split-${ord}-convert-${name}"]`);
+  }
+
+  function open(ord: number): HTMLElement {
+    document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="convert"]`)!.click();
+    return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
+  }
+
+  async function mounted(quick: Record<string, unknown> = QUICK, toolbar: ToolbarButton[] = TOOLBAR as ToolbarButton[]): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.wav" }, { ord: 2, filename: "c.wav" }], toolbar, quick } as unknown as MountData);
+    return runtime;
+  }
+
+  it("Folder asks Python to show the file and leaves the toolbar usable", async () => {
+    await mounted();
+    expect(button(0, "show-file").title).toBe("Show the current audio file in its folder");
+    button(0, "show-file").click();
+    expect(commands()).toEqual([{ cmd: "reveal", note: "n1", ord: 0 }]);
+    expect(button(0, "convert").disabled).toBe(false);
+  });
+
+  it("Convert names the field's format, converts to it and locks the toolbar until Python answers", async () => {
+    const runtime = await mounted();
+    expect(button(0, "convert").title).toBe("Create a new MP3 file");
+    button(0, "convert").click();
+    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "mp3" }]);
+    expect(status(0).textContent).toBe("Converting to MP3");
+    expect(button(2, "convert").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Already in MP3 format." });
+    expect(button(2, "convert").disabled).toBe(false);
+    expect(status(0).textContent).toBe("Already in MP3 format.");
+  });
+
+  it("the popover picks the field's own format; other fields and the default stay (F-SPL-01)", async () => {
+    await mounted();
+    const menu = open(0);
+    expect(menu.textContent).toContain("Converts to a different format.");
+    const options = Array.from(menu.querySelectorAll<HTMLElement>("[data-sae-choice]"));
+    expect(options.map((node) => node.textContent)).toEqual(["MP3", "M4A", "WAV", "FLAC"]);
+    expect(options.map((node) => node.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
+    expect(part(0, "preset-flac")!.title).toBe("Lossless and smaller than WAV. Good for archiving, but less portable than MP3.");
+    part(0, "preset-flac")!.click();
+    expect(part(0, "preset-flac")!.getAttribute("aria-checked")).toBe("true");
+    expect(button(0, "convert").title).toBe("Create a new FLAC file");
+    expect(button(2, "convert").title).toBe("Create a new MP3 file");
+    button(0, "convert").click();
+    expect(document.querySelector(".sae-menu")).toBeNull();
+    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "flac" }]);
+  });
+
+  it("Promote saves the field's format; untouched fields follow it (F-SPL-04, F-SPL-06)", async () => {
+    const runtime = await mounted();
+    open(0);
+    part(0, "preset-wav")!.click();
+    part(0, "save-default")!.click();
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, key: "output_format", value: "wav" }]);
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { ...QUICK, output_format: "wav" } });
+    expect(button(2, "convert").title).toBe("Create a new WAV file");
+  });
+
+  it("a default of Same as source checks no format and says so in the tooltip, like the original", async () => {
+    await mounted({ ...QUICK, output_format: "source" });
+    expect(button(0, "convert").title).toBe("Create a new Same as source file");
+    const menu = open(0);
+    expect(Array.from(menu.querySelectorAll("[data-sae-choice]")).every((node) => node.getAttribute("aria-checked") === "false")).toBe(true);
+  });
+
+  it("a field's format stays with its position on the next note, and a kept toolbar shows it", async () => {
+    const runtime = await mounted();
+    open(0);
+    part(0, "preset-m4a")!.click();
+    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "d.wav" }], toolbar: TOOLBAR, quick: QUICK } as MountData);
+    expect(button(0, "convert").title).toBe("Create a new M4A file");
+    runtime.mount({ note: "n3", fields: [{ ord: 0, filename: "d.wav" }], toolbar: [{ command: "convert", mode: "icon" }], quick: QUICK } as MountData);
+    expect(button(0, "convert").title).toBe("Create a new M4A file");
+    expect(button(0, "convert").getAttribute("aria-label")).toBe("Convert");
+  });
+
+  it("a file the page cannot play offers Convert to MP3 for that file (F-PLY-05)", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
+    vi.stubGlobal("fetch", () => Promise.resolve({ status: 200 }));
+    try {
+      const runtime = await mounted();
+      button(0, "play").click();
+      const audio = document.querySelector<HTMLAudioElement>('.sae-controls[data-sae-ord="0"] audio')!;
+      Object.defineProperty(audio, "error", { value: { code: 4 }, configurable: true });
+      audio.dispatchEvent(new Event("error"));
+      const action = await vi.waitFor(() => {
+        const node = document.querySelector<HTMLButtonElement>('[data-testid="sae-convert-to-mp3-0"]');
+        expect(node).not.toBeNull();
+        return node!;
+      });
+      expect(action.textContent).toBe("Convert to MP3");
+      expect(status(0).textContent).toContain("AQE-PLAYBACK-002");
+      action.click();
+      expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "mp3", source: "a.wav" }]);
+      expect(status(0).textContent).toBe("Converting to MP3");
+      expect(document.querySelector('[data-testid="sae-convert-to-mp3-0"]')).toBeNull();
+      runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "The audio changed before conversion." });
+      expect(button(0, "convert").disabled).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 });

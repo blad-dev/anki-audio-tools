@@ -10,10 +10,11 @@ METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db")
+CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "slower", "faster", "volume-down", "volume-up", "undo", "redo")
+TOOLBAR_COMMAND_VALUES = ("play", "show-file", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -128,7 +129,28 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand'
+
+
+    ConvertFormat: TypeAlias = 'Literal["mp3", "m4a", "wav", "flac", "source"]'
+
+
+    class ConvertCommand(TypedDict):
+        """Render the current file in another format; the result becomes the new base (F-TB-11, F-OPS-06, F-OPS-17)."""
+
+        cmd: Literal["convert"]
+        note: str
+        ord: int
+        format: ConvertFormat
+        source: NotRequired[str]
+
+
+    class RevealCommand(TypedDict):
+        """Show the field's current file in the system file manager (F-TB-08)."""
+
+        cmd: Literal["reveal"]
+        note: str
+        ord: int
 
 
     class EditCommand(TypedDict):
@@ -139,17 +161,17 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format"]'
 
 
     class DefaultsCommand(TypedDict):
-        """Promote a field's quick setting to the default (F-SPL-04). Python clamps and saves it."""
+        """Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it."""
 
         cmd: Literal["defaults"]
         note: str
         ord: int
         key: QuickKey
-        value: float
+        value: float | str
 
 
     HistoryDirection: TypeAlias = 'Literal["undo", "redo"]'
@@ -231,13 +253,14 @@ if TYPE_CHECKING:
 
 
     class QuickSettings(TypedDict):
-        """Where each field's Speed and Volume popovers start (F-TB-16, F-TB-17)."""
+        """Where each field's split-button popovers start (F-TB-11, F-TB-16, F-TB-17)."""
 
         speed_step: float
         volume_step_db: float
+        output_format: ConvertFormat
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "slower", "faster", "volume-down", "volume-up", "undo", "redo"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]'
 
 
     class ToolbarButton(TypedDict):

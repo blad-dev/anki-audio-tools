@@ -162,3 +162,15 @@ def test_sync_resets_for_another_file_before_any_mtime_is_known() -> None:
     fs = _session_with_three_edits()
     assert fs.sync("elsewhere.mp3", None) is True
     assert fs.base_filename == "elsewhere.mp3"
+
+
+def test_a_transform_result_becomes_the_new_base_and_undo_brings_the_old_base_back() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    _edit(fs, 1.5, "fast.wav", "Increased speed to x1.5.")
+    generation = fs.begin_edit(EditState(), new_base=True)
+    fs.finish(generation, "converted.flac", "Converted audio to FLAC.")
+    assert (fs.base_filename, fs.current_filename, fs.state) == ("converted.flac", "converted.flac", EditState())
+    assert fs.jump("undo", 1) == "Undid: Increased speed to x1.5."
+    assert (fs.base_filename, fs.current_filename, fs.state) == ("source.wav", "fast.wav", EditState(speed=1.5))
+    assert fs.jump("redo", 1) == "Redid: Converted audio to FLAC."
+    assert fs.base_filename == "converted.flac"

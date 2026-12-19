@@ -14,8 +14,38 @@
       "oneOf": [
         { "$ref": "#/$defs/EditCommand" },
         { "$ref": "#/$defs/HistoryCommand" },
-        { "$ref": "#/$defs/DefaultsCommand" }
+        { "$ref": "#/$defs/DefaultsCommand" },
+        { "$ref": "#/$defs/ConvertCommand" },
+        { "$ref": "#/$defs/RevealCommand" }
       ]
+    },
+    "ConvertFormat": { "type": "string", "enum": ["mp3", "m4a", "wav", "flac", "source"] },
+    "ConvertCommand": {
+      "type": "object",
+      "description": "Render the current file in another format; the result becomes the new base (F-TB-11, F-OPS-06, F-OPS-17).",
+      "required": ["cmd", "note", "ord", "format"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "convert" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "format": { "$ref": "#/$defs/ConvertFormat" },
+        "source": {
+          "type": "string",
+          "description": "The file the page could not play (F-PLY-05): the conversion is refused if the field moved on."
+        }
+      }
+    },
+    "RevealCommand": {
+      "type": "object",
+      "description": "Show the field's current file in the system file manager (F-TB-08).",
+      "required": ["cmd", "note", "ord"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "reveal" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 }
+      }
     },
     "EditCommand": {
       "type": "object",
@@ -32,10 +62,10 @@
         }
       }
     },
-    "QuickKey": { "type": "string", "enum": ["speed_step", "volume_step_db"] },
+    "QuickKey": { "type": "string", "enum": ["speed_step", "volume_step_db", "output_format"] },
     "DefaultsCommand": {
       "type": "object",
-      "description": "Promote a field's quick setting to the default (F-SPL-04). Python clamps and saves it.",
+      "description": "Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it.",
       "required": ["cmd", "note", "ord", "key", "value"],
       "additionalProperties": false,
       "properties": {
@@ -43,7 +73,7 @@
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
         "key": { "$ref": "#/$defs/QuickKey" },
-        "value": { "type": "number" }
+        "value": { "type": ["number", "string"] }
       }
     },
     "HistoryDirection": { "type": "string", "enum": ["undo", "redo"] },
@@ -158,18 +188,19 @@
     },
     "QuickSettings": {
       "type": "object",
-      "description": "Where each field's Speed and Volume popovers start (F-TB-16, F-TB-17).",
-      "required": ["speed_step", "volume_step_db"],
+      "description": "Where each field's split-button popovers start (F-TB-11, F-TB-16, F-TB-17).",
+      "required": ["speed_step", "volume_step_db", "output_format"],
       "additionalProperties": false,
       "properties": {
         "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
-        "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 }
+        "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 },
+        "output_format": { "$ref": "#/$defs/ConvertFormat" }
       }
     },
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01).",
-      "enum": ["play", "slower", "faster", "volume-down", "volume-up", "undo", "redo"]
+      "enum": ["play", "show-file", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]
     },
     "ToolbarButton": {
       "type": "object",

@@ -113,6 +113,27 @@ def render_params(
     }
 
 
+def convert_params(source_path: str, output_dir: str, output_stem: str, target: str) -> dict[str, Any]:
+    """The engine `render` params that write the current file in ``target`` format, unchanged (F-OPS-17)."""
+    return {"source": source_path, "output_dir": output_dir, "output_stem": output_stem, "steps": [], "format": target}
+
+
+def format_label(target: str) -> str:
+    return "Same as source" if target == "source" else target.upper()
+
+
+def already_in_format(current_filename: str, target: str) -> str | None:
+    """The format label when converting changes nothing: the extension already matches, or the target is
+    "Same as source" (the original's is_same_visible_format)."""
+    if target == "source" or _visible_extension(current_filename) == target:
+        return format_label(target)
+    return None
+
+
+def convert_summary(target: str) -> str:
+    return f"Converted audio to {format_label(target)}."
+
+
 def _visible_extension(filename: str) -> str | None:
     suffix = Path(filename.rstrip(_TRAILING_VISIBLE_EXTENSION_CHARS)).suffix
     return suffix[1:].lower() if suffix else None

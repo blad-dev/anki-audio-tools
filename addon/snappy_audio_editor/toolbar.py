@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from .contracts import TOOLBAR_COMMAND_VALUES
-from .operations import EditConfig, clamp_step
+from .contracts import CONVERT_FORMAT_VALUES, TOOLBAR_COMMAND_VALUES
+from .operations import STEP_RANGES, EditConfig, clamp_step
 
 if TYPE_CHECKING:
     from .contracts import QuickSettings, ToolbarButton
@@ -92,12 +92,23 @@ def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
     return buttons
 
 
+def quick_value(key: str, value: object) -> float | str | None:
+    """A field's quick setting checked for its key: a step clamped to its range (F-SPL-03), or a choice from
+    its list; None when it is no value of that setting."""
+    if key == "output_format":
+        choice = value.strip().lower() if isinstance(value, str) else None
+        return choice if choice in CONVERT_FORMAT_VALUES else None
+    return clamp_step(key, value) if key in STEP_RANGES else None
+
+
 def quick_settings(config: dict[str, Any]) -> QuickSettings:
-    """Where each field's Speed and Volume popovers start: the config's steps, clamped (F-SPL-03)."""
+    """Where each field's split-button popovers start: the config's values, checked (F-SPL-03)."""
     defaults = EditConfig()
     speed = clamp_step("speed_step", config.get("speed_step"))
     volume = clamp_step("volume_step_db", config.get("volume_step_db"))
+    output_format = quick_value("output_format", config.get("output_format"))
     return {
         "speed_step": defaults.speed_step if speed is None else speed,
         "volume_step_db": defaults.volume_step_db if volume is None else volume,
+        "output_format": cast("Any", output_format or "source"),
     }

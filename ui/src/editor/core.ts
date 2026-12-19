@@ -8,6 +8,7 @@ import type {
   BridgeCommand,
   BridgeEvent,
   EditOp,
+  ConvertFormat,
   FieldEvent,
   HistoryDirection,
   HistoryEvent,
@@ -42,6 +43,7 @@ const TEXT = {
   unavailable: "Browser audio is unavailable.",
   noAudio: "AQE-MEDIA-001: The field no longer has audio.",
   saveDefaults: "Promote these settings to default",
+  convertToMp3: "Convert to MP3",
 };
 const MAX_REPEAT_PAUSE = 10;
 
@@ -54,10 +56,12 @@ const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, strin
 // Label, tooltip and icon of each toolbar button, in toolbar order (the original's texts and icons, F-TB-01).
 const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconName]>> = {
   play: [TEXT.play, TEXT.playTitle, "play"],
+  "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
   "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
+  convert: ["Convert", convertTitle("source"), "file-audio"],
   undo: [HISTORY.undo[0], HISTORY.undo[2], "undo-2"],
   redo: [HISTORY.redo[0], HISTORY.redo[2], "redo-2"],
 };
@@ -65,9 +69,26 @@ const ALL_TEXT: ToolbarButton[] = (Object.keys(BUTTONS) as ToolbarCommand[]).map
 
 type QuickKind = "speed" | "volume";
 
+// The Convert popover's formats (F-TB-11): the original's labels and descriptions; "source" is the Settings-only
+// "Same as source", which converts nothing.
+const FORMATS: ReadonlyArray<readonly [ConvertFormat, string]> = [
+  ["mp3", "Most portable. Guaranteed to work in AnkiMobile and broadly supported everywhere."],
+  ["m4a", "Small modern file with good quality, especially on Apple devices."],
+  ["wav", "Uncompressed and large. Best for temporary editing, not daily review media."],
+  ["flac", "Lossless and smaller than WAV. Good for archiving, but less portable than MP3."],
+];
+
+function formatLabel(format: ConvertFormat): string {
+  return format === "source" ? "Same as source" : format.toUpperCase();
+}
+
+function convertTitle(format: ConvertFormat): string {
+  return `Create a new ${formatLabel(format)} file`;
+}
+
 // The Speed and Volume popovers (F-TB-16, F-TB-17): the ranges of the original's Settings fields.
 interface QuickSpec {
-  key: QuickKey;
+  key: "speed_step" | "volume_step_db";
   title: string;
   description: string;
   inputLabel: string;
@@ -112,17 +133,17 @@ const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   },
 };
 const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
-const DEFAULT_QUICK: QuickSettings = { speed_step: 1.5, volume_step_db: 15 };
+const DEFAULT_QUICK: QuickSettings = { speed_step: 1.5, volume_step_db: 15, output_format: "source" };
 
 type PlayState = "stopped" | "playing" | "paused";
-type MenuKind = HistoryDirection | "play" | QuickKind;
+type MenuKind = HistoryDirection | "play" | QuickKind | "convert";
 
 function isEdit(command: string | undefined): command is EditOp {
   return command !== undefined && Object.prototype.hasOwnProperty.call(QUICK_OF, command);
 }
 
 function isMenuKind(kind: string | undefined): kind is MenuKind {
-  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume";
+  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume" || kind === "convert";
 }
 
 function clampQuick(spec: QuickSpec, value: number): number {
@@ -143,6 +164,7 @@ interface FieldControls {
   wait: ReturnType<typeof setTimeout> | null;
   afterEdit: boolean;
   exhausted: boolean;
+  recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
 }
 
 interface OpenMenu {
@@ -207,6 +229,10 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
       html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${title} quick settings`, `${title} quick settings.`)}</span>`;
     } else if (command === "play") {
       html += `<span class="sae-split" data-sae-split="play">${commandButton(item)}${toggleButton("play", "menu", TEXT.playMenu, `${TEXT.playMenu}.`)}</span>`;
+    } else if (command === "convert") {
+      html += `<span class="sae-split" data-sae-split="convert">${commandButton(item)}${toggleButton("convert", "dialog", "Convert quick settings", "Convert quick settings.")}</span>`;
+    } else if (command === "show-file") {
+      html += commandButton(item);
     } else {
       const label = `${HISTORY[command][0]} history`;
       html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, "menu", label, label)}</span>`;
@@ -253,8 +279,8 @@ class Runtime {
   private note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
   private quick: QuickSettings = DEFAULT_QUICK;
-  // The values each field position set in its Speed/Volume popover; they outlive the note, as in the original.
-  private local = new Map<number, Partial<Record<QuickKey, number>>>();
+  // The values each field position set in its popovers; they outlive the note, as in the original.
+  private local = new Map<number, Partial<QuickSettings>>();
   private test = false;
   private fields = new Map<number, FieldControls>();
   private waiting: MountField[] = [];
@@ -288,7 +314,7 @@ class Runtime {
     this.dispose();
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
-    this.quick = data.quick ?? DEFAULT_QUICK;
+    this.quick = { ...DEFAULT_QUICK, ...data.quick };
     this.template = this.templateFor(data.toolbar ?? ALL_TEXT);
     this.early.clear();
     if (data.test && !this.test) {
@@ -345,13 +371,27 @@ class Runtime {
     return template;
   }
 
-  private quickValue(ord: number, key: QuickKey): number {
+  private quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K] {
     return this.local.get(ord)?.[key] ?? this.quick[key];
+  }
+
+  private setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void {
+    const values = this.local.get(ord) ?? {};
+    values[key] = value;
+    this.local.set(ord, values);
+  }
+
+  // The Convert button names the field's format (F-TB-11); written only when it changed (P1).
+  private syncTitles(field: FieldControls): void {
+    const convert = field.root.querySelector<HTMLButtonElement>('[data-sae-command="convert"]');
+    const title = convertTitle(this.quickValue(field.ord, "output_format"));
+    if (convert && convert.title !== title) convert.title = title;
   }
 
   // New defaults reach every field position that has not set its own value (F-SPL-06); a value equal to the
   // new default is no longer the field's own.
   private applyDefaults(quick: QuickSettings): void {
+    quick = { ...DEFAULT_QUICK, ...quick };
     this.quick = quick;
     for (const values of this.local.values()) {
       for (const key of Object.keys(values) as QuickKey[]) {
@@ -359,6 +399,8 @@ class Runtime {
       }
     }
     if (this.menu && this.menu.kind in QUICK) this.syncQuick(this.menu);
+    if (this.menu?.kind === "convert") this.syncChoice(this.menu);
+    for (const field of this.fields.values()) this.syncTitles(field);
   }
 
   private mountReady(timing: MountTiming): void {
@@ -398,9 +440,11 @@ class Runtime {
         wait: null,
         afterEdit: false,
         exhausted: false,
+        recover: null,
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
+      this.syncTitles(controls);
       if (this.busy) this.setLocked(controls, true);
       const early = this.early.get(field.ord);
       if (early) this.applyHistory(controls, early);
@@ -423,6 +467,7 @@ class Runtime {
     this.observer = null;
     for (const field of this.fields.values()) {
       this.stopPlayback(field);
+      field.recover?.remove();
       if (field.audio) {
         field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
         field.audio.load?.();
@@ -484,7 +529,8 @@ class Runtime {
     const target = event.target instanceof Element ? event.target : null;
     const button =
       target?.closest<HTMLButtonElement>(
-        "[data-sae-command],[data-sae-menu],[data-sae-history],[data-sae-repeat],[data-sae-preset],[data-sae-run],[data-sae-save]",
+        "[data-sae-command],[data-sae-menu],[data-sae-history],[data-sae-repeat],[data-sae-preset],[data-sae-run],[data-sae-save]," +
+          "[data-sae-choice],[data-sae-recover]",
       ) ?? null;
     const menuKind = button?.dataset.saeMenu;
     const inMenu = !!this.menu && !!target && (this.menu.node.contains(target) || !!this.toggleOf(this.menu)?.contains(target));
@@ -505,9 +551,20 @@ class Runtime {
       this.setQuick(this.menu, Number(button.dataset.saePreset), null);
       return;
     }
+    const choice = button.dataset.saeChoice as ConvertFormat | undefined;
+    if (this.menu && choice !== undefined) {
+      this.setLocal(field.ord, "output_format", choice);
+      this.syncChoice(this.menu);
+      this.syncTitles(field);
+      return;
+    }
     if (button.dataset.saeSave !== undefined && this.menu) {
-      const key = QUICK[this.menu.kind as QuickKind].key;
+      const key = this.menu.kind === "convert" ? "output_format" : QUICK[this.menu.kind as QuickKind].key;
       this.send({ cmd: "defaults", note: this.note, ord: field.ord, key, value: this.quickValue(field.ord, key) });
+      return;
+    }
+    if (button.dataset.saeRecover !== undefined) {
+      this.startConvert(field, "mp3", button.dataset.saeRecover);
       return;
     }
     const run = button.dataset.saeRun;
@@ -537,6 +594,10 @@ class Runtime {
       }
     } else if (isEdit(command)) {
       this.startEdit(field, command);
+    } else if (command === "convert") {
+      this.startConvert(field, this.quickValue(field.ord, "output_format"));
+    } else if (command === "show-file") {
+      this.send({ cmd: "reveal", note: this.note, ord: field.ord });
     }
   }
 
@@ -549,6 +610,15 @@ class Runtime {
     this.lock(field);
     this.setStatus(field, "processing", TEXT.processing);
     this.send({ cmd: "edit", note: this.note, ord: field.ord, op, value: this.quickValue(field.ord, QUICK[QUICK_OF[op]].key) });
+  }
+
+  // ``source``: the file the page could not play, so Python converts nothing if the field moved on (F-PLY-05).
+  private startConvert(field: FieldControls, format: ConvertFormat, source?: string): void {
+    this.lock(field);
+    this.setStatus(field, "processing", `Converting to ${formatLabel(format)}`);
+    this.send(source === undefined
+      ? { cmd: "convert", note: this.note, ord: field.ord, format }
+      : { cmd: "convert", note: this.note, ord: field.ord, format, source });
   }
 
   private sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
@@ -610,7 +680,7 @@ class Runtime {
     if (!toggle) return;
     const node = document.createElement("div");
     node.className = "sae-menu";
-    node.setAttribute("role", kind === "speed" || kind === "volume" ? "dialog" : "menu");
+    node.setAttribute("role", kind === "speed" || kind === "volume" || kind === "convert" ? "dialog" : "menu");
     node.setAttribute("aria-label", toggle.getAttribute("aria-label") ?? "");
     toggle.after(node);
     toggle.setAttribute("aria-expanded", "true");
@@ -647,6 +717,10 @@ class Runtime {
     const kind = menu.kind;
     if (kind === "speed" || kind === "volume") {
       this.fillQuick(menu, kind);
+      return;
+    }
+    if (kind === "convert") {
+      this.fillConvert(menu, item);
       return;
     }
     if (kind !== "play") {
@@ -707,12 +781,7 @@ class Runtime {
     } else {
       unit.append(value, "dB");
     }
-    const save = button("", "saeSave", "", "save-default");
-    save.classList.add("sae-pop-save");
-    save.innerHTML = icon("save");
-    save.title = TEXT.saveDefaults;
-    save.setAttribute("aria-label", TEXT.saveDefaults);
-    head.append(title, unit, save);
+    head.append(title, unit, this.saveButton(id("save-default")));
     const description = document.createElement("p");
     description.className = "sae-pop-desc";
     description.textContent = spec.description;
@@ -740,6 +809,48 @@ class Runtime {
     this.syncQuick(menu);
   }
 
+  // The Convert popover: the formats, the field's own checked, and Promote (F-TB-11, F-SPL-01, F-SPL-04).
+  private fillConvert(menu: OpenMenu, item: (role: string, text: string) => HTMLButtonElement): void {
+    const ord = menu.field.ord;
+    const head = document.createElement("div");
+    head.className = "sae-pop-head";
+    const title = document.createElement("strong");
+    title.textContent = "Convert";
+    head.append(title, this.saveButton(`sae-split-${ord}-convert-save-default`));
+    const description = document.createElement("p");
+    description.className = "sae-pop-desc";
+    description.textContent = "Converts to a different format.";
+    const options = FORMATS.map(([format, tooltip]) => {
+      const node = item("menuitemradio", formatLabel(format));
+      node.dataset.saeChoice = format;
+      node.dataset.testid = `sae-split-${ord}-convert-preset-${format}`;
+      node.title = tooltip;
+      return node;
+    });
+    menu.node.classList.add("sae-popover");
+    menu.node.replaceChildren(head, description, ...options);
+    this.syncChoice(menu);
+  }
+
+  private saveButton(testid: string): HTMLButtonElement {
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "sae-pop-button sae-pop-save";
+    save.dataset.saeSave = "";
+    save.dataset.testid = testid;
+    save.innerHTML = icon("save");
+    save.title = TEXT.saveDefaults;
+    save.setAttribute("aria-label", TEXT.saveDefaults);
+    return save;
+  }
+
+  private syncChoice(menu: OpenMenu): void {
+    const value = this.quickValue(menu.field.ord, "output_format");
+    menu.node.querySelectorAll<HTMLElement>("[data-sae-choice]").forEach((node) => {
+      node.setAttribute("aria-checked", String(node.dataset.saeChoice === value));
+    });
+  }
+
   // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.
   private syncQuick(menu: OpenMenu, typing: HTMLInputElement | null = null): void {
     const spec = QUICK[menu.kind as QuickKind];
@@ -755,9 +866,7 @@ class Runtime {
   private setQuick(menu: OpenMenu, raw: number, typing: HTMLInputElement | null): void {
     const spec = QUICK[menu.kind as QuickKind];
     if (!Number.isFinite(raw)) return;
-    const values = this.local.get(menu.field.ord) ?? {};
-    values[spec.key] = clampQuick(spec, raw);
-    this.local.set(menu.field.ord, values);
+    this.setLocal(menu.field.ord, spec.key, clampQuick(spec, raw));
     this.syncQuick(menu, typing);
   }
 
@@ -882,9 +991,22 @@ class Runtime {
       this.setStatus(field, "error", `AQE-MEDIA-002: ${TEXT.missing}`);
     } else if (unsupported) {
       this.setStatus(field, "error", `AQE-PLAYBACK-002: ${field.afterEdit ? TEXT.unsupportedAfterEdit : TEXT.unsupported}`);
+      if (field.filename !== null) this.offerMp3(field, field.filename);
     } else {
       this.setStatus(field, "error", TEXT.unavailable);
     }
+  }
+
+  private offerMp3(field: FieldControls, filename: string): void {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "sae-button sae-recover";
+    action.textContent = TEXT.convertToMp3;
+    action.dataset.saeRecover = filename;
+    action.dataset.testid = `sae-convert-to-mp3-${field.ord}`;
+    action.disabled = this.busy !== null;
+    field.status.after(action);
+    field.recover = action;
   }
 
   private closeMenu(refocus: boolean): void {
@@ -917,6 +1039,8 @@ class Runtime {
   }
 
   private setStatus(field: FieldControls, kind: StatusKind, text: string, title = ""): void {
+    field.recover?.remove();
+    field.recover = null;
     field.status.dataset.kind = kind;
     field.status.textContent = text;
     field.status.title = title;

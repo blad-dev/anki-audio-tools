@@ -11,6 +11,9 @@ from snappy_audio_editor.operations import (
     EDIT_OPS,
     EditConfig,
     EditState,
+    already_in_format,
+    convert_params,
+    convert_summary,
     make_output_stem,
     operation_summary,
     processing_status,
@@ -137,3 +140,39 @@ def test_a_newer_edit_makes_older_results_stale() -> None:
     assert session.base_filename == "clip.mp3"
     assert session.state.speed == 1.5
     assert not session.is_current(second)
+
+
+# --- Convert (F-TB-11, F-OPS-17) ---
+
+
+@pytest.mark.parametrize(
+    ("current", "target", "expected"),
+    [
+        ("clip.mp3", "mp3", "MP3"),
+        ("clip.MP3", "mp3", "MP3"),
+        ("clip.wav", "flac", None),
+        ("clip.ogg", "source", "Same as source"),
+        ("clip.amr", "source", "Same as source"),
+        ("clip", "wav", None),
+        ("clip.m4a", "m4a", "M4A"),
+    ],
+)
+def test_converting_to_the_same_format_or_to_same_as_source_is_a_no_op(
+    current: str, target: str, expected: str | None
+) -> None:
+    assert already_in_format(current, target) == expected
+
+
+def test_the_convert_status_names_the_resulting_format() -> None:
+    assert convert_summary("flac") == "Converted audio to FLAC."
+    assert convert_summary("m4a") == "Converted audio to M4A."
+
+
+def test_convert_renders_the_current_file_without_edit_steps() -> None:
+    assert convert_params("/m/clip.wav", "/out", "clip__aqe_x", "flac") == {
+        "source": "/m/clip.wav",
+        "output_dir": "/out",
+        "output_stem": "clip__aqe_x",
+        "steps": [],
+        "format": "flac",
+    }

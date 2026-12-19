@@ -102,7 +102,25 @@ export interface StatsResult {
 
 export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand;
+
+export type ConvertFormat = "mp3" | "m4a" | "wav" | "flac" | "source";
+
+/** Render the current file in another format; the result becomes the new base (F-TB-11, F-OPS-06, F-OPS-17). */
+export interface ConvertCommand {
+  cmd: "convert";
+  note: string;
+  ord: number;
+  format: ConvertFormat;
+  source?: string;
+}
+
+/** Show the field's current file in the system file manager (F-TB-08). */
+export interface RevealCommand {
+  cmd: "reveal";
+  note: string;
+  ord: number;
+}
 
 export interface EditCommand {
   cmd: "edit";
@@ -112,15 +130,15 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format";
 
-/** Promote a field's quick setting to the default (F-SPL-04). Python clamps and saves it. */
+/** Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it. */
 export interface DefaultsCommand {
   cmd: "defaults";
   note: string;
   ord: number;
   key: QuickKey;
-  value: number;
+  value: number | string;
 }
 
 export type HistoryDirection = "undo" | "redo";
@@ -193,13 +211,14 @@ export interface DefaultsEvent {
   quick: QuickSettings;
 }
 
-/** Where each field's Speed and Volume popovers start (F-TB-16, F-TB-17). */
+/** Where each field's split-button popovers start (F-TB-11, F-TB-16, F-TB-17). */
 export interface QuickSettings {
   speed_step: number;
   volume_step_db: number;
+  output_format: ConvertFormat;
 }
 
-export type ToolbarCommand = "play" | "slower" | "faster" | "volume-down" | "volume-up" | "undo" | "redo";
+export type ToolbarCommand = "play" | "show-file" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "undo" | "redo";
 
 export interface ToolbarButton {
   command: ToolbarCommand;

@@ -11,11 +11,14 @@ from typing import TYPE_CHECKING, Any
 
 from aqt import mw
 
-from . import runtime
+from . import file_reveal, runtime
+from .contracts import CONVERT_FORMAT_VALUES
 from .editor_mount import audio_fields, bootstrap_js, play_settings
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
+    AQE_FILE_REVEAL_FAILED,
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
+    AQE_MEDIA_REFERENCED_AUDIO_MISSING,
     AQE_PERSISTENT_UNDO_UNAVAILABLE,
     AQE_SETTINGS_INVALID_PAYLOAD,
     UnsupportedAudioError,
@@ -23,9 +26,11 @@ from .errors import (
 from .field_session import FieldSession, normalize_history_size
 from .operations import (
     EDIT_OPS,
-    STEP_RANGES,
     EditConfig,
-    clamp_step,
+    EditState,
+    already_in_format,
+    convert_params,
+    convert_summary,
     make_output_stem,
     operation_summary,
     processing_status,
@@ -33,7 +38,7 @@ from .operations import (
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import replace_sound_reference, select_first_sound_reference
-from .toolbar import quick_settings, toolbar_buttons
+from .toolbar import quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
     from .contracts import BridgeEvent, FieldEvent, HistoryEvent, SourceEvent, StatusKind
@@ -49,6 +54,9 @@ EMPTY_UNDO_LABEL = "Previous edit"
 NO_AUDIO = "The field no longer has audio."
 SPLIT_DEFAULTS_SAVED = "Saved quick settings as defaults."
 SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
+RECOVERY_STALE = "The audio changed before conversion. Try playing it again, then convert the current file."
+REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
+COMMANDS = frozenset({"edit", "history", "defaults", "convert", "reveal"})
 
 
 class EditorSession:
@@ -135,7 +143,7 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
     fs = session.fields.get(command.get("ord"))  # type: ignore[arg-type]
-    if fs is None or command.get("cmd") not in ("edit", "history", "defaults"):
+    if fs is None or command.get("cmd") not in COMMANDS:
         return (True, None)
     if command["cmd"] == "defaults":
         _save_default(context, session, fs, command.get("key"), command.get("value"))
@@ -149,6 +157,10 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         return (True, None)
     if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
         _start_edit(context, session, fs, command["op"], command.get("value"))
+    elif command["cmd"] == "convert":
+        _convert(context, session, fs, command.get("format"), command.get("source"))
+    elif command["cmd"] == "reveal":
+        _reveal(context, session, fs)
     elif command["cmd"] == "history":
         _history(context, session, fs, html, command.get("direction"), command.get("steps"))
     return (True, None)
@@ -314,7 +326,7 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
 def _save_default(editor: Any, session: EditorSession, fs: FieldSession, key: object, value: object) -> None:
     """Promote a field's quick setting to the default (F-SPL-04); the page's untouched fields follow (F-SPL-06)."""
     assert mw is not None
-    step = clamp_step(key, value) if isinstance(key, str) and key in STEP_RANGES else None
+    step = quick_value(key, value) if isinstance(key, str) else None
     if step is None:
         _send_error(editor, session.token, fs.ord, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
         return
@@ -332,36 +344,68 @@ def _start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str, 
     assert mw is not None and mw.col is not None
     config = _config()
     edit_config = EditConfig.from_config(config).with_value(op, value)
-    generation = fs.begin_edit(fs.state.apply(op, edit_config))
+    state = fs.state.apply(op, edit_config)
+    output_format = config.get("output_format", "source")
     source = Path(mw.col.media.dir()) / fs.base_filename
-    if not source.is_file():
+    params = render_params(
+        str(source), str(runtime.output_dir()), make_output_stem(fs.base_filename, output_format), state, output_format
+    )
+    _render(editor, session, fs, fs.begin_edit(state), params, operation_summary(op, edit_config))
+
+
+def _convert(editor: Any, session: EditorSession, fs: FieldSession, target: object, source: object) -> None:
+    """Write the current file in another format; the result is the new base (F-TB-11, F-OPS-06, F-OPS-17).
+
+    ``source`` comes from the page's Convert to MP3 offer (F-PLY-05): the file it could not play.
+    """
+    assert mw is not None and mw.col is not None
+    if not isinstance(target, str) or target not in CONVERT_FORMAT_VALUES:
+        return
+    if source is not None and source != fs.current_filename:
+        _send_status(editor, session.token, fs.ord, "error", RECOVERY_STALE)
+        return
+    label = already_in_format(fs.current_filename, target)
+    if label is not None:
+        _send_status(editor, session.token, fs.ord, "info", f"Already in {label} format.")
+        return
+    current = Path(mw.col.media.dir()) / fs.current_filename
+    params = convert_params(
+        str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, target), target
+    )
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, convert_summary(target))
+
+
+def _reveal(editor: Any, session: EditorSession, fs: FieldSession) -> None:
+    """Show the field's current file in the file manager (F-TB-08)."""
+    name = fs.current_filename
+    try:
+        file_reveal.reveal(_media_dir() / name)
+    except FileNotFoundError:
+        _send_error(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
+    except file_reveal.RevealError as exc:
+        _send_error(editor, session.token, fs.ord, str(exc), AQE_FILE_REVEAL_FAILED)
+    else:
+        _send_status(editor, session.token, fs.ord, "info", f"Showing {name} in folder")
+
+
+def _render(
+    editor: Any, session: EditorSession, fs: FieldSession, generation: int, params: dict[str, Any], summary: str
+) -> None:
+    """Run the engine render for ``generation``; its file goes into the field with ``summary`` as status."""
+    assert mw is not None and mw.col is not None
+    if not Path(params["source"]).is_file():
         fs.abandon(generation)
-        _send(
-            editor,
-            {
-                "type": "status",
-                "note": session.token,
-                "ord": fs.ord,
-                "kind": "error",
-                "text": f"Audio file not found: {fs.base_filename}",
-                "code": AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
-            },
+        name = Path(params["source"]).name
+        _send_error(
+            editor, session.token, fs.ord, f"Audio file not found: {name}", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
         )
         return
-    output_format = config.get("output_format", "source")
-    params = render_params(
-        str(source),
-        str(runtime.output_dir()),
-        make_output_stem(fs.base_filename, output_format),
-        fs._pending[generation],
-        output_format,
-    )
     editor_ref = weakref.ref(editor)
     token = session.token
-    show_commands = bool(config.get("show_ffmpeg_commands", False))
+    show_commands = bool(_config().get("show_ffmpeg_commands", False))
 
     def done(reply: dict[str, Any]) -> None:
-        _on_render_done(editor_ref, token, fs.ord, generation, reply, operation_summary(op, edit_config))
+        _on_render_done(editor_ref, token, fs.ord, generation, reply, summary)
 
     def progress(update: dict[str, Any]) -> None:
         argv = update.get("ffmpeg_equivalent")

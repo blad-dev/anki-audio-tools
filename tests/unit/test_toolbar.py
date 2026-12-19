@@ -10,6 +10,7 @@ from snappy_audio_editor.toolbar import (
     DEFAULT_EDITOR_BUTTON_MODES,
     DEFAULT_VISIBLE_EDITOR_BUTTONS,
     quick_settings,
+    quick_value,
     toolbar_buttons,
 )
 
@@ -25,6 +26,7 @@ def test_defaults_are_the_originals_17_visible_commands_and_per_command_modes() 
 def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume() -> None:
     assert toolbar_buttons({}) == [
         {"command": "play", "mode": "icon"},
+        {"command": "show-file", "mode": "icon"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
         {"command": "undo", "mode": "icon"},
@@ -34,13 +36,14 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
 
 def test_buttons_keep_the_toolbar_order_whatever_the_order_of_the_visible_list() -> None:
     config = {
-        "visible_editor_buttons": ["aqe:redo", "aqe:volume-up", "aqe:play", "aqe:volume-down"],
+        "visible_editor_buttons": ["aqe:redo", "aqe:volume-up", "aqe:convert", "aqe:play", "aqe:volume-down"],
         "editor_button_modes": {"aqe:play": "text", "aqe:volume-up": "text"},
     }
     assert toolbar_buttons(config) == [
         {"command": "play", "mode": "text"},
         {"command": "volume-down", "mode": "icon"},
         {"command": "volume-up", "mode": "text"},
+        {"command": "convert", "mode": "text"},
         {"command": "redo", "mode": "icon"},
     ]
 
@@ -66,8 +69,12 @@ def test_unknown_commands_and_modes_are_ignored() -> None:
 
 
 def test_quick_settings_start_from_the_config_steps() -> None:
-    assert quick_settings({}) == {"speed_step": 1.5, "volume_step_db": 15.0}
-    assert quick_settings({"speed_step": 2, "volume_step_db": 6.5}) == {"speed_step": 2.0, "volume_step_db": 6.5}
+    assert quick_settings({}) == {"speed_step": 1.5, "volume_step_db": 15.0, "output_format": "source"}
+    assert quick_settings({"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac"}) == {
+        "speed_step": 2.0,
+        "volume_step_db": 6.5,
+        "output_format": "flac",
+    }
 
 
 @pytest.mark.parametrize(
@@ -93,7 +100,28 @@ def test_steps_are_clamped_to_the_settings_ranges_and_junk_is_refused(
 
 
 def test_quick_settings_clamp_a_hand_edited_config() -> None:
-    assert quick_settings({"speed_step": 0.1, "volume_step_db": "loud"}) == {"speed_step": 1.01, "volume_step_db": 15.0}
+    assert quick_settings({"speed_step": 0.1, "volume_step_db": "loud", "output_format": "ogg"}) == {
+        "speed_step": 1.01,
+        "volume_step_db": 15.0,
+        "output_format": "source",
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "expected"),
+    [
+        ("speed_step", 2.345, 2.35),
+        ("volume_step_db", 99, 40.0),
+        ("output_format", "flac", "flac"),
+        ("output_format", "source", "source"),
+        ("output_format", "ogg", None),
+        ("output_format", 3, None),
+        ("speed_step", "fast", None),
+        ("nope", 1, None),
+    ],
+)
+def test_a_promoted_value_is_checked_against_its_setting(key: str, value: object, expected: object) -> None:
+    assert quick_value(key, value) == expected
 
 
 def test_a_field_value_replaces_the_step_of_its_own_group_only() -> None:

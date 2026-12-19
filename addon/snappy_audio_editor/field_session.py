@@ -73,7 +73,8 @@ class FieldSession:
         # The current file's mtime when this session last saw it; None until known (F-HIS-01).
         self.mtime_ns: int | None = None
         self._generation = 0
-        self._pending: dict[int, EditState] = {}
+        # Running edits by generation: the state they render, and whether their file becomes the new base.
+        self._pending: dict[int, tuple[EditState, bool]] = {}
 
     @property
     def key(self) -> str:
@@ -84,9 +85,11 @@ class FieldSession:
     def busy(self) -> bool:
         return bool(self._pending)
 
-    def begin_edit(self, new_state: EditState) -> int:
+    def begin_edit(self, new_state: EditState, *, new_base: bool = False) -> int:
+        """Start an edit; ``new_base`` for a transform (convert, compress), whose file is the base of later
+        edits (F-OPS-06)."""
         self._generation += 1
-        self._pending = {self._generation: new_state}
+        self._pending = {self._generation: (new_state, new_base)}
         return self._generation
 
     def is_current(self, generation: int) -> bool:
@@ -97,7 +100,9 @@ class FieldSession:
         self._push(self.undo, self._entry())
         self.redo.clear()
         self.persistent = []
-        self.state = self._pending.pop(generation)
+        self.state, new_base = self._pending.pop(generation)
+        if new_base:
+            self.base_filename = filename
         self.current_filename = filename
         self.summary = summary
 

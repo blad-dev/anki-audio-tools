@@ -46,8 +46,8 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_closed_during_work_workflow`** (only on `linux-support`): F-UX-04
   - [ ] `test_default_graph_result_is_ignored_after_the_editor_closed`
 - **`editor_convert_workflow`**: F-TB-11, F-OPS-17
-  - [ ] `test_editor_convert_split_button_creates_selected_format_without_changing_settings`
-  - [ ] `test_editor_convert_same_extension_notifies_and_leaves_field_unchanged`
+  - [x] `test_editor_convert_split_button_creates_selected_format_without_changing_settings`
+  - [x] `test_editor_convert_same_extension_notifies_and_leaves_field_unchanged`
 - **`editor_persistent_history_workflow`**: F-HIS-02
   - [x] `test_processing_persistent_history_survives_editor_reopen`
 - **`editor_persistent_undo_workflow`**: F-HIS-02
