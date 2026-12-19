@@ -102,7 +102,17 @@ export interface StatsResult {
 
 export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand;
+
+export type ShareTarget = "catbox" | "litterbox";
+
+/** Upload the field's current file and copy its link to the clipboard; the note is unchanged (F-TB-09). */
+export interface ShareCommand {
+  cmd: "share";
+  note: string;
+  ord: number;
+  target: ShareTarget;
+}
 
 export type ConvertFormat = "mp3" | "m4a" | "wav" | "flac" | "source";
 
@@ -130,7 +140,7 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target";
 
 /** Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it. */
 export interface DefaultsCommand {
@@ -211,14 +221,15 @@ export interface DefaultsEvent {
   quick: QuickSettings;
 }
 
-/** Where each field's split-button popovers start (F-TB-11, F-TB-16, F-TB-17). */
+/** Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-16, F-TB-17). */
 export interface QuickSettings {
   speed_step: number;
   volume_step_db: number;
   output_format: ConvertFormat;
+  share_target: ShareTarget;
 }
 
-export type ToolbarCommand = "play" | "show-file" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "undo" | "redo";
+export type ToolbarCommand = "play" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "undo" | "redo";
 
 export interface ToolbarButton {
   command: ToolbarCommand;

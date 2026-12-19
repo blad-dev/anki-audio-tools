@@ -134,6 +134,16 @@ def convert_summary(target: str) -> str:
     return f"Converted audio to {format_label(target)}."
 
 
+_SHARE_NAME = {"catbox": "Catbox", "litterbox": "Litterbox"}
+
+
+def share_status(target: str, filename: str, url: str, *, copied: bool) -> str:
+    """The status after an upload (F-TB-09): where the link went, or the link itself without a clipboard."""
+    if not copied:
+        return f"Uploaded {filename}: {url}"
+    return f"Copied {_SHARE_NAME[target]} link for {filename}: {url}"
+
+
 def _visible_extension(filename: str) -> str | None:
     suffix = Path(filename.rstrip(_TRAILING_VISIBLE_EXTENSION_CHARS)).suffix
     return suffix[1:].lower() if suffix else None

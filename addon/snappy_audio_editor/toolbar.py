@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from .contracts import CONVERT_FORMAT_VALUES, TOOLBAR_COMMAND_VALUES
+from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES, TOOLBAR_COMMAND_VALUES
 from .operations import STEP_RANGES, EditConfig, clamp_step
 
 if TYPE_CHECKING:
@@ -92,12 +92,16 @@ def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
     return buttons
 
 
+_CHOICES = {"output_format": CONVERT_FORMAT_VALUES, "share_target": SHARE_TARGET_VALUES}
+
+
 def quick_value(key: str, value: object) -> float | str | None:
     """A field's quick setting checked for its key: a step clamped to its range (F-SPL-03), or a choice from
     its list; None when it is no value of that setting."""
-    if key == "output_format":
+    choices = _CHOICES.get(key)
+    if choices is not None:
         choice = value.strip().lower() if isinstance(value, str) else None
-        return choice if choice in CONVERT_FORMAT_VALUES else None
+        return choice if choice in choices else None
     return clamp_step(key, value) if key in STEP_RANGES else None
 
 
@@ -111,4 +115,5 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         "speed_step": defaults.speed_step if speed is None else speed,
         "volume_step_db": defaults.volume_step_db if volume is None else volume,
         "output_format": cast("Any", output_format or "source"),
+        "share_target": cast("Any", quick_value("share_target", config.get("share_target")) or "litterbox"),
     }

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from aqt import mw
 
-from . import file_reveal, runtime
-from .contracts import CONVERT_FORMAT_VALUES
+from . import file_reveal, file_sharing, runtime
+from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import audio_fields, bootstrap_js, play_settings
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
@@ -21,6 +21,7 @@ from .errors import (
     AQE_MEDIA_REFERENCED_AUDIO_MISSING,
     AQE_PERSISTENT_UNDO_UNAVAILABLE,
     AQE_SETTINGS_INVALID_PAYLOAD,
+    AQE_SHARE_FAILED,
     UnsupportedAudioError,
 )
 from .field_session import FieldSession, normalize_history_size
@@ -35,6 +36,7 @@ from .operations import (
     operation_summary,
     processing_status,
     render_params,
+    share_status,
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import replace_sound_reference, select_first_sound_reference
@@ -56,13 +58,14 @@ SPLIT_DEFAULTS_SAVED = "Saved quick settings as defaults."
 SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
 RECOVERY_STALE = "The audio changed before conversion. Try playing it again, then convert the current file."
 REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
-COMMANDS = frozenset({"edit", "history", "defaults", "convert", "reveal"})
+SHARE_INVALID_TARGET = "Unsupported share target."
+COMMANDS = frozenset({"edit", "history", "defaults", "convert", "reveal", "share"})
 
 
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "lost", "requests", "restoring", "token")
+    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "token")
 
     def __init__(self, token: str, fields: dict[int, FieldSession]) -> None:
         self.token = token
@@ -70,11 +73,12 @@ class EditorSession:
         self.requests: dict[int, int] = {}
         self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
         self.restoring = False  # a persistent undo is being checked on the worker thread
+        self.sharing = False  # an upload runs on a worker thread (F-TB-09)
 
     @property
     def busy(self) -> bool:
         """One operation at a time in the whole editor (F-OPS-22)."""
-        return self.restoring or any(fs.busy for fs in self.fields.values())
+        return self.restoring or self.sharing or any(fs.busy for fs in self.fields.values())
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
@@ -161,6 +165,8 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         _convert(context, session, fs, command.get("format"), command.get("source"))
     elif command["cmd"] == "reveal":
         _reveal(context, session, fs)
+    elif command["cmd"] == "share":
+        _share(context, session, fs, command.get("target"))
     elif command["cmd"] == "history":
         _history(context, session, fs, html, command.get("direction"), command.get("steps"))
     return (True, None)
@@ -386,6 +392,42 @@ def _reveal(editor: Any, session: EditorSession, fs: FieldSession) -> None:
         _send_error(editor, session.token, fs.ord, str(exc), AQE_FILE_REVEAL_FAILED)
     else:
         _send_status(editor, session.token, fs.ord, "info", f"Showing {name} in folder")
+
+
+def _share(editor: Any, session: EditorSession, fs: FieldSession, target: object) -> None:
+    """Upload the field's current file on a worker thread, then copy the link (F-TB-09). The note is unchanged."""
+    assert mw is not None
+    if not isinstance(target, str) or target not in SHARE_TARGET_VALUES:
+        _send_error(editor, session.token, fs.ord, SHARE_INVALID_TARGET, AQE_SHARE_FAILED)
+        return
+    path = _media_dir() / fs.current_filename
+    if not path.is_file():
+        _send_error(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
+        return
+    session.sharing = True
+    editor_ref = weakref.ref(editor)
+
+    def done(future: Any) -> None:
+        session.sharing = False
+        editor = editor_ref()
+        current = editor is not None and SESSIONS.get(editor) is session
+        try:
+            url = future.result()
+        except Exception as exc:  # the upload's failure is the user's status, whatever it was
+            log.info("share failed: %s", exc)
+            if current:
+                _send_error(editor, session.token, fs.ord, f"Share failed: {exc}", AQE_SHARE_FAILED)
+            return
+        from aqt.qt import QApplication
+
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(url)
+        if current:
+            text = share_status(target, path.name, url, copied=clipboard is not None)
+            _send_status(editor, session.token, fs.ord, "info", text)
+
+    mw.taskman.run_in_background(lambda: file_sharing.upload_file(path, target), done)
 
 
 def _render(

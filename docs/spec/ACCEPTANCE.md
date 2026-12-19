@@ -98,9 +98,9 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_real_media_transform_stress_workflow`**: F-OPS-05..07
   - [ ] `test_real_repeat_survives_mixed_generated_transform_stress`
 - **`editor_share_workflow`**: F-TB-09
-  - [ ] `test_share_button_uploads_to_litterbox_then_catbox_without_mutating_note`
-  - [ ] `test_share_button_uses_saved_default_target`
-  - [ ] `test_share_target_state_is_isolated_per_field`
+  - [x] `test_share_button_uploads_to_litterbox_then_catbox_without_mutating_note`
+  - [x] `test_share_button_uses_saved_default_target`
+  - [x] `test_share_target_state_is_isolated_per_field`
 - **`editor_size_reduction_workflow`**: F-OPS-18
   - [ ] `test_compress_audio_button_renders_compressed_mp3_with_real_ffmpeg`
 - **`editor_undo_redo_workflow`**: F-HIS-01, F-TB-19

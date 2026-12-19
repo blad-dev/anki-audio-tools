@@ -64,6 +64,7 @@ describe("mounting", () => {
     expect(Array.from(first.querySelectorAll("[data-sae-command]")).map((node) => [node.getAttribute("data-sae-command"), node.textContent])).toEqual([
       ["play", "Play"],
       ["show-file", "Folder"],
+      ["share", "Share"],
       ["slower", "Slower"],
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
@@ -787,7 +788,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Folder", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
+      "Play", "Options", "Folder", "Share", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
       "Undo", "Options", "Redo", "Options",
     ]);
   });
@@ -997,7 +998,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     expect(button(0, "convert").title).toBe("Create a new MP3 file");
     button(0, "convert").click();
     expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "mp3" }]);
-    expect(status(0).textContent).toBe("Converting to MP3");
+    expect(status(0).textContent).toBe("Converting to MP3...");
     expect(button(2, "convert").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Already in MP3 format." });
     expect(button(2, "convert").disabled).toBe(false);
@@ -1038,6 +1039,17 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     expect(Array.from(menu.querySelectorAll("[data-sae-choice]")).every((node) => node.getAttribute("aria-checked") === "false")).toBe(true);
   });
 
+  it("the popover's Run converts to the field's format and closes it, like the original", async () => {
+    await mounted();
+    open(0);
+    part(0, "preset-wav")!.click();
+    const run = part(0, "run-convert")!;
+    expect([run.textContent, run.title]).toEqual(["Run", "Create a new WAV file"]);
+    run.click();
+    expect(document.querySelector(".sae-menu")).toBeNull();
+    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "wav" }]);
+  });
+
   it("a field's format stays with its position on the next note, and a kept toolbar shows it", async () => {
     const runtime = await mounted();
     open(0);
@@ -1069,7 +1081,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
       expect(status(0).textContent).toContain("AQE-PLAYBACK-002");
       action.click();
       expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "mp3", source: "a.wav" }]);
-      expect(status(0).textContent).toBe("Converting to MP3");
+      expect(status(0).textContent).toBe("Converting to MP3...");
       expect(document.querySelector('[data-testid="sae-convert-to-mp3-0"]')).toBeNull();
       runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "The audio changed before conversion." });
       expect(button(0, "convert").disabled).toBe(false);
@@ -1077,5 +1089,74 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe("Share (F-TB-09)", () => {
+  const TOOLBAR = ["play", "share", "undo"].map((command) => ({ command, mode: "text" }));
+  const QUICK = { speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox" };
+
+  function commands(): Record<string, unknown>[] {
+    return sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  }
+
+  function part(ord: number, name: string): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`[data-testid="sae-split-${ord}-share-${name}"]`);
+  }
+
+  function open(ord: number): HTMLElement {
+    document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="share"]`)!.click();
+    return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
+  }
+
+  async function mounted(quick: Record<string, unknown> = QUICK): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({
+      note: "n1",
+      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }],
+      toolbar: TOOLBAR,
+      quick,
+    } as unknown as MountData);
+    return runtime;
+  }
+
+  it("uploads to the field's target and locks the toolbar until Python answers", async () => {
+    const runtime = await mounted();
+    expect(button(0, "share").title).toBe("Share this file online and copy the link to the clipboard");
+    button(0, "share").click();
+    expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, target: "litterbox" }]);
+    expect(status(0).textContent).toBe("Sharing to Litterbox...");
+    expect(button(1, "share").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Copied Litterbox link for a.mp3: https://x" });
+    expect(button(1, "share").disabled).toBe(false);
+  });
+
+  it("the popover offers Catbox and Litterbox with the original's texts; the choice is the field's own", async () => {
+    await mounted();
+    const menu = open(0);
+    expect(menu.textContent).toContain("Share this file online. The link will be copied to the clipboard.");
+    const options = Array.from(menu.querySelectorAll<HTMLElement>("[data-sae-choice]"));
+    expect(options.map((node) => [node.textContent, node.getAttribute("aria-checked")])).toEqual([
+      ["Catbox", "false"],
+      ["Litterbox (3 days)", "true"],
+    ]);
+    expect(part(0, "preset-catbox")!.title).toBe(
+      "Permanent public upload while the Catbox service keeps it available.\nUse this when you want a link that should last.",
+    );
+    part(0, "preset-catbox")!.click();
+    const run = part(0, "run-share")!;
+    expect([run.textContent, run.title]).toEqual(["Upload and copy link", "Share this file online and copy the link to the clipboard"]);
+    run.click();
+    button(1, "share").click(); // still locked: nothing sent
+    expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, target: "catbox" }]);
+    expect(status(0).textContent).toBe("Sharing to Catbox...");
+  });
+
+  it("Promote saves the target as the default (F-SPL-04)", async () => {
+    await mounted();
+    open(1);
+    part(1, "preset-catbox")!.click();
+    part(1, "save-default")!.click();
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 1, key: "share_target", value: "catbox" }]);
   });
 });

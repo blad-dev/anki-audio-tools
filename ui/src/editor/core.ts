@@ -9,6 +9,7 @@ import type {
   BridgeEvent,
   EditOp,
   ConvertFormat,
+  ShareTarget,
   FieldEvent,
   HistoryDirection,
   HistoryEvent,
@@ -57,6 +58,7 @@ const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, strin
 const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconName]>> = {
   play: [TEXT.play, TEXT.playTitle, "play"],
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
+  share: ["Share", "Share this file online and copy the link to the clipboard", "share"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
@@ -84,6 +86,42 @@ function formatLabel(format: ConvertFormat): string {
 
 function convertTitle(format: ConvertFormat): string {
   return `Create a new ${formatLabel(format)} file`;
+}
+
+const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
+
+// The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
+// does what the split's primary button does.
+type ChoiceKind = "convert" | "share";
+interface ChoiceSpec {
+  key: "output_format" | "share_target";
+  title: string;
+  description: string;
+  options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
+  run: string;
+}
+const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
+  convert: {
+    key: "output_format",
+    title: "Convert",
+    description: "Converts to a different format.",
+    options: FORMATS.map(([format, tooltip]) => [format, formatLabel(format), tooltip] as const),
+    run: "Run",
+  },
+  share: {
+    key: "share_target",
+    title: "Share",
+    description: "Share this file online. The link will be copied to the clipboard.",
+    options: [
+      ["catbox", "Catbox", "Permanent public upload while the Catbox service keeps it available.\nUse this when you want a link that should last."],
+      ["litterbox", "Litterbox (3 days)", "Temporary public upload that expires after about 3 days.\nUse this for quick sharing when the link does not need to last."],
+    ],
+    run: "Upload and copy link",
+  },
+};
+
+function isChoice(kind: string | undefined): kind is ChoiceKind {
+  return kind === "convert" || kind === "share";
 }
 
 // The Speed and Volume popovers (F-TB-16, F-TB-17): the ranges of the original's Settings fields.
@@ -133,17 +171,17 @@ const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   },
 };
 const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
-const DEFAULT_QUICK: QuickSettings = { speed_step: 1.5, volume_step_db: 15, output_format: "source" };
+const DEFAULT_QUICK: QuickSettings = { speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox" };
 
 type PlayState = "stopped" | "playing" | "paused";
-type MenuKind = HistoryDirection | "play" | QuickKind | "convert";
+type MenuKind = HistoryDirection | "play" | QuickKind | ChoiceKind;
 
 function isEdit(command: string | undefined): command is EditOp {
   return command !== undefined && Object.prototype.hasOwnProperty.call(QUICK_OF, command);
 }
 
 function isMenuKind(kind: string | undefined): kind is MenuKind {
-  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume" || kind === "convert";
+  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume" || isChoice(kind);
 }
 
 function clampQuick(spec: QuickSpec, value: number): number {
@@ -229,8 +267,9 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
       html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${title} quick settings`, `${title} quick settings.`)}</span>`;
     } else if (command === "play") {
       html += `<span class="sae-split" data-sae-split="play">${commandButton(item)}${toggleButton("play", "menu", TEXT.playMenu, `${TEXT.playMenu}.`)}</span>`;
-    } else if (command === "convert") {
-      html += `<span class="sae-split" data-sae-split="convert">${commandButton(item)}${toggleButton("convert", "dialog", "Convert quick settings", "Convert quick settings.")}</span>`;
+    } else if (isChoice(command)) {
+      const label = `${CHOICES[command].title} quick settings`;
+      html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, "dialog", label, `${label}.`)}</span>`;
     } else if (command === "show-file") {
       html += commandButton(item);
     } else {
@@ -399,7 +438,7 @@ class Runtime {
       }
     }
     if (this.menu && this.menu.kind in QUICK) this.syncQuick(this.menu);
-    if (this.menu?.kind === "convert") this.syncChoice(this.menu);
+    if (isChoice(this.menu?.kind)) this.syncChoice(this.menu!);
     for (const field of this.fields.values()) this.syncTitles(field);
   }
 
@@ -551,15 +590,16 @@ class Runtime {
       this.setQuick(this.menu, Number(button.dataset.saePreset), null);
       return;
     }
-    const choice = button.dataset.saeChoice as ConvertFormat | undefined;
-    if (this.menu && choice !== undefined) {
-      this.setLocal(field.ord, "output_format", choice);
-      this.syncChoice(this.menu);
+    const choice = button.dataset.saeChoice;
+    if (this.menu && isChoice(this.menu.kind) && choice !== undefined) {
+      this.setLocal(field.ord, CHOICES[this.menu.kind].key, choice as never);
       this.syncTitles(field);
+      this.syncChoice(this.menu);
       return;
     }
     if (button.dataset.saeSave !== undefined && this.menu) {
-      const key = this.menu.kind === "convert" ? "output_format" : QUICK[this.menu.kind as QuickKind].key;
+      const kind = this.menu.kind;
+      const key = isChoice(kind) ? CHOICES[kind].key : QUICK[kind as QuickKind].key;
       this.send({ cmd: "defaults", note: this.note, ord: field.ord, key, value: this.quickValue(field.ord, key) });
       return;
     }
@@ -570,6 +610,10 @@ class Runtime {
     const run = button.dataset.saeRun;
     if (isEdit(run)) {
       this.startEdit(field, run);
+      return;
+    }
+    if (isChoice(run)) {
+      this.runChoice(field, run);
       return;
     }
     if (button.dataset.saeRepeat !== undefined) {
@@ -594,8 +638,8 @@ class Runtime {
       }
     } else if (isEdit(command)) {
       this.startEdit(field, command);
-    } else if (command === "convert") {
-      this.startConvert(field, this.quickValue(field.ord, "output_format"));
+    } else if (isChoice(command)) {
+      this.runChoice(field, command);
     } else if (command === "show-file") {
       this.send({ cmd: "reveal", note: this.note, ord: field.ord });
     }
@@ -612,10 +656,21 @@ class Runtime {
     this.send({ cmd: "edit", note: this.note, ord: field.ord, op, value: this.quickValue(field.ord, QUICK[QUICK_OF[op]].key) });
   }
 
+  private runChoice(field: FieldControls, kind: ChoiceKind): void {
+    if (kind === "convert") {
+      this.startConvert(field, this.quickValue(field.ord, "output_format"));
+      return;
+    }
+    const target = this.quickValue(field.ord, "share_target");
+    this.lock(field);
+    this.setStatus(field, "processing", `Sharing to ${SHARE_NAMES[target]}...`);
+    this.send({ cmd: "share", note: this.note, ord: field.ord, target });
+  }
+
   // ``source``: the file the page could not play, so Python converts nothing if the field moved on (F-PLY-05).
   private startConvert(field: FieldControls, format: ConvertFormat, source?: string): void {
     this.lock(field);
-    this.setStatus(field, "processing", `Converting to ${formatLabel(format)}`);
+    this.setStatus(field, "processing", `Converting to ${formatLabel(format)}...`);
     this.send(source === undefined
       ? { cmd: "convert", note: this.note, ord: field.ord, format }
       : { cmd: "convert", note: this.note, ord: field.ord, format, source });
@@ -680,7 +735,7 @@ class Runtime {
     if (!toggle) return;
     const node = document.createElement("div");
     node.className = "sae-menu";
-    node.setAttribute("role", kind === "speed" || kind === "volume" || kind === "convert" ? "dialog" : "menu");
+    node.setAttribute("role", kind === "speed" || kind === "volume" || isChoice(kind) ? "dialog" : "menu");
     node.setAttribute("aria-label", toggle.getAttribute("aria-label") ?? "");
     toggle.after(node);
     toggle.setAttribute("aria-expanded", "true");
@@ -719,8 +774,8 @@ class Runtime {
       this.fillQuick(menu, kind);
       return;
     }
-    if (kind === "convert") {
-      this.fillConvert(menu, item);
+    if (isChoice(kind)) {
+      this.fillChoice(menu, kind, item);
       return;
     }
     if (kind !== "play") {
@@ -809,26 +864,36 @@ class Runtime {
     this.syncQuick(menu);
   }
 
-  // The Convert popover: the formats, the field's own checked, and Promote (F-TB-11, F-SPL-01, F-SPL-04).
-  private fillConvert(menu: OpenMenu, item: (role: string, text: string) => HTMLButtonElement): void {
-    const ord = menu.field.ord;
+  // A pick-one popover: the values with the field's own checked, Promote and a run button (F-SPL-01, F-SPL-04).
+  private fillChoice(menu: OpenMenu, kind: ChoiceKind, item: (role: string, text: string) => HTMLButtonElement): void {
+    const spec = CHOICES[kind];
+    const id = (name: string): string => `sae-split-${menu.field.ord}-${kind}-${name}`;
     const head = document.createElement("div");
     head.className = "sae-pop-head";
     const title = document.createElement("strong");
-    title.textContent = "Convert";
-    head.append(title, this.saveButton(`sae-split-${ord}-convert-save-default`));
+    title.textContent = spec.title;
+    head.append(title, this.saveButton(id("save-default")));
     const description = document.createElement("p");
     description.className = "sae-pop-desc";
-    description.textContent = "Converts to a different format.";
-    const options = FORMATS.map(([format, tooltip]) => {
-      const node = item("menuitemradio", formatLabel(format));
-      node.dataset.saeChoice = format;
-      node.dataset.testid = `sae-split-${ord}-convert-preset-${format}`;
+    description.textContent = spec.description;
+    const options = spec.options.map(([value, label, tooltip]) => {
+      const node = item("menuitemradio", label);
+      node.dataset.saeChoice = value;
+      node.dataset.testid = id(`preset-${value}`);
       node.title = tooltip;
       return node;
     });
+    const run = document.createElement("button");
+    run.type = "button";
+    run.className = "sae-pop-button";
+    run.textContent = spec.run;
+    run.dataset.saeRun = kind;
+    run.dataset.testid = id(`run-${kind}`);
+    const runs = document.createElement("div");
+    runs.className = "sae-pop-row";
+    runs.append(run);
     menu.node.classList.add("sae-popover");
-    menu.node.replaceChildren(head, description, ...options);
+    menu.node.replaceChildren(head, description, ...options, runs);
     this.syncChoice(menu);
   }
 
@@ -844,11 +909,15 @@ class Runtime {
     return save;
   }
 
+  // The checked value, and the run button's tooltip: the primary button's (F-TB-11).
   private syncChoice(menu: OpenMenu): void {
-    const value = this.quickValue(menu.field.ord, "output_format");
+    const kind = menu.kind as ChoiceKind;
+    const value = this.quickValue(menu.field.ord, CHOICES[kind].key);
     menu.node.querySelectorAll<HTMLElement>("[data-sae-choice]").forEach((node) => {
       node.setAttribute("aria-checked", String(node.dataset.saeChoice === value));
     });
+    const run = menu.node.querySelector<HTMLElement>("[data-sae-run]");
+    if (run) run.title = kind === "convert" ? convertTitle(value as ConvertFormat) : BUTTONS.share[1];
   }
 
   // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.

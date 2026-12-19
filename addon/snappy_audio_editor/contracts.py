@@ -10,11 +10,12 @@ METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
+SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "show-file", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo")
+TOOLBAR_COMMAND_VALUES = ("play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -129,7 +130,19 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand'
+
+
+    ShareTarget: TypeAlias = 'Literal["catbox", "litterbox"]'
+
+
+    class ShareCommand(TypedDict):
+        """Upload the field's current file and copy its link to the clipboard; the note is unchanged (F-TB-09)."""
+
+        cmd: Literal["share"]
+        note: str
+        ord: int
+        target: ShareTarget
 
 
     ConvertFormat: TypeAlias = 'Literal["mp3", "m4a", "wav", "flac", "source"]'
@@ -161,7 +174,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -253,14 +266,15 @@ if TYPE_CHECKING:
 
 
     class QuickSettings(TypedDict):
-        """Where each field's split-button popovers start (F-TB-11, F-TB-16, F-TB-17)."""
+        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-16, F-TB-17)."""
 
         speed_step: float
         volume_step_db: float
         output_format: ConvertFormat
+        share_target: ShareTarget
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]'
 
 
     class ToolbarButton(TypedDict):

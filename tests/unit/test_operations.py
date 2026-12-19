@@ -18,6 +18,7 @@ from snappy_audio_editor.operations import (
     operation_summary,
     processing_status,
     render_params,
+    share_status,
 )
 
 NOW = datetime(2026, 12, 17, 20, 1, 2, 345678)
@@ -176,3 +177,18 @@ def test_convert_renders_the_current_file_without_edit_steps() -> None:
         "steps": [],
         "format": "flac",
     }
+
+
+# --- Share (F-TB-09) ---
+
+
+@pytest.mark.parametrize(
+    ("target", "copied", "text"),
+    [
+        ("litterbox", True, "Copied Litterbox link for clip.mp3: https://x/clip.mp3"),
+        ("catbox", True, "Copied Catbox link for clip.mp3: https://x/clip.mp3"),
+        ("catbox", False, "Uploaded clip.mp3: https://x/clip.mp3"),
+    ],
+)
+def test_the_share_status_says_where_the_link_is(target: str, copied: bool, text: str) -> None:
+    assert share_status(target, "clip.mp3", "https://x/clip.mp3", copied=copied) == text

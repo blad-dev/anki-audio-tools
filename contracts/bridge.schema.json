@@ -16,8 +16,22 @@
         { "$ref": "#/$defs/HistoryCommand" },
         { "$ref": "#/$defs/DefaultsCommand" },
         { "$ref": "#/$defs/ConvertCommand" },
-        { "$ref": "#/$defs/RevealCommand" }
+        { "$ref": "#/$defs/RevealCommand" },
+        { "$ref": "#/$defs/ShareCommand" }
       ]
+    },
+    "ShareTarget": { "type": "string", "enum": ["catbox", "litterbox"] },
+    "ShareCommand": {
+      "type": "object",
+      "description": "Upload the field's current file and copy its link to the clipboard; the note is unchanged (F-TB-09).",
+      "required": ["cmd", "note", "ord", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "share" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "target": { "$ref": "#/$defs/ShareTarget" }
+      }
     },
     "ConvertFormat": { "type": "string", "enum": ["mp3", "m4a", "wav", "flac", "source"] },
     "ConvertCommand": {
@@ -62,7 +76,7 @@
         }
       }
     },
-    "QuickKey": { "type": "string", "enum": ["speed_step", "volume_step_db", "output_format"] },
+    "QuickKey": { "type": "string", "enum": ["speed_step", "volume_step_db", "output_format", "share_target"] },
     "DefaultsCommand": {
       "type": "object",
       "description": "Promote a field's quick setting to the default (F-SPL-04). Python validates, clamps and saves it.",
@@ -188,19 +202,20 @@
     },
     "QuickSettings": {
       "type": "object",
-      "description": "Where each field's split-button popovers start (F-TB-11, F-TB-16, F-TB-17).",
-      "required": ["speed_step", "volume_step_db", "output_format"],
+      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-16, F-TB-17).",
+      "required": ["speed_step", "volume_step_db", "output_format", "share_target"],
       "additionalProperties": false,
       "properties": {
         "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
         "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 },
-        "output_format": { "$ref": "#/$defs/ConvertFormat" }
+        "output_format": { "$ref": "#/$defs/ConvertFormat" },
+        "share_target": { "$ref": "#/$defs/ShareTarget" }
       }
     },
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01).",
-      "enum": ["play", "show-file", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]
+      "enum": ["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "undo", "redo"]
     },
     "ToolbarButton": {
       "type": "object",

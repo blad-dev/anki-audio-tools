@@ -27,6 +27,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
     assert toolbar_buttons({}) == [
         {"command": "play", "mode": "icon"},
         {"command": "show-file", "mode": "icon"},
+        {"command": "share", "mode": "icon"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
         {"command": "undo", "mode": "icon"},
@@ -69,11 +70,18 @@ def test_unknown_commands_and_modes_are_ignored() -> None:
 
 
 def test_quick_settings_start_from_the_config_steps() -> None:
-    assert quick_settings({}) == {"speed_step": 1.5, "volume_step_db": 15.0, "output_format": "source"}
-    assert quick_settings({"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac"}) == {
+    assert quick_settings({}) == {
+        "speed_step": 1.5,
+        "volume_step_db": 15.0,
+        "output_format": "source",
+        "share_target": "litterbox",
+    }
+    config = {"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac", "share_target": "catbox"}
+    assert quick_settings(config) == {
         "speed_step": 2.0,
         "volume_step_db": 6.5,
         "output_format": "flac",
+        "share_target": "catbox",
     }
 
 
@@ -100,10 +108,11 @@ def test_steps_are_clamped_to_the_settings_ranges_and_junk_is_refused(
 
 
 def test_quick_settings_clamp_a_hand_edited_config() -> None:
-    assert quick_settings({"speed_step": 0.1, "volume_step_db": "loud", "output_format": "ogg"}) == {
+    assert quick_settings({"speed_step": 0.1, "volume_step_db": "loud", "output_format": "ogg", "share_target": 1}) == {
         "speed_step": 1.01,
         "volume_step_db": 15.0,
         "output_format": "source",
+        "share_target": "litterbox",
     }
 
 
@@ -116,6 +125,8 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         ("output_format", "source", "source"),
         ("output_format", "ogg", None),
         ("output_format", 3, None),
+        ("share_target", "catbox", "catbox"),
+        ("share_target", "dropbox", None),
         ("speed_step", "fast", None),
         ("nope", 1, None),
     ],
