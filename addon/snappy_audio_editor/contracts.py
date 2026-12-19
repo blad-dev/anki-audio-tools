@@ -152,7 +152,7 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent'
 
 
     class StatusEvent(TypedDict):
@@ -163,6 +163,15 @@ if TYPE_CHECKING:
         text: str
         code: NotRequired[str]
         title: NotRequired[str]
+
+
+    class SourceEvent(TypedDict):
+        """The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01)."""
+
+        type: Literal["source"]
+        note: str
+        ord: int
+        filename: str | None
 
 
     class FieldEvent(TypedDict):

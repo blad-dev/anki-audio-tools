@@ -124,7 +124,7 @@ export interface HistoryCommand {
 
 export type StatusKind = "idle" | "processing" | "info" | "error";
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent;
 
 export interface StatusEvent {
   type: "status";
@@ -134,6 +134,14 @@ export interface StatusEvent {
   text: string;
   code?: string;
   title?: string;
+}
+
+/** The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01). */
+export interface SourceEvent {
+  type: "source";
+  note: string;
+  ord: number;
+  filename: string | null;
 }
 
 export interface FieldEvent {

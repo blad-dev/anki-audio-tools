@@ -13,6 +13,7 @@ import type {
   MountData,
   MountField,
   PlaySettings,
+  SourceEvent,
   StatusEvent,
   StatusKind,
 } from "../shared/contracts";
@@ -33,6 +34,7 @@ const TEXT = {
   unsupported: "This audio format cannot be played in Snappy Audio Editor.",
   unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
   unavailable: "Browser audio is unavailable.",
+  noAudio: "AQE-MEDIA-001: The field no longer has audio.",
 };
 const MAX_REPEAT_PAUSE = 10;
 
@@ -56,7 +58,7 @@ type MenuKind = HistoryDirection | "play";
 
 interface FieldControls {
   ord: number;
-  filename: string;
+  filename: string | null; // null: the user removed the field's audio by hand
   root: HTMLElement;
   status: HTMLElement;
   audio: HTMLAudioElement | null;
@@ -202,6 +204,8 @@ class Runtime {
       this.applyField(field, event);
     } else if (event.type === "history") {
       this.applyHistory(field, event);
+    } else if (event.type === "source") {
+      this.applySource(field, event);
     } else {
       this.applyStatus(field, event);
     }
@@ -277,7 +281,8 @@ class Runtime {
     if (field) this.prepare(field);
   }
 
-  private prepare(field: FieldControls): HTMLAudioElement {
+  private prepare(field: FieldControls): HTMLAudioElement | null {
+    if (field.filename === null) return field.audio;
     const url = mediaUrl(field.filename);
     if (!field.audio) {
       const audio = (field.audio = document.createElement("audio"));
@@ -465,6 +470,10 @@ class Runtime {
   private startPlayback(field: FieldControls, fromStart: boolean, afterEdit: boolean): void {
     const audio = this.prepare(field);
     this.clearWait(field);
+    if (field.filename === null || !audio) {
+      this.setStatus(field, "error", TEXT.noAudio);
+      return;
+    }
     field.afterEdit = afterEdit;
     if (audio.error) {
       void this.explainError(field, audio);
@@ -587,6 +596,18 @@ class Runtime {
   private applyStatus(field: FieldControls, event: StatusEvent): void {
     this.setStatus(field, event.kind, event.code ? `${event.code}: ${event.text}` : event.text, event.title);
     if (event.kind !== "processing") this.unlock(field);
+  }
+
+  // The user changed the field's audio by hand: follow it, but play only when asked (F-HIS-01).
+  private applySource(field: FieldControls, event: SourceEvent): void {
+    this.stopPlayback(field);
+    field.filename = event.filename;
+    if (event.filename === null) {
+      delete field.root.dataset.saeSource;
+    } else {
+      field.root.dataset.saeSource = event.filename;
+    }
+    if (this.busy !== field) this.setStatus(field, "info", "");
   }
 
   private applyField(field: FieldControls, event: FieldEvent): void {

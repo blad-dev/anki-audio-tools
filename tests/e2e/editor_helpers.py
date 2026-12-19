@@ -9,7 +9,7 @@ from typing import Any
 from PyQt6.QtWidgets import QWidget
 
 from tests.e2e.conftest import import_runtime_addon_module
-from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
+from tests.e2e.helpers import click_selector, trusted_pointer_to_selector, wait_for_condition, wait_for_js_condition
 
 
 def basic_audio_note(anki_mw, audio_filename: str):
@@ -109,3 +109,21 @@ def wait_for_generated_file(note, media_dir: Path, previous_name: str, field_ind
 def click_and_wait_for_new_file(editor, note, media_dir: Path, command: str, previous_name: str) -> str:
     click_selector(editor.web, button_selector(command), timeout=5.0)
     return wait_for_generated_file(note, media_dir, previous_name)
+
+
+def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) -> None:
+    """Replace the field's content by typing, as a user does: a real click into it, Ctrl+A, then the keys.
+
+    Anki's own page then stores the field (its typing timer); ``leave`` presses Tab to leave the field too.
+    """
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
+
+    trusted_pointer_to_selector(editor.web, f'.field-container[data-index="{ord_}"] .rich-text-input', click=True)
+    wait_for_condition(lambda: QApplication.focusWidget() is not None, timeout=5.0, message="field not focused")
+    widget = QApplication.focusWidget()
+    QTest.keyClick(widget, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClicks(widget, text)
+    if leave:
+        QTest.keyClick(widget, Qt.Key.Key_Tab)

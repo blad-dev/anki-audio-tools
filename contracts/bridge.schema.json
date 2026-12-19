@@ -46,7 +46,8 @@
       "oneOf": [
         { "$ref": "#/$defs/StatusEvent" },
         { "$ref": "#/$defs/FieldEvent" },
-        { "$ref": "#/$defs/HistoryEvent" }
+        { "$ref": "#/$defs/HistoryEvent" },
+        { "$ref": "#/$defs/SourceEvent" }
       ]
     },
     "StatusEvent": {
@@ -61,6 +62,21 @@
         "text": { "type": "string" },
         "code": { "type": "string" },
         "title": { "type": "string", "description": "Tooltip of the status line, e.g. the engine's command (F-STA-01)." }
+      }
+    },
+    "SourceEvent": {
+      "type": "object",
+      "description": "The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01).",
+      "required": ["type", "note", "ord", "filename"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "source" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "filename": {
+          "type": ["string", "null"],
+          "description": "The field's first supported audio file now; null when it has none."
+        }
       }
     },
     "FieldEvent": {

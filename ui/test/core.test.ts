@@ -615,4 +615,49 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("a sound tag changed by hand: the old file stops, nothing autoplays, and Play then plays the new file", async () => {
+    const { calls } = fakeAudio();
+    const runtime = await mounted(false);
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Faster" });
+    button(1, "play").click();
+    runtime.receive({ type: "source", note: "n1", ord: 0, filename: "c d.mp3" });
+    runtime.receive({ type: "source", note: "n2", ord: 1, filename: "other.mp3" });
+    expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+    expect(api().playback(1)).toMatchObject({ state: "playing", src: "b.mp3" });
+    expect(controls()[0].dataset.saeSource).toBe("c d.mp3");
+    expect(status(0).textContent).toBe("");
+    calls.length = 0;
+    button(0, "play").click();
+    expect(calls).toEqual(["play c%20d.mp3 at 0"]);
+  });
+
+  it("a field whose audio was removed by hand stops and explains on Play, and plays again once audio is back", async () => {
+    const { calls } = fakeAudio();
+    const runtime = await mounted(true);
+    button(0, "play").click();
+    runtime.receive({ type: "source", note: "n1", ord: 0, filename: null });
+    expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+    controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
+    button(0, "play").click();
+    expect(status(0).textContent).toBe("AQE-MEDIA-001: The field no longer has audio.");
+    expect(status(0).dataset.kind).toBe("error");
+    expect(api().playback(0)).toMatchObject({ state: "stopped", src: "a.mp3" });
+    expect(calls).toEqual(["play a.mp3 at 0"]);
+    runtime.receive({ type: "source", note: "n1", ord: 0, filename: "d.mp3" });
+    expect(status(0).textContent).toBe("");
+    button(0, "play").click();
+    expect(calls).toEqual(["play a.mp3 at 0", "play d.mp3 at 0"]);
+  });
+
+  it("a source event during the field's own command keeps every field locked", async () => {
+    fakeAudio();
+    const runtime = await mounted(false);
+    button(0, "faster").click();
+    runtime.receive({ type: "source", note: "n1", ord: 0, filename: "c.mp3" });
+    expect(button(1, "play").disabled).toBe(true);
+    expect(status(0).textContent).toBe("Processing...");
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "c2.mp3", html: "[sound:c2.mp3]" });
+    expect(button(1, "play").disabled).toBe(false);
+  });
 });

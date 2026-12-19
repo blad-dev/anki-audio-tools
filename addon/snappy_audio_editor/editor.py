@@ -13,7 +13,12 @@ from aqt import mw
 
 from . import runtime
 from .editor_mount import audio_fields, bootstrap_js, play_settings
-from .errors import AQE_AUDIO_PROCESSING_FAILED, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING, AQE_PERSISTENT_UNDO_UNAVAILABLE
+from .errors import (
+    AQE_AUDIO_PROCESSING_FAILED,
+    AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
+    AQE_PERSISTENT_UNDO_UNAVAILABLE,
+    UnsupportedAudioError,
+)
 from .field_session import FieldSession, normalize_history_size
 from .operations import (
     EDIT_OPS,
@@ -27,7 +32,7 @@ from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_
 from .sound_refs import replace_sound_reference, select_first_sound_reference
 
 if TYPE_CHECKING:
-    from .contracts import BridgeEvent, FieldEvent, HistoryEvent, StatusKind
+    from .contracts import BridgeEvent, FieldEvent, HistoryEvent, SourceEvent, StatusKind
 
 log = logging.getLogger(__name__)
 _tokens = itertools.count(1)
@@ -37,17 +42,19 @@ NOTHING_TO = {"undo": "Nothing to undo.", "redo": "Nothing to redo."}
 HISTORY_ITEM_UNAVAILABLE = "That history item is no longer available."
 PERSISTENT_UNDO_UNAVAILABLE = "Persistent undo is unavailable because this Anki build does not provide SQLite support."
 EMPTY_UNDO_LABEL = "Previous edit"
+NO_AUDIO = "The field no longer has audio."
 
 
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "requests", "restoring", "token")
+    __slots__ = ("fields", "lost", "requests", "restoring", "token")
 
     def __init__(self, token: str, fields: dict[int, FieldSession]) -> None:
         self.token = token
         self.fields = fields
         self.requests: dict[int, int] = {}
+        self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
         self.restoring = False  # a persistent undo is being checked on the worker thread
 
     @property
@@ -121,8 +128,9 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     if session.busy:
         _send_status(context, session.token, fs.ord, "processing", STILL_PROCESSING)
         return (True, None)
-    html = _sync(context, session.token, fs)
+    html = _follow(context, session, fs, check_disk=True)
     if html is None:
+        _send_error(context, session.token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return (True, None)
     if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
         _start_edit(context, session, fs, command["op"])
@@ -138,21 +146,50 @@ def _mtime_ns(filename: str) -> int | None:
         return None
 
 
-def _sync(editor: Any, token: str, fs: FieldSession) -> str | None:
-    """The field's HTML once its file is checked; None (with an error shown) if it has no audio.
+def on_field_changed_by_user(note: Any) -> None:
+    """Anki stored a field the user changed (typing timer, or leaving the field): follow its audio file.
 
-    Another file in the field, or the same file changed on disk, resets the history (F-HIS-01).
+    While an operation runs nothing changes here; the check before the next command catches up.
+    """
+    for editor, session in list(SESSIONS.items()):
+        if editor.note is note and not session.busy:
+            for fs in session.fields.values():
+                _follow(editor, session, fs, check_disk=False)
+
+
+def _follow(editor: Any, session: EditorSession, fs: FieldSession, *, check_disk: bool) -> str | None:
+    """The field's HTML once the session and the page follow its audio file; None if it has none.
+
+    Another file in the field, or with ``check_disk`` the same file changed on disk, resets the history (F-HIS-01).
+    The page learns about a file changed by hand through a ``source`` event, which plays nothing.
     """
     html = editor.note.fields[fs.ord]
-    selected = select_first_sound_reference(html).selected
+    try:
+        selected = select_first_sound_reference(html).selected
+    except UnsupportedAudioError:
+        selected = None
+    token = session.token
     if selected is None:
-        _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        if fs.ord not in session.lost:
+            session.lost.add(fs.ord)
+            _send(editor, _source_event(token, fs.ord, None))
         return None
-    if fs.sync(selected.filename, _mtime_ns(selected.filename)):
-        _send(editor, _history_event(token, fs))
-        if fs.note_id > 0:
-            _load_persistent(editor, token, fs)
+    name = selected.filename
+    moved = fs.ord in session.lost or name != fs.current_filename
+    session.lost.discard(fs.ord)
+    events: list[BridgeEvent] = [_source_event(token, fs.ord, name)] if moved else []
+    reset = (moved or check_disk) and fs.sync(name, _mtime_ns(name))
+    if reset:
+        events.append(_history_event(token, fs))
+    if events:
+        _send(editor, *events)
+    if reset and fs.note_id > 0:
+        _load_persistent(editor, token, fs)
     return html
+
+
+def _source_event(token: str, ord_: int, filename: str | None) -> SourceEvent:
+    return {"type": "source", "note": token, "ord": ord_, "filename": filename}
 
 
 def _history(
@@ -384,7 +421,7 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
     selection = select_first_sound_reference(old_html)
     if selection.selected is None:
         fs.abandon(generation)
-        _send_error(editor, token, fs.ord, "The field no longer has audio.", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        _send_error(editor, token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         _trash(name)
         return
     old_filename, old_state = fs.current_filename, fs.state

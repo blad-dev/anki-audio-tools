@@ -62,6 +62,17 @@ def _on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tup
     return editor_glue.on_js_message(handled, message, context)
 
 
+def _on_editor_field_changed(note: Any) -> None:
+    from . import editor as editor_glue
+
+    editor_glue.on_field_changed_by_user(note)
+
+
+def _on_editor_did_unfocus_field(changed: bool, note: Any, _ord: int) -> bool:
+    _on_editor_field_changed(note)
+    return changed
+
+
 def _on_main_window_did_init() -> None:
     from . import runtime
 
@@ -96,6 +107,8 @@ def _register() -> None:
     mw.addonManager.setWebExports(__name__, r"web/.*\.(js|css)$")
     gui_hooks.editor_will_load_note.append(_timed("editor_will_load_note", _on_editor_will_load_note))
     gui_hooks.webview_did_receive_js_message.append(_timed("bridge", _on_js_message))
+    gui_hooks.editor_did_fire_typing_timer.append(_timed("editor_typing", _on_editor_field_changed))
+    gui_hooks.editor_did_unfocus_field.append(_timed("editor_unfocus", _on_editor_did_unfocus_field))
     gui_hooks.main_window_did_init.append(_timed("main_window_did_init", _on_main_window_did_init))
     gui_hooks.profile_will_close.append(_on_profile_will_close)
 
