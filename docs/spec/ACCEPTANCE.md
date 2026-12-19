@@ -84,7 +84,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_processing_workflow`**: F-OPS-05..09, F-STA-01
   - [ ] `test_processing_toolbar_exposes_the_shipped_operation_contract`
   - [ ] `test_processing_button_changes_decoded_audio_semantics`
-  - [ ] `test_ffmpeg_command_status_respects_settings_flag`
+  - [x] `test_ffmpeg_command_status_respects_settings_flag`
 - **`editor_real_media_post_edit_repeat_workflow`**: F-PLY-03
   - [ ] `test_real_repeat_post_edit_operation_keeps_generated_audio_local`
   - [ ] `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`

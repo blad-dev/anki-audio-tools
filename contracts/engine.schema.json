@@ -95,7 +95,17 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "integer", "minimum": 1 },
-        "progress": { "type": "object", "properties": { "fraction": { "type": "number", "minimum": 0, "maximum": 1 } } }
+        "progress": {
+          "type": "object",
+          "properties": {
+            "fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+            "ffmpeg_equivalent": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Sent once when a render starts: the command line that reproduces it (C5, F-STA-01)."
+            }
+          }
+        }
       }
     },
     "ProbeParams": {
@@ -119,8 +129,10 @@
       }
     },
     "Step": {
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed.",
       "oneOf": [
-        { "$ref": "#/$defs/SpeedStep" }
+        { "$ref": "#/$defs/SpeedStep" },
+        { "$ref": "#/$defs/VolumeStep" }
       ]
     },
     "SpeedStep": {
@@ -130,6 +142,15 @@
       "properties": {
         "op": { "const": "speed" },
         "speed": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "VolumeStep": {
+      "type": "object",
+      "required": ["op", "db"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "volume" },
+        "db": { "type": "number", "description": "Gain in dB; 0 adds no filter." }
       }
     },
     "OutputFormat": {

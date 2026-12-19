@@ -113,11 +113,32 @@ impl Engine {
         self.lines.recv_timeout(Duration::from_secs(20)).expect("engine reply")
     }
 
+    /// The next reply, skipping progress messages.
+    fn next_reply(&mut self) -> Value {
+        loop {
+            let message = self.next();
+            if message.get("progress").is_none() {
+                return message;
+            }
+        }
+    }
+
     fn call(&mut self, id: u64, method: &str, params: Value) -> Value {
+        self.call_with_progress(id, method, params).1
+    }
+
+    /// The progress messages of a request, then its reply.
+    fn call_with_progress(&mut self, id: u64, method: &str, params: Value) -> (Vec<Value>, Value) {
         self.send(json!({"id": id, "method": method, "params": params, "lane": "interactive"}));
-        let reply = self.next();
-        assert_eq!(reply["id"], id, "{reply}");
-        reply
+        let mut progress = Vec::new();
+        loop {
+            let message = self.next();
+            assert_eq!(message["id"], id, "{message}");
+            match message.get("progress") {
+                Some(value) => progress.push(value.clone()),
+                None => return (progress, message),
+            }
+        }
     }
 }
 
@@ -239,17 +260,40 @@ fn comparable_bytes(path: &Path) -> Vec<u8> {
     }
 }
 
-/// Renders `source` at 1.5x with the "source" format, then runs the `ffmpeg_equivalent`
+/// Renders `source` at 1.5x with the "source" format; see `assert_edit_matches_cli`.
+/// It runs the `ffmpeg_equivalent`
 /// command line through the FFmpeg CLI and checks that both files have the same bytes
 /// (apart from the random stream IDs of Ogg and WebM, see `comparable_bytes`).
 fn assert_render_matches_cli(engine: &mut Engine, id: u64, dir: &Path, source: &Path, expected_ext: &str) {
+    assert_edit_matches_cli(
+        engine,
+        id,
+        dir,
+        source,
+        expected_ext,
+        json!([{"op": "speed", "speed": 1.5}]),
+        ",asetpts=PTS-STARTPTS,atempo=1.500",
+    );
+}
+
+/// Renders `source` with `steps` and the "source" format; the `-filter:a` chain must end
+/// with `chain_tail`, and the bytes must match the CLI's for the reported command line.
+fn assert_edit_matches_cli(
+    engine: &mut Engine,
+    id: u64,
+    dir: &Path,
+    source: &Path,
+    expected_ext: &str,
+    steps: Value,
+    chain_tail: &str,
+) {
     let out_dir = dir.join(format!("out{id}"));
     std::fs::create_dir_all(&out_dir).unwrap();
     let reply = engine.call(
         id,
         "render",
         json!({"source": source, "output_dir": out_dir, "output_stem": "result",
-               "steps": [{"op": "speed", "speed": 1.5}], "format": "source"}),
+               "steps": steps, "format": "source"}),
     );
     let name = source.file_name().unwrap().to_str().unwrap();
     let ok = &reply["ok"];
@@ -270,7 +314,7 @@ fn assert_render_matches_cli(engine: &mut Engine, id: u64, dir: &Path, source: &
         "{name}"
     );
     assert!(
-        argv[6].starts_with("atrim=start=0.000:end=") && argv[6].ends_with(",asetpts=PTS-STARTPTS,atempo=1.500"),
+        argv[6].starts_with("atrim=start=0.000:end=") && argv[6].ends_with(chain_tail),
         "{name}: {}",
         argv[6]
     );
@@ -302,6 +346,80 @@ fn render_speed_writes_the_same_bytes_as_the_originals_command_line() {
     for (index, source) in sources.iter().enumerate() {
         let ext = source.extension().unwrap().to_str().unwrap();
         assert_render_matches_cli(&mut engine, 10 + index as u64, &dir, source, ext);
+    }
+}
+
+#[test]
+fn render_volume_and_speed_write_the_same_bytes_as_the_originals_command_line() {
+    // F-OPS-05/07/09: trim, then volume, then atempo; Slower gives speeds below 1.
+    let dir = temp_dir("render-edit");
+    let mp3 = tone(&dir, "clip.mp3", 3.0, &["-b:a", "64k"]);
+    let wav = tone(&dir, "clip.wav", 3.0, &["-ac", "2"]);
+    let wav24 = tone(&dir, "clip24.wav", 3.0, &["-c:a", "pcm_s24le"]);
+    let cases = [
+        (
+            json!([{"op": "volume", "db": -15.0}]),
+            ",asetpts=PTS-STARTPTS,volume=-15.00dB",
+        ),
+        (
+            json!([{"op": "volume", "db": 30.0}]),
+            ",asetpts=PTS-STARTPTS,volume=30.00dB",
+        ),
+        (
+            json!([{"op": "speed", "speed": 0.67}]),
+            ",asetpts=PTS-STARTPTS,atempo=0.670",
+        ),
+        (
+            json!([{"op": "volume", "db": 15.0}, {"op": "speed", "speed": 0.3}]),
+            ",asetpts=PTS-STARTPTS,volume=15.00dB,atempo=0.500,atempo=0.600",
+        ),
+        (
+            json!([{"op": "speed", "speed": 1.0}, {"op": "volume", "db": 0.0}]),
+            ":end=3.000,asetpts=PTS-STARTPTS",
+        ),
+    ];
+    let (mut engine, _, _) = Engine::start();
+    for (index, (steps, tail)) in cases.iter().enumerate() {
+        for (offset, (source, ext)) in [(&mp3, "mp3"), (&wav, "wav"), (&wav24, "wav")].into_iter().enumerate() {
+            let id = 40 + 3 * index as u64 + offset as u64;
+            assert_edit_matches_cli(&mut engine, id, &dir, source, ext, steps.clone(), tail);
+        }
+    }
+}
+
+#[test]
+fn render_reports_its_command_line_before_the_result() {
+    // F-STA-01, C5: the status shows the equivalent command line while processing.
+    let dir = temp_dir("render-progress");
+    let source = tone(&dir, "clip.mp3", 1.0, &[]);
+    let (mut engine, _, _) = Engine::start();
+    let (progress, reply) = engine.call_with_progress(
+        1,
+        "render",
+        json!({"source": source, "output_dir": dir, "output_stem": "out",
+               "steps": [{"op": "volume", "db": 15.0}], "format": "source"}),
+    );
+    assert_eq!(progress.len(), 1, "{progress:?}");
+    assert_eq!(progress[0]["ffmpeg_equivalent"], reply["ok"]["ffmpeg_equivalent"]);
+}
+
+#[test]
+fn render_rejects_invalid_volume_and_duplicate_steps() {
+    let dir = temp_dir("render-invalid");
+    let source = tone(&dir, "clip.mp3", 1.0, &[]);
+    let (mut engine, _, _) = Engine::start();
+    for (id, steps) in [
+        (1, json!([{"op": "volume", "db": "loud"}])),
+        (2, json!([{"op": "volume", "db": 3.0}, {"op": "volume", "db": 3.0}])),
+        (3, json!([{"op": "speed", "speed": 1.5}, {"op": "speed", "speed": 1.5}])),
+        (4, json!([{"op": "speed", "speed": 0.0}])),
+    ] {
+        let reply = engine.call(
+            id,
+            "render",
+            json!({"source": source, "output_dir": dir, "output_stem": "out", "steps": steps, "format": "mp3"}),
+        );
+        assert_eq!(reply["error"]["code"], "AQE-ENGINE-PROTOCOL", "{reply}");
     }
 }
 
@@ -353,7 +471,7 @@ fn a_newer_interactive_job_for_the_same_field_cancels_the_older_one() {
     engine.send(render(1, &long, "old"));
     std::thread::sleep(Duration::from_millis(30));
     engine.send(render(2, &short, "new"));
-    let mut replies = [engine.next(), engine.next()];
+    let mut replies = [engine.next_reply(), engine.next_reply()];
     replies.sort_by_key(|reply| reply["id"].as_u64());
     assert_eq!(replies[0]["error"]["code"], "AQE-ENGINE-CANCELLED", "{}", replies[0]);
     assert!(replies[1]["ok"]["output"].as_str().unwrap().ends_with("new.mp3"));
@@ -370,7 +488,7 @@ fn cancel_control_stops_a_running_job() {
                                   "steps": [{"op": "speed", "speed": 2.0}], "format": "source"}}));
     std::thread::sleep(Duration::from_millis(30));
     engine.send(json!({"control": "cancel", "id": 5}));
-    let reply = engine.next();
+    let reply = engine.next_reply();
     assert_eq!(reply["error"]["code"], "AQE-ENGINE-CANCELLED", "{reply}");
 }
 

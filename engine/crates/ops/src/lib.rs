@@ -25,15 +25,34 @@ fn is_close(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
 }
 
-/// The `-filter:a` chain of an edit with only a speed change, as the original's
-/// `build_audio_filters(duration_ms, state)` without trims or volume.
-pub fn speed_filter_chain(duration_ms: u64, speed: f64) -> String {
+/// The accumulating edit state of a field (F-OPS-05), as far as the standard chain uses it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Edit {
+    pub speed: f64,
+    pub volume_db: f64,
+}
+
+impl Default for Edit {
+    fn default() -> Self {
+        Self {
+            speed: 1.0,
+            volume_db: 0.0,
+        }
+    }
+}
+
+/// The `-filter:a` chain of an edit, as the original's `build_audio_filters(duration_ms, state)`
+/// without trims (F-OPS-07): `atrim,asetpts`, then `volume=XdB`, then the `atempo` steps.
+pub fn edit_filter_chain(duration_ms: u64, edit: &Edit) -> String {
     let mut filters = vec![
         format!("atrim=start={:.3}:end={:.3}", 0.0, duration_ms as f64 / 1000.0),
         "asetpts=PTS-STARTPTS".to_owned(),
     ];
-    if !is_close(speed, 1.0) {
-        filters.extend(atempo_filters(speed));
+    if !is_close(edit.volume_db, 0.0) {
+        filters.push(format!("volume={:.2}dB", edit.volume_db));
+    }
+    if !is_close(edit.speed, 1.0) {
+        filters.extend(atempo_filters(edit.speed));
     }
     filters.join(",")
 }

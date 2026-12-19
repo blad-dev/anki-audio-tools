@@ -15,7 +15,14 @@ from . import runtime
 from .editor_mount import audio_fields, bootstrap_js
 from .errors import AQE_AUDIO_PROCESSING_FAILED, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
 from .field_session import FieldSession
-from .operations import SpeedConfig, faster_summary, make_output_stem, render_params
+from .operations import (
+    EDIT_OPS,
+    EditConfig,
+    make_output_stem,
+    operation_summary,
+    processing_status,
+    render_params,
+)
 from .sound_refs import replace_sound_reference, select_first_sound_reference
 
 if TYPE_CHECKING:
@@ -79,21 +86,22 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         session is None
         or not isinstance(command, dict)
         or command.get("cmd") != "edit"
-        or command.get("op") != "faster"
+        or command.get("op") not in EDIT_OPS
         or command.get("note") != session.token
     ):
         return (True, None)
     fs = session.fields.get(command.get("ord"))  # type: ignore[arg-type]
     if fs is not None:
-        _start_faster(context, session, fs)
+        _start_edit(context, session, fs, command["op"])
     return (True, None)
 
 
-def _start_faster(editor: Any, session: EditorSession, fs: FieldSession) -> None:
+def _start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str) -> None:
+    """Re-render the base file with the accumulated state after ``op`` (F-OPS-05)."""
     assert mw is not None and mw.col is not None
     config = _config()
-    speed = SpeedConfig.from_config(config)
-    generation = fs.begin_edit(fs.state.faster(speed))
+    edit_config = EditConfig.from_config(config)
+    generation = fs.begin_edit(fs.state.apply(op, edit_config))
     source = Path(mw.col.media.dir()) / fs.base_filename
     if not source.is_file():
         fs.abandon(generation)
@@ -119,9 +127,20 @@ def _start_faster(editor: Any, session: EditorSession, fs: FieldSession) -> None
     )
     editor_ref = weakref.ref(editor)
     token = session.token
+    show_commands = bool(config.get("show_ffmpeg_commands", False))
 
     def done(reply: dict[str, Any]) -> None:
-        _on_render_done(editor_ref, token, fs.ord, generation, reply, faster_summary(speed))
+        _on_render_done(editor_ref, token, fs.ord, generation, reply, operation_summary(op, edit_config))
+
+    def progress(update: dict[str, Any]) -> None:
+        argv = update.get("ffmpeg_equivalent")
+        editor = editor_ref()
+        if argv is None or editor is None or _current_field(editor_ref, token, fs.ord, generation) is None:
+            return
+        text, title = processing_status(argv, show_commands=show_commands)
+        _send(
+            editor, {"type": "status", "note": token, "ord": fs.ord, "kind": "processing", "text": text, "title": title}
+        )
 
     media = mw.col.media
     session.requests[fs.ord] = runtime.client().request(
@@ -130,6 +149,7 @@ def _start_faster(editor: Any, session: EditorSession, fs: FieldSession) -> None
         key=fs.key,
         callback=done,
         on_reply=lambda reply: _add_to_media(reply, fs, generation, media),
+        on_progress=progress,
     )
 
 

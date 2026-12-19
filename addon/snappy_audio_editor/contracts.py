@@ -9,7 +9,7 @@ LANE_VALUES = ("interactive", "background")
 METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
-EDIT_OP_VALUES = ("faster",)
+EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 
 if TYPE_CHECKING:
@@ -85,12 +85,17 @@ if TYPE_CHECKING:
         sample_fmt: str | None
 
 
-    Step: TypeAlias = 'SpeedStep'
+    Step: TypeAlias = 'SpeedStep | VolumeStep'
 
 
     class SpeedStep(TypedDict):
         op: Literal["speed"]
         speed: float
+
+
+    class VolumeStep(TypedDict):
+        op: Literal["volume"]
+        db: float
 
 
     OutputFormat: TypeAlias = 'Literal["source", "mp3", "m4a", "wav", "flac"]'
@@ -117,7 +122,7 @@ if TYPE_CHECKING:
         jobs_running: int
 
 
-    EditOp: TypeAlias = 'Literal["faster"]'
+    EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
     BridgeCommand: TypeAlias = 'EditCommand'
@@ -143,6 +148,7 @@ if TYPE_CHECKING:
         kind: StatusKind
         text: str
         code: NotRequired[str]
+        title: NotRequired[str]
 
 
     class FieldEvent(TypedDict):

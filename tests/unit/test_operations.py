@@ -1,15 +1,19 @@
-"""Faster as the original did it: accumulating speed, clamping, naming, status (F-OPS-01, -05, -08)."""
+"""Edits as the original did them: accumulating speed and volume, clamping, naming, status
+(F-OPS-01, -05, -08, -09, F-STA-01)."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
 from snappy_audio_editor.field_session import FieldSession
 from snappy_audio_editor.operations import (
+    EDIT_OPS,
+    EditConfig,
     EditState,
-    SpeedConfig,
-    faster_summary,
     make_output_stem,
+    operation_summary,
+    processing_status,
     render_params,
 )
 
@@ -17,29 +21,65 @@ NOW = datetime(2026, 12, 17, 20, 1, 2, 345678)
 
 
 def test_faster_multiplies_by_the_step_rounds_to_hundredths_and_stops_at_max() -> None:
-    config = SpeedConfig()
+    config = EditConfig()
     speeds = []
     state = EditState()
     for _ in range(6):
-        state = state.faster(config)
+        state = state.apply("faster", config)
         speeds.append(state.speed)
     assert speeds == [1.5, 2.25, 3.38, 5.0, 5.0, 5.0]
 
 
-def test_speed_config_reads_the_original_keys_with_defaults() -> None:
-    assert SpeedConfig.from_config({}) == SpeedConfig(speed_step=1.5, min_speed=0.2, max_speed=5.0)
-    assert SpeedConfig.from_config({"speed_step": 2, "max_speed": 3}).max_speed == 3.0
-    assert EditState().faster(SpeedConfig.from_config({"speed_step": 2})).speed == 2.0
+def test_slower_divides_by_the_step_rounds_to_hundredths_and_stops_at_min() -> None:
+    config = EditConfig()
+    speeds = []
+    state = EditState()
+    for _ in range(5):
+        state = state.apply("slower", config)
+        speeds.append(state.speed)
+    assert speeds == [0.67, 0.45, 0.3, 0.2, 0.2]
+    assert state.apply("faster", config).speed == 0.3
+
+
+def test_volume_steps_accumulate_and_stop_at_the_limits() -> None:
+    config = EditConfig()
+    up, down = EditState(), EditState()
+    ups, downs = [], []
+    for _ in range(4):
+        up, down = up.apply("volume-up", config), down.apply("volume-down", config)
+        ups.append(up.volume_db)
+        downs.append(down.volume_db)
+    assert ups == [15.0, 30.0, 40.0, 40.0]
+    assert downs == [-15.0, -30.0, -40.0, -40.0]
+    small = EditConfig(volume_step_db=2.345)
+    assert EditState().apply("volume-up", small).volume_db == 2.35  # Python round(), as the original
+    both = EditState().apply("faster", config).apply("volume-down", config)
+    assert (both.speed, both.volume_db) == (1.5, -15.0)
+
+
+def test_unknown_operations_are_rejected() -> None:
+    assert EDIT_OPS == ("slower", "faster", "volume-down", "volume-up")
+    with pytest.raises(ValueError):
+        EditState().apply("louder", EditConfig())
+
+
+def test_edit_config_reads_the_original_keys_with_defaults() -> None:
+    assert EditConfig.from_config({}) == EditConfig(
+        speed_step=1.5, min_speed=0.2, max_speed=5.0, volume_step_db=15.0, min_volume_db=-40.0, max_volume_db=40.0
+    )
+    assert EditConfig.from_config({"volume_step_db": 6, "min_volume_db": -12}).min_volume_db == -12.0
+    assert EditConfig.from_config({"speed_step": 2, "max_speed": 3}).max_speed == 3.0
+    assert EditState().apply("faster", EditConfig.from_config({"speed_step": 2})).speed == 2.0
 
 
 def test_render_params_render_the_base_file_with_the_accumulated_speed() -> None:
-    state = EditState().faster(SpeedConfig()).faster(SpeedConfig())
+    state = EditState().apply("faster", EditConfig()).apply("faster", EditConfig())
     params = render_params("/media/clip.mp3", "/tmp/out", "clip__aqe_x", state, "source")
     assert params == {
         "source": "/media/clip.mp3",
         "output_dir": "/tmp/out",
         "output_stem": "clip__aqe_x",
-        "steps": [{"op": "speed", "speed": 2.25}],
+        "steps": [{"op": "volume", "db": 0.0}, {"op": "speed", "speed": 2.25}],
         "format": "source",
     }
     assert render_params("/a.wav", "/o", "s", EditState(), "bogus")["format"] == "source"
@@ -57,16 +97,39 @@ def test_output_names_follow_the_original_pattern() -> None:
     assert make_output_stem("a.b.mp3", "source", now=NOW, token="1" * 8).startswith("a_b__aqe_")
 
 
-def test_faster_summary_shows_the_step_like_the_original() -> None:
-    assert faster_summary(SpeedConfig()) == "Increased speed to x1.5."
-    assert faster_summary(SpeedConfig(speed_step=2.0)) == "Increased speed to x2."
+def test_render_params_carry_the_accumulated_volume() -> None:
+    state = EditState().apply("volume-down", EditConfig()).apply("slower", EditConfig())
+    assert render_params("/a.wav", "/o", "s", state, "mp3")["steps"] == [
+        {"op": "volume", "db": -15.0},
+        {"op": "speed", "speed": 0.67},
+    ]
+
+
+def test_summaries_show_the_configured_step_like_the_original() -> None:
+    config = EditConfig()
+    assert operation_summary("faster", config) == "Increased speed to x1.5."
+    assert operation_summary("slower", config) == "Decreased speed to x1.5."
+    assert operation_summary("faster", EditConfig(speed_step=2.0)) == "Increased speed to x2."
+    assert operation_summary("slower", EditConfig(speed_step=1.255)) == "Decreased speed to x1.25."
+    assert operation_summary("volume-up", config) == "Increased volume by 15 dB."
+    assert operation_summary("volume-down", config) == "Decreased volume by 15 dB."
+    assert operation_summary("volume-up", EditConfig(volume_step_db=7.5)) == "Increased volume by 7.5 dB."
+    assert operation_summary("volume-down", EditConfig(volume_step_db=2.96)) == "Decreased volume by 3 dB."
+
+
+def test_processing_status_shows_the_command_only_when_the_setting_is_on() -> None:
+    argv = ["ffmpeg", "-y", "-i", "/media/my clip.mp3", "-filter:a", "atempo=1.500", "/tmp/out.mp3"]
+    assert processing_status(argv, show_commands=False) == ("Processing with ffmpeg", "")
+    command = "ffmpeg -y -i '/media/my clip.mp3' -filter:a atempo=1.500 /tmp/out.mp3"
+    assert processing_status(argv, show_commands=True) == (f"Processing with ffmpeg: {command}", command)
 
 
 def test_a_newer_edit_makes_older_results_stale() -> None:
     session = FieldSession(note_id=7, ord=1, base_filename="clip.mp3")
-    assert session.key == "7:1"
-    first = session.begin_edit(session.state.faster(SpeedConfig()))
-    second = session.begin_edit(session.state.faster(SpeedConfig()))
+    assert session.key == "7:1:0"  # C8: one session per audio file of the field
+    assert FieldSession(note_id=7, ord=1, base_filename="b.mp3", index=2).key == "7:1:2"
+    first = session.begin_edit(session.state.apply("faster", EditConfig()))
+    second = session.begin_edit(session.state.apply("faster", EditConfig()))
     assert not session.is_current(first)
     assert session.is_current(second)
     session.finish(second, "clip__aqe_new.mp3")

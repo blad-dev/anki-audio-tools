@@ -1,1 +1,1 @@
-Snappy Audio Editor settings. M0 prototype: only the speed keys are used.
+Snappy Audio Editor settings. M1 in progress: the speed and volume keys and `show_ffmpeg_commands` are used.

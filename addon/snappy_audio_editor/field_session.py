@@ -6,11 +6,14 @@ from .operations import EditState
 
 
 class FieldSession:
-    __slots__ = ("_generation", "_pending", "base_filename", "current_filename", "note_id", "ord", "state")
+    """One audio file of a field: several files in a field each get one (SPEC C8)."""
 
-    def __init__(self, note_id: int, ord: int, base_filename: str) -> None:
+    __slots__ = ("_generation", "_pending", "base_filename", "current_filename", "index", "note_id", "ord", "state")
+
+    def __init__(self, note_id: int, ord: int, base_filename: str, index: int = 0) -> None:
         self.note_id = note_id
         self.ord = ord
+        self.index = index
         self.base_filename = base_filename
         self.current_filename = base_filename
         self.state = EditState()
@@ -20,7 +23,7 @@ class FieldSession:
     @property
     def key(self) -> str:
         """The engine's field key: a newer job for the same key cancels the older one."""
-        return f"{self.note_id}:{self.ord}"
+        return f"{self.note_id}:{self.ord}:{self.index}"
 
     def begin_edit(self, new_state: EditState) -> int:
         self._generation += 1

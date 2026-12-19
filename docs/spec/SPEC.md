@@ -157,7 +157,7 @@ Defined in `contracts/engine.schema.json`, version `protocol: 1`.
 | Method | What it does |
 |---|---|
 | `probe` | Duration, codec, sample rate, channels, bitrate, bit depth. Feeds the source metadata in F-TB-12 and the output policy. |
-| `render` | Runs a job: source file, ordered steps, output spec. Returns the output file, its duration and `ffmpeg_equivalent` command lines (C5). |
+| `render` | Runs a job: source file, ordered steps, output spec. Sends `ffmpeg_equivalent` in a progress message before rendering (the status line shows it, F-STA-01), and returns the output file, its duration and `ffmpeg_equivalent` command lines (C5). |
 | `analyze` | Pitch and intensity series for the graph and the learner overlay (F-GRA-11). |
 | `pauses` | Detected intervals plus debug artifacts (F-OPS-10, F-OPS-11). |
 | `svg` | Batch graph image (F-BAT-04). |

@@ -4,7 +4,7 @@
 // window.__snappyQ until this script has loaded). Mounting is synchronous: the toolbar is
 // cloned from one pre-parsed <template>, and one delegated listener per document handles
 // every control. Python answers edits through window.__snappy.receive(event).
-import type { BridgeEvent, FieldEvent, MountData, MountField, StatusEvent, StatusKind } from "../shared/contracts";
+import type { BridgeEvent, EditOp, FieldEvent, MountData, MountField, StatusEvent, StatusKind } from "../shared/contracts";
 
 const loadStarted = performance.now();
 let loadMs = 0;
@@ -12,10 +12,17 @@ let loadMs = 0;
 const TEXT = {
   play: "Play",
   playTitle: "Play or pause the current audio",
-  faster: "Faster",
-  fasterTitle: "Create a new file with faster audio",
   processing: "Processing...",
 };
+
+// Label and tooltip of each edit, in toolbar order (the original's texts).
+const EDITS: ReadonlyArray<readonly [EditOp, string, string]> = [
+  ["slower", "Slower", "Create a new file with slower audio"],
+  ["faster", "Faster", "Create a new file with faster audio"],
+  ["volume-down", "Volume -", "Create a new file with quieter audio"],
+  ["volume-up", "Volume +", "Create a new file with louder audio"],
+];
+const EDIT_OPS = new Set<string>(EDITS.map(([op]) => op));
 
 interface FieldControls {
   ord: number;
@@ -51,7 +58,9 @@ function createTemplate(): HTMLTemplateElement {
   template.innerHTML =
     '<div class="sae-controls" role="toolbar">' +
     `<button type="button" class="sae-button" data-sae-command="play" title="${TEXT.playTitle}">${TEXT.play}</button>` +
-    `<button type="button" class="sae-button" data-sae-command="faster" title="${TEXT.fasterTitle}">${TEXT.faster}</button>` +
+    EDITS.map(
+      ([op, label, title]) => `<button type="button" class="sae-button" data-sae-command="${op}" title="${title}">${label}</button>`,
+    ).join("") +
     '<span class="sae-status" role="status" aria-live="polite"></span>' +
     "</div>";
   return template;
@@ -197,11 +206,11 @@ class Runtime {
       } else {
         audio.pause();
       }
-    } else if (command === "faster") {
+    } else if (command && EDIT_OPS.has(command)) {
       field.audio?.pause();
       this.setBusy(field, true);
       this.setStatus(field, "processing", TEXT.processing);
-      win.pycmd?.("snappy:" + JSON.stringify({ cmd: "edit", note: this.note, ord: field.ord, op: "faster" }));
+      win.pycmd?.("snappy:" + JSON.stringify({ cmd: "edit", note: this.note, ord: field.ord, op: command }));
     }
   }
 
@@ -212,13 +221,14 @@ class Runtime {
     });
   }
 
-  private setStatus(field: FieldControls, kind: StatusKind, text: string): void {
+  private setStatus(field: FieldControls, kind: StatusKind, text: string, title = ""): void {
     field.status.dataset.kind = kind;
     field.status.textContent = text;
+    field.status.title = title;
   }
 
   private applyStatus(field: FieldControls, event: StatusEvent): void {
-    this.setStatus(field, event.kind, event.code ? `${event.code}: ${event.text}` : event.text);
+    this.setStatus(field, event.kind, event.code ? `${event.code}: ${event.text}` : event.text, event.title);
     if (event.kind !== "processing") this.setBusy(field, false);
   }
 

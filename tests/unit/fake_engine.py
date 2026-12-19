@@ -1,7 +1,8 @@
 """A stand-in for snappy-engine that speaks protocol 1, for engine_client tests.
 
 Behaviour is chosen by argv[1]:
-  echo          replies ok with the request's params (method "sleep" waits params.ms first)
+  echo          replies ok with the request's params (method "sleep" waits params.ms first;
+                method "progress" first sends a progress message carrying params.progress)
   crash         sends ready, then exits on the first request (or at once with "crash-now")
   protocol2     announces protocol 2
   log           appends each start to the file in argv[2], then behaves like echo
@@ -34,6 +35,8 @@ for line in sys.stdin:
         sys.exit(3)
     if message["method"] == "sleep":
         time.sleep(message["params"]["ms"] / 1000)
+    if message["method"] == "progress":
+        print(json.dumps({"id": message["id"], "progress": message["params"]["progress"]}), flush=True)
     print(
         json.dumps(
             {

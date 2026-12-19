@@ -65,11 +65,16 @@ export interface ProbeResult {
   sample_fmt: string | null;
 }
 
-export type Step = SpeedStep;
+export type Step = SpeedStep | VolumeStep;
 
 export interface SpeedStep {
   op: "speed";
   speed: number;
+}
+
+export interface VolumeStep {
+  op: "volume";
+  db: number;
 }
 
 export type OutputFormat = "source" | "mp3" | "m4a" | "wav" | "flac";
@@ -95,7 +100,7 @@ export interface StatsResult {
   jobs_running: number;
 }
 
-export type EditOp = "faster";
+export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export type BridgeCommand = EditCommand;
 
@@ -117,6 +122,7 @@ export interface StatusEvent {
   kind: StatusKind;
   text: string;
   code?: string;
+  title?: string;
 }
 
 export interface FieldEvent {

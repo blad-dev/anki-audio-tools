@@ -1,4 +1,4 @@
-// The editor runtime as the page sees it: mount, toolbar, Play, Faster and status (SPEC §5.3).
+// The editor runtime as the page sees it: mount, toolbar, Play, edits and status (SPEC §5.3).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MountData } from "../src/shared/contracts";
@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 
 describe("mounting", () => {
-  it("puts one toolbar with Play, Faster and a status line after each audio field", async () => {
+  it("puts one toolbar with Play, the edits and a status line after each audio field", async () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 2, filename: "c b.mp3" }] });
     expect(controls().map((node) => [node.dataset.saeOrd, node.dataset.saeSource])).toEqual([
@@ -62,9 +62,15 @@ describe("mounting", () => {
     expect(first.getAttribute("role")).toBe("toolbar");
     expect(Array.from(first.querySelectorAll("button")).map((node) => [node.dataset.saeCommand, node.textContent])).toEqual([
       ["play", "Play"],
+      ["slower", "Slower"],
       ["faster", "Faster"],
+      ["volume-down", "Volume -"],
+      ["volume-up", "Volume +"],
     ]);
+    expect(button(0, "slower").title).toBe("Create a new file with slower audio");
     expect(button(0, "faster").title).toBe("Create a new file with faster audio");
+    expect(button(0, "volume-down").title).toBe("Create a new file with quieter audio");
+    expect(button(0, "volume-up").title).toBe("Create a new file with louder audio");
     expect(status(0).getAttribute("role")).toBe("status");
   });
 
@@ -112,7 +118,27 @@ describe("mounting", () => {
   });
 });
 
-describe("Faster", () => {
+describe("Edits", () => {
+  it.each(["slower", "faster", "volume-down", "volume-up"])("%s sends its edit command", async (op) => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    button(0, op).click();
+    expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([{ cmd: "edit", note: "n1", ord: 0, op }]);
+    expect(button(0, op).disabled).toBe(true);
+  });
+
+  it("shows the engine's command in the status and its tooltip while processing", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    button(0, "slower").click();
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "processing", text: "Processing with ffmpeg: ffmpeg -i a.mp3", title: "ffmpeg -i a.mp3" });
+    expect(status(0).textContent).toBe("Processing with ffmpeg: ffmpeg -i a.mp3");
+    expect(status(0).title).toBe("ffmpeg -i a.mp3");
+    expect(button(0, "slower").disabled).toBe(true);
+    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a__aqe_1.mp3", html: "[sound:a__aqe_1.mp3]", text: "Decreased speed to x1.5." });
+    expect(status(0).title).toBe("");
+  });
+
   it("disables the toolbar, shows Processing... and sends one edit command", async () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });

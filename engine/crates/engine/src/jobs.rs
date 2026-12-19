@@ -9,13 +9,13 @@ use std::time::{Instant, SystemTime};
 
 use serde_json::{json, Value};
 use snappy_media::{MediaError, RenderSpec};
-use snappy_ops::{duration_ms_from_us, resolve_output_policy, speed_filter_chain, visible_extension, SourceMeta};
+use snappy_ops::{duration_ms_from_us, edit_filter_chain, resolve_output_policy, visible_extension, Edit, SourceMeta};
 use snappy_protocol::{
     Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult, Request,
     StatsResult, Step,
 };
 
-use crate::{emit_error, emit_ok};
+use crate::{emit_error, emit_ok, emit_progress};
 
 type Cancel = Arc<AtomicI32>;
 
@@ -161,7 +161,7 @@ fn dispatch(request: &Request, cancel: &AtomicI32, probes: &ProbeCache, running:
         }
         Method::Render => {
             let p: RenderParams = params(&request.params)?;
-            Ok(json!(render(&p, cancel, probes)?))
+            Ok(json!(render(request.id, &p, cancel, probes)?))
         }
         Method::Stats => Ok(json!(StatsResult {
             rss_bytes: rss_bytes(),
@@ -255,15 +255,37 @@ impl ProbeCache {
     }
 }
 
-fn render(p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<RenderResult, Failure> {
+/// Folds the steps into one edit; each kind may appear once (contracts: Step).
+fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
+    let mut edit = Edit::default();
+    let (mut speed_seen, mut volume_seen) = (false, false);
+    for step in steps {
+        let seen = match step {
+            Step::Speed { speed } => {
+                if !(speed.is_finite() && *speed > 0.0) {
+                    return Err(Failure::new(ErrorCode::Protocol, "invalid speed"));
+                }
+                edit.speed = *speed;
+                std::mem::replace(&mut speed_seen, true)
+            }
+            Step::Volume { db } => {
+                edit.volume_db = *db;
+                std::mem::replace(&mut volume_seen, true)
+            }
+        };
+        if seen {
+            return Err(Failure::new(ErrorCode::Protocol, "a step kind appears twice"));
+        }
+    }
+    Ok(edit)
+}
+
+fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<RenderResult, Failure> {
     let source = Path::new(&p.source);
     let probed = probes.get(source)?;
     let policy = resolve_output_policy(p.format, &probed.meta);
-    let speed: f64 = p.steps.iter().map(|Step::Speed { speed }| *speed).product();
-    if !(speed.is_finite() && speed > 0.0) {
-        return Err(Failure::new(ErrorCode::Protocol, "invalid speed"));
-    }
-    let filters = speed_filter_chain(probed.result.duration_ms, speed);
+    let edit = edit_of(&p.steps)?;
+    let filters = edit_filter_chain(probed.result.duration_ms, &edit);
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
     let spec = RenderSpec {
         input: source,
@@ -277,6 +299,12 @@ fn render(p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<R
         channels: policy.channels,
         compression_level: policy.compression_level,
     };
+    let mut argv: Vec<String> = ["ffmpeg", "-y", "-i", &p.source, "-vn", "-filter:a", &filters]
+        .map(String::from)
+        .to_vec();
+    argv.extend(policy.codec_args.iter().cloned());
+    argv.push(output.to_string_lossy().into_owned());
+    emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
     let started = Instant::now();
     if let Err(error) = snappy_media::render(&spec, cancel) {
         let _ = std::fs::remove_file(&output);
@@ -289,11 +317,6 @@ fn render(p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<R
     }
     let duration_ms = probe(&output)?.result.duration_ms;
 
-    let mut argv: Vec<String> = ["ffmpeg", "-y", "-i", &p.source, "-vn", "-filter:a", &filters]
-        .map(String::from)
-        .to_vec();
-    argv.extend(policy.codec_args.iter().cloned());
-    argv.push(output.to_string_lossy().into_owned());
     Ok(RenderResult {
         output: output.to_string_lossy().into_owned(),
         duration_ms,

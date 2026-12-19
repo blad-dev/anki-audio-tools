@@ -94,6 +94,36 @@ def test_on_reply_runs_off_the_main_thread_and_its_result_reaches_the_callback(m
         engine.stop()
 
 
+def test_progress_reaches_on_progress_on_the_main_thread_before_the_reply(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        events = []
+        engine.request(
+            "progress",
+            {"progress": {"ffmpeg_equivalent": ["ffmpeg", "-i", "a.mp3"]}},
+            callback=lambda reply: events.append(("reply", threading.current_thread())),
+            on_progress=lambda progress: events.append((progress, threading.current_thread())),
+        )
+        main_thread.run_until(lambda: len(events) == 2)
+        assert events == [
+            ({"ffmpeg_equivalent": ["ffmpeg", "-i", "a.mp3"]}, threading.main_thread()),
+            ("reply", threading.main_thread()),
+        ]
+    finally:
+        engine.stop()
+
+
+def test_progress_without_on_progress_is_ignored(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        replies = []
+        engine.request("progress", {"progress": {"fraction": 0.5}}, callback=replies.append)
+        main_thread.run_next()
+        assert "ok" in replies[0]
+    finally:
+        engine.stop()
+
+
 def test_on_reply_failing_becomes_an_error_reply(main_thread) -> None:
     engine = client(main_thread, "echo")
     try:

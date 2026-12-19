@@ -128,6 +128,7 @@ pub struct ProbeResult {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
     Speed { speed: f64 },
+    Volume { db: f64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

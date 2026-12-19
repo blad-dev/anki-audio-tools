@@ -1,16 +1,17 @@
 """Turns an editor operation and the config into an engine job; pure (SPEC §5.2).
 
-Port of the original's AudioEditState speed rules, output naming and status texts.
+Port of the original's AudioEditState speed and volume rules, output naming and status texts.
 """
 
 from __future__ import annotations
 
 import os
+import shlex
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .contracts import OUTPUT_FORMAT_VALUES
+from .contracts import EDIT_OP_VALUES, OUTPUT_FORMAT_VALUES
 from .records import Record
 
 _PRESERVABLE = frozenset({"mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "webm"})
@@ -18,33 +19,56 @@ _TRAILING_VISIBLE_EXTENSION_CHARS = ". \t\r\n\v\f"
 _MAX_NAME = 120
 
 
-class SpeedConfig(Record):
-    __slots__ = ("max_speed", "min_speed", "speed_step")
+EDIT_OPS = EDIT_OP_VALUES
 
-    def __init__(self, speed_step: float = 1.5, min_speed: float = 0.2, max_speed: float = 5.0) -> None:
+
+class EditConfig(Record):
+    """The speed and volume keys of the original's config, with its defaults."""
+
+    __slots__ = ("max_speed", "max_volume_db", "min_speed", "min_volume_db", "speed_step", "volume_step_db")
+
+    def __init__(
+        self,
+        speed_step: float = 1.5,
+        min_speed: float = 0.2,
+        max_speed: float = 5.0,
+        volume_step_db: float = 15.0,
+        min_volume_db: float = -40.0,
+        max_volume_db: float = 40.0,
+    ) -> None:
         self.speed_step = speed_step
         self.min_speed = min_speed
         self.max_speed = max_speed
+        self.volume_step_db = volume_step_db
+        self.min_volume_db = min_volume_db
+        self.max_volume_db = max_volume_db
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> SpeedConfig:
-        return cls(
-            speed_step=float(config.get("speed_step", 1.5)),
-            min_speed=float(config.get("min_speed", 0.2)),
-            max_speed=float(config.get("max_speed", 5.0)),
-        )
+    def from_config(cls, config: dict[str, Any]) -> EditConfig:
+        defaults = cls()
+        return cls(**{name: float(config.get(name, getattr(defaults, name))) for name in cls.__slots__})
 
 
 class EditState(Record):
-    """The accumulating edit state of a field (F-OPS-05); M0 has speed only."""
+    """The accumulating edit state of an audio file (F-OPS-05): every edit re-renders the base file."""
 
-    __slots__ = ("speed",)
+    __slots__ = ("speed", "volume_db")
 
-    def __init__(self, speed: float = 1.0) -> None:
+    def __init__(self, speed: float = 1.0, volume_db: float = 0.0) -> None:
         self.speed = speed
+        self.volume_db = volume_db
 
-    def faster(self, config: SpeedConfig) -> EditState:
-        return EditState(speed=round(min(config.max_speed, self.speed * config.speed_step), 2))
+    def apply(self, op: str, config: EditConfig) -> EditState:
+        """The state after ``op``, rounded to hundredths and clamped as the original did."""
+        if op == "faster":
+            return EditState(round(min(config.max_speed, self.speed * config.speed_step), 2), self.volume_db)
+        if op == "slower":
+            return EditState(round(max(config.min_speed, self.speed / config.speed_step), 2), self.volume_db)
+        if op == "volume-up":
+            return EditState(self.speed, round(min(config.max_volume_db, self.volume_db + config.volume_step_db), 2))
+        if op == "volume-down":
+            return EditState(self.speed, round(max(config.min_volume_db, self.volume_db - config.volume_step_db), 2))
+        raise ValueError(f"Unknown edit operation: {op}")
 
 
 def render_params(
@@ -56,7 +80,7 @@ def render_params(
         "source": source_path,
         "output_dir": output_dir,
         "output_stem": output_stem,
-        "steps": [{"op": "speed", "speed": state.speed}],
+        "steps": [{"op": "volume", "db": state.volume_db}, {"op": "speed", "speed": state.speed}],
         "format": fmt,
     }
 
@@ -92,7 +116,29 @@ def make_output_stem(
     return f"{safe_stem[:max_stem]}{suffix}"
 
 
-def faster_summary(config: SpeedConfig) -> str:
-    multiplier = round(float(config.speed_step), 2)
-    text = f"x{multiplier:.0f}" if multiplier.is_integer() else f"x{multiplier:g}"
-    return f"Increased speed to {text}."
+def _speed_text(step: float) -> str:
+    multiplier = round(float(step), 2)
+    return f"x{multiplier:.0f}" if multiplier.is_integer() else f"x{multiplier:g}"
+
+
+def _db_text(step: float) -> str:
+    value = round(float(step), 1)
+    return f"{value:.0f} dB" if value.is_integer() else f"{value:.1f} dB"
+
+
+def operation_summary(op: str, config: EditConfig) -> str:
+    """The status line after an edit, naming the configured step like the original (F-STA-01)."""
+    return {
+        "faster": f"Increased speed to {_speed_text(config.speed_step)}.",
+        "slower": f"Decreased speed to {_speed_text(config.speed_step)}.",
+        "volume-up": f"Increased volume by {_db_text(config.volume_step_db)}.",
+        "volume-down": f"Decreased volume by {_db_text(config.volume_step_db)}.",
+    }[op]
+
+
+def processing_status(argv: list[str], *, show_commands: bool) -> tuple[str, str]:
+    """Status text and tooltip while the engine renders; the command only with show_ffmpeg_commands (C5)."""
+    if not show_commands:
+        return "Processing with ffmpeg", ""
+    command = shlex.join(argv)
+    return f"Processing with ffmpeg: {command}", command

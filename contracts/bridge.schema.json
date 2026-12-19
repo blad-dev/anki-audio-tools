@@ -9,7 +9,7 @@
     { "$ref": "#/$defs/MountData" }
   ],
   "$defs": {
-    "EditOp": { "type": "string", "enum": ["faster"] },
+    "EditOp": { "type": "string", "enum": ["slower", "faster", "volume-down", "volume-up"] },
     "BridgeCommand": {
       "oneOf": [
         { "$ref": "#/$defs/EditCommand" }
@@ -43,7 +43,8 @@
         "ord": { "type": "integer", "minimum": 0 },
         "kind": { "$ref": "#/$defs/StatusKind" },
         "text": { "type": "string" },
-        "code": { "type": "string" }
+        "code": { "type": "string" },
+        "title": { "type": "string", "description": "Tooltip of the status line, e.g. the engine's command (F-STA-01)." }
       }
     },
     "FieldEvent": {

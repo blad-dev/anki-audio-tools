@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 Reply = dict[str, Any]
 Callback = Callable[[Reply], None]
 OnReply = Callable[[Reply], Reply]
+OnProgress = Callable[[dict[str, Any]], None]
 
 DEFAULT_BACKOFF = (0.5, 1.0, 2.0, 4.0)
 
@@ -58,7 +59,7 @@ class EngineClient:
         self._max_restarts = max_restarts
         self._restart_window = restart_window
         self._lock = threading.Lock()
-        self._pending: dict[int, tuple[Callback, OnReply | None]] = {}
+        self._pending: dict[int, tuple[Callback, OnReply | None, OnProgress | None]] = {}
         self._unsent: list[str] = []
         self._next_id = 1
         self._stopping = threading.Event()
@@ -90,11 +91,13 @@ class EngineClient:
         lane: Lane = "interactive",
         key: str | None = None,
         on_reply: OnReply | None = None,
+        on_progress: OnProgress | None = None,
     ) -> int:
         """Queue a request; ``callback(reply)`` runs on the main thread with ``ok`` or ``error``.
 
         ``on_reply(reply)``, if given, runs first on the reader thread, for slow work such as
         disk I/O that must stay off the main thread; what it returns goes to the callback.
+        ``on_progress(progress)``, if given, runs on the main thread for each progress message.
         """
         with self._lock:
             request_id = self._next_id
@@ -106,7 +109,7 @@ class EngineClient:
             message: dict[str, Any] = {"id": request_id, "method": method, "params": params, "lane": lane}
             if key is not None:
                 message["key"] = key
-            self._pending[request_id] = (callback, on_reply)
+            self._pending[request_id] = (callback, on_reply, on_progress)
             self._send_locked(json.dumps(message))
             return request_id
 
@@ -170,7 +173,7 @@ class EngineClient:
     def _fail_pending_locked(self, reply: Reply) -> None:
         pending, self._pending = self._pending, {}
         self._unsent.clear()
-        for callback, _on_reply in pending.values():
+        for callback, _on_reply, _on_progress in pending.values():
             self._deliver(callback, reply)
 
     def _run(self) -> None:
@@ -224,11 +227,15 @@ class EngineClient:
                 continue
             request_id = message.get("id")
             if "progress" in message:
+                with self._lock:
+                    pending = self._pending.get(request_id)
+                if pending is not None and pending[2] is not None:
+                    self._deliver(pending[2], message["progress"])
                 continue
             with self._lock:
                 pending = self._pending.pop(request_id, None)
             if pending is not None:
-                callback, on_reply = pending
+                callback, on_reply, _on_progress = pending
                 if on_reply is not None:
                     try:
                         message = on_reply(message)

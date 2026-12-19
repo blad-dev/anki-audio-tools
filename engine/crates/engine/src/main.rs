@@ -34,6 +34,11 @@ pub fn emit_ok(id: u64, ok: serde_json::Value) {
     emit(&OkResponse { id, ok });
 }
 
+/// A progress message for request `id` (SPEC §5.1 Protocol).
+pub fn emit_progress(id: u64, progress: serde_json::Value) {
+    emit(&serde_json::json!({ "id": id, "progress": progress }));
+}
+
 pub fn emit_error(id: u64, code: ErrorCode, message: impl Into<String>) {
     emit(&ErrorResponse {
         id,

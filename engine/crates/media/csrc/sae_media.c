@@ -6,7 +6,9 @@
 //   * demux: timestamps shifted by -start_time (fftools ts_fixup, no -copyts);
 //   * decode: frame timestamps converted to 1/sample_rate (fftools audio_ts_process);
 //   * filter: abuffer -> CHAIN -> aformat(encoder formats, -ar, -ac) -> abuffersink,
-//     with fixed-size frames for encoders without variable frame size;
+//     created in fftools' order (CHAIN first; negotiation depends on it), with
+//     output_sample_bits=24 for 24-bit encoders and fixed-size frames for encoders
+//     without variable frame size;
 //   * encode: time base from the sink, bits_per_raw_sample as fftools enc_open;
 //   * mux: global and stream metadata copied, stream "encoder" tag, disposition copied.
 // Every entry point is reentrant; cancellation is polled through *cancel.
@@ -189,6 +191,25 @@ static int build_graph(Render *r, const AVFrame *first, const AVCodec *enc_codec
     if (!r->graph) return AVERROR(ENOMEM);
     // fftools: simple filtergraphs use "threads" = auto (0) unless -filter_threads is given.
     av_opt_set_int(r->graph, "threads", 0, 0);
+    // fftools: 24-bit encoders (pcm_s24le) get output_sample_bits=24 in the swr options.
+    if (av_get_exact_bits_per_sample(enc_codec->id) == 24)
+        av_opt_set(r->graph, "aresample_swr_opts", "output_sample_bits=24", 0);
+
+    // Filters are created in fftools' order, because format negotiation visits them in that
+    // order: the parsed chain, then the input buffer, then the sink and its aformat.
+    AVFilterGraphSegment *seg = NULL;
+    AVFilterInOut *inputs = NULL, *outputs = NULL;
+    ret = avfilter_graph_segment_parse(r->graph, s->filters, 0, &seg);
+    if (ret >= 0) ret = avfilter_graph_segment_create_filters(seg, 0);
+    if (ret >= 0) ret = avfilter_graph_segment_apply(seg, 0, &inputs, &outputs);
+    avfilter_graph_segment_free(&seg);
+    if (ret >= 0 && (!inputs || inputs->next || !outputs || outputs->next)) ret = AVERROR(EINVAL);
+    if (ret < 0) {
+        avfilter_inout_free(&inputs);
+        avfilter_inout_free(&outputs);
+        set_err(err, errlen, "Could not parse the filter chain", ret);
+        return ret;
+    }
 
     av_bprint_init(&bp, 0, AV_BPRINT_SIZE_AUTOMATIC);
     av_bprintf(&bp, "time_base=%d/%d:sample_rate=%d:sample_fmt=%s", first->time_base.num,
@@ -203,10 +224,17 @@ static int build_graph(Render *r, const AVFrame *first, const AVCodec *enc_codec
     ret = avfilter_graph_create_filter(&r->src, avfilter_get_by_name("abuffer"), "graph_0_in_0_0",
                                        bp.str, NULL, r->graph);
     av_bprint_finalize(&bp, NULL);
+    if (ret >= 0) ret = avfilter_link(r->src, 0, inputs->filter_ctx, inputs->pad_idx);
+    avfilter_inout_free(&inputs);
     if (ret < 0) {
+        avfilter_inout_free(&outputs);
         set_err(err, errlen, "Could not create the filter input", ret);
         return ret;
     }
+    AVFilterContext *last = outputs->filter_ctx;
+    int last_pad = outputs->pad_idx;
+    avfilter_inout_free(&outputs);
+
     ret = avfilter_graph_create_filter(&r->sink, avfilter_get_by_name("abuffersink"), "out_0_0", NULL,
                                        NULL, r->graph);
     if (ret < 0) return ret;
@@ -254,44 +282,21 @@ static int build_graph(Render *r, const AVFrame *first, const AVCodec *enc_codec
             av_bprint_chars(&bp, ':', 1);
         }
     }
-    AVFilterContext *last = NULL;
-    AVFilterContext *format = NULL;
     if (bp.len) {
+        AVFilterContext *format = NULL;
         ret = avfilter_graph_create_filter(&format, avfilter_get_by_name("aformat"), "format_out_0_0", bp.str,
                                            NULL, r->graph);
+        if (ret >= 0) ret = avfilter_link(last, last_pad, format, 0);
         if (ret < 0) {
             av_bprint_finalize(&bp, NULL);
             set_err(err, errlen, "Could not create the output format filter", ret);
             return ret;
         }
+        last = format;
+        last_pad = 0;
     }
     av_bprint_finalize(&bp, NULL);
-
-    // The user chain between abuffer and aformat (or the sink).
-    AVFilterInOut *outputs = avfilter_inout_alloc();
-    AVFilterInOut *inputs = avfilter_inout_alloc();
-    if (!outputs || !inputs) {
-        avfilter_inout_free(&outputs);
-        avfilter_inout_free(&inputs);
-        return AVERROR(ENOMEM);
-    }
-    last = format ? format : r->sink;
-    outputs->name = av_strdup("in");
-    outputs->filter_ctx = r->src;
-    outputs->pad_idx = 0;
-    outputs->next = NULL;
-    inputs->name = av_strdup("out");
-    inputs->filter_ctx = last;
-    inputs->pad_idx = 0;
-    inputs->next = NULL;
-    ret = avfilter_graph_parse_ptr(r->graph, s->filters, &inputs, &outputs, NULL);
-    avfilter_inout_free(&outputs);
-    avfilter_inout_free(&inputs);
-    if (ret < 0) {
-        set_err(err, errlen, "Could not parse the filter chain", ret);
-        return ret;
-    }
-    if (format && (ret = avfilter_link(format, 0, r->sink, 0)) < 0) return ret;
+    if ((ret = avfilter_link(last, last_pad, r->sink, 0)) < 0) return ret;
     ret = avfilter_graph_config(r->graph, NULL);
     if (ret < 0) set_err(err, errlen, "Could not configure the filter graph", ret);
     return ret;
