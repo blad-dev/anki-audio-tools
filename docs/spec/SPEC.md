@@ -498,6 +498,7 @@ Every milestone ends with its acceptance scenarios passing on Linux, every limit
 - Dialog host with all views.
 - Health check, support report and logs.
 - F-SET, F-RUN-02..06, F-ENT-03. P10.
+- From M1, moved here because they need this milestone: the toolbar's Settings button (F-TB-20, opens F-SET) and the popovers' "See video" link (F-SPL-05, opens through the F-RUN-05 trusted-URL bridge).
 
 ### M8: Migration, languages and packaging
 
