@@ -13,16 +13,20 @@ import type {
 
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size";
-export type MenuKind = HistoryDirection | "play" | QuickKind | ChoiceKind;
+export type MenuKind = HistoryDirection | "play" | "file" | QuickKind | ChoiceKind;
 export type PlayState = "stopped" | "playing" | "paused";
 
 export interface FieldControls {
   ord: number;
-  filename: string | null; // null: the user removed the field's audio by hand
+  // The field's audio files in field order, and the picked one the toolbar acts on (SPEC C8).
+  files: string[];
+  file: number;
+  filename: string | null; // files[file]; null: the user removed the field's audio by hand
   root: HTMLElement;
   status: HTMLElement;
   audio: HTMLAudioElement | null;
-  history: Record<HistoryDirection, string[]>;
+  histories: Record<HistoryDirection, string[]>[]; // each file's, by position
+  history: Record<HistoryDirection, string[]>; // the picked file's
   // Playback (F-PLY-01..03): Repeat and its pause are this field's own, from the Play menu (F-TB-06).
   state: PlayState;
   repeat: boolean;
@@ -43,6 +47,7 @@ export interface MenuHost {
   startEdit(field: FieldControls, op: EditOp): void;
   runChoice(field: FieldControls, kind: ChoiceKind): void;
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void;
+  pickFile(field: FieldControls, index: number): void;
 }
 
 // The split buttons' menus and popovers, from editor-lazy.js.
@@ -81,7 +86,9 @@ export function isChoice(kind: string | undefined): kind is ChoiceKind {
 }
 
 export function isMenuKind(kind: string | undefined): kind is MenuKind {
-  return kind === "undo" || kind === "redo" || kind === "play" || kind === "speed" || kind === "volume" || isChoice(kind);
+  return (
+    kind === "undo" || kind === "redo" || kind === "play" || kind === "file" || kind === "speed" || kind === "volume" || isChoice(kind)
+  );
 }
 
 export function formatLabel(format: ConvertFormat): string {

@@ -44,6 +44,7 @@ const TEXT = {
   repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
   repeatPause: "Pause between repeats",
   saveDefaults: "Promote these settings to default",
+  files: "Audio files in this field",
 };
 const MAX_REPEAT_PAUSE = 10;
 
@@ -210,7 +211,7 @@ class SplitMenus implements Menus {
     const node = document.createElement("div");
     node.className = "sae-menu";
     node.setAttribute("role", kind === "speed" || kind === "volume" || isChoice(kind) ? "dialog" : "menu");
-    node.setAttribute("aria-label", toggle.getAttribute("aria-label") ?? "");
+    node.setAttribute("aria-label", kind === "file" ? TEXT.files : toggle.getAttribute("aria-label") ?? "");
     toggle.after(node);
     toggle.setAttribute("aria-expanded", "true");
     this.menu = { field, kind, node };
@@ -269,6 +270,9 @@ class SplitMenus implements Menus {
       host.startEdit(field, button.dataset.saeRun);
     } else if (isChoice(button.dataset.saeRun)) {
       host.runChoice(field, button.dataset.saeRun);
+    } else if (button.dataset.saeFile !== undefined) {
+      this.close(true);
+      host.pickFile(field, Number(button.dataset.saeFile));
     } else if (button.dataset.saeRepeat !== undefined) {
       field.repeat = !field.repeat;
       button.setAttribute("aria-checked", String(field.repeat));
@@ -336,6 +340,18 @@ class SplitMenus implements Menus {
     }
     if (isChoice(kind)) {
       this.fillChoice(menu, kind);
+      return;
+    }
+    if (kind === "file") {
+      // The picker (SPEC C8): each file with its position; the picked one is checked.
+      menu.node.replaceChildren(
+        ...field.files.map((name, index) => {
+          const node = this.item("menuitemradio", `${index + 1} ${name}`);
+          node.dataset.saeFile = String(index);
+          node.setAttribute("aria-checked", String(index === field.file));
+          return node;
+        }),
+      );
       return;
     }
     if (kind !== "play") {
@@ -504,7 +520,7 @@ class SplitMenus implements Menus {
     if (field.filename === null) return;
     if (this.info.get(field)?.filename !== field.filename) {
       this.info.set(field, { filename: field.filename, text: null, error: false });
-      this.host.send({ cmd: "source-info", note: this.host.note, ord: field.ord });
+      this.host.send({ cmd: "source-info", note: this.host.note, ord: field.ord, file: field.file });
     }
     this.showSourceInfo(field);
   }

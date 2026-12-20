@@ -25,12 +25,13 @@
     "CompressCommand": {
       "type": "object",
       "description": "Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them.",
-      "required": ["cmd", "note", "ord", "mode", "bitrate_kbps", "sample_rate_hz", "channels"],
+      "required": ["cmd", "note", "ord", "file", "mode", "bitrate_kbps", "sample_rate_hz", "channels"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "compress" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "mode": { "$ref": "common.schema.json#/$defs/SizeReductionMode" },
         "bitrate_kbps": { "type": "number" },
         "sample_rate_hz": { "type": "number" },
@@ -40,24 +41,26 @@
     "SourceInfoCommand": {
       "type": "object",
       "description": "The Compress popover's Advanced Params opened: Python answers with a SourceInfoEvent (F-TB-12).",
-      "required": ["cmd", "note", "ord"],
+      "required": ["cmd", "note", "ord", "file"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "source-info" },
         "note": { "type": "string" },
-        "ord": { "type": "integer", "minimum": 0 }
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." }
       }
     },
     "ShareTarget": { "type": "string", "enum": ["catbox", "litterbox"] },
     "ShareCommand": {
       "type": "object",
       "description": "Upload the field's current file and copy its link to the clipboard; the note is unchanged (F-TB-09).",
-      "required": ["cmd", "note", "ord", "target"],
+      "required": ["cmd", "note", "ord", "file", "target"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "share" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "target": { "$ref": "#/$defs/ShareTarget" }
       }
     },
@@ -65,12 +68,13 @@
     "ConvertCommand": {
       "type": "object",
       "description": "Render the current file in another format; the result becomes the new base (F-TB-11, F-OPS-06, F-OPS-17).",
-      "required": ["cmd", "note", "ord", "format"],
+      "required": ["cmd", "note", "ord", "file", "format"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "convert" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "format": { "$ref": "#/$defs/ConvertFormat" },
         "source": {
           "type": "string",
@@ -81,22 +85,24 @@
     "RevealCommand": {
       "type": "object",
       "description": "Show the field's current file in the system file manager (F-TB-08).",
-      "required": ["cmd", "note", "ord"],
+      "required": ["cmd", "note", "ord", "file"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "reveal" },
         "note": { "type": "string" },
-        "ord": { "type": "integer", "minimum": 0 }
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." }
       }
     },
     "EditCommand": {
       "type": "object",
-      "required": ["cmd", "note", "ord", "op"],
+      "required": ["cmd", "note", "ord", "file", "op"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "edit" },
         "note": { "type": "string", "description": "Note token of the mounted controls; stale tokens are ignored." },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "op": { "$ref": "#/$defs/EditOp" },
         "value": {
           "type": "number",
@@ -132,12 +138,13 @@
     "HistoryCommand": {
       "type": "object",
       "description": "Undo or redo `steps` entries of a field's history; the primary button sends 1 (F-TB-19). Python validates the jump.",
-      "required": ["cmd", "note", "ord", "direction", "steps"],
+      "required": ["cmd", "note", "ord", "file", "direction", "steps"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "history" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "direction": { "$ref": "#/$defs/HistoryDirection" },
         "steps": { "type": "integer", "minimum": 1, "maximum": 100 }
       }
@@ -169,27 +176,29 @@
     },
     "SourceEvent": {
       "type": "object",
-      "description": "The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01).",
-      "required": ["type", "note", "ord", "filename"],
+      "description": "The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8).",
+      "required": ["type", "note", "ord", "files"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "source" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
-        "filename": {
-          "type": ["string", "null"],
-          "description": "The field's first supported audio file now; null when it has none."
+        "files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The field's supported audio files now, in field order; empty when it has none."
         }
       }
     },
     "FieldEvent": {
       "type": "object",
-      "required": ["type", "note", "ord", "filename", "html"],
+      "required": ["type", "note", "ord", "file", "filename", "html"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "field" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "filename": { "type": "string", "description": "The new audio file in the media folder." },
         "html": { "type": "string", "description": "The new field HTML." },
         "text": { "type": "string", "description": "Status text to show." }
@@ -198,23 +207,29 @@
     "HistoryEvent": {
       "type": "object",
       "description": "The labels of a field's undo and redo menus, newest first; an empty list disables the button (F-HIS).",
-      "required": ["type", "note", "ord", "undo", "redo"],
+      "required": ["type", "note", "ord", "file", "undo", "redo"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "history" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "undo": { "type": "array", "items": { "type": "string" } },
         "redo": { "type": "array", "items": { "type": "string" } }
       }
     },
     "MountField": {
       "type": "object",
-      "required": ["ord", "filename"],
+      "required": ["ord", "files"],
       "additionalProperties": false,
       "properties": {
         "ord": { "type": "integer", "minimum": 0 },
-        "filename": { "type": "string" }
+        "files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "description": "The field's supported audio files in field order; the toolbar starts on the first (SPEC C8)."
+        }
       }
     },
     "PlaySettings": {
@@ -242,12 +257,13 @@
     "SourceInfoEvent": {
       "type": "object",
       "description": "The field's current file as the Compress popover shows it, or why it could not be read (F-TB-12).",
-      "required": ["type", "note", "ord", "text", "error"],
+      "required": ["type", "note", "ord", "file", "text", "error"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "source-info" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "text": { "type": "string" },
         "error": { "type": "boolean" }
       }

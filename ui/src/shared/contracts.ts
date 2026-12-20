@@ -149,6 +149,7 @@ export interface CompressCommand {
   cmd: "compress";
   note: string;
   ord: number;
+  file: number;
   mode: SizeReductionMode;
   bitrate_kbps: number;
   sample_rate_hz: number;
@@ -160,6 +161,7 @@ export interface SourceInfoCommand {
   cmd: "source-info";
   note: string;
   ord: number;
+  file: number;
 }
 
 export type ShareTarget = "catbox" | "litterbox";
@@ -171,6 +173,7 @@ export interface ShareCommand {
   cmd: "share";
   note: string;
   ord: number;
+  file: number;
   target: ShareTarget;
 }
 
@@ -183,6 +186,7 @@ export interface ConvertCommand {
   cmd: "convert";
   note: string;
   ord: number;
+  file: number;
   format: ConvertFormat;
   source?: string;
 }
@@ -192,12 +196,14 @@ export interface RevealCommand {
   cmd: "reveal";
   note: string;
   ord: number;
+  file: number;
 }
 
 export interface EditCommand {
   cmd: "edit";
   note: string;
   ord: number;
+  file: number;
   op: EditOp;
   value?: number;
 }
@@ -223,6 +229,7 @@ export interface HistoryCommand {
   cmd: "history";
   note: string;
   ord: number;
+  file: number;
   direction: HistoryDirection;
   steps: number;
 }
@@ -243,18 +250,19 @@ export interface StatusEvent {
   title?: string;
 }
 
-/** The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01). */
+/** The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8). */
 export interface SourceEvent {
   type: "source";
   note: string;
   ord: number;
-  filename: string | null;
+  files: Array<string>;
 }
 
 export interface FieldEvent {
   type: "field";
   note: string;
   ord: number;
+  file: number;
   filename: string;
   html: string;
   text?: string;
@@ -265,13 +273,14 @@ export interface HistoryEvent {
   type: "history";
   note: string;
   ord: number;
+  file: number;
   undo: Array<string>;
   redo: Array<string>;
 }
 
 export interface MountField {
   ord: number;
-  filename: string;
+  files: Array<string>;
 }
 
 /** Where each field's Play menu starts: Repeat, and the pause between repeats (F-PLY-02). */
@@ -293,6 +302,7 @@ export interface SourceInfoEvent {
   type: "source-info";
   note: string;
   ord: number;
+  file: number;
   text: string;
   error: boolean;
 }

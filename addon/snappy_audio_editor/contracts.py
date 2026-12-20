@@ -170,6 +170,7 @@ if TYPE_CHECKING:
         cmd: Literal["compress"]
         note: str
         ord: int
+        file: int
         mode: SizeReductionMode
         bitrate_kbps: float
         sample_rate_hz: float
@@ -182,6 +183,7 @@ if TYPE_CHECKING:
         cmd: Literal["source-info"]
         note: str
         ord: int
+        file: int
 
 
     ShareTarget: TypeAlias = 'Literal["catbox", "litterbox"]'
@@ -193,6 +195,7 @@ if TYPE_CHECKING:
         cmd: Literal["share"]
         note: str
         ord: int
+        file: int
         target: ShareTarget
 
 
@@ -205,6 +208,7 @@ if TYPE_CHECKING:
         cmd: Literal["convert"]
         note: str
         ord: int
+        file: int
         format: ConvertFormat
         source: NotRequired[str]
 
@@ -215,12 +219,14 @@ if TYPE_CHECKING:
         cmd: Literal["reveal"]
         note: str
         ord: int
+        file: int
 
 
     class EditCommand(TypedDict):
         cmd: Literal["edit"]
         note: str
         ord: int
+        file: int
         op: EditOp
         value: NotRequired[float]
 
@@ -246,6 +252,7 @@ if TYPE_CHECKING:
         cmd: Literal["history"]
         note: str
         ord: int
+        file: int
         direction: HistoryDirection
         steps: int
 
@@ -267,18 +274,19 @@ if TYPE_CHECKING:
 
 
     class SourceEvent(TypedDict):
-        """The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01)."""
+        """The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8)."""
 
         type: Literal["source"]
         note: str
         ord: int
-        filename: str | None
+        files: list[str]
 
 
     class FieldEvent(TypedDict):
         type: Literal["field"]
         note: str
         ord: int
+        file: int
         filename: str
         html: str
         text: NotRequired[str]
@@ -290,13 +298,14 @@ if TYPE_CHECKING:
         type: Literal["history"]
         note: str
         ord: int
+        file: int
         undo: list[str]
         redo: list[str]
 
 
     class MountField(TypedDict):
         ord: int
-        filename: str
+        files: list[str]
 
 
     class PlaySettings(TypedDict):
@@ -321,6 +330,7 @@ if TYPE_CHECKING:
         type: Literal["source-info"]
         note: str
         ord: int
+        file: int
         text: str
         error: bool
 

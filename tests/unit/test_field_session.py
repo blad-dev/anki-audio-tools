@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from snappy_audio_editor.field_session import FieldSession, normalize_history_size
+from snappy_audio_editor.field_session import FieldSession, follow_files, normalize_history_size
 from snappy_audio_editor.operations import EditState
 
 
@@ -174,3 +174,34 @@ def test_a_transform_result_becomes_the_new_base_and_undo_brings_the_old_base_ba
     assert (fs.base_filename, fs.current_filename, fs.state) == ("source.wav", "fast.wav", EditState(speed=1.5))
     assert fs.jump("redo", 1) == "Redid: Converted audio to FLAC."
     assert fs.base_filename == "converted.flac"
+
+
+def test_files_keep_their_sessions_by_filename_when_the_field_changes_by_hand() -> None:
+    # SPEC C8: a file still in the field keeps its history wherever it moved; a new one starts afresh.
+    a, b = FieldSession(7, 0, "a.mp3", 0), FieldSession(7, 0, "b.ogg", 1)
+    _edit(b, 1.5, "b2.mp3", "Increased speed to x1.5.")
+    made: list[tuple[int, str]] = []
+
+    def make(index: int, name: str) -> FieldSession:
+        made.append((index, name))
+        return FieldSession(7, 0, name, index)
+
+    moved = follow_files([a, b], ["new.wav", "b2.mp3", "a.mp3"], make)
+    assert [fs.current_filename for fs in moved] == ["new.wav", "b2.mp3", "a.mp3"]
+    assert moved[1] is b and moved[2] is a and made == [(0, "new.wav")]
+    assert [fs.index for fs in moved] == [0, 1, 2]
+    assert [fs.key for fs in moved] == ["7:0:0", "7:0:1", "7:0:2"]
+    assert b.menus() == (["Previous edit"], [])
+
+
+def test_a_file_removed_by_hand_loses_its_session_and_any_running_edit() -> None:
+    a, b = FieldSession(7, 0, "a.mp3", 0), FieldSession(7, 0, "b.ogg", 1)
+    generation = b.begin_edit(EditState(speed=1.5))
+    assert follow_files([a, b], ["a.mp3"], lambda index, name: FieldSession(7, 0, name, index)) == [a]
+    assert not b.is_current(generation)
+
+
+def test_the_same_file_twice_gets_two_sessions() -> None:
+    a = FieldSession(7, 0, "a.mp3", 0)
+    files = follow_files([a], ["a.mp3", "a.mp3"], lambda index, name: FieldSession(7, 0, name, index))
+    assert files[0] is a and files[1] is not a and files[1].index == 1

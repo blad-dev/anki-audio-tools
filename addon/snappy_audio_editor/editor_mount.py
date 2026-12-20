@@ -9,8 +9,7 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from .errors import UnsupportedAudioError
-from .sound_refs import select_first_sound_reference
+from .sound_refs import supported_sound_references
 
 if TYPE_CHECKING:
     from .contracts import MountField, PlaySettings
@@ -19,15 +18,12 @@ MAX_REPEAT_PAUSE_SECONDS = 10.0
 
 
 def audio_fields(fields: Sequence[str]) -> list[MountField]:
-    """Fields whose first sound reference is supported (F-FLD-01, F-FLD-02)."""
+    """Fields with a supported sound reference, with all their supported files (F-FLD-01, F-FLD-02, SPEC C8)."""
     found: list[MountField] = []
     for ord_, html in enumerate(fields):
-        try:
-            selection = select_first_sound_reference(html)
-        except UnsupportedAudioError:
-            continue
-        if selection.selected is not None:
-            found.append({"ord": ord_, "filename": selection.selected.filename})
+        files = [ref.filename for ref in supported_sound_references(html)]
+        if files:
+            found.append({"ord": ord_, "files": files})
     return found
 
 

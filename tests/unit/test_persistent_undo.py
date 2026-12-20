@@ -197,6 +197,56 @@ def test_restored_field_html_prefers_the_recorded_html_and_else_swaps_the_refere
     assert restored_field_html("no audio", rows[0]) is None
 
 
+def _two_file_edits(service: Service, media: Path) -> str:
+    """a.mp3 → a1.mp3, then x.ogg → x1.mp3, then a1.mp3 → a2.mp3 in one field (SPEC C8); the field's HTML now."""
+    names = {n: _file(media, n) for n in ("a.mp3", "a1.mp3", "a2.mp3", "x.ogg", "x1.mp3")}
+    fields = ["[sound:a.mp3] and [sound:x.ogg]", "[sound:a1.mp3] and [sound:x.ogg]"]
+    fields += ["[sound:a1.mp3] and [sound:x1.mp3]", "[sound:a2.mp3] and [sound:x1.mp3]"]
+    steps = [("a.mp3", "a1.mp3", "a.mp3"), ("x.ogg", "x1.mp3", "x.ogg"), ("a1.mp3", "a2.mp3", "a.mp3")]
+    for index, (old, new, base) in enumerate(steps):
+        service.undo.record(
+            Edit(
+                media_dir=media,
+                note_id=7,
+                ord=0,
+                old_html=fields[index],
+                new_html=fields[index + 1],
+                old_filename=names[old],
+                new_filename=names[new],
+                base_filename=base,
+                old_state=EditState(),
+                new_state=EditState(1.5),
+                summary=f"Edited {old}.",
+            )
+        )
+    service.run()
+    return fields[-1]
+
+
+def test_each_file_of_a_field_has_its_own_chain(service: Service, media: Path) -> None:
+    # SPEC C8: a file's history is the chain of old_filename → new_filename rows in its note and field.
+    html = _two_file_edits(service, media)
+    assert service.chain(Target(media, 7, 0, html, 0)) == ["a2.mp3", "a1.mp3"]
+    assert service.chain(Target(media, 7, 0, html, 1)) == ["x1.mp3"]
+    assert service.chain(Target(media, 7, 0, html, 0), limit=1) == ["a2.mp3"]
+    assert service.chain(Target(media, 7, 0, html, 2)) == []
+    moved = "[sound:x1.mp3] then [sound:a2.mp3]"  # the files swapped places by hand
+    assert service.chain(Target(media, 7, 0, moved, 1)) == ["a2.mp3", "a1.mp3"]
+
+
+def test_a_row_of_no_file_in_the_field_still_ends_every_chain(service: Service, media: Path) -> None:
+    _two_file_edits(service, media)
+    assert service.chain(Target(media, 7, 0, "[sound:a1.mp3] and [sound:x1.mp3]", 1)) == []
+
+
+def test_restoring_one_file_keeps_the_later_edit_of_the_other(service: Service, media: Path) -> None:
+    html = _two_file_edits(service, media)
+    rows: list = []
+    service.undo.chain(Target(media, 7, 0, html, 1), 1, lambda found: rows.extend(found or []))
+    service.run()
+    assert restored_field_html(html, rows[0]) == "[sound:a2.mp3] and [sound:x.ogg]"
+
+
 def test_results_reach_the_main_thread_only_through_post(service: Service, media: Path) -> None:
     _file(media, "a.mp3")
     seen: list[object] = []

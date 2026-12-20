@@ -121,6 +121,20 @@ type SnappyWindow = Window & {
 
 const win = window as SnappyWindow;
 
+// The picker chip's name (SPEC C8): a long one keeps its start and its end, so the extension stays visible.
+function shortName(name: string): string {
+  return name.length <= 28 ? name : `${name.slice(0, 13)}…${name.slice(-14)}`;
+}
+
+// After the browser paints the current frame.
+function afterPaint(run: () => void): void {
+  requestAnimationFrame(() => setTimeout(run, 0));
+}
+
+function emptyHistory(): Record<HistoryDirection, string[]> {
+  return { undo: [], redo: [] };
+}
+
 function mediaUrl(filename: string): string {
   return encodeURIComponent(filename).replace(/%2F/g, "/");
 }
@@ -142,7 +156,8 @@ function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: strin
   );
 }
 
-// One template per toolbar configuration; every mount clones it (P1). Slower+Faster and Volume -/+ share a
+// One template per toolbar configuration; every mount clones it (P1). The file picker (SPEC C8) is in every
+// toolbar, first and hidden until a field has two files: showing it costs a third of inserting it (P1). Slower+Faster and Volume -/+ share a
 // popover (F-TB-16, F-TB-17); Play, Undo and Redo are split buttons of their own (F-TB-06, F-TB-19).
 function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement {
   let html = "";
@@ -171,7 +186,10 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
     }
   }
   const template = document.createElement("template");
-  template.innerHTML = `<div class="sae-controls" role="toolbar">${html}<span class="sae-status" role="status" aria-live="polite"></span></div>`;
+  const picker =
+    '<span class="sae-split" data-sae-split="file" hidden>' +
+    '<button type="button" class="sae-button" data-sae-menu="file" aria-haspopup="menu" aria-expanded="false"></button></span>';
+  template.innerHTML = `<div class="sae-controls" role="toolbar">${picker}${html}<span class="sae-status" role="status" aria-live="polite"></span></div>`;
   return template;
 }
 
@@ -185,7 +203,7 @@ const STYLE =
   ".sae-status{font-size:12px;color:var(--fg-subtle,#666)}" +
   '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00)}' +
   ".sae-button>svg{display:block}" +
-  ".sae-split{display:inline-flex}" +
+  ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
   ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
   ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
   ".sae-split-toggle{padding:2px 3px}";
@@ -211,8 +229,9 @@ class Runtime implements MenuHost {
   private pending: { field: FieldControls; kind: MenuKind } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   private busy: FieldControls | null = null;
-  // History that arrived before its field mounted (Python reads it on a worker while the page loads).
-  private early = new Map<number, HistoryEvent>();
+  // History that arrived before its field mounted (Python reads it on a worker while the page loads), by
+  // "ord:file".
+  private early = new Map<string, HistoryEvent>();
   readonly timings: MountTiming[] = [];
 
   constructor() {
@@ -262,7 +281,7 @@ class Runtime implements MenuHost {
     }
     const field = this.fields.get(event.ord);
     if (!field) {
-      if (event.type === "history" && this.waiting.some((item) => item.ord === event.ord)) this.early.set(event.ord, event);
+      if (event.type === "history" && this.waiting.some((item) => item.ord === event.ord)) this.early.set(`${event.ord}:${event.file}`, event);
       return;
     }
     if (event.type === "field") {
@@ -272,7 +291,7 @@ class Runtime implements MenuHost {
     } else if (event.type === "source") {
       this.applySource(field, event);
     } else if (event.type === "source-info") {
-      this.menus?.sourceInfo(field, event);
+      if (event.file === field.file) this.menus?.sourceInfo(field, event);
     } else {
       this.applyStatus(field, event);
     }
@@ -347,14 +366,19 @@ class Runtime implements MenuHost {
         root.dataset.saeOrd = String(field.ord);
         container.after(root);
       }
-      root.dataset.saeSource = field.filename;
+      const files = field.files.slice();
+      root.dataset.saeSource = files[0];
+      const histories = files.map(emptyHistory);
       const controls: FieldControls = {
         ord: field.ord,
-        filename: field.filename,
+        files,
+        file: 0,
+        filename: files[0],
         root,
         status: root.querySelector(".sae-status") as HTMLElement,
         audio: null,
-        history: { undo: [], redo: [] },
+        histories,
+        history: histories[0],
         state: "stopped",
         repeat: this.play.repeat,
         pause: this.play.pause,
@@ -365,10 +389,13 @@ class Runtime implements MenuHost {
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
+      this.syncPicker(controls, kept);
       this.syncTitles(controls);
       if (this.busy) this.setLocked(controls, true);
-      const early = this.early.get(field.ord);
-      if (early) this.applyHistory(controls, early);
+      for (let index = 0; index < files.length; index += 1) {
+        const early = this.early.get(`${field.ord}:${index}`);
+        if (early) this.applyHistory(controls, early);
+      }
     }
     this.waiting = still;
     if (!still.length) {
@@ -521,7 +548,7 @@ class Runtime implements MenuHost {
     } else if (isChoice(command)) {
       this.runChoice(field, command);
     } else if (command === "show-file") {
-      this.send({ cmd: "reveal", note: this.note, ord: field.ord });
+      this.send({ cmd: "reveal", note: this.note, ord: field.ord, file: field.file });
     }
   }
 
@@ -533,7 +560,8 @@ class Runtime implements MenuHost {
   startEdit(field: FieldControls, op: EditOp): void {
     this.lock(field);
     this.setStatus(field, "processing", TEXT.processing);
-    this.send({ cmd: "edit", note: this.note, ord: field.ord, op, value: this.quickValue(field.ord, QUICK_KEY[QUICK_OF[op]]) });
+    const value = this.quickValue(field.ord, QUICK_KEY[QUICK_OF[op]]);
+    this.send({ cmd: "edit", note: this.note, ord: field.ord, file: field.file, op, value });
   }
 
   runChoice(field: FieldControls, kind: ChoiceKind): void {
@@ -549,6 +577,7 @@ class Runtime implements MenuHost {
         cmd: "compress",
         note: this.note,
         ord: field.ord,
+        file: field.file,
         mode,
         bitrate_kbps: this.quickValue(field.ord, "size_reduction_bitrate_kbps"),
         sample_rate_hz: this.quickValue(field.ord, "size_reduction_sample_rate_hz"),
@@ -559,21 +588,67 @@ class Runtime implements MenuHost {
     const target = this.quickValue(field.ord, "share_target");
     this.lock(field);
     this.setStatus(field, "processing", `Sharing to ${SHARE_NAMES[target]}...`);
-    this.send({ cmd: "share", note: this.note, ord: field.ord, target });
+    this.send({ cmd: "share", note: this.note, ord: field.ord, file: field.file, target });
   }
 
   // ``source``: the file the page could not play, so Python converts nothing if the field moved on (F-PLY-05).
   private startConvert(field: FieldControls, format: ConvertFormat, source?: string): void {
     this.lock(field);
     this.setStatus(field, "processing", `Converting to ${formatLabel(format)}...`);
-    this.send(source === undefined
-      ? { cmd: "convert", note: this.note, ord: field.ord, format }
-      : { cmd: "convert", note: this.note, ord: field.ord, format, source });
+    const command = { cmd: "convert", note: this.note, ord: field.ord, file: field.file, format } as const;
+    this.send(source === undefined ? command : { ...command, source });
   }
 
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
     this.lock(field);
-    this.send({ cmd: "history", note: this.note, ord: field.ord, direction, steps });
+    this.send({ cmd: "history", note: this.note, ord: field.ord, file: field.file, direction, steps });
+  }
+
+  // The chip's menu picked a file (SPEC C8): playback stops, and the toolbar, Play and history act on that file.
+  pickFile(field: FieldControls, index: number): void {
+    if (this.busy || this.fields.get(field.ord) !== field || index < 0 || index >= field.files.length) return;
+    if (index === field.file) return;
+    this.stopPlayback(field);
+    this.select(field, index);
+    this.setStatus(field, "info", "");
+  }
+
+  private select(field: FieldControls, index: number): void {
+    field.file = index;
+    field.filename = field.files[index] ?? null;
+    field.history = field.histories[index] ?? emptyHistory();
+    if (field.filename === null) {
+      delete field.root.dataset.saeSource;
+    } else {
+      field.root.dataset.saeSource = field.filename;
+    }
+    this.syncPicker(field);
+    this.updateHistoryButtons(field);
+    this.menus?.historyChanged(field);
+  }
+
+  // A field with several files shows the picker chip first in its toolbar: the picked file's position and name.
+  // It is a button like the others, so the busy lock disables it too. In a kept toolbar, showing or hiding it
+  // re-wraps the toolbar, so that waits until the new note's fields are painted: one short frame each, not one
+  // long one (P1).
+  private syncPicker(field: FieldControls, later = false): void {
+    const chip = field.root.querySelector<HTMLButtonElement>('[data-sae-menu="file"]') as HTMLButtonElement;
+    const split = chip.parentElement as HTMLElement;
+    const shown = field.files.length > 1;
+    if (shown) {
+      const name = field.files[field.file];
+      const text = `${field.file + 1}/${field.files.length} ${shortName(name)} ▾`;
+      if (chip.textContent !== text) chip.textContent = text;
+      if (chip.title !== name) chip.title = name;
+    }
+    if (split.hidden !== shown) return;
+    if (later) {
+      afterPaint(() => {
+        if (this.fields.get(field.ord) === field) this.syncPicker(field);
+      });
+    } else {
+      split.hidden = !shown;
+    }
   }
 
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
@@ -616,7 +691,10 @@ class Runtime implements MenuHost {
   }
 
   private applyHistory(field: FieldControls, event: HistoryEvent): void {
-    field.history = { undo: event.undo, redo: event.redo };
+    if (event.file >= field.files.length) return;
+    field.histories[event.file] = { undo: event.undo, redo: event.redo };
+    if (event.file !== field.file) return;
+    field.history = field.histories[event.file];
     this.updateHistoryButtons(field);
     this.menus?.historyChanged(field);
   }
@@ -752,21 +830,23 @@ class Runtime implements MenuHost {
     if (event.kind !== "processing") this.unlock(field);
   }
 
-  // The user changed the field's audio by hand: follow it, but play only when asked (F-HIS-01).
+  // The user changed the field's audio by hand: follow it, but play only when asked (F-HIS-01). The picked file
+  // stays picked where it moved, else the first is; Python sends every file's history next (SPEC C8).
   private applySource(field: FieldControls, event: SourceEvent): void {
     this.stopPlayback(field);
-    field.filename = event.filename;
-    if (event.filename === null) {
-      delete field.root.dataset.saeSource;
-    } else {
-      field.root.dataset.saeSource = event.filename;
-    }
+    const picked = field.filename;
+    const kept = picked !== null && event.files[field.file] === picked;
+    field.files = event.files.slice();
+    field.histories = field.files.map(emptyHistory);
+    this.select(field, kept ? field.file : Math.max(0, picked === null ? 0 : field.files.indexOf(picked)));
     if (this.busy !== field) this.setStatus(field, "info", "");
   }
 
   private applyField(field: FieldControls, event: FieldEvent): void {
-    field.filename = event.filename;
-    field.root.dataset.saeSource = event.filename;
+    if (event.file < field.files.length) {
+      field.files[event.file] = event.filename;
+      this.select(field, event.file);
+    }
     this.setStatus(field, "info", event.text ?? "");
     this.unlock(field);
     this.startPlayback(field, true, true); // play after an edit, undo or redo (F-PLY-03, F-HIS-01)

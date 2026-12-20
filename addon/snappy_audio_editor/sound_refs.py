@@ -86,6 +86,11 @@ def select_first_sound_reference(field_html: str) -> SoundReferenceSelection:
     return SoundReferenceSelection(selected=None, references=refs)
 
 
+def supported_sound_references(field_html: str) -> tuple[SoundReference, ...]:
+    """Every supported sound reference in field order: the files a field's picker offers (SPEC C8)."""
+    return tuple(ref for ref in find_sound_references(field_html) if is_supported_audio_filename(ref.filename))
+
+
 def is_supported_audio_filename(filename: str) -> bool:
     """Return whether ``filename`` has a supported audio extension."""
     return _audio_extension_for_support(filename) in SUPPORTED_AUDIO_EXTENSIONS

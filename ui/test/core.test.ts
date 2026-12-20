@@ -57,7 +57,7 @@ beforeEach(() => {
 describe("mounting", () => {
   it("puts one toolbar with Play, the edits and a status line after each audio field", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 2, filename: "c b.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 2, files: ["c b.mp3"] }] });
     expect(controls().map((node) => [node.dataset.saeOrd, node.dataset.saeSource])).toEqual([
       ["0", "a.mp3"],
       ["2", "c b.mp3"],
@@ -88,7 +88,7 @@ describe("mounting", () => {
   it("mounts the moment Anki's fields appear, in the same mutation callback", async () => {
     document.body.innerHTML = "";
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 1, filename: "b.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 1, files: ["b.mp3"] }] });
     expect(controls()).toHaveLength(0);
     let seenWithFields = -1;
     new MutationObserver(() => {
@@ -102,7 +102,7 @@ describe("mounting", () => {
   it("a newer note replaces the older note's controls, so only the current note has any", async () => {
     const runtime = await loadRuntime();
     for (let index = 0; index < 8; index += 1) {
-      runtime.mount({ note: `n${index}`, fields: [{ ord: 0, filename: `clip${index}.mp3` }] });
+      runtime.mount({ note: `n${index}`, fields: [{ ord: 0, files: [`clip${index}.mp3`] }] });
     }
     expect(controls().map((node) => node.dataset.saeSource)).toEqual(["clip7.mp3"]);
     runtime.mount({ note: "plain", fields: [] });
@@ -117,16 +117,16 @@ describe("mounting", () => {
       { command: "faster", mode: "text" },
       { command: "undo", mode: "icon" },
     ];
-    runtime.mount({ note: "z", fields: [{ ord: 0, filename: "z.mp3" }], toolbar } as MountData);
+    runtime.mount({ note: "z", fields: [{ ord: 0, files: ["z.mp3"] }], toolbar } as MountData);
     const fresh = controls()[0].outerHTML;
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }], toolbar } as MountData);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }], toolbar } as MountData);
     const kept = controls()[0];
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["x.mp3"], redo: [] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["x.mp3"], redo: [] });
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "boom", code: "AQE-AUDIO-001", title: "t" });
     button(0, "faster").click();
     document.querySelector<HTMLButtonElement>('[data-sae-menu="undo"]')?.click();
     expect(kept.outerHTML).not.toBe(fresh);
-    runtime.mount({ note: "z", fields: [{ ord: 0, filename: "z.mp3" }], toolbar } as MountData);
+    runtime.mount({ note: "z", fields: [{ ord: 0, files: ["z.mp3"] }], toolbar } as MountData);
     expect(controls()).toEqual([kept]);
     expect(kept.outerHTML).toBe(fresh);
     button(0, "faster").click();
@@ -135,30 +135,30 @@ describe("mounting", () => {
 
   it("builds a new toolbar when Anki rebuilt the fields, moved one, or the toolbar changed", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n0", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n0", fields: [{ ord: 0, files: ["a.mp3"] }] });
     const gone = controls()[0];
     fieldsPage(3);
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }] });
     expect(controls()[0]).not.toBe(gone);
     const [first, second] = controls();
     const moved = document.querySelector('.field-container[data-index="1"]') as HTMLElement;
     document.querySelector(".fields")?.append(moved);
-    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }] });
     expect(controls()[0]).toBe(first);
     expect(controls()[1]).not.toBe(second);
     expect(second.isConnected).toBe(false);
     expect(controls()[1].previousElementSibling).toBe(moved);
-    runtime.mount({ note: "n3", fields: [{ ord: 0, filename: "a.mp3" }], toolbar: [{ command: "play", mode: "icon" }] } as MountData);
+    runtime.mount({ note: "n3", fields: [{ ord: 0, files: ["a.mp3"] }], toolbar: [{ command: "play", mode: "icon" }] } as MountData);
     expect(controls()).toHaveLength(1);
     expect(controls()[0]).not.toBe(first);
-    runtime.mount({ note: "n4", fields: [{ ord: 2, filename: "c.mp3" }] });
+    runtime.mount({ note: "n4", fields: [{ ord: 2, files: ["c.mp3"] }] });
     expect(controls().map((node) => node.dataset.saeOrd)).toEqual(["2"]);
   });
 
   it("mounts notes queued by the bootstrap before the script loaded", async () => {
     window.__snappyQ = [
-      { note: "old", fields: [{ ord: 0, filename: "old.mp3" }] },
-      { note: "new", fields: [{ ord: 1, filename: "new.mp3" }], test: true },
+      { note: "old", fields: [{ ord: 0, files: ["old.mp3"] }] },
+      { note: "new", fields: [{ ord: 1, files: ["new.mp3"] }], test: true },
     ];
     await loadRuntime();
     expect(controls().map((node) => node.dataset.saeSource)).toEqual(["new.mp3"]);
@@ -168,9 +168,9 @@ describe("mounting", () => {
 
   it("exposes the test API only when the harness asks for it", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(window.__snappyTest).toBeUndefined();
-    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "a.mp3" }], test: true });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3"] }], test: true });
     expect(window.__snappyTest).toBeDefined();
   });
 });
@@ -178,31 +178,31 @@ describe("mounting", () => {
 describe("Edits", () => {
   it.each(["slower", "faster", "volume-down", "volume-up"])("%s sends its edit command", async (op) => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, op).click();
     const value = op === "slower" || op === "faster" ? 1.5 : 15;
-    expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([{ cmd: "edit", note: "n1", ord: 0, op, value }]);
+    expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([{ cmd: "edit", note: "n1", ord: 0, file: 0, op, value }]);
     expect(button(0, op).disabled).toBe(true);
   });
 
   it("shows the engine's command in the status and its tooltip while processing", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, "slower").click();
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "processing", text: "Processing with ffmpeg: ffmpeg -i a.mp3", title: "ffmpeg -i a.mp3" });
     expect(status(0).textContent).toBe("Processing with ffmpeg: ffmpeg -i a.mp3");
     expect(status(0).title).toBe("ffmpeg -i a.mp3");
     expect(button(0, "slower").disabled).toBe(true);
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a__aqe_1.mp3", html: "[sound:a__aqe_1.mp3]", text: "Decreased speed to x1.5." });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a__aqe_1.mp3", html: "[sound:a__aqe_1.mp3]", text: "Decreased speed to x1.5." });
     expect(status(0).title).toBe("");
   });
 
   it("disables the toolbar, shows Processing... and sends one edit command", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, "faster").click();
     expect(sent.map((message) => JSON.parse(message.slice("snappy:".length)))).toEqual([
-      { cmd: "edit", note: "n1", ord: 0, op: "faster", value: 1.5 },
+      { cmd: "edit", note: "n1", ord: 0, file: 0, op: "faster", value: 1.5 },
     ]);
     expect(sent[0].startsWith("snappy:")).toBe(true);
     expect(button(0, "faster").disabled).toBe(true);
@@ -215,9 +215,9 @@ describe("Edits", () => {
 
   it("shows the new file, re-enables the toolbar and plays the new source next", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, "faster").click();
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a__aqe_1.mp3", html: "x [sound:a__aqe_1.mp3]", text: "Increased speed to x1.5." });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a__aqe_1.mp3", html: "x [sound:a__aqe_1.mp3]", text: "Increased speed to x1.5." });
     expect(controls()[0].dataset.saeSource).toBe("a__aqe_1.mp3");
     expect(button(0, "faster").disabled).toBe(false);
     expect(status(0).textContent).toBe("Increased speed to x1.5.");
@@ -226,7 +226,7 @@ describe("Edits", () => {
 
   it("shows coded errors and ignores events for another note", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, "faster").click();
     runtime.receive({ type: "status", note: "stale", ord: 0, kind: "error", text: "old" });
     expect(status(0).textContent).toBe("Processing...");
@@ -254,7 +254,7 @@ describe("Undo and redo", () => {
 
   async function mounted(): Promise<Runtime> {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }] });
     return runtime;
   }
 
@@ -272,13 +272,13 @@ describe("Undo and redo", () => {
 
   it("follow the field's history events, and ignore other notes' and fields'", async () => {
     const runtime = await mounted();
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Previous edit"], redo: [] });
-    runtime.receive({ type: "history", note: "old", ord: 1, undo: ["x"], redo: ["y"] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Previous edit"], redo: [] });
+    runtime.receive({ type: "history", note: "old", ord: 1, file: 0, undo: ["x"], redo: ["y"] });
     expect(button(0, "undo").disabled).toBe(false);
     expect(button(0, "undo").title).toBe("Undo the last action and restore the previous file");
     expect(button(0, "redo").disabled).toBe(true);
     expect(button(1, "undo").disabled).toBe(true);
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: [], redo: ["Increased speed to x1.5."] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: [], redo: ["Increased speed to x1.5."] });
     expect(button(0, "undo").disabled).toBe(true);
     expect(button(0, "redo").disabled).toBe(false);
     expect(button(0, "redo").title).toBe("Redo the last undone action and restore the next file");
@@ -286,14 +286,14 @@ describe("Undo and redo", () => {
 
   it("send one step and wait for Python like an edit", async () => {
     const runtime = await mounted();
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Previous edit"], redo: [] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Previous edit"], redo: [] });
     button(0, "undo").click();
-    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, direction: "undo", steps: 1 }]);
+    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, file: 0, direction: "undo", steps: 1 }]);
     expect(button(0, "faster").disabled).toBe(true);
     expect(toggle(0, "undo").disabled).toBe(true);
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: [], redo: ["Increased speed to x1.5."] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: [], redo: ["Increased speed to x1.5."] });
     expect(button(0, "redo").disabled).toBe(true);
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a.mp3", html: "[sound:a.mp3]", text: "Undid: Original audio." });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a.mp3", html: "[sound:a.mp3]", text: "Undid: Original audio." });
     expect(status(0).textContent).toBe("Undid: Original audio.");
     expect(button(0, "faster").disabled).toBe(false);
     expect(button(0, "undo").disabled).toBe(true);
@@ -302,7 +302,7 @@ describe("Undo and redo", () => {
 
   it("list the history newest first and jump several steps from the menu", async () => {
     const runtime = await mounted();
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Increased volume by 15 dB.", "Increased speed to x1.5."], redo: [] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Increased volume by 15 dB.", "Increased speed to x1.5."], redo: [] });
     toggle(0, "undo").click();
     const menu = document.querySelector<HTMLElement>('.sae-controls[data-sae-ord="0"] [role="menu"]')!;
     expect(menu.getAttribute("aria-label")).toBe("Undo history");
@@ -312,7 +312,7 @@ describe("Undo and redo", () => {
       ["Increased speed to x1.5.", "2", "menuitem"],
     ]);
     items(0, "undo")[1].click();
-    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, direction: "undo", steps: 2 }]);
+    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, file: 0, direction: "undo", steps: 2 }]);
     expect(items(0, "undo")).toHaveLength(0);
     expect(toggle(0, "undo").getAttribute("aria-expanded")).toBe("false");
   });
@@ -321,16 +321,16 @@ describe("Undo and redo", () => {
     const runtime = await mounted();
     toggle(0, "undo").click();
     expect(items(0, "undo")).toHaveLength(0);
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Decreased speed to x1.5."], redo: [] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Decreased speed to x1.5."], redo: [] });
     expect(items(0, "undo").map((node) => node.textContent)).toEqual(["Decreased speed to x1.5."]);
   });
 
   it("keep a history that arrives before the script or the field, and apply it when the field mounts", async () => {
     document.body.innerHTML = "";
-    window.__snappyQ = [{ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] }];
+    window.__snappyQ = [{ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] }];
     (window as unknown as { __snappyE: unknown[] }).__snappyE = [
-      { type: "history", note: "n1", ord: 0, undo: ["Increased speed to x1.5."], redo: [] },
-      { type: "history", note: "old", ord: 0, undo: ["stale"], redo: [] },
+      { type: "history", note: "n1", ord: 0, file: 0, undo: ["Increased speed to x1.5."], redo: [] },
+      { type: "history", note: "old", ord: 0, file: 0, undo: ["stale"], redo: [] },
     ];
     await loadRuntime();
     expect((window as unknown as { __snappyE: unknown[] }).__snappyE).toEqual([]);
@@ -343,7 +343,7 @@ describe("Undo and redo", () => {
 
   it("close the menu on Escape, on a second toggle click and on a click elsewhere", async () => {
     const runtime = await mounted();
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["a", "b"], redo: ["c"] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["a", "b"], redo: ["c"] });
     toggle(0, "undo").click();
     expect(document.activeElement).toBe(items(0, "undo")[0]);
     items(0, "undo")[0].dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
@@ -369,7 +369,7 @@ describe("One operation at a time (F-OPS-22)", () => {
 
   async function threeFields(): Promise<Runtime> {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [0, 1, 2].map((ord) => ({ ord, filename: `${ord}.mp3` })) });
+    runtime.mount({ note: "n1", fields: [0, 1, 2].map((ord) => ({ ord, files: [`${ord}.mp3`] })) });
     return runtime;
   }
 
@@ -381,7 +381,7 @@ describe("One operation at a time (F-OPS-22)", () => {
     button(1, "faster").click();
     button(2, "volume-up").click();
     expect(sent).toHaveLength(1);
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "0b.mp3", html: "[sound:0b.mp3]", text: "Increased speed to x1.5." });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "0b.mp3", html: "[sound:0b.mp3]", text: "Increased speed to x1.5." });
     expect([0, 1, 2].map((ord) => [button(ord, "play").disabled, button(ord, "faster").disabled])).toEqual([
       [false, false],
       [false, false],
@@ -403,7 +403,7 @@ describe("One operation at a time (F-OPS-22)", () => {
   it("history that arrives for another field while locked shows once the lock ends", async () => {
     const runtime = await threeFields();
     button(0, "faster").click();
-    runtime.receive({ type: "history", note: "n1", ord: 1, undo: ["Previous edit"], redo: [] });
+    runtime.receive({ type: "history", note: "n1", ord: 1, file: 0, undo: ["Previous edit"], redo: [] });
     expect(button(1, "undo").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "failed" });
     expect(button(1, "undo").disabled).toBe(false);
@@ -432,7 +432,7 @@ describe("Play", () => {
   it("prepares the audio element when the pointer enters, so the click only plays", async () => {
     const calls = fakeAudio();
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a b/ü.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a b/ü.mp3"] }] });
     expect(document.querySelector("audio")).toBeNull();
     controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
     const audio = document.querySelector("audio")!;
@@ -446,9 +446,9 @@ describe("Play", () => {
   it("plays the edited file after an edit, and Play then pauses it", async () => {
     const calls = fakeAudio();
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, "faster").click();
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "new.mp3", html: "[sound:new.mp3]" });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "new.mp3", html: "[sound:new.mp3]" });
     button(0, "play").click();
     expect(calls).toEqual(["play new.mp3", "pause"]);
   });
@@ -456,7 +456,7 @@ describe("Play", () => {
   it("an edit stops every field's playback", async () => {
     const calls = fakeAudio();
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }] });
     button(1, "play").click();
     button(0, "faster").click();
     expect(calls).toEqual(["play b.mp3", "pause"]);
@@ -512,7 +512,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     const runtime = await loadRuntime();
     runtime.mount({
       note: "n1",
-      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }],
+      fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }],
       play: { repeat, pause },
       test: true,
     });
@@ -539,7 +539,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     const runtime = await mounted(false);
     button(0, "play").click();
     const old = audio(0);
-    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "c.mp3" }] });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.mp3"] }] });
     expect(old.paused).toBe(true);
     expect(old.hasAttribute("src")).toBe(false);
     expect(old.isConnected).toBe(false);
@@ -615,13 +615,13 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     const { calls } = fakeAudio();
     const runtime = await mounted(true);
     button(0, "faster").click();
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Increased speed to x1.5." });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Increased speed to x1.5." });
     expect(calls).toEqual(["play a2.mp3 at 0"]);
     expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause", repeat: true });
-    runtime.receive({ type: "history", note: "n1", ord: 0, undo: ["Previous edit"], redo: [] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Previous edit"], redo: [] });
     button(0, "undo").click();
     expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a.mp3", html: "[sound:a.mp3]", text: "Undid: Original audio." });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a.mp3", html: "[sound:a.mp3]", text: "Undid: Original audio." });
     expect(calls).toEqual(["play a2.mp3 at 0", "play a.mp3 at 0"]);
     button(1, "faster").click();
     runtime.receive({ type: "status", note: "n1", ord: 1, kind: "error", text: "Audio processing failed.", code: "AQE-AUDIO-001" });
@@ -674,10 +674,10 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
   it("a sound tag changed by hand: the old file stops, nothing autoplays, and Play then plays the new file", async () => {
     const { calls } = fakeAudio();
     const runtime = await mounted(false);
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Faster" });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Faster" });
     button(1, "play").click();
-    runtime.receive({ type: "source", note: "n1", ord: 0, filename: "c d.mp3" });
-    runtime.receive({ type: "source", note: "n2", ord: 1, filename: "other.mp3" });
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["c d.mp3"] });
+    runtime.receive({ type: "source", note: "n2", ord: 1, files: ["other.mp3"] });
     expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
     expect(api().playback(1)).toMatchObject({ state: "playing", src: "b.mp3" });
     expect(controls()[0].dataset.saeSource).toBe("c d.mp3");
@@ -691,7 +691,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     const { calls } = fakeAudio();
     const runtime = await mounted(true);
     button(0, "play").click();
-    runtime.receive({ type: "source", note: "n1", ord: 0, filename: null });
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: [] });
     expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
     controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
     button(0, "play").click();
@@ -699,7 +699,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(status(0).dataset.kind).toBe("error");
     expect(api().playback(0)).toMatchObject({ state: "stopped", src: "a.mp3" });
     expect(calls).toEqual(["play a.mp3 at 0"]);
-    runtime.receive({ type: "source", note: "n1", ord: 0, filename: "d.mp3" });
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["d.mp3"] });
     expect(status(0).textContent).toBe("");
     button(0, "play").click();
     expect(calls).toEqual(["play a.mp3 at 0", "play d.mp3 at 0"]);
@@ -709,10 +709,10 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     fakeAudio();
     const runtime = await mounted(false);
     button(0, "faster").click();
-    runtime.receive({ type: "source", note: "n1", ord: 0, filename: "c.mp3" });
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["c.mp3"] });
     expect(button(1, "play").disabled).toBe(true);
     expect(status(0).textContent).toBe("Processing...");
-    runtime.receive({ type: "field", note: "n1", ord: 0, filename: "c2.mp3", html: "[sound:c2.mp3]" });
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "c2.mp3", html: "[sound:c2.mp3]" });
     expect(button(1, "play").disabled).toBe(false);
   });
 });
@@ -721,7 +721,10 @@ describe("Toolbar (F-TB-01..03)", () => {
   type Button = { command: string; mode: "text" | "icon" };
 
   function visibleButtons(ord = 0): HTMLButtonElement[] {
-    return Array.from(document.querySelectorAll<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-button`));
+    // The file picker of a one-file field is hidden (SPEC C8).
+    return Array.from(document.querySelectorAll<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-button`)).filter(
+      (node) => !node.closest("[hidden]"),
+    );
   }
 
   function labels(ord = 0): string[] {
@@ -732,7 +735,7 @@ describe("Toolbar (F-TB-01..03)", () => {
 
   async function mountWith(toolbar: Button[]): Promise<Runtime> {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }], toolbar } as MountData);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }], toolbar } as MountData);
     return runtime;
   }
 
@@ -791,7 +794,7 @@ describe("Toolbar (F-TB-01..03)", () => {
 
   it("without a toolbar in the mount data every built command shows as text", async () => {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
       "Play", "Options", "Folder", "Share", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
@@ -828,7 +831,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     const runtime = await loadRuntime();
     runtime.mount({
       note: "n1",
-      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 2, filename: "c.mp3" }],
+      fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 2, files: ["c.mp3"] }],
       toolbar: TOOLBAR,
       quick,
     } as MountData);
@@ -878,7 +881,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     type(input(0, "volume", "value"), "6.5");
     expect(input(0, "volume", "slider").value).toBe("6.5");
     button(0, "volume-up").click();
-    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, op: "volume-up", value: 6.5 }]);
+    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, file: 0, op: "volume-up", value: 6.5 }]);
   });
 
   it("presets and the slider set the value; the other field keeps its own", async () => {
@@ -900,7 +903,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     open(0, "speed");
     part(0, "speed", "preset-3")!.click();
     part(0, "speed", "run-faster")!.click();
-    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, op: "faster", value: 3 }]);
+    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, file: 0, op: "faster", value: 3 }]);
     expect(document.querySelector(".sae-menu")).toBeNull();
   });
 
@@ -954,9 +957,9 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     const runtime = await mounted();
     open(0, "speed");
     part(0, "speed", "preset-3")!.click();
-    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "d.mp3" }], toolbar: TOOLBAR, quick: { speed_step: 1.5, volume_step_db: 6 } } as MountData);
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["d.mp3"] }], toolbar: TOOLBAR, quick: { speed_step: 1.5, volume_step_db: 6 } } as MountData);
     button(0, "faster").click();
-    expect(commands()).toEqual([{ cmd: "edit", note: "n2", ord: 0, op: "faster", value: 3 }]);
+    expect(commands()).toEqual([{ cmd: "edit", note: "n2", ord: 0, file: 0, op: "faster", value: 3 }]);
   });
 
   it("a busy toolbar opens no popover", async () => {
@@ -986,7 +989,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
 
   async function mounted(quick: Record<string, unknown> = QUICK, toolbar: ToolbarButton[] = TOOLBAR as ToolbarButton[]): Promise<Runtime> {
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.wav" }, { ord: 2, filename: "c.wav" }], toolbar, quick } as unknown as MountData);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 2, files: ["c.wav"] }], toolbar, quick } as unknown as MountData);
     return runtime;
   }
 
@@ -994,7 +997,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     await mounted();
     expect(button(0, "show-file").title).toBe("Show the current audio file in its folder");
     button(0, "show-file").click();
-    expect(commands()).toEqual([{ cmd: "reveal", note: "n1", ord: 0 }]);
+    expect(commands()).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 0 }]);
     expect(button(0, "convert").disabled).toBe(false);
   });
 
@@ -1002,7 +1005,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     const runtime = await mounted();
     expect(button(0, "convert").title).toBe("Create a new MP3 file");
     button(0, "convert").click();
-    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "mp3" }]);
+    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "mp3" }]);
     expect(status(0).textContent).toBe("Converting to MP3...");
     expect(button(2, "convert").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Already in MP3 format." });
@@ -1024,7 +1027,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     expect(button(2, "convert").title).toBe("Create a new MP3 file");
     button(0, "convert").click();
     expect(document.querySelector(".sae-menu")).toBeNull();
-    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "flac" }]);
+    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "flac" }]);
   });
 
   it("Promote saves the field's format; untouched fields follow it (F-SPL-04, F-SPL-06)", async () => {
@@ -1052,16 +1055,16 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     expect([run.textContent, run.title]).toEqual(["Run", "Create a new WAV file"]);
     run.click();
     expect(document.querySelector(".sae-menu")).toBeNull();
-    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "wav" }]);
+    expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "wav" }]);
   });
 
   it("a field's format stays with its position on the next note, and a kept toolbar shows it", async () => {
     const runtime = await mounted();
     open(0);
     part(0, "preset-m4a")!.click();
-    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "d.wav" }], toolbar: TOOLBAR, quick: QUICK } as MountData);
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["d.wav"] }], toolbar: TOOLBAR, quick: QUICK } as MountData);
     expect(button(0, "convert").title).toBe("Create a new M4A file");
-    runtime.mount({ note: "n3", fields: [{ ord: 0, filename: "d.wav" }], toolbar: [{ command: "convert", mode: "icon" }], quick: QUICK } as MountData);
+    runtime.mount({ note: "n3", fields: [{ ord: 0, files: ["d.wav"] }], toolbar: [{ command: "convert", mode: "icon" }], quick: QUICK } as MountData);
     expect(button(0, "convert").title).toBe("Create a new M4A file");
     expect(button(0, "convert").getAttribute("aria-label")).toBe("Convert");
   });
@@ -1085,7 +1088,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
       expect(action.textContent).toBe("Convert to MP3");
       expect(status(0).textContent).toContain("AQE-PLAYBACK-002");
       action.click();
-      expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, format: "mp3", source: "a.wav" }]);
+      expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "mp3", source: "a.wav" }]);
       expect(status(0).textContent).toBe("Converting to MP3...");
       expect(document.querySelector('[data-testid="sae-convert-to-mp3-0"]')).toBeNull();
       runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "The audio changed before conversion." });
@@ -1118,7 +1121,7 @@ describe("Share (F-TB-09)", () => {
     const runtime = await loadRuntime();
     runtime.mount({
       note: "n1",
-      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }],
+      fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }],
       toolbar: TOOLBAR,
       quick,
     } as unknown as MountData);
@@ -1129,7 +1132,7 @@ describe("Share (F-TB-09)", () => {
     const runtime = await mounted();
     expect(button(0, "share").title).toBe("Share this file online and copy the link to the clipboard");
     button(0, "share").click();
-    expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, target: "litterbox" }]);
+    expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, file: 0, target: "litterbox" }]);
     expect(status(0).textContent).toBe("Sharing to Litterbox...");
     expect(button(1, "share").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Copied Litterbox link for a.mp3: https://x" });
@@ -1153,7 +1156,7 @@ describe("Share (F-TB-09)", () => {
     expect([run.textContent, run.title]).toEqual(["Upload and copy link", "Share this file online and copy the link to the clipboard"]);
     run.click();
     button(1, "share").click(); // still locked: nothing sent
-    expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, target: "catbox" }]);
+    expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, file: 0, target: "catbox" }]);
     expect(status(0).textContent).toBe("Sharing to Catbox...");
   });
 
@@ -1195,7 +1198,7 @@ describe("Compress Audio (F-TB-12)", () => {
     const runtime = await loadRuntime();
     runtime.mount({
       note: "n1",
-      fields: [{ ord: 0, filename: "a.mp3" }, { ord: 1, filename: "b.mp3" }],
+      fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }],
       toolbar: TOOLBAR,
       quick,
     } as unknown as MountData);
@@ -1207,7 +1210,7 @@ describe("Compress Audio (F-TB-12)", () => {
     expect(button(0, "reduce-size").title).toBe("Compress audio with Normal compression");
     button(0, "reduce-size").click();
     expect(commands()).toEqual([
-      { cmd: "compress", note: "n1", ord: 0, mode: "normal", bitrate_kbps: 64, sample_rate_hz: 32000, channels: 1 },
+      { cmd: "compress", note: "n1", ord: 0, file: 0, mode: "normal", bitrate_kbps: 64, sample_rate_hz: 32000, channels: 1 },
     ]);
     expect(status(0).textContent).toBe("Compressing audio with Normal compression...");
     expect(button(1, "reduce-size").disabled).toBe(true);
@@ -1259,7 +1262,7 @@ describe("Compress Audio (F-TB-12)", () => {
     expect([run.textContent, run.title]).toEqual(["Run", "Compress audio with Normal compression"]);
     run.click();
     expect(commands()).toEqual([
-      { cmd: "compress", note: "n1", ord: 0, mode: "normal", bitrate_kbps: 320, sample_rate_hz: 44100, channels: 2 },
+      { cmd: "compress", note: "n1", ord: 0, file: 0, mode: "normal", bitrate_kbps: 320, sample_rate_hz: 44100, channels: 2 },
     ]);
   });
 
@@ -1267,10 +1270,10 @@ describe("Compress Audio (F-TB-12)", () => {
     const runtime = await mounted();
     open(0);
     openAdvanced(0);
-    expect(commands()).toEqual([{ cmd: "source-info", note: "n1", ord: 0 }]);
+    expect(commands()).toEqual([{ cmd: "source-info", note: "n1", ord: 0, file: 0 }]);
     expect(part(0, "size-reduction-source-metadata-loading").textContent).toBe("Loading source info...");
     const text = "Current: 320 kbps, 44100 Hz, channels 2, size 1.2 MB (1,234,567 bytes)";
-    runtime.receive({ type: "source-info", note: "n1", ord: 0, text, error: false });
+    runtime.receive({ type: "source-info", note: "n1", ord: 0, file: 0, text, error: false });
     expect(part(0, "size-reduction-source-metadata").textContent).toBe(text);
     open(0); // closes
     open(0);
@@ -1279,7 +1282,7 @@ describe("Compress Audio (F-TB-12)", () => {
     expect(commands()).toHaveLength(1);
     open(1);
     openAdvanced(1);
-    runtime.receive({ type: "source-info", note: "n1", ord: 1, text: "Could not inspect source info.", error: true });
+    runtime.receive({ type: "source-info", note: "n1", ord: 1, file: 0, text: "Could not inspect source info.", error: true });
     expect(part(1, "size-reduction-source-metadata-error").textContent).toBe("Could not inspect source info.");
   });
 
@@ -1324,7 +1327,7 @@ describe("menus load on first use (P12, SPEC §5.3)", () => {
 
   it("mounts without the menus, fetches them once at the first toggle and opens that menu when they arrive", async () => {
     const runtime = await loadRuntime(false);
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(lazyScripts()).toHaveLength(0);
     toggle(0, "speed").click();
     toggle(0, "speed").click();
@@ -1338,9 +1341,9 @@ describe("menus load on first use (P12, SPEC §5.3)", () => {
 
   it("drops a menu asked for on a note that is gone by the time the menus arrive", async () => {
     const runtime = await loadRuntime(false);
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     toggle(0, "play").click();
-    runtime.mount({ note: "n2", fields: [{ ord: 0, filename: "b.mp3" }] });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["b.mp3"] }] });
     await import("../src/editor/lazy");
     lazyScripts()[0].dispatchEvent(new Event("load"));
     expect(document.querySelector(".sae-menu")).toBeNull();
@@ -1351,10 +1354,225 @@ describe("menus load on first use (P12, SPEC §5.3)", () => {
 
   it("starts fetching the menus when the pointer reaches a toggle, so the click finds them loaded", async () => {
     const runtime = await loadRuntime(false);
-    runtime.mount({ note: "n1", fields: [{ ord: 0, filename: "a.mp3" }] });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     button(0, "faster").dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(lazyScripts()).toHaveLength(0);
     toggle(0, "volume").dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(lazyScripts()).toHaveLength(1);
+  });
+});
+
+describe("Several files in one field (SPEC C8)", () => {
+  function commands(): Record<string, unknown>[] {
+    return sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  }
+
+  function chip(ord = 0): HTMLButtonElement | null {
+    // Every toolbar has the chip; a field with one file keeps it hidden (P1).
+    return document.querySelector<HTMLButtonElement>(
+      `.sae-controls[data-sae-ord="${ord}"] [data-sae-split="file"]:not([hidden]) > [data-sae-menu="file"]`,
+    );
+  }
+
+  function painted(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  }
+
+  function choices(ord = 0): HTMLButtonElement[] {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-file]`));
+  }
+
+  function pick(index: number, ord = 0): void {
+    chip(ord)!.click();
+    choices(ord)[index].click();
+  }
+
+  function fakeAudio(): string[] {
+    const calls: string[] = [];
+    const proto = window.HTMLMediaElement.prototype;
+    let paused = true;
+    vi.spyOn(proto, "play").mockImplementation(function (this: HTMLMediaElement) {
+      calls.push(`play ${this.getAttribute("src")}`);
+      paused = false;
+      return Promise.resolve();
+    });
+    vi.spyOn(proto, "pause").mockImplementation(() => {
+      calls.push("pause");
+      paused = true;
+    });
+    vi.spyOn(proto, "paused", "get").mockImplementation(() => paused);
+    return calls;
+  }
+
+  async function mounted(files = ["a.mp3", "b.ogg"]): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files }, { ord: 1, files: ["c.mp3"] }] });
+    return runtime;
+  }
+
+  it("a field with one file has no picker", async () => {
+    await mounted();
+    expect(controls()).toHaveLength(2);
+    expect(chip(1)).toBeNull();
+  });
+
+  it("a field with several files gets one toolbar whose chip, first in it, starts on the first file", async () => {
+    await mounted();
+    const root = controls()[0];
+    expect(root.dataset.saeSource).toBe("a.mp3");
+    expect(chip()!.textContent).toBe("1/2 a.mp3 ▾");
+    expect(chip()!.title).toBe("a.mp3");
+    expect(chip()!.getAttribute("aria-haspopup")).toBe("menu");
+    expect(root.firstElementChild!.contains(chip())).toBe(true);
+  });
+
+  it("a long name is cut in the middle; the tooltip has it whole", async () => {
+    const long = "a_very_long_sentence_recording_name_from_the_deck__aqe_20261220.mp3";
+    await mounted([long, "b.ogg"]);
+    const text = chip()!.textContent!;
+    expect(text.startsWith("1/2 a_very_long")).toBe(true);
+    expect(text.endsWith("20261220.mp3 ▾")).toBe(true);
+    expect(text).toContain("…");
+    expect(text.length).toBeLessThan(40);
+    expect(chip()!.title).toBe(long);
+  });
+
+  it("the menu lists the files with the current one checked; picking one moves every command to it", async () => {
+    await mounted();
+    chip()!.click();
+    expect(choices().map((node) => [node.textContent, node.getAttribute("role"), node.getAttribute("aria-checked")])).toEqual([
+      ["1 a.mp3", "menuitemradio", "true"],
+      ["2 b.ogg", "menuitemradio", "false"],
+    ]);
+    choices()[1].click();
+    expect(choices()).toEqual([]);
+    expect(chip()!.textContent).toBe("2/2 b.ogg ▾");
+    expect(controls()[0].dataset.saeSource).toBe("b.ogg");
+    button(0, "show-file").click();
+    expect(commands()).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 1 }]);
+    sent = [];
+    button(0, "faster").click();
+    expect(commands()).toEqual([{ cmd: "edit", note: "n1", ord: 0, file: 1, op: "faster", value: 1.5 }]);
+  });
+
+  it("each file has its own history; the buttons show the picked file's", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 1, undo: ["Increased speed to x1.5."], redo: [] });
+    expect(button(0, "undo").disabled).toBe(true);
+    pick(1);
+    expect(button(0, "undo").disabled).toBe(false);
+    button(0, "undo").click();
+    expect(commands()).toEqual([{ cmd: "history", note: "n1", ord: 0, file: 1, direction: "undo", steps: 1 }]);
+  });
+
+  it("an edit's result goes to its own file, and the chip names the new file", async () => {
+    const runtime = await mounted();
+    pick(1);
+    button(0, "faster").click();
+    expect(chip()!.disabled).toBe(true);
+    runtime.receive({
+      type: "field",
+      note: "n1",
+      ord: 0,
+      file: 1,
+      filename: "b2.mp3",
+      html: "[sound:a.mp3] [sound:b2.mp3]",
+      text: "Increased speed to x1.5.",
+    });
+    expect(chip()!.disabled).toBe(false);
+    expect(chip()!.textContent).toBe("2/2 b2.mp3 ▾");
+    expect(controls()[0].dataset.saeSource).toBe("b2.mp3");
+    pick(0);
+    expect(chip()!.textContent).toBe("1/2 a.mp3 ▾");
+  });
+
+  it("picking another file stops playback, and Play then plays that file", async () => {
+    const calls = fakeAudio();
+    await mounted();
+    button(0, "play").click();
+    pick(1);
+    expect(calls).toEqual(["play a.mp3", "pause"]);
+    expect(button(0, "play").textContent).toBe("Play");
+    button(0, "play").click();
+    expect(calls[calls.length - 1]).toBe("play b.ogg");
+  });
+
+  it("the chip is locked while any field's edit runs", async () => {
+    const runtime = await mounted();
+    button(1, "faster").click();
+    expect(chip()!.disabled).toBe(true);
+    chip()!.click();
+    expect(choices()).toEqual([]);
+    runtime.receive({ type: "status", note: "n1", ord: 1, kind: "error", text: "x" });
+    expect(chip()!.disabled).toBe(false);
+  });
+
+  it("a hand edit keeps the picked file where it moved, else file 1; one file left drops the chip", async () => {
+    const runtime = await mounted();
+    pick(1);
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["new.wav", "a.mp3", "b.ogg"] });
+    expect(chip()!.textContent).toBe("3/3 b.ogg ▾");
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["new.wav", "a.mp3"] });
+    expect(chip()!.textContent).toBe("1/2 new.wav ▾");
+    expect(controls()[0].dataset.saeSource).toBe("new.wav");
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["a.mp3"] });
+    expect(chip()).toBeNull();
+    expect(controls()[0].dataset.saeSource).toBe("a.mp3");
+    runtime.receive({ type: "source", note: "n1", ord: 1, files: ["c.mp3", "d.mp3"] });
+    expect(chip(1)!.textContent).toBe("1/2 c.mp3 ▾");
+  });
+
+  it("a hand edit clears the histories until Python sends each file's again", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["x"], redo: [] });
+    expect(button(0, "undo").disabled).toBe(false);
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["b.ogg", "a.mp3"] });
+    expect(chip()!.textContent).toBe("2/2 a.mp3 ▾");
+    expect(button(0, "undo").disabled).toBe(true);
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 1, undo: ["x"], redo: [] });
+    expect(button(0, "undo").disabled).toBe(false);
+  });
+
+  it("keeps a second file's history that arrives before the field, for when it is picked", async () => {
+    document.body.innerHTML = "";
+    window.__snappyQ = [{ note: "n1", fields: [{ ord: 0, files: ["a.mp3", "b.ogg"] }] }];
+    (window as unknown as { __snappyE: unknown[] }).__snappyE = [
+      { type: "history", note: "n1", ord: 0, file: 1, undo: ["Increased speed to x1.5."], redo: [] },
+    ];
+    await loadRuntime();
+    fieldsPage(1);
+    await Promise.resolve();
+    expect(button(0, "undo").disabled).toBe(true);
+    pick(1);
+    expect(button(0, "undo").disabled).toBe(false);
+  });
+
+  it("the next note starts on its first file, also in a kept toolbar", async () => {
+    const runtime = await mounted();
+    pick(1);
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3", "b.ogg"] }, { ord: 1, files: ["c.mp3"] }] });
+    expect(chip()!.textContent).toBe("1/2 a.mp3 ▾");
+    expect(document.querySelectorAll('.sae-controls[data-sae-ord="0"] [data-sae-menu="file"]')).toHaveLength(1);
+    runtime.mount({ note: "n3", fields: [{ ord: 0, files: ["z.mp3"] }, { ord: 1, files: ["c.mp3"] }] });
+    expect(controls()[0].dataset.saeSource).toBe("z.mp3");
+    await painted();
+    expect(chip()).toBeNull();
+  });
+
+  it("a kept toolbar shows or hides the chip only after the new note is painted (P1)", async () => {
+    const runtime = await mounted();
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["c.mp3", "d.mp3"] }] });
+    expect(chip()).not.toBeNull();
+    expect(chip(1)).toBeNull();
+    await painted();
+    expect(chip()).toBeNull();
+    expect(chip(1)!.textContent).toBe("1/2 c.mp3 ▾");
+  });
+
+  it("the chip opens the menus even before editor-lazy.js has loaded", async () => {
+    const runtime = await loadRuntime(false);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3", "b.ogg"] }] });
+    chip()!.click();
+    expect(document.head.querySelector("script")).not.toBeNull();
   });
 });

@@ -19,7 +19,7 @@ from typing import Any
 
 from .operations import EditState
 from .records import Record
-from .sound_refs import replace_sound_reference, safe_media_basename, select_first_sound_reference
+from .sound_refs import replace_sound_reference, safe_media_basename, supported_sound_references
 
 DB_FILENAME = "persistent_undo.sqlite3"
 SCHEMA_VERSION = 1
@@ -119,15 +119,19 @@ class Row(Record):
 
 
 class Target(Record):
-    """A field as the editor shows it: the chain starts from this HTML."""
+    """A file of a field as the editor shows it: the chain starts from this HTML.
 
-    __slots__ = ("field_html", "media_dir", "note_id", "ord")
+    ``file`` is the file's position among the field's supported files (SPEC C8).
+    """
 
-    def __init__(self, media_dir: Path, note_id: int, ord: int, field_html: str) -> None:
+    __slots__ = ("field_html", "file", "media_dir", "note_id", "ord")
+
+    def __init__(self, media_dir: Path, note_id: int, ord: int, field_html: str, file: int = 0) -> None:
         self.media_dir = media_dir
         self.note_id = note_id
         self.ord = ord
         self.field_html = field_html
+        self.file = file
 
 
 class Edit(Record):
@@ -221,7 +225,7 @@ class Journal:
                 f"select {', '.join(_COLUMNS)} from persistent_undo_operations"
                 " where collection_id = ? and note_id = ? and field_index = ?"
                 " and undone_at_ms is null and expired_at_ms is null order by id desc limit ?",
-                (collection, note_id, field_index, min(MAX_RECENT, max(0, limit))),
+                (collection, note_id, field_index, max(0, limit)),
             )
             .fetchall()
         )
@@ -297,10 +301,14 @@ def restored_field_html(field_html: str, row: Row) -> str | None:
     """The field after undoing ``row``, or None if the field does not show the row's new file."""
     if field_html == row.new_field_html:
         return row.old_field_html
-    selected = select_first_sound_reference(field_html).selected
-    if selected is not None and safe_media_basename(selected.filename) == safe_media_basename(row.new_filename):
-        return replace_sound_reference(field_html, selected, row.old_filename)
+    for ref in supported_sound_references(field_html):
+        if _same_file(ref.filename, row.new_filename):
+            return replace_sound_reference(field_html, ref, row.old_filename)
     return None
+
+
+def _same_file(a: str, b: str) -> bool:
+    return safe_media_basename(a) == safe_media_basename(b)
 
 
 def _old_media_matches(media_dir: Path, row: Row) -> bool:
@@ -407,13 +415,28 @@ class PersistentUndo:
             return None
         if target.note_id <= 0:
             return []
-        rows = self._journal.recent_undoable(collection_id(target.media_dir), target.note_id, target.ord, limit=limit)
+        # Each file's rows chain old_filename → new_filename (SPEC C8): a row belongs to the file whose name so far
+        # is its new_filename. A row of no file in the field ends every chain, as the original's one chain ended.
+        names = [ref.filename for ref in supported_sound_references(target.field_html)]
+        if not 0 <= target.file < len(names):
+            return []
+        limit = min(MAX_RECENT, max(0, limit))
+        collection = collection_id(target.media_dir)
+        rows = self._journal.recent_undoable(collection, target.note_id, target.ord, limit=limit * len(names))
         chain: list[Row] = []
         html = target.field_html
+        open_chain = True
         for row in rows:
+            owner = next((index for index, name in enumerate(names) if _same_file(name, row.new_filename)), None)
+            if owner is None:
+                break
+            names[owner] = row.old_filename
+            if owner != target.file or not open_chain:
+                continue
             restored = restored_field_html(html, row)
             if restored is None or not _old_media_matches(target.media_dir, row):
-                break
+                open_chain = False
+                continue
             chain.append(row)
             html = restored
-        return chain
+        return chain[:limit]

@@ -215,7 +215,7 @@ def test_still_processing_status_is_replaced_after_mid_render_undo_request(anki_
             timeout=5.0,
         )
 
-        _pycmd(editor, {"cmd": "history", "ord": 0, "direction": "undo", "steps": 1})
+        _pycmd(editor, {"cmd": "history", "ord": 0, "file": 0, "direction": "undo", "steps": 1})
         wait_for_js_condition(
             editor.web, status_js(), lambda text: text == "Still processing. Please wait.", timeout=5.0
         )

@@ -266,6 +266,9 @@ HEARTBEAT = """(() => {
 def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
     del load_probe
     notes = _audio_notes(anki_mw, "switch", 6, 2.0)
+    for index in range(1, len(notes), 2):  # every other note has two files: each switch adds or drops a chip (C8)
+        notes[index]["Front"] += f" [sound:{sound_filename(notes[index - 1]['Front'])}]"
+        anki_mw.col.update_note(notes[index])
     browser = _open_browser(anki_mw, notes)
     web = browser.editor.web
     hooks = gui_hooks.editor_will_load_note

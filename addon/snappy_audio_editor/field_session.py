@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from .operations import EditState
 from .records import Record
 
@@ -176,3 +178,26 @@ class FieldSession:
     def _push(self, stack: list[HistoryEntry], entry: HistoryEntry) -> None:
         stack.append(entry)
         del stack[: max(0, len(stack) - self.history_size)]
+
+
+def follow_files(
+    sessions: list[FieldSession], names: list[str], make: Callable[[int, str], FieldSession]
+) -> list[FieldSession]:
+    """The sessions of a field's files ``names``, in field order (SPEC C8).
+
+    A file still in the field keeps its session, and so its history, wherever it moved; a new file gets one from
+    ``make(index, name)``. A file no longer in the field loses its session, and any edit it runs is stale.
+    """
+    free = list(sessions)
+    followed: list[FieldSession] = []
+    for index, name in enumerate(names):
+        fs = next((each for each in free if each.current_filename == name), None)
+        if fs is None:
+            fs = make(index, name)
+        else:
+            free.remove(fs)
+        fs.index = index
+        followed.append(fs)
+    for gone in free:
+        gone.cancel()
+    return followed

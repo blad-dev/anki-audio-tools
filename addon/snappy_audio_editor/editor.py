@@ -22,9 +22,8 @@ from .errors import (
     AQE_PERSISTENT_UNDO_UNAVAILABLE,
     AQE_SETTINGS_INVALID_PAYLOAD,
     AQE_SHARE_FAILED,
-    UnsupportedAudioError,
 )
-from .field_session import FieldSession, normalize_history_size
+from .field_session import FieldSession, follow_files, normalize_history_size
 from .operations import (
     EDIT_OPS,
     EditConfig,
@@ -42,7 +41,7 @@ from .operations import (
     source_info_text,
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
-from .sound_refs import replace_sound_reference, select_first_sound_reference
+from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
 from .toolbar import quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
@@ -78,10 +77,10 @@ class EditorSession:
 
     __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "token")
 
-    def __init__(self, token: str, fields: dict[int, FieldSession]) -> None:
+    def __init__(self, token: str, fields: dict[int, list[FieldSession]]) -> None:
         self.token = token
-        self.fields = fields
-        self.requests: dict[int, int] = {}
+        self.fields = fields  # each audio field's files in field order (SPEC C8)
+        self.requests: dict[str, int] = {}  # running engine requests by field key
         self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
         self.restoring = False  # a persistent undo is being checked on the worker thread
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
@@ -89,7 +88,7 @@ class EditorSession:
     @property
     def busy(self) -> bool:
         """One operation at a time in the whole editor (F-OPS-22)."""
-        return self.restoring or self.sharing or any(fs.busy for fs in self.fields.values())
+        return self.restoring or self.sharing or any(fs.busy for files in self.fields.values() for fs in files)
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
@@ -106,23 +105,27 @@ def _config() -> dict[str, Any]:
 def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     previous = SESSIONS.get(editor)
     if previous is not None:
-        for fs in previous.fields.values():
-            fs.cancel()  # a result already back is neither copied into media nor shown (F-OPS-22)
+        for files in previous.fields.values():
+            for fs in files:
+                fs.cancel()  # a result already back is neither copied into media nor shown (F-OPS-22)
         if previous.requests and runtime._client is not None:
             for request_id in previous.requests.values():
                 runtime._client.cancel(request_id)
     note_id = int(getattr(note, "id", 0) or 0)
     found = audio_fields(list(note.fields))
     token = str(next(_tokens))
-    session = SESSIONS[editor] = EditorSession(
-        token, {item["ord"]: FieldSession(note_id, item["ord"], item["filename"]) for item in found}
-    )
+    fields = {
+        item["ord"]: [FieldSession(note_id, item["ord"], name, index) for index, name in enumerate(item["files"])]
+        for item in found
+    }
+    session = SESSIONS[editor] = EditorSession(token, fields)
     config = _config() if found else {}
     if note_id > 0:
         history_size = normalize_history_size(config.get("editor_history_size"))
-        for fs in session.fields.values():
-            fs.history_size = history_size
-            _load_persistent(editor, token, fs)
+        for files in session.fields.values():
+            for fs in files:
+                fs.history_size = history_size
+                _load_persistent(editor, token, fs)
     page_config: dict[str, Any] | None = None
     if found:
         page_config = {
@@ -167,7 +170,7 @@ def _send(editor: Any, *events: BridgeEvent) -> None:
 
 def _history_event(token: str, fs: FieldSession) -> HistoryEvent:
     undo, redo = fs.menus()
-    return {"type": "history", "note": token, "ord": fs.ord, "undo": undo, "redo": redo}
+    return {"type": "history", "note": token, "ord": fs.ord, "file": fs.index, "undo": undo, "redo": redo}
 
 
 def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tuple[bool, Any]:
@@ -182,22 +185,31 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     session = SESSIONS.get(context)
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
-    fs = session.fields.get(command.get("ord"))  # type: ignore[arg-type]
-    if fs is None or command.get("cmd") not in COMMANDS:
+    ord_, index = command.get("ord"), command.get("file")
+    if not _is_index(ord_) or ord_ not in session.fields or command.get("cmd") not in COMMANDS:
         return (True, None)
+    assert isinstance(ord_, int)
     if command["cmd"] == "defaults":
-        _save_defaults(context, session, fs, command.get("values"))
+        _save_defaults(context, session, ord_, command.get("values"))
         return (True, None)
+    if not _is_index(index):
+        return (True, None)
+    assert isinstance(index, int)
     if command["cmd"] == "source-info":
-        _source_info(context, session, fs)
+        files = session.fields[ord_]
+        if index < len(files):
+            _source_info(context, session, files[index])
         return (True, None)
     if session.busy:
-        _send_status(context, session.token, fs.ord, "processing", STILL_PROCESSING)
+        _send_status(context, session.token, ord_, "processing", STILL_PROCESSING)
         return (True, None)
-    html = _follow(context, session, fs, check_disk=True)
-    if html is None:
-        _send_error(context, session.token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+    html = _follow(context, session, ord_)
+    files = session.fields[ord_]
+    if html is None or index >= len(files):
+        _send_error(context, session.token, ord_, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return (True, None)
+    fs = files[index]
+    _check_disk(context, session, fs)
     if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
         _start_edit(context, session, fs, command["op"], command.get("value"))
     elif command["cmd"] == "convert":
@@ -211,6 +223,10 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     elif command["cmd"] == "history":
         _history(context, session, fs, html, command.get("direction"), command.get("steps"))
     return (True, None)
+
+
+def _is_index(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _mtime_ns(filename: str) -> int | None:
@@ -227,43 +243,63 @@ def on_field_changed_by_user(note: Any) -> None:
     """
     for editor, session in list(SESSIONS.items()):
         if editor.note is note and not session.busy:
-            for fs in session.fields.values():
-                _follow(editor, session, fs, check_disk=False)
+            for ord_ in list(session.fields):
+                _follow(editor, session, ord_)
 
 
-def _follow(editor: Any, session: EditorSession, fs: FieldSession, *, check_disk: bool) -> str | None:
-    """The field's HTML once the session and the page follow its audio file; None if it has none.
+def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
+    """The field's HTML once the session and the page follow its audio files; None if it has none.
 
-    Another file in the field, or with ``check_disk`` the same file changed on disk, resets the history (F-HIS-01).
-    The page learns about a file changed by hand through a ``source`` event, which plays nothing.
+    A file still in the field keeps its history wherever it moved; another file starts afresh (F-HIS-01, SPEC C8).
+    The page learns about files changed by hand through a ``source`` event, which plays nothing, and then gets
+    every file's history again.
     """
-    html = editor.note.fields[fs.ord]
-    try:
-        selected = select_first_sound_reference(html).selected
-    except UnsupportedAudioError:
-        selected = None
+    html = editor.note.fields[ord_]
+    names = [ref.filename for ref in supported_sound_references(html)]
     token = session.token
-    if selected is None:
-        if fs.ord not in session.lost:
-            session.lost.add(fs.ord)
-            _send(editor, _source_event(token, fs.ord, None))
+    if not names:
+        if ord_ not in session.lost:
+            session.lost.add(ord_)
+            _send(editor, _source_event(token, ord_, []))
         return None
-    name = selected.filename
-    moved = fs.ord in session.lost or name != fs.current_filename
-    session.lost.discard(fs.ord)
-    events: list[BridgeEvent] = [_source_event(token, fs.ord, name)] if moved else []
-    reset = (moved or check_disk) and fs.sync(name, _mtime_ns(name))
-    if reset:
-        events.append(_history_event(token, fs))
-    if events:
-        _send(editor, *events)
-    if reset and fs.note_id > 0:
-        _load_persistent(editor, token, fs)
+    old = session.fields[ord_]
+    if ord_ not in session.lost and [fs.current_filename for fs in old] == names:
+        return html
+    session.lost.discard(ord_)
+    note_id, history_size = old[0].note_id, old[0].history_size
+
+    def make(index: int, name: str) -> FieldSession:
+        fs = FieldSession(note_id, ord_, name, index)
+        fs.history_size = history_size
+        return fs
+
+    files = session.fields[ord_] = follow_files(old, names, make)
+    _send(editor, _source_event(token, ord_, names), *(_history_event(token, fs) for fs in files))
+    if note_id > 0:
+        for fs in files:
+            if all(fs is not kept for kept in old):
+                _load_persistent(editor, token, fs)
     return html
 
 
-def _source_event(token: str, ord_: int, filename: str | None) -> SourceEvent:
-    return {"type": "source", "note": token, "ord": ord_, "filename": filename}
+def _check_disk(editor: Any, session: EditorSession, fs: FieldSession) -> None:
+    """Before a command: the same file changed on disk resets its history (F-HIS-01)."""
+    if fs.sync(fs.current_filename, _mtime_ns(fs.current_filename)):
+        _send(editor, _history_event(session.token, fs))
+        if fs.note_id > 0:
+            _load_persistent(editor, session.token, fs)
+
+
+def _source_event(token: str, ord_: int, files: list[str]) -> SourceEvent:
+    return {"type": "source", "note": token, "ord": ord_, "files": files}
+
+
+def _reference(field_html: str, fs: FieldSession) -> SoundReference | None:
+    """``fs``'s reference in the field, if the field still shows its file at its position (SPEC C8)."""
+    refs = supported_sound_references(field_html)
+    if fs.index < len(refs) and refs[fs.index].filename == fs.current_filename:
+        return refs[fs.index]
+    return None
 
 
 def _history(
@@ -280,8 +316,8 @@ def _history(
     ):
         _send_status(editor, token, fs.ord, "info", HISTORY_ITEM_UNAVAILABLE)
         return
-    selection = select_first_sound_reference(old_html)
-    assert selection.selected is not None  # checked by _sync
+    reference = _reference(old_html, fs)
+    assert reference is not None  # checked by _follow
     if direction == "undo" and not fs.undo:
         _restore_persistent(editor, session, fs, old_html, steps)
         return
@@ -290,7 +326,7 @@ def _history(
         reason = NOTHING_TO[str(direction)] if steps == 1 else HISTORY_ITEM_UNAVAILABLE
         _send_status(editor, token, fs.ord, "info", reason)
         return
-    _show_file(editor, fs, token, replace_sound_reference(old_html, selection.selected, fs.current_filename), text)
+    _show_file(editor, fs, token, replace_sound_reference(old_html, reference, fs.current_filename), text)
     if not fs.undo:
         _load_persistent(editor, token, fs)  # back at the start of this session: older history may continue
 
@@ -311,7 +347,7 @@ def _field_for(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, gener
         editor is None
         or session is None
         or session.token != token
-        or session.fields.get(fs.ord) is not fs
+        or all(fs is not each for each in session.fields.get(fs.ord, ()))
         or editor.note is None
         or fs.generation != generation
     ):
@@ -319,8 +355,7 @@ def _field_for(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, gener
     field_html = editor.note.fields[fs.ord]
     if html is not None:
         return editor if field_html == html else None
-    selected = select_first_sound_reference(field_html).selected
-    return editor if selected is not None and selected.filename == fs.current_filename else None
+    return editor if _reference(field_html, fs) is not None else None
 
 
 def _load_persistent(editor: Any, token: str, fs: FieldSession) -> None:
@@ -336,7 +371,7 @@ def _load_persistent(editor: Any, token: str, fs: FieldSession) -> None:
         fs.persistent = [row.status_summary.strip() or EMPTY_UNDO_LABEL for row in rows or []]
         _send(editor, _history_event(token, fs))
 
-    runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
+    runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html, fs.index), fs.history_size, done)
 
 
 def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, html: str, steps: int) -> None:
@@ -367,23 +402,23 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
         _show_file(editor, fs, token, restored, text)
         _load_persistent(editor, token, fs)
 
-    runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html), fs.history_size, done)
+    runtime.persistent_undo().chain(Target(_media_dir(), fs.note_id, fs.ord, html, fs.index), fs.history_size, done)
 
 
-def _save_defaults(editor: Any, session: EditorSession, fs: FieldSession, values: object) -> None:
+def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: object) -> None:
     """Promote a field's quick settings to the defaults, all or none (F-SPL-04); the page's untouched fields
     follow (F-SPL-06)."""
     assert mw is not None
     checked = {key: quick_value(key, value) for key, value in values.items()} if isinstance(values, dict) else {}
     if not checked or None in checked.values():
-        _send_error(editor, session.token, fs.ord, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
+        _send_error(editor, session.token, ord_, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
         return
     config = {**_config(), **checked}
     mw.addonManager.writeConfig(__name__, config)
     _send(
         editor,
-        {"type": "defaults", "note": session.token, "ord": fs.ord, "quick": quick_settings(config)},
-        {"type": "status", "note": session.token, "ord": fs.ord, "kind": "info", "text": SPLIT_DEFAULTS_SAVED},
+        {"type": "defaults", "note": session.token, "ord": ord_, "quick": quick_settings(config)},
+        {"type": "status", "note": session.token, "ord": ord_, "kind": "info", "text": SPLIT_DEFAULTS_SAVED},
     )
 
 
@@ -458,7 +493,7 @@ def _source_info(editor: Any, session: EditorSession, fs: FieldSession) -> None:
         editor = editor_ref()
         if editor is None or SESSIONS.get(editor) is not session:
             return
-        event = {"type": "source-info", "note": session.token, "ord": fs.ord}
+        event = {"type": "source-info", "note": session.token, "ord": fs.ord, "file": fs.index}
         _send(editor, {**event, "text": text or SOURCE_INFO_FAILED, "error": text is None})  # type: ignore[typeddict-item]
 
     runtime.client().request("probe", {"path": str(path)}, callback=done, lane="background", on_reply=describe)
@@ -529,13 +564,15 @@ def _render(
     token = session.token
     show_commands = bool(_config().get("show_ffmpeg_commands", False))
 
+    key = fs.key
+
     def done(reply: dict[str, Any]) -> None:
-        _on_render_done(editor_ref, token, fs.ord, generation, reply, summary)
+        _on_render_done(editor_ref, token, fs, key, generation, reply, summary)
 
     def progress(update: dict[str, Any]) -> None:
         argv = update.get("ffmpeg_equivalent")
         editor = editor_ref()
-        if argv is None or editor is None or _current_field(editor_ref, token, fs.ord, generation) is None:
+        if argv is None or editor is None or not _is_current(editor_ref, token, fs, generation):
             return
         text, title = processing_status(argv, show_commands=show_commands)
         _send(
@@ -543,24 +580,23 @@ def _render(
         )
 
     media = mw.col.media
-    session.requests[fs.ord] = runtime.client().request(
+    session.requests[key] = runtime.client().request(
         "render",
         params,
-        key=fs.key,
+        key=key,
         callback=done,
         on_reply=lambda reply: _add_to_media(reply, fs, generation, media),
         on_progress=progress,
     )
 
 
-def _current_field(editor_ref: weakref.ref[Any], token: str, ord_: int, generation: int) -> FieldSession | None:
-    """The field this job was for, or None if the editor closed or moved on (F-UX-04, F-OPS-22)."""
+def _is_current(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, generation: int) -> bool:
+    """Whether the editor still shows the file this job was for, unchanged (F-UX-04, F-OPS-22)."""
     editor = editor_ref()
     session = SESSIONS.get(editor) if editor is not None else None
     if editor is None or session is None or session.token != token or editor.note is None:
-        return None
-    fs = session.fields.get(ord_)
-    return fs if fs is not None and fs.is_current(generation) else None
+        return False
+    return any(fs is each for each in session.fields.get(fs.ord, ())) and fs.is_current(generation)
 
 
 def _send_error(editor: Any, token: str, ord_: int, text: str, code: str) -> None:
@@ -592,14 +628,19 @@ def _trash(name: str | None) -> None:
 
 
 def _on_render_done(
-    editor_ref: weakref.ref[Any], token: str, ord_: int, generation: int, reply: dict[str, Any], summary: str
+    editor_ref: weakref.ref[Any],
+    token: str,
+    fs: FieldSession,
+    key: str,
+    generation: int,
+    reply: dict[str, Any],
+    summary: str,
 ) -> None:
     editor = editor_ref()
     session = SESSIONS.get(editor) if editor is not None else None
     if session is not None and session.token == token:
-        session.requests.pop(ord_, None)
-    fs = _current_field(editor_ref, token, ord_, generation)
-    if fs is None or editor is None:
+        session.requests.pop(key, None)
+    if editor is None or not _is_current(editor_ref, token, fs, generation):
         _trash(reply.get("media"))  # moved on while the file was copied: take it back out
         return  # dropped silently (F-UX-04, F-OPS-22)
     if "ok" not in reply:
@@ -608,7 +649,7 @@ def _on_render_done(
         _send_error(
             editor,
             token,
-            ord_,
+            fs.ord,
             str(error.get("message", "Audio processing failed.")),
             str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)),
         )
@@ -618,15 +659,15 @@ def _on_render_done(
 
 def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, token: str, summary: str) -> None:
     old_html = editor.note.fields[fs.ord]
-    selection = select_first_sound_reference(old_html)
-    if selection.selected is None:
+    reference = _reference(old_html, fs)
+    if reference is None:
         fs.abandon(generation)
         _send_error(editor, token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         _trash(name)
         return
     old_filename, old_state = fs.current_filename, fs.state
     fs.finish(generation, name, summary)
-    new_html = replace_sound_reference(old_html, selection.selected, name)
+    new_html = replace_sound_reference(old_html, reference, name)
     _show_file(editor, fs, token, new_html, summary)
     runtime.persistent_undo().record(
         Edit(
@@ -661,6 +702,7 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
         "type": "field",
         "note": token,
         "ord": fs.ord,
+        "file": fs.index,
         "filename": name,
         "html": new_html,
         "text": text,

@@ -11,6 +11,7 @@ from snappy_audio_editor.sound_refs import (
     replace_sound_reference,
     safe_media_basename,
     select_first_sound_reference,
+    supported_sound_references,
 )
 
 COMMON_AUDIO_EXTENSIONS = (".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm")
@@ -109,6 +110,20 @@ def test_multiple_sound_references_selects_first_supported_reference() -> None:
     assert selection.selected is not None
     assert selection.selected.filename == "first.mp3"
     assert selection.has_multiple is True
+
+
+def test_supported_references_are_every_supported_file_in_field_order() -> None:
+    html = "[sound:a.mp3] x [sound:movie.mp4] [sound:first]one.opus] y [sound:a.mp3]"
+
+    assert [ref.filename for ref in supported_sound_references(html)] == ["a.mp3", "first]one.opus", "a.mp3"]
+    assert supported_sound_references("[sound:movie.mp4] no audio") == ()
+
+
+def test_replace_changes_only_the_given_reference_of_several() -> None:
+    html = "[sound:a.mp3] and [sound:b.ogg] and [sound:a.mp3]"
+    second_a = supported_sound_references(html)[2]
+
+    assert replace_sound_reference(html, second_a, "c.mp3") == "[sound:a.mp3] and [sound:b.ogg] and [sound:c.mp3]"
 
 
 def test_replace_preserves_surrounding_html() -> None:

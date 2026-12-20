@@ -4,6 +4,8 @@ v2 matches the original when every scenario below passes against v2 in real Anki
 
 The scenarios are the original's 200 e2e tests: 198 on `main` plus 2 that exist only on the `linux-support` branch. Read the source of each with `git show main:e2e/test_<file>.py`.
 
+Scenarios marked **(v2)** have no original: they check a change from [SPEC.md §3](SPEC.md#3-agreed-changes-to-functionality), and each line says what the test checks.
+
 **How to port a scenario:**
 - Keep the behavior it checks: user steps, visible results, files and note contents.
 - Replace private hooks of the original with v2's test API. For example, `window.__aqeGraphStateForTest` becomes `window.__snappyTest.graph(ord)`.
@@ -48,6 +50,18 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_convert_workflow`**: F-TB-11, F-OPS-17
   - [x] `test_editor_convert_split_button_creates_selected_format_without_changing_settings`
   - [x] `test_editor_convert_same_extension_notifies_and_leaves_field_unchanged`
+- **`editor_multi_file_workflow`** (v2): C8, F-FLD-02, F-HIS
+  - [x] `test_one_file_field_has_no_file_picker`: a field with one supported file looks as before; an unsupported reference does not count, so `a.mp3 [sound:c.txt]` has no picker either.
+  - [x] `test_two_file_field_has_one_toolbar_whose_picker_starts_on_the_first_file`: `[sound:a.mp3] text [sound:b.ogg]` gets exactly one toolbar; the chip reads `1/2 a.mp3 ▾`; a long name is cut in the middle with `…` and the chip's tooltip has the full name.
+  - [x] `test_picker_menu_switches_the_file_that_toolbar_graph_and_play_act_on`: the menu lists `1 a.mp3` and `2 b.ogg` with the current one checked; picking 2 changes the chip to `2/2 b.ogg ▾`, and Play and Folder act on b.
+  - [x] `test_edit_replaces_only_the_picked_file_reference`: Faster on file 2 changes only b's tag; the rest of the field HTML stays byte for byte, a.mp3 on disk is untouched, the chip shows the new name, and post-edit playback plays the new b.
+  - [x] `test_each_file_keeps_its_own_edit_state_and_undo_redo`: Faster twice on b, then Faster on a: a renders at one step from its own original; a's Undo menu lists only a's edit and b's lists only b's two; undoing on a leaves b's file and redo alone.
+  - [x] `test_switching_file_stops_playback`: playing a, then picking b stops playback; Play then plays b from its start.
+  - [x] `test_picker_is_locked_while_any_edit_runs`: during a render the chip and its menu are disabled like the other modification controls, and enabled again when it ends.
+  - [x] `test_hand_edit_keeps_histories_by_filename`: removing b's tag by hand removes the picker and keeps a's history; adding a third file shows `1/3` and keeps the histories of files still in the field; if the picked file is gone, the picker falls back to file 1.
+  - [x] `test_next_note_starts_on_the_first_file_again`: picking 2, switching to another note and back shows `1/2` again.
+  - [x] `test_persistent_undo_follows_each_file_chain_after_reopen`: edit a, then b, then a again; reopen the editor: file 1's Undo menu lists a's two edits, file 2's lists b's one; undo on 2 restores b's original while a keeps both edits.
+  - [x] `test_persistent_undo_rows_keep_the_original_schema`: the rows of these edits use the original's columns only, one `old_filename` → `new_filename` row per edit with the note and field index.
 - **`editor_persistent_history_workflow`**: F-HIS-02
   - [x] `test_processing_persistent_history_survives_editor_reopen`
 - **`editor_persistent_undo_workflow`**: F-HIS-02
@@ -112,6 +126,8 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 
 ## M2
 
+- **`editor_multi_file_workflow`** (v2): C8, F-GRA
+  - [ ] `test_switching_file_keeps_each_file_graph_cursor_and_selection`: the graph shows the picked file; a cursor and selection set on a are back when a is picked again after b.
 - **`editor_cursor_selection_playback_workflow`**: F-GRA-05, F-GRA-06, F-PLY-04
   - [ ] `test_full_cover_repeat_playback_starts_from_moved_cursor`
   - [ ] `test_paused_selected_one_shot_reposition_restarts_and_completion_resets`
