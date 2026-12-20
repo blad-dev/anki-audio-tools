@@ -2,7 +2,7 @@ name: ci
 
 # M0 CI (SPEC §8.1, §9): static checks and unit tests on Linux, Windows and macOS; the Linux
 # engine built in manylinux_2_28; e2e and perf (3x slack) in real Anki under xvfb; and
-# non-blocking canaries that try the static FFmpeg build on Windows and macOS.
+# non-blocking canaries that try the static FFmpeg and Praat builds on Windows and macOS.
 
 on:
   push:
@@ -59,13 +59,22 @@ jobs:
     container: quay.io/pypa/manylinux_2_28_x86_64
     steps:
       - uses: actions/checkout@v4
-      - name: Cache FFmpeg build
+      # Each build script keeps a stamp of its own inputs, so a partial hit rebuilds only
+      # the library whose inputs changed.
+      - name: Cache third-party builds
         uses: actions/cache@v4
         with:
           path: engine/third_party/build
-          key: ffmpeg-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/build_ffmpeg.sh') }}
+          key: third-party-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/*.sh', 'engine/third_party/praat/CMakeLists.txt') }}
+          restore-keys: |
+            third-party-x86_64-linux-manylinux_2_28-
+            ffmpeg-x86_64-linux-manylinux_2_28-
       - name: Build static FFmpeg 8.1.1
         run: bash engine/third_party/build_ffmpeg.sh
+      - name: Build static Praat 6.1.38
+        run: |
+          command -v cmake >/dev/null || pipx install cmake
+          bash engine/third_party/build_praat.sh
       - name: Install Rust
         run: |
           curl -sSf https://sh.rustup.rs | sh -s -- -y -q --default-toolchain none --profile minimal
@@ -158,6 +167,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build static FFmpeg 8.1.1
         run: bash engine/third_party/build_ffmpeg.sh
+      - name: Build static Praat 6.1.38
+        run: bash engine/third_party/build_praat.sh
       - name: Engine tests
         working-directory: engine
         run: |
@@ -180,6 +191,7 @@ jobs:
           install: >-
             make diffutils tar xz curl
             mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
       - name: Build static FFmpeg 8.1.1
         env:
           TARGET: x86_64-windows
@@ -188,3 +200,9 @@ jobs:
         run: |
           encoders="$(engine/third_party/build/x86_64-windows/prefix/bin/ffmpeg.exe -hide_banner -encoders)"
           for name in libmp3lame aac libvorbis libopus; do grep -qw "$name" <<<"$encoders" || { echo "missing $name"; exit 1; }; done
+      # parselmouth builds Praat on Windows with MSVC only; this shows how far MinGW gets.
+      - name: Build static Praat 6.1.38
+        continue-on-error: true
+        env:
+          TARGET: x86_64-windows
+        run: bash engine/third_party/build_praat.sh

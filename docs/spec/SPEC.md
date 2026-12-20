@@ -83,7 +83,7 @@ Everything not listed here must behave as in FEATURES.md.
 | P2 | Controls are visible **≤ 16 ms** after Anki's fields exist; **≤ 30 ms** for the first editor of a session. | MutationObserver timestamps in the page |
 | P3 | A simple edit (speed, volume, delete region, keep region, convert, compress) on a 3 s clip takes **≤ 40 ms** from click until the field holds the new file. | Click timestamp to the field-change event |
 | P4 | A neural edit (denoise, voice only, Silero pauses) takes the model's own compute time **+ ≤ 20 ms**. Loading a model counts once per editing session. | Engine-reported compute time compared with end-to-end time |
-| P5 | Graph: **≤ 15 ms** for 3 s, **≤ 150 ms** for 60 s, from click to drawn. | Click to the first frame with the graph |
+| P5 | Graph: **≤ 15 ms** for 3 s, **≤ 150 ms** for 60 s, from click to drawn. Once it is drawn (owner, 2026-12-20): a frame that moves the cursor, selection or progress costs **≤ 1 ms**; a redraw after a resize, from the cached series, **≤ 4 ms**; a zoom or pan frame **≤ 4 ms**. | Click to the first frame with the graph; `performance.now()` around each frame's drawing |
 | P6 | Play: **≤ 20 ms** from click until the audio element reports `playing`. | DOM events |
 | P7 | No piece of add-on work blocks Anki's main thread **> 4 ms**. Exception (owner, 2026-12-17): the page load and the off-screen first show of the dialog host's session window, each once per session in the idle build after startup (page load 10–15 ms on the reference desktop, inside Qt WebEngine; first show up to 17 ms under xvfb). | Instrumented `processEvents` and hook wrappers in test mode |
 | P8 | Anki starts **≤ 5 ms** slower with the add-on. | Import plus `main_window_did_init` hook time |
@@ -193,7 +193,7 @@ The Rust workspace is in `engine/`. The C and C++ libraries are built from **pin
   - the filters atrim, asetpts, volume, atempo, concat, asplit, silencedetect, loudnorm, anullsrc, aresample and aformat, plus abuffer/abuffersink.
 
   **Rule:** a script enumerates every command line the original's output policy can produce (from `main:addon/anki_audio_quick_editor/audio_output_policy.py` and its callers), and the engine build must support all of them.
-- **Praat.** The commit pinned by parselmouth 0.4.7, built as a static library with parselmouth's CMake setup (no GUI, no Python). A small C ABI shim exposes Sound from samples, `To Pitch (ac)`, `To Intensity` and Manipulation/PitchTier resynthesis.
+- **Praat.** Praat 6.1.38 from parselmouth 0.4.7's source release, built as a static library with parselmouth's CMake setup (no GUI, no Python; `third_party/build_praat.sh`). A small C ABI shim exposes Sound from a file, Sound from samples, `To Pitch (ac)`, `To Intensity` and Manipulation/PitchTier resynthesis. Files Praat reads itself (WAV, AIFF, FLAC, MP3) go through its own readers, as `parselmouth.Sound(path)` did, so their analyses match the original (owner, 2026-12-20). The engine decodes everything else (Ogg, MP4/m4a, WebM…) with FFmpeg and hands Praat the samples; the original sent those formats to its fallback analyzer, which D7 removes.
 - **Neural.**
   - The `deep_filter` crate 0.5.6, with the same default model and flags as `deep-filter -D [--pf]`.
   - RNNoise 0.2, plus any pre- and post-processing `rnnoise-cli` did.

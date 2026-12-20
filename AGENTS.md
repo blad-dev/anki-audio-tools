@@ -17,7 +17,7 @@ The specification is the source of truth. Read the part you are working on befor
 - [docs/spec/ACCEPTANCE.md](docs/spec/ACCEPTANCE.md): the 200 e2e scenarios to port. Tick them as they pass.
 - [docs/spec/BASELINE.md](docs/spec/BASELINE.md): measurements of the original.
 
-**Status:** milestone M0 (SPEC §9) is built on Linux; the perf results and open owner decisions are in the M0 commits. Next is M1.
+**Status:** M0 and M1 (SPEC §9) are built on Linux; M2 (graph) is in progress.
 
 ## Ask the owner first
 
@@ -33,7 +33,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 
 | Path | Contents |
 |---|---|
-| `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. |
+| `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. Praat's goldens come from parselmouth 0.4.7 (`crates/praat/tests/make_goldens.py`). |
 | `addon/snappy_audio_editor/` | The thin Python package Anki loads. |
 | `ui/` | TypeScript, no framework: the editor runtime (`editor/core.ts`; menus and popovers in `editor/lazy.ts`, loaded on first use; `editor/shared.ts` between them) and the dialogs. |
 | `contracts/` | JSON Schemas for the engine protocol and the bridge; what both use lives once in `common.schema.json` (with tables such as Compress's `x-levels`). Types and constants are generated from them. |
@@ -55,7 +55,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 
 `scripts/dev.py` is the only task runner; run it with `.venv/bin/python` (made by `setup`).
 - `setup`: `.venv` with the pinned tools of `requirements-dev.txt` (aqt from PyPI, for pyright), and `ui/node_modules`.
-- `build`: static FFmpeg from pinned sources (`engine/third_party/`, first run ~5 min), the release engine, the UI bundles.
+- `build`: static FFmpeg and Praat from pinned sources (`engine/third_party/`, first run ~5 + ~2 min; Praat needs cmake), the release engine, the UI bundles. `build-ffmpeg` and `build-praat` build one of them.
 - `check`, `test`: static checks; Python, Rust and UI unit tests. `--no-rust-build` where FFmpeg is not built yet.
 - `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`. `--desktop` opens real windows (only with the owner's OK). They use the release engine and the built UI bundle: run `build` first after Rust or UI changes.
 - `codegen`: regenerate after a schema change: Python and TS types and constants, and Rust constants from `common.schema.json` (`engine/crates/protocol/src/contracts.rs`). `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.

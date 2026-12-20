@@ -4,3 +4,5 @@ anki==26.11
 pytest==9.0.3
 pytest-randomly==4.1.0
 ruff==0.15.15
+# Only to regenerate the Praat goldens (engine/crates/praat/tests/make_goldens.py); no test imports it.
+praat-parselmouth==0.4.7

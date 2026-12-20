@@ -697,6 +697,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "snappy-praat"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "serde_json",
+]
+
+[[package]]
 name = "snappy-protocol"
 version = "0.1.0"
 dependencies = [
