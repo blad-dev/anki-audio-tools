@@ -31,8 +31,8 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 ## M1
 
 - **`edit_current_filtered_deck_workflow`**: F-FLD-05
-  - [ ] `test_edit_current_from_filtered_deck_shows_audio_controls`
-  - [ ] `test_edit_current_from_filtered_deck_recovers_when_fields_render_late`
+  - [x] `test_edit_current_from_filtered_deck_shows_audio_controls`
+  - [x] `test_edit_current_from_filtered_deck_recovers_when_fields_render_late`
 - **`editor_async_race_workflow`**: F-OPS-22
   - [x] `test_stale_standard_render_does_not_mutate_new_note_or_write_media`
   - [ ] `test_stale_region_delete_does_not_mutate_new_field_or_write_media`
@@ -74,14 +74,14 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_playback_workflow`**: F-PLY-01..02
   - [ ] `test_cursor_drag_updates_session_and_play_uses_html_audio`
   - [ ] `test_drag_to_70_percent_play_starts_html_audio_at_cursor`
-  - [ ] `test_play_from_zero_uses_original_file_without_segment`
+  - [x] `test_play_from_zero_uses_original_file_without_segment`
   - [x] `test_play_without_graph_shown_uses_html_pause_button_until_playback_ends`
   - [x] `test_play_after_field_changes_to_missing_media_shows_error`
   - [ ] `test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek`
   - [ ] `test_pause_drag_then_play_restarts_from_dragged_cursor`
 - **`editor_post_edit_playback_workflow`**: F-PLY-03
   - [x] `test_standard_edit_plays_new_generated_audio`
-  - [ ] `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`
+  - [x] `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`
   - [x] `test_post_edit_playback_waits_for_frontend_ready_event`
   - [ ] `test_post_edit_playback_ready_uses_the_rendered_graph_when_one_is_already_visible`
 - **`editor_processing_busy_workflow`**: F-OPS-22, F-STA-02
@@ -101,14 +101,14 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_ffmpeg_command_status_respects_settings_flag`
 - **`editor_real_media_post_edit_repeat_workflow`**: F-PLY-03
   - [ ] `test_real_repeat_post_edit_operation_keeps_generated_audio_local`
-  - [ ] `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`
-  - [ ] `test_real_repeat_speed_sequence_without_intermediate_playback_waits`
+  - [x] `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`
+  - [x] `test_real_repeat_speed_sequence_without_intermediate_playback_waits`
   - [x] `test_real_hidden_repeat_speed_sequence_uses_generated_html_audio`
   - [x] `test_real_hidden_repeat_rapid_speed_sequence_uses_last_generated_html_audio`
 - **`editor_real_media_repeat_workflow`**: F-PLY-02
   - [ ] `test_real_mp3_playback_advances_graph_cursor_without_test_driver`
   - [x] `test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops`
-  - [ ] `test_real_m4a_reports_browser_audio_error_in_local_webview`
+  - [x] `test_real_m4a_reports_browser_audio_error_in_local_webview`
 - **`editor_real_media_transform_stress_workflow`**: F-OPS-05..07
   - [ ] `test_real_repeat_survives_mixed_generated_transform_stress`
 - **`editor_share_workflow`**: F-TB-09
@@ -118,13 +118,15 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_size_reduction_workflow`**: F-OPS-18
   - [x] `test_compress_audio_button_renders_compressed_mp3_with_real_ffmpeg`
 - **`editor_undo_redo_workflow`**: F-HIS-01, F-TB-19
-  - [ ] `test_undo_restores_previous_generated_reference`
-  - [ ] `test_processing_undo_redo_and_new_edit_clears_redo`
+  - [x] `test_undo_restores_previous_generated_reference`
+  - [x] `test_processing_undo_redo_and_new_edit_clears_redo`
   - [x] `test_processing_history_split_buttons_jump_multiple_steps`
 - **`native_playback_guard`**: F-PLY-06
   - [x] `test_approved_native_playback_seam_records_every_operation`
 
 ## M2
+
+Some M1 scenarios opened the graph only as setup; their ports leave that step out. M2 adds it back to: `test_audible_wav_playback_emits_the_requested_source_prefix`, `test_play_from_zero_uses_original_file_without_segment`, `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`, `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`, `test_real_repeat_speed_sequence_without_intermediate_playback_waits`, `test_real_m4a_reports_browser_audio_error_in_local_webview`, `test_undo_restores_previous_generated_reference`, `test_processing_undo_redo_and_new_edit_clears_redo`. The audible scenarios of M2 also need the addressable-timecode mp3/ogg/m4a fixtures (main: e2e/fixtures/audio) and a reference decode the test FFmpeg can do (tests/audible/support/audio-files.ts asks for f32le).
 
 - **`editor_multi_file_workflow`** (v2): C8, F-GRA
   - [ ] `test_switching_file_keeps_each_file_graph_cursor_and_selection`: the graph shows the picked file; a cursor and selection set on a are back when a is picked again after b.

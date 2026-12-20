@@ -1,14 +1,26 @@
 """Repeat survives edits: each new file keeps playing in a loop (F-PLY-02, F-PLY-03).
 
 Ported from the original's e2e/test_editor_real_media_post_edit_repeat_workflow.py. The scenarios that
-select a region on the graph wait for M2. "Hidden" meant no graph shown; v2 has none yet in M1.
+select a region on the graph wait for M2. "Hidden" meant no graph shown; v2 has none yet in M1. The other
+two opened the graph only as setup; their ports leave that step out until M2.
 """
 
 from __future__ import annotations
 
-from tests.e2e.editor_helpers import button_selector, wait_for_generated_file
-from tests.e2e.helpers import click_selector, wait_for_js_condition
-from tests.e2e.playback_helpers import audio_probe_js, install_audio_probe, set_repeat, stop_audio, trusted_click
+import subprocess
+from pathlib import Path
+
+from tests.e2e.conftest import ffmpeg_tool
+from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, status_js, wait_for_generated_file
+from tests.e2e.helpers import click_selector, wait_for_js_condition, wait_for_selector
+from tests.e2e.playback_helpers import (
+    audio_probe_js,
+    configure,
+    install_audio_probe,
+    set_repeat,
+    stop_audio,
+    trusted_click,
+)
 from tests.e2e.test_editor_real_media_repeat_workflow import (
     MEDIA_FIXTURE_DIR,
     open_real_media_editor,
@@ -76,3 +88,69 @@ def test_real_hidden_repeat_speed_sequence_uses_generated_html_audio(anki_mw) ->
 
 def test_real_hidden_repeat_rapid_speed_sequence_uses_last_generated_html_audio(anki_mw) -> None:
     _run_speed_sequence(anki_mw, wait_for_each_status=False)
+
+
+def test_real_repeat_speed_sequence_without_intermediate_playback_waits(anki_mw) -> None:
+    _run_speed_sequence(anki_mw, wait_for_each_status=True)
+
+
+def _generate_high_bitrate_mp3(path: Path, duration_s: float = 2.0) -> None:
+    subprocess.run(
+        [
+            str(ffmpeg_tool("ffmpeg")),
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={duration_s}",
+            "-vn",
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
+            "-codec:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_real_repeat_speed_sequence_keeps_each_generated_audio_playing(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_real_repeat_speed_sequence_source.mp3"
+    _generate_high_bitrate_mp3(source)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, repeat_playback_by_default=False)
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_selector(editor.web, button_selector("play"), timeout=10.0)
+        install_audio_probe(editor)
+        set_repeat(editor, True)
+        trusted_click(editor, button_selector("play"))
+        initial = wait_for_real_playback(editor)
+
+        previous_name = source.name
+        minimum_play_calls = initial["playCalls"]
+        for command, expected_status in SPEED_SEQUENCE:
+            click_selector(editor.web, button_selector(command), timeout=5.0)
+            generated_name = wait_for_generated_file(note, media_dir, previous_name)
+            wait_for_js_condition(
+                editor.web, status_js(), lambda text, expected=expected_status: text == expected, timeout=10.0
+            )
+            minimum_play_calls += 1
+            playing = _wait_for_generated_repeat_playback(editor, generated_name, minimum_play_calls)
+            assert playing["errorCode"] is None
+            assert playing["loop"] is False
+            previous_name = generated_name
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()

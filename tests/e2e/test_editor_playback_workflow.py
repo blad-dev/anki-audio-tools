@@ -1,14 +1,15 @@
 """Play and Pause with HTML audio (F-PLY-01, F-TB-06).
 
 Ported from the original's e2e/test_editor_playback_workflow.py. The scenarios that place the cursor on
-the graph wait for M2. The original faked the audio clock; these play the real file through the webview.
+the graph wait for M2; play-from-zero opened the graph only as setup, so its port leaves that step out until
+M2. The original faked the audio clock; these play the real file through the webview.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, status_js
+from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, sound_filename, status_js
 from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure, stop_audio, trusted_click, wait_for_playback
 
@@ -89,6 +90,39 @@ def test_play_after_field_changes_to_missing_media_shows_error(anki_mw) -> None:
         assert status == {"kind": "error", "title": ""}
         assert stopped["label"] == "Play"
         assert note.fields[0] == missing_field
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_play_from_zero_uses_original_file_without_segment(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_play_zero_source.wav"
+    generate_tone(source, 1.0)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, repeat_playback_by_default=False)
+    before = sorted(path.name for path in media_dir.iterdir())
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_playback(editor, lambda state: state["state"] == "stopped")
+        trusted_click(editor, button_selector("play"))
+        playing = wait_for_js_condition(
+            editor.web,
+            "(() => { const a = window.__snappyTest.audio(0); const s = window.__snappyTest.playback(0);"
+            " return a && s.state === 'playing' && !a.paused && a.currentTime > 0"
+            " ? { src: s.src, ms: Math.round(a.currentTime * 1000), muted: a.muted, volume: a.volume } : null; })()",
+            lambda value: value is not None,
+            timeout=5.0,
+        )
+
+        assert playing["src"] == source.name
+        assert playing["ms"] < 400
+        assert playing["muted"] is False
+        assert playing["volume"] == 1
+        assert sorted(path.name for path in media_dir.iterdir()) == before
+        assert sound_filename(note.fields[0]) == source.name
     finally:
         stop_audio(editor)
         editor.set_note(None)

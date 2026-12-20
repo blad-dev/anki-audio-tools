@@ -52,6 +52,8 @@ beforeEach(() => {
   delete (window as unknown as { __snappyE?: unknown }).__snappyE;
   delete window.__snappyTest;
   fieldsPage(3);
+  // A loaded clip, as Anki's media server gives one; jsdom alone never loads media.
+  vi.spyOn(window.HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
 });
 
 describe("mounting", () => {
@@ -627,6 +629,48 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     runtime.receive({ type: "status", note: "n1", ord: 1, kind: "error", text: "Audio processing failed.", code: "AQE-AUDIO-001" });
     expect(calls).toHaveLength(2);
     expect(api().playback(1).state).toBe("stopped");
+  });
+
+  it("after an edit the new file plays only once its metadata has loaded (F-PLY-03)", async () => {
+    const { calls } = fakeAudio();
+    let ready = 0;
+    vi.spyOn(window.HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => ready);
+    const readiness = () =>
+      (window as unknown as { __snappyTest: { readiness(ord: number): unknown } }).__snappyTest.readiness(0);
+    const runtime = await mounted(false);
+    expect(readiness()).toEqual({ state: "none", reason: null });
+    button(0, "faster").click();
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Increased speed to x1.5." });
+    expect(calls).toEqual([]);
+    expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause", src: "a2.mp3" });
+    expect(readiness()).toEqual({ state: "loading_metadata", reason: null });
+    ready = 1;
+    audio(0).dispatchEvent(new Event("loadedmetadata"));
+    expect(calls).toEqual(["play a2.mp3 at 0"]);
+    expect(readiness()).toEqual({ state: "ready", reason: null });
+    audio(0).dispatchEvent(new Event("loadedmetadata"));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("Pause while the edited file's metadata loads plays nothing later", async () => {
+    const { calls } = fakeAudio();
+    vi.spyOn(window.HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(0);
+    const runtime = await mounted(false);
+    button(0, "faster").click();
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a2.mp3", html: "[sound:a2.mp3]", text: "Increased speed to x1.5." });
+    button(0, "play").click();
+    expect(api().playback(0)).toMatchObject({ state: "paused", label: "Play" });
+    audio(0).dispatchEvent(new Event("loadedmetadata"));
+    expect(calls).toEqual([]);
+  });
+
+  it("readiness reports a file the page can't decode as failed", async () => {
+    fakeAudio();
+    await mounted(false);
+    button(0, "play").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    Object.defineProperty(audio(0), "error", { value: { code: 4 }, configurable: true });
+    const api2 = (window as unknown as { __snappyTest: { readiness(ord: number): unknown } }).__snappyTest;
+    expect(api2.readiness(0)).toEqual({ state: "failed", reason: "audio_error" });
   });
 
   it.each([

@@ -32,6 +32,7 @@ export interface FieldControls {
   repeat: boolean;
   pause: number;
   wait: ReturnType<typeof setTimeout> | null;
+  ready: (() => void) | null; // cancels the wait for an edited file's metadata
   afterEdit: boolean;
   exhausted: boolean;
   recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)

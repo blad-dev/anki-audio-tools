@@ -1,8 +1,9 @@
 """Repeat with a real recording in the webview (F-PLY-02).
 
-Ported from the original's e2e/test_editor_real_media_repeat_workflow.py. The graph-cursor and m4a
-scenarios wait for M2 and the convert slice; the original read the clip's duration from the graph, this
-port reads it from the <audio> element.
+Ported from the original's e2e/test_editor_real_media_repeat_workflow.py. The graph-cursor scenario
+waits for M2. The original opened the graph first, which loaded the clip and read its duration; these ports
+read the duration from the <audio> element, and the m4a port loads the clip as a pointer over Play does.
+The graph step comes back in M2.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import shutil
 from pathlib import Path
 
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor
-from tests.e2e.helpers import wait_for_js_condition, wait_for_selector
+from tests.e2e.helpers import trusted_pointer_to_selector, wait_for_js_condition, wait_for_selector
 from tests.e2e.playback_helpers import (
     audio_probe_js,
     configure,
@@ -86,6 +87,28 @@ def test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops(an
         assert EXPECTED_FORVO_REPEAT_PLAY_CALLS <= repeated["playCalls"] <= MAX_FORVO_REPEAT_PLAY_CALLS
         assert repeated["state"]["label"] == "Pause"
         assert source.name == "forvo_Vertrag.ogg"
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_real_m4a_reports_browser_audio_error_in_local_webview(anki_mw) -> None:
+    _media_dir, source, _note, editor, parent = open_real_media_editor(
+        anki_mw, MEDIA_FIXTURE_DIR / "59ee74246d5fa0664820df3d6f5fc8bfb4bf79dd.m4a", repeat_playback_by_default=False
+    )
+    try:
+        trusted_pointer_to_selector(editor.web, button_selector("play"), click=False)
+        failed = wait_for_js_condition(
+            editor.web,
+            "(() => { const r = window.__snappyTest?.readiness(0); const a = window.__snappyTest?.audio(0);"
+            " return r && a ? { ...r, src: a.getAttribute('src'), readyState: a.readyState } : null; })()",
+            lambda state: state is not None and state["state"] == "failed" and state["reason"] == "audio_error",
+            timeout=10.0,
+        )
+
+        assert failed["src"] == source.name
+        assert failed["readyState"] == 0
     finally:
         stop_audio(editor)
         editor.set_note(None)

@@ -1,7 +1,8 @@
 """Play after an edit (F-PLY-03).
 
 Ported from the original's e2e/test_editor_post_edit_playback_workflow.py. The two graph scenarios wait
-for M2. The original's Python waited for a "post-edit playback ready" event from the page before it started
+for M2; the metadata scenario opened the graph only as setup, so its port leaves that step out until M2.
+The original's Python waited for a "post-edit playback ready" event from the page before it started
 playback; v2 starts playback in the page when the new file arrives, so the ready-event scenario delays that
 arrival instead and checks that the new file still plays.
 """
@@ -10,7 +11,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, wait_for_generated_file
+import pytest
+
+from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, status_js, wait_for_generated_file
 from tests.e2e.helpers import generate_tone, run_js, wait_for_js_condition, wait_for_selector
 from tests.e2e.playback_helpers import audio_probe_js, stop_audio, trusted_click
 
@@ -83,5 +86,98 @@ def test_post_edit_playback_waits_for_frontend_ready_event(anki_mw) -> None:
         assert playing["errorCode"] is None
     finally:
         stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def _install_post_edit_loading_audio_driver(editor) -> None:
+    """Hold every field <audio> before its metadata until released, and count play() calls instead of playing."""
+    run_js(
+        editor.web,
+        """
+        (() => {
+          window.__saePostEditLoadingPlayCount = 0;
+          window.__saePostEditMetadataReleased = false;
+          const markReady = (audio) => {
+            Object.defineProperty(audio, "readyState", { configurable: true, value: 4 });
+            audio.dispatchEvent(new Event("loadedmetadata"));
+          };
+          const install = (audio) => {
+            if (audio.__saeLoadingDriver) return;
+            audio.__saeLoadingDriver = true;
+            Object.defineProperty(audio, "readyState", { configurable: true, get: () => 0 });
+            audio.addEventListener("loadedmetadata", (event) => {
+              if (!window.__saePostEditMetadataReleased) event.stopImmediatePropagation();
+            }, true);
+            audio.pause = () => undefined;
+            audio.play = () => {
+              window.__saePostEditLoadingPlayCount += 1;
+              return Promise.resolve();
+            };
+          };
+          const installAll = () => document.querySelectorAll(".sae-controls audio").forEach(install);
+          new MutationObserver(installAll).observe(document.body, { childList: true, subtree: true });
+          window.__saeReleasePostEditMetadata = () => {
+            window.__saePostEditMetadataReleased = true;
+            document.querySelectorAll(".sae-controls audio").forEach(markReady);
+          };
+          installAll();
+        })()
+        """,
+    )
+
+
+LOADING_JS = """
+(() => ({
+  playCount: window.__saePostEditLoadingPlayCount || 0,
+  readiness: window.__snappyTest?.readiness(0)?.state ?? "",
+  playback: window.__snappyTest?.playback(0) ?? null,
+  src: window.__snappyTest?.audio(0)?.getAttribute("src") || "",
+  statusKind: document.querySelector('.sae-controls[data-sae-ord="0"] .sae-status')?.dataset.kind ?? "",
+}))()
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "source_stem", "expected_status"),
+    [("faster", "speed", "Increased speed to x1.5."), ("volume-up", "volume", "Increased volume by 15 dB.")],
+)
+def test_standard_edit_waits_for_generated_audio_metadata_before_html_playback(
+    anki_mw, command: str, source_stem: str, expected_status: str
+) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / f"editor_post_edit_playback_loading_{source_stem}_source.wav"
+    generate_tone(source, 1.0)
+    note = basic_audio_note(anki_mw, source.name)
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_selector(editor.web, button_selector(command), timeout=10.0)
+        _install_post_edit_loading_audio_driver(editor)
+        trusted_click(editor, button_selector(command))
+        generated_name = wait_for_generated_file(note, media_dir, source.name)
+        loading = wait_for_js_condition(
+            editor.web,
+            LOADING_JS,
+            lambda value: (
+                value["playback"] is not None
+                and value["playback"]["src"] == generated_name
+                and value["readiness"] == "loading_metadata"
+                and value["playCount"] == 0
+            ),
+            timeout=7.0,
+        )
+        assert loading["playback"]["state"] == "playing"
+        wait_for_js_condition(editor.web, status_js(), lambda text: text == expected_status, timeout=5.0)
+        run_js(editor.web, "window.__saeReleasePostEditMetadata()")
+        playing = wait_for_js_condition(
+            editor.web, LOADING_JS, lambda value: value["playCount"] == 1 and value["readiness"] == "ready", timeout=5.0
+        )
+
+        assert playing["playback"]["state"] == "playing"
+        assert playing["playback"]["label"] == "Pause"
+        assert playing["src"] == generated_name.replace(" ", "%20")
+        assert playing["statusKind"] != "error"
+    finally:
         editor.set_note(None)
         parent.close()

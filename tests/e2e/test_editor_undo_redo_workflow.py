@@ -1,8 +1,8 @@
 """Editor undo/redo and history split buttons (F-HIS-01, F-TB-19).
 
 Ported from the original's e2e/test_editor_undo_redo_workflow.py. The graph has not landed yet (M2):
-where the original waited for the graph to show a file, these tests check the toolbar's source file,
-and the first two scenarios are ticked when M2 adds the graph steps back.
+where the original waited for the graph to show a file, these tests check the toolbar's source file.
+The graph steps come back in M2.
 """
 
 from __future__ import annotations

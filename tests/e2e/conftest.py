@@ -350,10 +350,13 @@ def _guard_unfaked_native_playback(monkeypatch, request):
 
     Anki's own calls (it stops the player on every main-window state change) pass through. A test marked
     ``allow_native_playback(*operations)`` may use the player itself, and must use exactly those operations.
+    ``allow_native_playback(reviewer=True)``: Anki's reviewer autoplays card audio; those calls are swallowed
+    (no sound in tests) and not counted, and the add-on still must not call the player.
     """
     from aqt.sound import av_player
 
     marker = request.node.get_closest_marker("allow_native_playback")
+    reviewer = marker is not None and bool(marker.kwargs.get("reviewer"))
     used: list[str] = []
     operations = {
         "start": "play_tags",
@@ -366,16 +369,17 @@ def _guard_unfaked_native_playback(monkeypatch, request):
         original = getattr(av_player, name)
 
         def guarded(*args, operation=operation, name=name, original=original, **kwargs):
-            if marker is not None:
+            from_addon = any(addon_dir in frame.filename for frame in traceback.extract_stack())
+            if marker is not None and not reviewer:
                 used.append(operation)
                 return None
-            if any(addon_dir in frame.filename for frame in traceback.extract_stack()):
+            if from_addon:
                 pytest.fail(f"The add-on called av_player.{name}(); editor playback must use browser audio.")
-            return original(*args, **kwargs)
+            return None if reviewer else original(*args, **kwargs)
 
         monkeypatch.setattr(av_player, name, guarded)
     yield
-    if marker is not None:
+    if marker is not None and not reviewer:
         expected = [value for value in marker.args if isinstance(value, str)]
         assert used == expected, f"native playback operations: expected {expected}, observed {used}"
 

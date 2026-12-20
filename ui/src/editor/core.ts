@@ -383,6 +383,7 @@ class Runtime implements MenuHost {
         repeat: this.play.repeat,
         pause: this.play.pause,
         wait: null,
+        ready: null,
         afterEdit: false,
         exhausted: false,
         recover: null,
@@ -727,7 +728,19 @@ class Runtime implements MenuHost {
     }
     if (fromStart) this.rewind(field, audio);
     this.setPlayState(field, "playing");
-    this.playAudio(field, audio);
+    if (afterEdit && audio.readyState < HTMLMediaElement.HAVE_METADATA) this.playWhenLoaded(field, audio);
+    else this.playAudio(field, audio);
+  }
+
+  // An edited file plays once the browser knows its duration and format, as in the original (F-PLY-03); a user's
+  // Play click plays at once instead, inside its gesture.
+  private playWhenLoaded(field: FieldControls, audio: HTMLAudioElement): void {
+    const loaded = () => {
+      field.ready = null;
+      if (field.audio === audio && field.state === "playing") this.playAudio(field, audio);
+    };
+    audio.addEventListener("loadedmetadata", loaded, { once: true });
+    field.ready = () => audio.removeEventListener("loadedmetadata", loaded);
   }
 
   // A clip played to its end is reloaded before it plays again: Qt WebEngine can't replay it from Anki's media
@@ -763,6 +776,8 @@ class Runtime implements MenuHost {
   private clearWait(field: FieldControls): void {
     if (field.wait !== null) clearTimeout(field.wait);
     field.wait = null;
+    field.ready?.();
+    field.ready = null;
   }
 
   // Repeat replays the whole clip after the field's pause; the button reads Pause while it waits (F-PLY-02).
@@ -859,6 +874,8 @@ interface TestApi {
   playing(ord: number): boolean;
   audio(ord: number): HTMLAudioElement | null;
   playback(ord: number): { state: PlayState; repeat: boolean; pause: number; label: string; src: string | null } | null;
+  // The <audio> element's load state, as the original's htmlAudioReadinessState.
+  readiness(ord: number): { state: "none" | "loading_metadata" | "ready" | "failed"; reason: "audio_error" | null };
 }
 
 function createTestApi(runtime: Runtime): TestApi {
@@ -879,6 +896,12 @@ function createTestApi(runtime: Runtime): TestApi {
       const label = field.root.querySelector('[data-sae-command="play"]')?.textContent ?? "";
       const src = field.audio?.getAttribute("src") ?? null;
       return { state: field.state, repeat: field.repeat, pause: field.pause, label, src };
+    },
+    readiness: (ord) => {
+      const audio = fields.get(ord)?.audio;
+      if (!audio) return { state: "none", reason: null };
+      if (audio.error) return { state: "failed", reason: "audio_error" };
+      return { state: audio.readyState >= HTMLMediaElement.HAVE_METADATA ? "ready" : "loading_metadata", reason: null };
     },
   };
 }
