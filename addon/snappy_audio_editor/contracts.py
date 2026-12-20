@@ -13,10 +13,41 @@ SIZE_REDUCTION_LEVELS = {
 SIZE_REDUCTION_BITRATE_KBPS_RANGE = (16, 320)
 SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 SIZE_REDUCTION_CHANNELS_RANGE = (1, 2)
+GRAPH_VOICE_RANGE_VALUES = ("bass", "low", "general", "high", "child")
+GRAPH_VOICE_RANGE_LEVELS = {
+    "bass": {"pitch_floor_hz": 50.0, "pitch_ceiling_hz": 300.0},
+    "low": {"pitch_floor_hz": 60.0, "pitch_ceiling_hz": 400.0},
+    "general": {"pitch_floor_hz": 75.0, "pitch_ceiling_hz": 500.0},
+    "high": {"pitch_floor_hz": 100.0, "pitch_ceiling_hz": 700.0},
+    "child": {"pitch_floor_hz": 150.0, "pitch_ceiling_hz": 1000.0},
+}
+GRAPH_RECORDING_CONDITION_VALUES = ("auto", "very_noisy", "noisy", "normal", "clean", "studio")
+GRAPH_RECORDING_CONDITION_LEVELS = {
+    "auto": {"silence_threshold": 0.03, "voicing_threshold": 0.45},
+    "very_noisy": {"silence_threshold": 0.08, "voicing_threshold": 0.65},
+    "noisy": {"silence_threshold": 0.05, "voicing_threshold": 0.55},
+    "normal": {"silence_threshold": 0.03, "voicing_threshold": 0.45},
+    "clean": {"silence_threshold": 0.02, "voicing_threshold": 0.38},
+    "studio": {"silence_threshold": 0.01, "voicing_threshold": 0.32},
+}
+GRAPH_SMOOTHNESS_VALUES = ("raw", "balanced", "smooth", "very_smooth")
+GRAPH_SMOOTHNESS_LEVELS = {
+    "raw": {"time_step_s": 0.005, "smooth_window": 1},
+    "balanced": {"time_step_s": 0.01, "smooth_window": 1},
+    "smooth": {"time_step_s": 0.01, "smooth_window": 3},
+    "very_smooth": {"time_step_s": 0.02, "smooth_window": 5},
+}
+GRAPH_VOICE_LOCK_VALUES = ("loose", "balanced", "stable")
+GRAPH_VOICE_LOCK_LEVELS = {
+    "loose": {"octave_cost": 0.005, "octave_jump_cost": 0.2, "voiced_unvoiced_cost": 0.08},
+    "balanced": {"octave_cost": 0.01, "octave_jump_cost": 0.35, "voiced_unvoiced_cost": 0.14},
+    "stable": {"octave_cost": 0.02, "octave_jump_cost": 0.6, "voiced_unvoiced_cost": 0.25},
+}
+GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = (0, 500)
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
-METHOD_VALUES = ("probe", "render", "stats")
-ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
+METHOD_VALUES = ("probe", "render", "analyze", "stats")
+ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
@@ -41,6 +72,31 @@ if TYPE_CHECKING:
     SizeReductionChannels: TypeAlias = 'int'
 
 
+    GraphVoiceRange: TypeAlias = 'Literal["bass", "low", "general", "high", "child"]'
+
+
+    GraphRecordingCondition: TypeAlias = 'Literal["auto", "very_noisy", "noisy", "normal", "clean", "studio"]'
+
+
+    GraphSmoothness: TypeAlias = 'Literal["raw", "balanced", "smooth", "very_smooth"]'
+
+
+    GraphVoiceLock: TypeAlias = 'Literal["loose", "balanced", "stable"]'
+
+
+    GraphConnectShortDropoutsMs: TypeAlias = 'int'
+
+
+    class GraphSettings(TypedDict):
+        """What the graph analysis depends on (F-GRA-11); part of the analysis cache key (F-GRA-10)."""
+
+        voice_range: GraphVoiceRange
+        recording_condition: GraphRecordingCondition
+        smoothness: GraphSmoothness
+        voice_lock: GraphVoiceLock
+        connect_short_dropouts_ms: GraphConnectShortDropoutsMs
+
+
     PythonToEngine: TypeAlias = 'Request | Control'
 
 
@@ -50,7 +106,7 @@ if TYPE_CHECKING:
     Lane: TypeAlias = 'Literal["interactive", "background"]'
 
 
-    Method: TypeAlias = 'Literal["probe", "render", "stats"]'
+    Method: TypeAlias = 'Literal["probe", "render", "analyze", "stats"]'
 
 
     class Request(TypedDict):
@@ -89,7 +145,7 @@ if TYPE_CHECKING:
         detail: NotRequired[dict[str, Any]]
 
 
-    ErrorCode: TypeAlias = 'Literal["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]'
+    ErrorCode: TypeAlias = 'Literal["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]'
 
 
     class ProgressEvent(TypedDict):
@@ -150,6 +206,25 @@ if TYPE_CHECKING:
         duration_ms: int
         format: str
         ffmpeg_equivalent: list[str]
+        compute_ms: float
+
+
+    class AnalyzeParams(TypedDict):
+        path: str
+        settings: GraphSettings
+
+
+    class AnalyzeResult(TypedDict):
+        """The graph's pitch and intensity (F-GRA-01, F-GRA-11), one entry per Praat pitch frame, as the original's prosody payload: times rounded to ms, pitch to 0.01 Hz (null where unvoiced, after bridging short dropouts and smoothing), intensity scaled to 0..1 between its 5th and 95th percentile, to 0.001."""
+
+        duration_ms: int
+        pitch_min_hz: float | None
+        pitch_max_hz: float | None
+        times_ms: list[int]
+        pitch_hz: list[float | None]
+        intensity: list[float]
+        decoder: Literal["praat", "ffmpeg"]
+        cached: bool
         compute_ms: float
 
 

@@ -33,6 +33,17 @@ typedef struct SaeRenderOut {
     int32_t sample_rate;
 } SaeRenderOut;
 
+// Decoded samples of the first audio stream, as `ffmpeg -i IN -f f64le` gives them (no
+// resampling, no remixing), planar: channel c is planes[c][0..frames).
+typedef struct SaePcm {
+    int32_t sample_rate;
+    int32_t channels;
+    int64_t frames;
+    double **planes;
+} SaePcm;
+
 void sae_quiet_logs(void);
 int sae_probe(const char *path, SaeProbe *out, char *err, int errlen);
+int sae_decode(const char *path, const volatile int32_t *cancel, SaePcm *out, char *err, int errlen);
+void sae_pcm_free(SaePcm *pcm);
 int sae_render(const SaeRenderSpec *spec, SaeRenderOut *out, char *err, int errlen);

@@ -33,7 +33,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 
 | Path | Contents |
 |---|---|
-| `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. Praat's goldens come from parselmouth 0.4.7 (`crates/praat/tests/make_goldens.py`). |
+| `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. Praat's goldens come from parselmouth 0.4.7 (`crates/praat/tests/make_goldens.py`); the graph postprocessing's from the original's code on branch main (`crates/ops/tests/make_graph_goldens.py`). |
 | `addon/snappy_audio_editor/` | The thin Python package Anki loads. |
 | `ui/` | TypeScript, no framework: the editor runtime (`editor/core.ts`; menus and popovers in `editor/lazy.ts`, loaded on first use; `editor/shared.ts` between them) and the dialogs. |
 | `contracts/` | JSON Schemas for the engine protocol and the bridge; what both use lives once in `common.schema.json` (with tables such as Compress's `x-levels`). Types and constants are generated from them. |

@@ -8,3 +8,6 @@ publish.workspace = true
 
 [dependencies]
 snappy-protocol = { path = "../protocol" }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["float_roundtrip"] }

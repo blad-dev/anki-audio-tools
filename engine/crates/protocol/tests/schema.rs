@@ -55,6 +55,7 @@ fn engine_messages_match_the_schema() {
     for code in [
         ErrorCode::AudioProcessingFailed,
         ErrorCode::MediaMissing,
+        ErrorCode::GraphAnalysisFailed,
         ErrorCode::Cancelled,
         ErrorCode::Protocol,
     ] {
@@ -78,6 +79,18 @@ fn engine_messages_match_the_schema() {
         compute_ms: 9.5,
     };
     assert_valid("RenderResult", &serde_json::to_value(render).unwrap());
+    let analysis = AnalyzeResult {
+        duration_ms: 2430,
+        pitch_min_hz: Some(98.5),
+        pitch_max_hz: None,
+        times_ms: vec![10, 20],
+        pitch_hz: vec![Some(98.5), None],
+        intensity: vec![0.0, 1.0],
+        decoder: AnalysisDecoder::Ffmpeg,
+        cached: false,
+        compute_ms: 3.25,
+    };
+    assert_valid("AnalyzeResult", &serde_json::to_value(analysis).unwrap());
     assert_valid(
         "StatsResult",
         &serde_json::to_value(StatsResult {
@@ -93,6 +106,7 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
     let lines = [
         json!({"id": 1, "method": "probe", "params": {"path": "/a.mp3"}, "lane": "interactive"}),
         json!({"id": 2, "method": "render", "params": {}, "lane": "background", "key": "1:0"}),
+        json!({"id": 3, "method": "analyze", "params": {}, "lane": "interactive", "key": "graph:1:0:0"}),
         json!({"control": "cancel", "id": 2}),
         json!({"control": "shutdown"}),
     ];
@@ -124,6 +138,22 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
         bad[key] = value;
         assert_invalid("CompressStep", &bad);
     }
+    // every graph setting value parses and round-trips (common.schema.json's tables)
+    for (voice_range, recording_condition, smoothness, voice_lock) in [
+        ("bass", "auto", "raw", "loose"),
+        ("low", "very_noisy", "balanced", "balanced"),
+        ("general", "noisy", "smooth", "stable"),
+        ("high", "normal", "very_smooth", "stable"),
+        ("child", "clean", "raw", "loose"),
+        ("general", "studio", "balanced", "balanced"),
+    ] {
+        let params = json!({"path": "/a.ogg", "settings": {"voice_range": voice_range,
+            "recording_condition": recording_condition, "smoothness": smoothness, "voice_lock": voice_lock,
+            "connect_short_dropouts_ms": 240}});
+        assert_valid("AnalyzeParams", &params);
+        let parsed: AnalyzeParams = serde_json::from_value(params.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), params);
+    }
     for format in ["source", "mp3", "m4a", "wav", "flac"] {
         assert_valid("OutputFormat", &json!(format));
         let _: OutputFormat = serde_json::from_value(json!(format)).unwrap();
@@ -147,6 +177,24 @@ fn messages_outside_the_schema_are_rejected_by_both() {
         &json!({"source": "a", "output_dir": "b", "output_stem": "c", "steps": [], "format": "ogg"}),
     );
     assert!(serde_json::from_value::<OutputFormat>(json!("ogg")).is_err());
+    let settings = json!({"voice_range": "general", "recording_condition": "auto", "smoothness": "smooth",
+                          "voice_lock": "balanced", "connect_short_dropouts_ms": 240});
+    for (key, value) in [
+        ("voice_range", json!("tenor")),
+        ("recording_condition", json!("loud")),
+        ("smoothness", json!("silky")),
+        ("voice_lock", json!("tight")),
+    ] {
+        let mut bad = settings.clone();
+        bad[key] = value;
+        assert_invalid("AnalyzeParams", &json!({"path": "/a.mp3", "settings": bad}));
+        assert!(serde_json::from_value::<GraphSettings>(bad).is_err());
+    }
+    for dropout in [json!(-1), json!(501)] {
+        let mut bad = settings.clone();
+        bad["connect_short_dropouts_ms"] = dropout;
+        assert_invalid("AnalyzeParams", &json!({"path": "/a.mp3", "settings": bad}));
+    }
     let loud = json!({"op": "compress", "mode": "loud", "bitrate_kbps": 96, "sample_rate_hz": 44100, "channels": 2});
     assert_invalid("Step", &loud);
     assert!(serde_json::from_value::<Step>(loud).is_err());

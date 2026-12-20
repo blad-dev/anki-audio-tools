@@ -679,6 +679,7 @@ dependencies = [
  "serde_json",
  "snappy-media",
  "snappy-ops",
+ "snappy-praat",
  "snappy-protocol",
 ]
 
@@ -693,6 +694,7 @@ dependencies = [
 name = "snappy-ops"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "snappy-protocol",
 ]
 

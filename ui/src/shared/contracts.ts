@@ -21,6 +21,61 @@ export type SizeReductionChannels = number;
 
 export const SIZE_REDUCTION_CHANNELS_RANGE = [1, 2] as const;
 
+export type GraphVoiceRange = "bass" | "low" | "general" | "high" | "child";
+
+export const GRAPH_VOICE_RANGE_VALUES = ["bass", "low", "general", "high", "child"] as const;
+export const GRAPH_VOICE_RANGE_LEVELS = {
+  bass: { pitch_floor_hz: 50.0, pitch_ceiling_hz: 300.0 },
+  low: { pitch_floor_hz: 60.0, pitch_ceiling_hz: 400.0 },
+  general: { pitch_floor_hz: 75.0, pitch_ceiling_hz: 500.0 },
+  high: { pitch_floor_hz: 100.0, pitch_ceiling_hz: 700.0 },
+  child: { pitch_floor_hz: 150.0, pitch_ceiling_hz: 1000.0 },
+} as const;
+
+export type GraphRecordingCondition = "auto" | "very_noisy" | "noisy" | "normal" | "clean" | "studio";
+
+export const GRAPH_RECORDING_CONDITION_VALUES = ["auto", "very_noisy", "noisy", "normal", "clean", "studio"] as const;
+export const GRAPH_RECORDING_CONDITION_LEVELS = {
+  auto: { silence_threshold: 0.03, voicing_threshold: 0.45 },
+  very_noisy: { silence_threshold: 0.08, voicing_threshold: 0.65 },
+  noisy: { silence_threshold: 0.05, voicing_threshold: 0.55 },
+  normal: { silence_threshold: 0.03, voicing_threshold: 0.45 },
+  clean: { silence_threshold: 0.02, voicing_threshold: 0.38 },
+  studio: { silence_threshold: 0.01, voicing_threshold: 0.32 },
+} as const;
+
+export type GraphSmoothness = "raw" | "balanced" | "smooth" | "very_smooth";
+
+export const GRAPH_SMOOTHNESS_VALUES = ["raw", "balanced", "smooth", "very_smooth"] as const;
+export const GRAPH_SMOOTHNESS_LEVELS = {
+  raw: { time_step_s: 0.005, smooth_window: 1 },
+  balanced: { time_step_s: 0.01, smooth_window: 1 },
+  smooth: { time_step_s: 0.01, smooth_window: 3 },
+  very_smooth: { time_step_s: 0.02, smooth_window: 5 },
+} as const;
+
+export type GraphVoiceLock = "loose" | "balanced" | "stable";
+
+export const GRAPH_VOICE_LOCK_VALUES = ["loose", "balanced", "stable"] as const;
+export const GRAPH_VOICE_LOCK_LEVELS = {
+  loose: { octave_cost: 0.005, octave_jump_cost: 0.2, voiced_unvoiced_cost: 0.08 },
+  balanced: { octave_cost: 0.01, octave_jump_cost: 0.35, voiced_unvoiced_cost: 0.14 },
+  stable: { octave_cost: 0.02, octave_jump_cost: 0.6, voiced_unvoiced_cost: 0.25 },
+} as const;
+
+export type GraphConnectShortDropoutsMs = number;
+
+export const GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = [0, 500] as const;
+
+/** What the graph analysis depends on (F-GRA-11); part of the analysis cache key (F-GRA-10). */
+export interface GraphSettings {
+  voice_range: GraphVoiceRange;
+  recording_condition: GraphRecordingCondition;
+  smoothness: GraphSmoothness;
+  voice_lock: GraphVoiceLock;
+  connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
+}
+
 export type PythonToEngine = Request | Control;
 
 export type EngineToPython = ReadyEvent | OkResponse | ErrorResponse | ProgressEvent;
@@ -29,9 +84,9 @@ export type Lane = "interactive" | "background";
 
 export const LANE_VALUES = ["interactive", "background"] as const;
 
-export type Method = "probe" | "render" | "stats";
+export type Method = "probe" | "render" | "analyze" | "stats";
 
-export const METHOD_VALUES = ["probe", "render", "stats"] as const;
+export const METHOD_VALUES = ["probe", "render", "analyze", "stats"] as const;
 
 export interface Request {
   id: number;
@@ -69,9 +124,9 @@ export interface EngineError {
   detail?: Record<string, unknown>;
 }
 
-export type ErrorCode = "AQE-AUDIO-001" | "AQE-MEDIA-001" | "AQE-ENGINE-CANCELLED" | "AQE-ENGINE-PROTOCOL";
+export type ErrorCode = "AQE-AUDIO-001" | "AQE-MEDIA-001" | "AQE-GRAPH-001" | "AQE-ENGINE-CANCELLED" | "AQE-ENGINE-PROTOCOL";
 
-export const ERROR_CODE_VALUES = ["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"] as const;
+export const ERROR_CODE_VALUES = ["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"] as const;
 
 export interface ProgressEvent {
   id: number;
@@ -130,6 +185,24 @@ export interface RenderResult {
   duration_ms: number;
   format: string;
   ffmpeg_equivalent: Array<string>;
+  compute_ms: number;
+}
+
+export interface AnalyzeParams {
+  path: string;
+  settings: GraphSettings;
+}
+
+/** The graph's pitch and intensity (F-GRA-01, F-GRA-11), one entry per Praat pitch frame, as the original's prosody payload: times rounded to ms, pitch to 0.01 Hz (null where unvoiced, after bridging short dropouts and smoothing), intensity scaled to 0..1 between its 5th and 95th percentile, to 0.001. */
+export interface AnalyzeResult {
+  duration_ms: number;
+  pitch_min_hz: number | null;
+  pitch_max_hz: number | null;
+  times_ms: Array<number>;
+  pitch_hz: Array<number | null>;
+  intensity: Array<number>;
+  decoder: "praat" | "ffmpeg";
+  cached: boolean;
   compute_ms: number;
 }
 

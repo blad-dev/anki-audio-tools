@@ -227,7 +227,8 @@ def _rust_levels(def_name: str, node: dict[str, Any]) -> list[str]:
         "        match self {",
     ]
     for key, row in levels.items():
-        lines.append(f"            {def_name}::{key.capitalize()} => {struct} {{")
+        variant = "".join(part.capitalize() for part in key.split("_"))
+        lines.append(f"            {def_name}::{variant} => {struct} {{")
         lines += [f"                {k}: {v!r}," for k, v in row.items()]
         lines.append("            },")
     return [*lines, "        }", "    }", "}", ""]

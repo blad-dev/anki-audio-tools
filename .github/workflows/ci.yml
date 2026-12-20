@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/third_party/build
-          key: third-party-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/*.sh', 'engine/third_party/praat/CMakeLists.txt') }}
+          key: third-party-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/*.sh', 'engine/third_party/praat/*') }}
           restore-keys: |
             third-party-x86_64-linux-manylinux_2_28-
             ffmpeg-x86_64-linux-manylinux_2_28-

@@ -39,8 +39,24 @@ struct SaeRenderOut {
     sample_rate: i32,
 }
 
+#[repr(C)]
+struct SaePcm {
+    sample_rate: i32,
+    channels: i32,
+    frames: i64,
+    planes: *mut *mut f64,
+}
+
 extern "C" {
     fn sae_quiet_logs();
+    fn sae_decode(
+        path: *const c_char,
+        cancel: *const AtomicI32,
+        out: *mut SaePcm,
+        err: *mut c_char,
+        errlen: c_int,
+    ) -> c_int;
+    fn sae_pcm_free(pcm: *mut SaePcm);
     fn sae_probe(path: *const c_char, out: *mut SaeProbe, err: *mut c_char, errlen: c_int) -> c_int;
     fn sae_render(spec: *const SaeRenderSpec, out: *mut SaeRenderOut, err: *mut c_char, errlen: c_int) -> c_int;
 }
@@ -124,6 +140,38 @@ pub fn probe(path: &Path) -> Result<Probe, MediaError> {
         bits_per_raw_sample: out.bits_per_raw_sample,
         sample_fmt: message(&out.sample_fmt),
     })
+}
+
+/// Decoded samples, one Vec per channel, at the stream's own rate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pcm {
+    pub sample_rate: u32,
+    pub channels: Vec<Vec<f64>>,
+}
+
+/// Decodes the first audio stream to doubles, as `ffmpeg -i IN -f f64le` (no resampling or
+/// remixing; integer samples scaled to [-1, 1)). Polls `cancel`.
+pub fn decode(path: &Path, cancel: &AtomicI32) -> Result<Pcm, MediaError> {
+    let path = c_path(path)?;
+    let mut raw: SaePcm = unsafe { std::mem::zeroed() };
+    let mut err = [0 as c_char; 512];
+    let ret = unsafe { sae_decode(path.as_ptr(), cancel, &mut raw, err.as_mut_ptr(), err.len() as c_int) };
+    if ret == AVERROR_EXIT {
+        return Err(MediaError::Cancelled);
+    }
+    if ret < 0 {
+        return Err(MediaError::Failed(message(&err)));
+    }
+    // SAFETY: on success planes holds `channels` arrays of `frames` doubles, freed below.
+    let channels = (0..raw.channels as usize)
+        .map(|c| unsafe { std::slice::from_raw_parts(*raw.planes.add(c), raw.frames as usize) }.to_vec())
+        .collect();
+    let pcm = Pcm {
+        sample_rate: raw.sample_rate as u32,
+        channels,
+    };
+    unsafe { sae_pcm_free(&mut raw) };
+    Ok(pcm)
 }
 
 /// Renders; returns the number of output samples and their rate. Polls `cancel`.

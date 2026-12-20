@@ -100,6 +100,153 @@ int sae_probe(const char *path, SaeProbe *out, char *err, int errlen) {
     return 0;
 }
 
+// ---- decode to PCM -------------------------------------------------------------------
+
+void sae_pcm_free(SaePcm *pcm) {
+    if (pcm->planes)
+        for (int c = 0; c < pcm->channels; c++) av_freep(&pcm->planes[c]);
+    av_freep(&pcm->planes);
+    memset(pcm, 0, sizeof(*pcm));
+}
+
+// One sample as a double: integers scaled to [-1, 1) as FFmpeg's own s16/s32 -> dbl conversion.
+static double sample_at(const AVFrame *f, enum AVSampleFormat fmt, int channel, int index) {
+    int planar = av_sample_fmt_is_planar(fmt);
+    int at = planar ? index : index * f->ch_layout.nb_channels + channel;
+    const uint8_t *data = f->extended_data[planar ? channel : 0];
+    switch (av_get_packed_sample_fmt(fmt)) {
+    case AV_SAMPLE_FMT_U8: return (data[at] - 0x80) * (1.0 / (1 << 7));
+    case AV_SAMPLE_FMT_S16: return ((const int16_t *)data)[at] * (1.0 / (1 << 15));
+    case AV_SAMPLE_FMT_S32: return ((const int32_t *)data)[at] * (1.0 / (1U << 31));
+    case AV_SAMPLE_FMT_S64: return ((const int64_t *)data)[at] * (1.0 / 9223372036854775808.0);
+    case AV_SAMPLE_FMT_FLT: return ((const float *)data)[at];
+    case AV_SAMPLE_FMT_DBL: return ((const double *)data)[at];
+    default: return 0.0;
+    }
+}
+
+static int append_frame(SaePcm *out, int64_t *capacity, const AVFrame *f, char *err, int errlen) {
+    enum AVSampleFormat fmt = (enum AVSampleFormat)f->format;
+    enum AVSampleFormat packed = av_get_packed_sample_fmt(fmt);
+    if (packed != AV_SAMPLE_FMT_U8 && packed != AV_SAMPLE_FMT_S16 && packed != AV_SAMPLE_FMT_S32 &&
+        packed != AV_SAMPLE_FMT_S64 && packed != AV_SAMPLE_FMT_FLT && packed != AV_SAMPLE_FMT_DBL) {
+        set_err(err, errlen, "Unsupported sample format", 0);
+        return AVERROR_PATCHWELCOME;
+    }
+    if (!out->planes) {
+        out->channels = f->ch_layout.nb_channels;
+        out->sample_rate = f->sample_rate;
+        if (out->channels <= 0 || out->sample_rate <= 0) {
+            set_err(err, errlen, "The audio stream has no channels or sample rate", 0);
+            return AVERROR_INVALIDDATA;
+        }
+        out->planes = av_calloc(out->channels, sizeof(*out->planes));
+        if (!out->planes) return AVERROR(ENOMEM);
+    } else if (f->ch_layout.nb_channels != out->channels || f->sample_rate != out->sample_rate) {
+        set_err(err, errlen, "The audio stream changes its channels or sample rate", 0);
+        return AVERROR_PATCHWELCOME;
+    }
+    if (out->frames + f->nb_samples > *capacity) {
+        int64_t grown = FFMAX(out->frames + f->nb_samples, *capacity * 2);
+        if (grown > INT64_MAX / (int64_t)sizeof(double) || (uint64_t)grown * sizeof(double) > SIZE_MAX)
+            return AVERROR(ENOMEM);
+        for (int c = 0; c < out->channels; c++) {
+            double *plane = av_realloc(out->planes[c], (size_t)grown * sizeof(double));
+            if (!plane) return AVERROR(ENOMEM);
+            out->planes[c] = plane;
+        }
+        *capacity = grown;
+    }
+    for (int c = 0; c < out->channels; c++)
+        for (int i = 0; i < f->nb_samples; i++) out->planes[c][out->frames + i] = sample_at(f, fmt, c, i);
+    out->frames += f->nb_samples;
+    return 0;
+}
+
+static int decode_into(AVCodecContext *dec, const AVPacket *pkt, AVFrame *frame, SaePcm *out, int64_t *capacity,
+                       const volatile int32_t *cancel, char *err, int errlen) {
+    int ret = avcodec_send_packet(dec, pkt);
+    if (ret < 0 && ret != AVERROR_EOF && ret != AVERROR_INVALIDDATA) return ret;
+    for (;;) {
+        if (cancel && *cancel) return AVERROR_EXIT;
+        ret = avcodec_receive_frame(dec, frame);
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
+        if (ret < 0) continue;  // as ffmpeg: a damaged frame is skipped
+        ret = append_frame(out, capacity, frame, err, errlen);
+        av_frame_unref(frame);
+        if (ret < 0) return ret;
+    }
+}
+
+int sae_decode(const char *path, const volatile int32_t *cancel, SaePcm *out, char *err, int errlen) {
+    memset(out, 0, sizeof(*out));
+    AVFormatContext *ic = NULL;
+    AVCodecContext *dec = NULL;
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *frame = av_frame_alloc();
+    int64_t capacity = 0;
+    int ret = (!pkt || !frame) ? AVERROR(ENOMEM) : open_input(path, cancel, &ic, err, errlen);
+    if (ret < 0) goto done;
+    int idx = av_find_best_stream(ic, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    if (idx < 0) {
+        set_err(err, errlen, "The input has no audio stream", 0);
+        ret = idx;
+        goto done;
+    }
+    for (unsigned i = 0; i < ic->nb_streams; i++)
+        if ((int)i != idx) ic->streams[i]->discard = AVDISCARD_ALL;
+    const AVCodec *codec = avcodec_find_decoder(ic->streams[idx]->codecpar->codec_id);
+    if (!codec) {
+        set_err(err, errlen, "No decoder for the audio stream", 0);
+        ret = AVERROR_DECODER_NOT_FOUND;
+        goto done;
+    }
+    dec = avcodec_alloc_context3(codec);
+    if (!dec) {
+        ret = AVERROR(ENOMEM);
+        goto done;
+    }
+    if ((ret = avcodec_parameters_to_context(dec, ic->streams[idx]->codecpar)) < 0) goto done;
+    dec->pkt_timebase = ic->streams[idx]->time_base;
+    if ((ret = avcodec_open2(dec, codec, NULL)) < 0) {
+        set_err(err, errlen, "Could not open the decoder", ret);
+        goto done;
+    }
+    for (;;) {
+        if (cancel && *cancel) {
+            ret = AVERROR_EXIT;
+            goto done;
+        }
+        ret = av_read_frame(ic, pkt);
+        if (ret == AVERROR_EOF) break;
+        if (ret < 0) {
+            if (cancel && *cancel) ret = AVERROR_EXIT;
+            else set_err(err, errlen, "Could not read the input", ret);
+            goto done;
+        }
+        if (pkt->stream_index == idx) ret = decode_into(dec, pkt, frame, out, &capacity, cancel, err, errlen);
+        av_packet_unref(pkt);
+        if (ret < 0) goto done;
+    }
+    ret = decode_into(dec, NULL, frame, out, &capacity, cancel, err, errlen);
+    if (ret >= 0 && !out->planes) {
+        set_err(err, errlen, "The audio stream has no samples", 0);
+        ret = AVERROR_INVALIDDATA;
+    }
+
+done:
+    if (ret == AVERROR_EXIT) set_err(err, errlen, "cancelled", 0);
+    else if (ret < 0 && err && !err[0]) set_err(err, errlen, "Could not decode the audio", ret);
+    if (ret < 0) sae_pcm_free(out);
+    avcodec_free_context(&dec);
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    avformat_close_input(&ic);
+    return ret < 0 ? ret : 0;
+}
+
+// ---- render ------------------------------------------------------------------------
+
 typedef struct Render {
     const SaeRenderSpec *spec;
     AVFormatContext *ic, *oc;

@@ -5,6 +5,7 @@
 //! older one. Background jobs run one at a time on their own thread. The process exits when
 //! stdin closes, on `shutdown`, and (Linux) when its parent dies.
 
+mod analysis;
 mod jobs;
 
 use std::io::{BufRead, Write};
@@ -14,7 +15,7 @@ use serde::Serialize;
 use snappy_protocol::{EngineError, ErrorCode, ErrorResponse, Incoming, OkResponse, ReadyEvent};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const CAPABILITIES: [&str; 3] = ["probe", "render", "stats"];
+pub const CAPABILITIES: [&str; 4] = ["probe", "render", "analyze", "stats"];
 
 static STDOUT: Mutex<()> = Mutex::new(());
 

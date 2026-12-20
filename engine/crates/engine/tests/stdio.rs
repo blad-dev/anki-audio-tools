@@ -161,7 +161,7 @@ fn engine_announces_protocol_one_and_its_methods() {
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect();
-    assert_eq!(capabilities, ["probe", "render", "stats"]);
+    assert_eq!(capabilities, ["probe", "render", "analyze", "stats"]);
 }
 
 #[test]
@@ -615,4 +615,217 @@ fn engine_is_ready_within_30_ms_and_idles_under_30_mb() {
         "median start {:?} (3x slack over 30 ms)",
         times[2]
     );
+}
+
+const DEFAULT_GRAPH: &str = r#"{"voice_range": "general", "recording_condition": "auto", "smoothness": "balanced",
+    "voice_lock": "balanced", "connect_short_dropouts_ms": 240}"#;
+
+fn graph_settings(overrides: Value) -> Value {
+    let mut settings: Value = serde_json::from_str(DEFAULT_GRAPH).unwrap();
+    for (key, value) in overrides.as_object().unwrap() {
+        settings[key] = value.clone();
+    }
+    settings
+}
+
+fn repo_path(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(relative)
+}
+
+/// What analyze must give for a Sound: Praat's series through the original's postprocessing
+/// (both proven against the original by the praat and ops goldens).
+fn expected_analysis(sound: &snappy_praat::Sound, settings: &Value) -> Value {
+    let settings: snappy_protocol::GraphSettings = serde_json::from_value(settings.clone()).unwrap();
+    let o = snappy_ops::graph::analysis_options(&settings);
+    let pitch = sound
+        .pitch_ac(&snappy_praat::PitchParams {
+            time_step: o.time_step_s,
+            pitch_floor: o.pitch_floor_hz,
+            pitch_ceiling: o.pitch_ceiling_hz,
+            max_candidates: o.max_number_of_candidates,
+            silence_threshold: o.silence_threshold,
+            voicing_threshold: o.voicing_threshold,
+            octave_cost: o.octave_cost,
+            octave_jump_cost: o.octave_jump_cost,
+            voiced_unvoiced_cost: o.voiced_unvoiced_cost,
+            ..Default::default()
+        })
+        .unwrap();
+    let intensity = sound
+        .intensity(&snappy_praat::IntensityParams {
+            minimum_pitch: o.pitch_floor_hz,
+            time_step: o.time_step_s,
+            subtract_mean: true,
+        })
+        .unwrap();
+    let p = snappy_ops::graph::prosody(
+        &pitch.times,
+        &pitch.values,
+        &intensity.times,
+        &intensity.values,
+        &settings,
+    );
+    json!({"pitch_min_hz": p.pitch_min_hz, "pitch_max_hz": p.pitch_max_hz, "times_ms": p.times_ms,
+           "pitch_hz": p.pitch_hz, "intensity": p.intensity})
+}
+
+fn series(ok: &Value) -> Value {
+    json!({"pitch_min_hz": ok["pitch_min_hz"], "pitch_max_hz": ok["pitch_max_hz"], "times_ms": ok["times_ms"],
+           "pitch_hz": ok["pitch_hz"], "intensity": ok["intensity"]})
+}
+
+#[test]
+fn analyze_reads_wav_flac_and_mp3_with_praat_as_the_original_did() {
+    let (mut engine, _, _) = Engine::start();
+    for (id, name, overrides) in [
+        (1, "vertrag_16k_mono.wav", json!({})),
+        (
+            2,
+            "vertrag_22k_mono.flac",
+            json!({"smoothness": "smooth", "voice_lock": "loose"}),
+        ),
+        (
+            3,
+            "vertrag_44k_stereo.mp3",
+            json!({"smoothness": "very_smooth", "voice_range": "bass"}),
+        ),
+    ] {
+        let path = repo_path(&format!("engine/crates/praat/tests/fixtures/{name}"));
+        let settings = graph_settings(overrides);
+        let reply = engine.call(id, "analyze", json!({"path": path, "settings": settings}));
+        let ok = &reply["ok"];
+        assert_eq!(ok["decoder"], "praat", "{reply}");
+        assert_eq!(ok["cached"], false);
+        assert_eq!(ok["duration_ms"], ffprobe_duration_ms(&path), "{name}");
+        let sound = snappy_praat::Sound::read(&path).unwrap();
+        assert_eq!(series(ok), expected_analysis(&sound, &settings), "{name}");
+        let voiced = ok["pitch_hz"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p.is_number())
+            .count();
+        assert!(voiced > 20, "{name}: {voiced} voiced frames");
+    }
+    // where the committed Praat goldens hold (x86_64), the whole chain equals the original's run
+    if cfg!(target_arch = "x86_64") {
+        let goldens: Value = serde_json::from_str(
+            &std::fs::read_to_string(repo_path("engine/crates/ops/tests/goldens/graph.json")).unwrap(),
+        )
+        .unwrap();
+        let case = &goldens["cases"][0];
+        assert_eq!(case["name"], "vertrag_16k_mono.wav");
+        let path = repo_path("engine/crates/praat/tests/fixtures/vertrag_16k_mono.wav");
+        let reply = engine.call(4, "analyze", json!({"path": path, "settings": case["settings"]}));
+        assert_eq!(series(&reply["ok"]), case["expected"]);
+    }
+}
+
+#[test]
+fn analyze_decodes_what_praat_cannot_read_with_ffmpeg() {
+    let dir = temp_dir("analyze-ffmpeg");
+    let ogg = repo_path("tests/e2e/fixtures/audio/forvo_Vertrag.ogg");
+    let m4a = dir.join("vertrag.m4a");
+    ffmpeg(&[
+        "-i",
+        ogg.to_str().unwrap(),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        m4a.to_str().unwrap(),
+    ]);
+    let (mut engine, _, _) = Engine::start();
+    for (id, path) in [(1, &ogg), (2, &m4a)] {
+        let settings = graph_settings(json!({"smoothness": "smooth"}));
+        let reply = engine.call(id, "analyze", json!({"path": path, "settings": settings}));
+        let ok = &reply["ok"];
+        assert_eq!(ok["decoder"], "ffmpeg", "{reply}");
+        assert_eq!(ok["duration_ms"], ffprobe_duration_ms(path));
+        let pcm = snappy_media::decode(path, &std::sync::atomic::AtomicI32::new(0)).unwrap();
+        let planes: Vec<&[f64]> = pcm.channels.iter().map(Vec::as_slice).collect();
+        let sound = snappy_praat::Sound::from_samples(&planes, f64::from(pcm.sample_rate)).unwrap();
+        assert_eq!(series(ok), expected_analysis(&sound, &settings), "{}", path.display());
+        let voiced: Vec<f64> = ok["pitch_hz"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_f64)
+            .collect();
+        assert!(voiced.len() > 50, "{}", path.display());
+        assert!(voiced.iter().all(|f| (75.0..=500.0).contains(f)), "{}", path.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn analyze_results_are_cached_per_file_and_settings() {
+    let dir = temp_dir("analyze-cache");
+    let path = dir.join("clip.wav");
+    std::fs::copy(
+        repo_path("engine/crates/praat/tests/fixtures/vertrag_16k_mono.wav"),
+        &path,
+    )
+    .unwrap();
+    let (mut engine, _, _) = Engine::start();
+    let settings = graph_settings(json!({}));
+    let first = engine.call(1, "analyze", json!({"path": path, "settings": settings}));
+    let again = engine.call(2, "analyze", json!({"path": path, "settings": settings}));
+    assert_eq!(
+        (first["ok"]["cached"].as_bool(), again["ok"]["cached"].as_bool()),
+        (Some(false), Some(true))
+    );
+    assert_eq!(series(&first["ok"]), series(&again["ok"]));
+    let other = graph_settings(json!({"connect_short_dropouts_ms": 0}));
+    let changed = engine.call(3, "analyze", json!({"path": path, "settings": other}));
+    assert_eq!(changed["ok"]["cached"], false);
+    // a new file at the same path (another size and mtime) is analysed anew
+    std::thread::sleep(Duration::from_millis(20));
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=220:duration=0.8",
+        path.to_str().unwrap(),
+    ]);
+    let replaced = engine.call(4, "analyze", json!({"path": path, "settings": settings}));
+    assert_eq!(replaced["ok"]["cached"], false, "{replaced}");
+    assert_eq!(replaced["ok"]["duration_ms"], 800);
+    let tone: Vec<f64> = replaced["ok"]["pitch_hz"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    assert!(tone.iter().all(|f| (f - 220.0).abs() < 1.0), "{tone:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn analyze_errors_are_coded_as_the_originals() {
+    let dir = temp_dir("analyze-errors");
+    let text = dir.join("notes.mp3");
+    std::fs::write(&text, "not audio").unwrap();
+    let wav = repo_path("engine/crates/praat/tests/fixtures/vertrag_16k_mono.wav");
+    let (mut engine, _, _) = Engine::start();
+    let settings = graph_settings(json!({}));
+    let missing = engine.call(
+        1,
+        "analyze",
+        json!({"path": dir.join("gone.ogg"), "settings": settings}),
+    );
+    assert_eq!(missing["error"]["code"], "AQE-MEDIA-001", "{missing}");
+    let broken = engine.call(2, "analyze", json!({"path": text, "settings": settings}));
+    assert_eq!(broken["error"]["code"], "AQE-GRAPH-001", "{broken}");
+    let too_long = graph_settings(json!({"connect_short_dropouts_ms": 501}));
+    let invalid = engine.call(3, "analyze", json!({"path": wav, "settings": too_long}));
+    assert_eq!(invalid["error"]["code"], "AQE-ENGINE-PROTOCOL", "{invalid}");
+    let unknown = graph_settings(json!({"voice_range": "tenor"}));
+    let invalid = engine.call(4, "analyze", json!({"path": wav, "settings": unknown}));
+    assert_eq!(invalid["error"]["code"], "AQE-ENGINE-PROTOCOL", "{invalid}");
+    assert_eq!(
+        engine.call(5, "analyze", json!({"path": wav, "settings": settings}))["ok"]["decoder"],
+        "praat"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

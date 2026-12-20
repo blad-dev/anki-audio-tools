@@ -30,6 +30,7 @@ pub enum Lane {
 pub enum Method {
     Probe,
     Render,
+    Analyze,
     Stats,
 }
 
@@ -90,6 +91,8 @@ pub enum ErrorCode {
     AudioProcessingFailed,
     #[serde(rename = "AQE-MEDIA-001")]
     MediaMissing,
+    #[serde(rename = "AQE-GRAPH-001")]
+    GraphAnalysisFailed,
     #[serde(rename = "AQE-ENGINE-CANCELLED")]
     Cancelled,
     #[serde(rename = "AQE-ENGINE-PROTOCOL")]
@@ -179,6 +182,82 @@ pub struct RenderResult {
     pub duration_ms: u64,
     pub format: String,
     pub ffmpeg_equivalent: Vec<String>,
+    pub compute_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphVoiceRange {
+    Bass,
+    Low,
+    General,
+    High,
+    Child,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphRecordingCondition {
+    Auto,
+    VeryNoisy,
+    Noisy,
+    Normal,
+    Clean,
+    Studio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphSmoothness {
+    Raw,
+    Balanced,
+    Smooth,
+    VerySmooth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphVoiceLock {
+    Loose,
+    Balanced,
+    Stable,
+}
+
+/// What the graph analysis depends on (F-GRA-11); the engine checks the dropout range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphSettings {
+    pub voice_range: GraphVoiceRange,
+    pub recording_condition: GraphRecordingCondition,
+    pub smoothness: GraphSmoothness,
+    pub voice_lock: GraphVoiceLock,
+    pub connect_short_dropouts_ms: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnalyzeParams {
+    pub path: String,
+    pub settings: GraphSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnalysisDecoder {
+    Praat,
+    Ffmpeg,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyzeResult {
+    pub duration_ms: u64,
+    pub pitch_min_hz: Option<f64>,
+    pub pitch_max_hz: Option<f64>,
+    pub times_ms: Vec<i64>,
+    pub pitch_hz: Vec<Option<f64>>,
+    pub intensity: Vec<f64>,
+    pub decoder: AnalysisDecoder,
+    pub cached: bool,
     pub compute_ms: f64,
 }
 

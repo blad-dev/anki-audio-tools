@@ -20,6 +20,71 @@
       "description": "The MP3 encoder's sample rates; a cap snaps to the nearest one (the lower on a tie).",
       "enum": [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
     },
-    "SizeReductionChannels": { "type": "integer", "minimum": 1, "maximum": 2 }
+    "SizeReductionChannels": { "type": "integer", "minimum": 1, "maximum": 2 },
+    "GraphVoiceRange": {
+      "type": "string",
+      "enum": ["bass", "low", "general", "high", "child"],
+      "description": "The graph's voice range (F-GRA-11). x-levels: Praat's pitch floor and ceiling; the floor is also To Intensity's minimum pitch.",
+      "x-levels": {
+        "bass": { "pitch_floor_hz": 50.0, "pitch_ceiling_hz": 300.0 },
+        "low": { "pitch_floor_hz": 60.0, "pitch_ceiling_hz": 400.0 },
+        "general": { "pitch_floor_hz": 75.0, "pitch_ceiling_hz": 500.0 },
+        "high": { "pitch_floor_hz": 100.0, "pitch_ceiling_hz": 700.0 },
+        "child": { "pitch_floor_hz": 150.0, "pitch_ceiling_hz": 1000.0 }
+      }
+    },
+    "GraphRecordingCondition": {
+      "type": "string",
+      "enum": ["auto", "very_noisy", "noisy", "normal", "clean", "studio"],
+      "description": "The graph's recording condition (F-GRA-11). x-levels: To Pitch (ac)'s silence and voicing thresholds; auto is normal.",
+      "x-levels": {
+        "auto": { "silence_threshold": 0.03, "voicing_threshold": 0.45 },
+        "very_noisy": { "silence_threshold": 0.08, "voicing_threshold": 0.65 },
+        "noisy": { "silence_threshold": 0.05, "voicing_threshold": 0.55 },
+        "normal": { "silence_threshold": 0.03, "voicing_threshold": 0.45 },
+        "clean": { "silence_threshold": 0.02, "voicing_threshold": 0.38 },
+        "studio": { "silence_threshold": 0.01, "voicing_threshold": 0.32 }
+      }
+    },
+    "GraphSmoothness": {
+      "type": "string",
+      "enum": ["raw", "balanced", "smooth", "very_smooth"],
+      "description": "The graph's smoothness (F-GRA-11). x-levels: the analysis time step, and the width of the moving average over voiced pitch frames.",
+      "x-levels": {
+        "raw": { "time_step_s": 0.005, "smooth_window": 1 },
+        "balanced": { "time_step_s": 0.01, "smooth_window": 1 },
+        "smooth": { "time_step_s": 0.01, "smooth_window": 3 },
+        "very_smooth": { "time_step_s": 0.02, "smooth_window": 5 }
+      }
+    },
+    "GraphVoiceLock": {
+      "type": "string",
+      "enum": ["loose", "balanced", "stable"],
+      "description": "The graph's voice lock (F-GRA-11). x-levels: To Pitch (ac)'s octave, octave-jump and voiced-unvoiced costs.",
+      "x-levels": {
+        "loose": { "octave_cost": 0.005, "octave_jump_cost": 0.2, "voiced_unvoiced_cost": 0.08 },
+        "balanced": { "octave_cost": 0.01, "octave_jump_cost": 0.35, "voiced_unvoiced_cost": 0.14 },
+        "stable": { "octave_cost": 0.02, "octave_jump_cost": 0.6, "voiced_unvoiced_cost": 0.25 }
+      }
+    },
+    "GraphConnectShortDropoutsMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500,
+      "description": "Unvoiced gaps up to this long, between two voiced frames, are bridged by linear interpolation (F-GRA-11)."
+    },
+    "GraphSettings": {
+      "type": "object",
+      "description": "What the graph analysis depends on (F-GRA-11); part of the analysis cache key (F-GRA-10).",
+      "required": ["voice_range", "recording_condition", "smoothness", "voice_lock", "connect_short_dropouts_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "voice_range": { "$ref": "#/$defs/GraphVoiceRange" },
+        "recording_condition": { "$ref": "#/$defs/GraphRecordingCondition" },
+        "smoothness": { "$ref": "#/$defs/GraphSmoothness" },
+        "voice_lock": { "$ref": "#/$defs/GraphVoiceLock" },
+        "connect_short_dropouts_ms": { "$ref": "#/$defs/GraphConnectShortDropoutsMs" }
+      }
+    }
   }
 }

@@ -14,21 +14,22 @@ use snappy_ops::{
     SourceMeta,
 };
 use snappy_protocol::{
-    Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult, Request,
-    StatsResult, Step,
+    AnalyzeParams, Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult,
+    Request, StatsResult, Step,
 };
 
+use crate::analysis::{analyze, Analyses};
 use crate::{emit_error, emit_ok, emit_progress};
 
 type Cancel = Arc<AtomicI32>;
 
-struct Failure {
-    code: ErrorCode,
-    message: String,
+pub(crate) struct Failure {
+    pub(crate) code: ErrorCode,
+    pub(crate) message: String,
 }
 
 impl Failure {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -51,26 +52,32 @@ struct State {
     latest_for_key: HashMap<String, u64>,
 }
 
+/// What every job shares: the running count and the caches.
+#[derive(Default)]
+struct Shared {
+    running: AtomicU64,
+    probes: ProbeCache,
+    analyses: Analyses,
+}
+
 pub struct Scheduler {
     state: Arc<Mutex<State>>,
     background: Sender<(Request, Cancel)>,
-    running: Arc<AtomicU64>,
-    probes: Arc<ProbeCache>,
+    shared: Arc<Shared>,
 }
 
 impl Scheduler {
     pub fn new() -> Self {
         let state = Arc::new(Mutex::new(State::default()));
-        let running = Arc::new(AtomicU64::new(0));
-        let probes = Arc::new(ProbeCache::default());
+        let shared = Arc::new(Shared::default());
         let (background, queue) = mpsc::channel::<(Request, Cancel)>();
         {
-            let (state, running, probes) = (state.clone(), running.clone(), probes.clone());
+            let (state, shared) = (state.clone(), shared.clone());
             std::thread::Builder::new()
                 .name("background".into())
                 .spawn(move || {
                     for (request, cancel) in queue {
-                        run(&state, &running, &probes, request, cancel);
+                        run(&state, &shared, request, cancel);
                     }
                 })
                 .expect("background thread");
@@ -78,8 +85,7 @@ impl Scheduler {
         Self {
             state,
             background,
-            running,
-            probes,
+            shared,
         }
     }
 
@@ -103,10 +109,10 @@ impl Scheduler {
                 let _ = self.background.send((request, cancel));
             }
             Lane::Interactive => {
-                let (state, running, probes) = (self.state.clone(), self.running.clone(), self.probes.clone());
+                let (state, shared) = (self.state.clone(), self.shared.clone());
                 std::thread::Builder::new()
                     .name(format!("job-{}", request.id))
-                    .spawn(move || run(&state, &running, &probes, request, cancel))
+                    .spawn(move || run(&state, &shared, request, cancel))
                     .expect("job thread");
             }
         }
@@ -128,13 +134,13 @@ impl Scheduler {
     }
 }
 
-fn run(state: &Mutex<State>, running: &AtomicU64, probes: &ProbeCache, request: Request, cancel: Cancel) {
-    running.fetch_add(1, Ordering::SeqCst);
+fn run(state: &Mutex<State>, shared: &Shared, request: Request, cancel: Cancel) {
+    shared.running.fetch_add(1, Ordering::SeqCst);
     let id = request.id;
     let result = if cancel.load(Ordering::SeqCst) != 0 {
         Err(Failure::new(ErrorCode::Cancelled, "cancelled"))
     } else {
-        dispatch(&request, &cancel, probes, running)
+        dispatch(&request, &cancel, shared)
     };
     {
         let mut state = state.lock().unwrap();
@@ -145,7 +151,7 @@ fn run(state: &Mutex<State>, running: &AtomicU64, probes: &ProbeCache, request: 
             }
         }
     }
-    running.fetch_sub(1, Ordering::SeqCst);
+    shared.running.fetch_sub(1, Ordering::SeqCst);
     match result {
         Ok(ok) => emit_ok(id, ok),
         Err(failure) => emit_error(id, failure.code, failure.message),
@@ -156,26 +162,30 @@ fn params<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, Failure> {
     serde_json::from_value(value.clone()).map_err(|e| Failure::new(ErrorCode::Protocol, format!("invalid params: {e}")))
 }
 
-fn dispatch(request: &Request, cancel: &AtomicI32, probes: &ProbeCache, running: &AtomicU64) -> Result<Value, Failure> {
+fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Value, Failure> {
     match request.method {
         Method::Probe => {
             let p: ProbeParams = params(&request.params)?;
-            Ok(json!(probes.get(Path::new(&p.path))?.result))
+            Ok(json!(shared.probes.get(Path::new(&p.path))?.result))
         }
         Method::Render => {
             let p: RenderParams = params(&request.params)?;
-            Ok(json!(render(request.id, &p, cancel, probes)?))
+            Ok(json!(render(request.id, &p, cancel, &shared.probes)?))
+        }
+        Method::Analyze => {
+            let p: AnalyzeParams = params(&request.params)?;
+            Ok(json!(analyze(&p, cancel, &shared.probes, &shared.analyses)?))
         }
         Method::Stats => Ok(json!(StatsResult {
             rss_bytes: rss_bytes(),
-            jobs_running: running.load(Ordering::SeqCst) - 1
+            jobs_running: shared.running.load(Ordering::SeqCst) - 1
         })),
     }
 }
 
 #[derive(Clone)]
-struct Probed {
-    result: ProbeResult,
+pub(crate) struct Probed {
+    pub(crate) result: ProbeResult,
     meta: SourceMeta,
 }
 
@@ -226,14 +236,14 @@ type ProbeKey = (PathBuf, u64, Option<SystemTime>);
 
 /// LRU of 32 probe results keyed by path, size and mtime (SPEC §5.1 caches).
 #[derive(Default)]
-struct ProbeCache {
+pub(crate) struct ProbeCache {
     entries: Mutex<Vec<(ProbeKey, Probed)>>,
 }
 
 impl ProbeCache {
     const CAPACITY: usize = 32;
 
-    fn get(&self, path: &Path) -> Result<Probed, Failure> {
+    pub(crate) fn get(&self, path: &Path) -> Result<Probed, Failure> {
         let key = std::fs::metadata(path)
             .ok()
             .map(|m| (path.to_path_buf(), m.len(), m.modified().ok()));

@@ -24,7 +24,7 @@
       ]
     },
     "Lane": { "type": "string", "enum": ["interactive", "background"] },
-    "Method": { "type": "string", "enum": ["probe", "render", "stats"] },
+    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "stats"] },
     "Request": {
       "type": "object",
       "required": ["id", "method", "params", "lane"],
@@ -87,7 +87,7 @@
     },
     "ErrorCode": {
       "type": "string",
-      "enum": ["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]
+      "enum": ["AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL"]
     },
     "ProgressEvent": {
       "type": "object",
@@ -192,6 +192,32 @@
         "duration_ms": { "type": "integer", "minimum": 0 },
         "format": { "type": "string" },
         "ffmpeg_equivalent": { "type": "array", "items": { "type": "string" }, "description": "argv of an ffmpeg command that reproduces the output (C5); the program name is 'ffmpeg'." },
+        "compute_ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "AnalyzeParams": {
+      "type": "object",
+      "required": ["path", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" }
+      }
+    },
+    "AnalyzeResult": {
+      "type": "object",
+      "description": "The graph's pitch and intensity (F-GRA-01, F-GRA-11), one entry per Praat pitch frame, as the original's prosody payload: times rounded to ms, pitch to 0.01 Hz (null where unvoiced, after bridging short dropouts and smoothing), intensity scaled to 0..1 between its 5th and 95th percentile, to 0.001.",
+      "required": ["duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder", "cached", "compute_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "duration_ms": { "type": "integer", "minimum": 0, "description": "As probe's duration_ms." },
+        "pitch_min_hz": { "type": ["number", "null"] },
+        "pitch_max_hz": { "type": ["number", "null"] },
+        "times_ms": { "type": "array", "items": { "type": "integer" } },
+        "pitch_hz": { "type": "array", "items": { "type": ["number", "null"] } },
+        "intensity": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+        "decoder": { "type": "string", "enum": ["praat", "ffmpeg"], "description": "praat: Praat read the file itself (WAV, AIFF, FLAC, MP3), as parselmouth did in the original; ffmpeg: the engine decoded it and handed Praat the samples." },
+        "cached": { "type": "boolean", "description": "Served from the analysis cache (F-GRA-10)." },
         "compute_ms": { "type": "number", "minimum": 0 }
       }
     },

@@ -16,3 +16,11 @@ set(CMAKE_MODULE_PATH ${PARSELMOUTH_DIR}/res/cmake ${CMAKE_MODULE_PATH})
 
 add_subdirectory(${PARSELMOUTH_DIR}/extern extern)
 add_subdirectory(${PARSELMOUTH_DIR}/praat praat)
+
+# Praat bundles its own libogg/libvorbis and libopus (for reading Ogg files, which the engine
+# never asks of it: FFmpeg decodes those). Their global symbols clash with the FFmpeg build's
+# libvorbis and libopus, and the linker could take Praat's copies into FFmpeg's encoders. So they
+# stay out; no_ogg.cpp stands in for the few functions Sound_extensions.cpp calls.
+get_target_property(PRAAT_SOURCES praat SOURCES)
+list(FILTER PRAAT_SOURCES EXCLUDE REGEX "/external/(vorbis|opusfile)/")
+set_property(TARGET praat PROPERTY SOURCES ${PRAAT_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/no_ogg.cpp)
