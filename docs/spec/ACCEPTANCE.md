@@ -40,7 +40,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [ ] `test_audible_replacing_selection_during_repeat_cancels_the_old_region`
   - [ ] `test_audible_transform_during_repeat_stops_old_audio_and_autoplays_new_source`
 - **`editor_audible_playback_workflow`**: F-PLY-01
-  - [ ] `test_audible_wav_playback_emits_the_requested_source_prefix`
+  - [x] `test_audible_wav_playback_emits_the_requested_source_prefix`
   - [ ] `test_audible_selected_playback_emits_only_the_selected_region`
   - [ ] `test_audible_selected_repeat_has_bounded_passes_gap_and_terminal_silence`
   - [ ] `test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history`
