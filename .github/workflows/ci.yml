@@ -169,8 +169,19 @@ jobs:
         run: bash engine/third_party/build_ffmpeg.sh
       - name: Build static Praat 6.1.38
         run: bash engine/third_party/build_praat.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # Praat's results depend on the platform (fused multiply-adds on arm64), so the
+      # reference is parselmouth's wheel for this platform, as the original ran here.
+      - name: Praat goldens from this platform's parselmouth
+        run: |
+          python -m pip install -q praat-parselmouth==0.4.7
+          python engine/crates/praat/tests/make_goldens.py --out "$RUNNER_TEMP/praat-goldens"
       - name: Engine tests
         working-directory: engine
+        env:
+          SNAPPY_PRAAT_GOLDENS: ${{ runner.temp }}/praat-goldens
         run: |
           rustup toolchain install
           cargo test --locked

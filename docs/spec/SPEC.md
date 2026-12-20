@@ -406,7 +406,7 @@ The full matrix runs nightly and before a release. Pushes run Linux on all Anki 
 |---|---|
 | FFmpeg-only operations | Byte-identical files. If an embedded version tag differs, the decoded PCM must be identical instead. |
 | Neural operations | Residual ≤ −80 dBFS against the golden after decoding. |
-| Praat analyses | Pitch and intensity equal within 1e-9 relative. |
+| Praat analyses | Pitch and intensity equal within 1e-9 relative to parselmouth 0.4.7 on the same platform (Praat's own results differ between platforms where the compiler fuses multiply-adds). |
 | Pause intervals | Identical. |
 | Upper bound, for every case (D8) | Duration ±10 ms; same format, bitrate, sample rate and channels; loudness ±0.5 dB; pause cuts ±20 ms. |
 

@@ -3,7 +3,12 @@
 They come from parselmouth 0.4.7, the Praat the original add-on used (SPEC D7, §8.3:
 pitch and intensity equal within 1e-9 relative). Run from the repository root:
 
-    .venv/bin/python engine/crates/praat/tests/make_goldens.py [--fixtures]
+    .venv/bin/python engine/crates/praat/tests/make_goldens.py [--fixtures] [--out DIR]
+
+Praat's results depend on the platform: where the compiler fuses multiply-adds (clang on
+arm64), frame centres can round to the neighbouring sample. The committed goldens are from
+Linux x86_64; CI writes them anew with the wheel of each other platform (--out) and points
+tests/goldens.rs there with SNAPPY_PRAAT_GOLDENS.
 
 --fixtures first rewrites tests/fixtures/ from tests/e2e/fixtures/audio/forvo_Vertrag.ogg
 with the system ffmpeg (needs libmp3lame). The fixtures cover each of Praat's own readers
@@ -108,8 +113,8 @@ def make_fixtures() -> None:
 def main() -> None:
     if "--fixtures" in sys.argv:
         make_fixtures()
-    out = HERE / "goldens"
-    out.mkdir(exist_ok=True)
+    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else HERE / "goldens"
+    out.mkdir(parents=True, exist_ok=True)
     for name in FIXTURES:
         golden = analyse(parselmouth.Sound(str(HERE / "fixtures" / name)))
         (out / f"{name}.json").write_text(json.dumps(golden) + "\n")

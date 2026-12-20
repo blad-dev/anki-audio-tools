@@ -13,8 +13,11 @@ fn here() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests")
 }
 
+/// parselmouth's results on this platform: the committed ones are from Linux x86_64;
+/// SNAPPY_PRAAT_GOLDENS names a folder make_goldens.py --out wrote on another platform.
 fn golden(name: &str) -> Value {
-    let text = std::fs::read_to_string(here().join("goldens").join(format!("{name}.json"))).unwrap();
+    let dir = std::env::var_os("SNAPPY_PRAAT_GOLDENS").map_or_else(|| here().join("goldens"), PathBuf::from);
+    let text = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
