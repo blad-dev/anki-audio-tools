@@ -4,11 +4,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
+SIZE_REDUCTION_LEVELS = {
+    "gentle": {"bitrate_kbps": 96, "min_bitrate_kbps": 48, "bitrate_multiplier": 0.8, "sample_rate_hz": 44100, "channels": 2},
+    "normal": {"bitrate_kbps": 64, "min_bitrate_kbps": 40, "bitrate_multiplier": 0.65, "sample_rate_hz": 32000, "channels": 1},
+    "aggressive": {"bitrate_kbps": 40, "min_bitrate_kbps": 24, "bitrate_multiplier": 0.5, "sample_rate_hz": 22050, "channels": 1},
+}
+SIZE_REDUCTION_BITRATE_KBPS_RANGE = (16, 320)
+SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
+SIZE_REDUCTION_CHANNELS_RANGE = (1, 2)
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
 METHOD_VALUES = ("probe", "render", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
-SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
@@ -20,6 +28,18 @@ TOOLBAR_COMMAND_VALUES = ("play", "show-file", "share", "slower", "faster", "vol
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
+
+    SizeReductionMode: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
+
+
+    SizeReductionBitrateKbps: TypeAlias = 'int'
+
+
+    SizeReductionSampleRateHz: TypeAlias = 'Literal[8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]'
+
+
+    SizeReductionChannels: TypeAlias = 'int'
+
 
     PythonToEngine: TypeAlias = 'Request | Control'
 
@@ -94,17 +114,14 @@ if TYPE_CHECKING:
     Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep'
 
 
-    SizeReductionMode: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
-
-
     class CompressStep(TypedDict):
         """Compress Audio (F-OPS-18): always MP3, planned from the probed source; never raises a known bitrate, sample rate or channel count. Alone in its render."""
 
         op: Literal["compress"]
         mode: SizeReductionMode
-        bitrate_kbps: int
-        sample_rate_hz: Literal[8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
-        channels: int
+        bitrate_kbps: SizeReductionBitrateKbps
+        sample_rate_hz: SizeReductionSampleRateHz
+        channels: SizeReductionChannels
 
 
     class SpeedStep(TypedDict):
@@ -316,9 +333,9 @@ if TYPE_CHECKING:
         output_format: ConvertFormat
         share_target: ShareTarget
         size_reduction_mode: SizeReductionMode
-        size_reduction_bitrate_kbps: int
-        size_reduction_sample_rate_hz: Literal[8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
-        size_reduction_channels: int
+        size_reduction_bitrate_kbps: SizeReductionBitrateKbps
+        size_reduction_sample_rate_hz: SizeReductionSampleRateHz
+        size_reduction_channels: SizeReductionChannels
 
 
     ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]'

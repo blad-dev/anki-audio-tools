@@ -1,4 +1,5 @@
-//! Every serde type must produce (and accept) exactly what contracts/engine.schema.json allows.
+//! Every serde type must produce (and accept) exactly what contracts/engine.schema.json allows
+//! (with the definitions it shares from contracts/common.schema.json).
 
 use serde_json::{json, Value};
 use snappy_protocol::*;
@@ -8,23 +9,28 @@ fn schema() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn assert_valid(def: &str, value: &Value) {
+/// A validator for one of engine.schema.json's definitions; common.schema.json resolves through its $id.
+fn validator(def: &str) -> jsonschema::Validator {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/common.schema.json");
+    let common: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let uri = common["$id"].as_str().unwrap().to_owned();
     let mut root = schema();
     root["$ref"] = json!(format!("#/$defs/{def}"));
     root.as_object_mut().unwrap().remove("oneOf");
-    let validator = jsonschema::validator_for(&root).unwrap();
+    jsonschema::options()
+        .with_resource(uri, jsonschema::Resource::from_contents(common).unwrap())
+        .build(&root)
+        .unwrap()
+}
+
+fn assert_valid(def: &str, value: &Value) {
+    let validator = validator(def);
     let errors: Vec<String> = validator.iter_errors(value).map(|e| e.to_string()).collect();
     assert!(errors.is_empty(), "{def} {value}: {errors:?}");
 }
 
 fn assert_invalid(def: &str, value: &Value) {
-    let mut root = schema();
-    root["$ref"] = json!(format!("#/$defs/{def}"));
-    root.as_object_mut().unwrap().remove("oneOf");
-    assert!(
-        !jsonschema::validator_for(&root).unwrap().is_valid(value),
-        "{def} accepted {value}"
-    );
+    assert!(!validator(def).is_valid(value), "{def} accepted {value}");
 }
 
 #[test]
@@ -106,6 +112,18 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
     assert_valid("RenderParams", &compress);
     let parsed: RenderParams = serde_json::from_value(compress.clone()).unwrap();
     assert_eq!(serde_json::to_value(parsed).unwrap(), compress);
+    // the shared definitions in common.schema.json are enforced too
+    let step = compress["steps"][0].clone();
+    for (key, value) in [
+        ("mode", json!("tiny")),
+        ("sample_rate_hz", json!(44000)),
+        ("bitrate_kbps", json!(321)),
+        ("channels", json!(3)),
+    ] {
+        let mut bad = step.clone();
+        bad[key] = value;
+        assert_invalid("CompressStep", &bad);
+    }
     for format in ["source", "mp3", "m4a", "wav", "flac"] {
         assert_valid("OutputFormat", &json!(format));
         let _: OutputFormat = serde_json::from_value(json!(format)).unwrap();

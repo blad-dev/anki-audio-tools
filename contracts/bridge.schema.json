@@ -22,7 +22,6 @@
         { "$ref": "#/$defs/SourceInfoCommand" }
       ]
     },
-    "SizeReductionMode": { "type": "string", "enum": ["gentle", "normal", "aggressive"] },
     "CompressCommand": {
       "type": "object",
       "description": "Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them.",
@@ -32,7 +31,7 @@
         "cmd": { "const": "compress" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
-        "mode": { "$ref": "#/$defs/SizeReductionMode" },
+        "mode": { "$ref": "common.schema.json#/$defs/SizeReductionMode" },
         "bitrate_kbps": { "type": "number" },
         "sample_rate_hz": { "type": "number" },
         "channels": { "type": "number" }
@@ -266,10 +265,10 @@
         "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 },
         "output_format": { "$ref": "#/$defs/ConvertFormat" },
         "share_target": { "$ref": "#/$defs/ShareTarget" },
-        "size_reduction_mode": { "$ref": "#/$defs/SizeReductionMode" },
-        "size_reduction_bitrate_kbps": { "type": "integer", "minimum": 16, "maximum": 320 },
-        "size_reduction_sample_rate_hz": { "type": "integer", "enum": [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000] },
-        "size_reduction_channels": { "type": "integer", "minimum": 1, "maximum": 2 }
+        "size_reduction_mode": { "$ref": "common.schema.json#/$defs/SizeReductionMode" },
+        "size_reduction_bitrate_kbps": { "$ref": "common.schema.json#/$defs/SizeReductionBitrateKbps" },
+        "size_reduction_sample_rate_hz": { "$ref": "common.schema.json#/$defs/SizeReductionSampleRateHz" },
+        "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" }
       }
     },
     "ToolbarCommand": {

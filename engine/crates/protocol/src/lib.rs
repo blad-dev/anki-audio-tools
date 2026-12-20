@@ -5,6 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod contracts;
+pub use contracts::*;
+
 pub const PROTOCOL: u32 = 1;
 
 /// A line from Python: a request or a control message.

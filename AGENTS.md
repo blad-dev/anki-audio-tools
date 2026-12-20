@@ -36,7 +36,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 | `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. |
 | `addon/snappy_audio_editor/` | The thin Python package Anki loads. |
 | `ui/` | TypeScript, no framework: the editor runtime (`editor/core.ts`; menus and popovers in `editor/lazy.ts`, loaded on first use; `editor/shared.ts` between them) and the dialogs. |
-| `contracts/` | JSON Schemas for the engine protocol, the bridge and the config. Types are generated from them. |
+| `contracts/` | JSON Schemas for the engine protocol and the bridge; what both use lives once in `common.schema.json` (with tables such as Compress's `x-levels`). Types and constants are generated from them. |
 | `tests/` | unit, e2e (real Anki), perf, corpus, diff, upgrade |
 | `scripts/dev.py` | The only task runner. |
 | `docs/spec/` | The specification. |
@@ -58,7 +58,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 - `build`: static FFmpeg from pinned sources (`engine/third_party/`, first run ~5 min), the release engine, the UI bundles.
 - `check`, `test`: static checks; Python, Rust and UI unit tests. `--no-rust-build` where FFmpeg is not built yet.
 - `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`. `--desktop` opens real windows (only with the owner's OK). They use the release engine and the built UI bundle: run `build` first after Rust or UI changes.
-- `codegen`: regenerate contract types after a schema change. `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.
+- `codegen`: regenerate after a schema change: Python and TS types and constants, and Rust constants from `common.schema.json` (`engine/crates/protocol/src/contracts.rs`). `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.
 
 ## Environment
 

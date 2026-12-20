@@ -9,6 +9,12 @@ import type {
   SizeReductionMode,
   SourceInfoEvent,
 } from "../shared/contracts";
+import {
+  SIZE_REDUCTION_BITRATE_KBPS_RANGE,
+  SIZE_REDUCTION_CHANNELS_RANGE,
+  SIZE_REDUCTION_LEVELS,
+  SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
+} from "../shared/contracts";
 import { icon } from "./icons";
 import {
   type ChoiceKind,
@@ -56,13 +62,6 @@ const LEVELS: ReadonlyArray<readonly [SizeReductionMode, string]> = [
   ["normal", "Good default for phone review clips.\nUses lower bitrate and mono when safe."],
   ["aggressive", "Smallest files with more audible quality loss.\nUseful for throwaway or very space-constrained decks."],
 ];
-type SampleRate = QuickSettings["size_reduction_sample_rate_hz"];
-const LEVEL_CAPS: Readonly<Record<SizeReductionMode, readonly [number, SampleRate, number]>> = {
-  gentle: [96, 44100, 2],
-  normal: [64, 32000, 1],
-  aggressive: [40, 22050, 1],
-};
-const SAMPLE_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
 const CAPS = ["size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
 type CapKey = (typeof CAPS)[number];
 const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
@@ -71,9 +70,9 @@ const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
 function clampCap(key: CapKey, raw: number): number {
   const value = Math.round(raw);
   if (key === "size_reduction_sample_rate_hz") {
-    return SAMPLE_RATES.reduce((best, rate) => (Math.abs(rate - value) < Math.abs(best - value) ? rate : best));
+    return SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.reduce((best, rate) => (Math.abs(rate - value) < Math.abs(best - value) ? rate : best));
   }
-  const [low, high] = key === "size_reduction_bitrate_kbps" ? [16, 320] : [1, 2];
+  const [low, high] = key === "size_reduction_bitrate_kbps" ? SIZE_REDUCTION_BITRATE_KBPS_RANGE : SIZE_REDUCTION_CHANNELS_RANGE;
   return Math.min(high, Math.max(low, value));
 }
 
@@ -248,12 +247,12 @@ class SplitMenus implements Menus {
     } else if (button.dataset.saeChoice !== undefined && isChoice(menu.kind)) {
       const choice = button.dataset.saeChoice;
       if (menu.kind === "reduce-size") {
-        const [bitrate, rate, channels] = LEVEL_CAPS[choice as SizeReductionMode];
+        const level = SIZE_REDUCTION_LEVELS[choice as SizeReductionMode];
         this.setCompress(field.ord, {
           size_reduction_mode: choice as SizeReductionMode,
-          size_reduction_bitrate_kbps: bitrate,
-          size_reduction_sample_rate_hz: rate,
-          size_reduction_channels: channels,
+          size_reduction_bitrate_kbps: level.bitrate_kbps,
+          size_reduction_sample_rate_hz: level.sample_rate_hz,
+          size_reduction_channels: level.channels,
         });
       } else {
         host.setLocal(field.ord, CHOICES[menu.kind].key, choice as never);
@@ -480,7 +479,7 @@ class SplitMenus implements Menus {
       return label;
     };
     const bitrate = document.createElement("input");
-    Object.assign(bitrate, { type: "number", min: "16", max: "320", step: "1" });
+    Object.assign(bitrate, { type: "number", min: String(SIZE_REDUCTION_BITRATE_KBPS_RANGE[0]), max: String(SIZE_REDUCTION_BITRATE_KBPS_RANGE[1]), step: "1" });
     const select = (options: ReadonlyArray<readonly [number, string]>): HTMLSelectElement => {
       const node = document.createElement("select");
       for (const [value, text] of options) node.append(new Option(text, String(value)));
@@ -491,7 +490,7 @@ class SplitMenus implements Menus {
       info,
       cap("size_reduction_bitrate_kbps", "bitrate-kbps", "Bitrate cap (kbps)", TEXT.bitrateHelp, bitrate),
       cap("size_reduction_sample_rate_hz", "sample-rate-hz", "Sample rate cap (Hz)", TEXT.sampleRateHelp,
-        select(SAMPLE_RATES.map((rate) => [rate, String(rate)] as const))),
+        select(SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.map((rate) => [rate, String(rate)] as const))),
       cap("size_reduction_channels", "channels", "Channel cap", TEXT.channelsHelp, select([[1, "Mono"], [2, "Stereo"]])),
     );
     // `toggle` does not bubble, so it gets its own listener.

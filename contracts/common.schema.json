@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/blad-dev/anki-audio-tools/contracts/common.schema.json",
+  "title": "Shared definitions",
+  "description": "Definitions both the engine protocol and the bridge use, kept once. codegen.py turns them into types and constants for Python, TypeScript and Rust.",
+  "$defs": {
+    "SizeReductionMode": {
+      "type": "string",
+      "enum": ["gentle", "normal", "aggressive"],
+      "description": "Compress Audio's level (F-OPS-18). x-levels: each level's loss budget. bitrate_kbps, sample_rate_hz and channels are its caps (where its popover starts); min_bitrate_kbps and bitrate_multiplier shape the bitrate when the cap is the level's own (source kbps × multiplier, at least the minimum).",
+      "x-levels": {
+        "gentle": { "bitrate_kbps": 96, "min_bitrate_kbps": 48, "bitrate_multiplier": 0.8, "sample_rate_hz": 44100, "channels": 2 },
+        "normal": { "bitrate_kbps": 64, "min_bitrate_kbps": 40, "bitrate_multiplier": 0.65, "sample_rate_hz": 32000, "channels": 1 },
+        "aggressive": { "bitrate_kbps": 40, "min_bitrate_kbps": 24, "bitrate_multiplier": 0.5, "sample_rate_hz": 22050, "channels": 1 }
+      }
+    },
+    "SizeReductionBitrateKbps": { "type": "integer", "minimum": 16, "maximum": 320 },
+    "SizeReductionSampleRateHz": {
+      "type": "integer",
+      "description": "The MP3 encoder's sample rates; a cap snaps to the nearest one (the lower on a tie).",
+      "enum": [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
+    },
+    "SizeReductionChannels": { "type": "integer", "minimum": 1, "maximum": 2 }
+  }
+}

@@ -1,20 +1,11 @@
 //! Port of the original's `audio_size_reduction.py`: Compress Audio's MP3 settings (F-OPS-18).
 
-use snappy_protocol::SizeReductionMode;
+use snappy_protocol::{
+    SizeReductionMode, SIZE_REDUCTION_BITRATE_KBPS_RANGE, SIZE_REDUCTION_CHANNELS_RANGE,
+    SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
+};
 
 use crate::{OutputPolicy, SourceMeta};
-
-/// The sample rates a cap may take: the MP3 encoder's.
-const SAMPLE_RATES: [u32; 9] = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
-
-/// A mode's loss budget: (max kbps, min kbps, bitrate multiplier, sample-rate cap, channel cap).
-fn profile(mode: SizeReductionMode) -> (u32, u32, f64, u32, u32) {
-    match mode {
-        SizeReductionMode::Gentle => (96, 48, 0.80, 44100, 2),
-        SizeReductionMode::Normal => (64, 40, 0.65, 32000, 1),
-        SizeReductionMode::Aggressive => (40, 24, 0.50, 22050, 1),
-    }
-}
 
 fn name(mode: SizeReductionMode) -> &'static str {
     match mode {
@@ -34,14 +25,17 @@ pub fn size_reduction_policy(
     sample_rate_hz: u32,
     channels: u32,
 ) -> Result<OutputPolicy, String> {
-    let (max_kbps, min_kbps, multiplier, _, _) = profile(mode);
-    let bitrate_cap = bitrate_kbps.clamp(16, 320);
+    // The level's loss budget (contracts/common.schema.json x-levels).
+    let level = mode.level();
+    let (max_kbps, min_kbps, multiplier) = (level.bitrate_kbps, level.min_bitrate_kbps, level.bitrate_multiplier);
+    let (low_kbps, high_kbps) = SIZE_REDUCTION_BITRATE_KBPS_RANGE;
+    let bitrate_cap = bitrate_kbps.clamp(low_kbps, high_kbps);
     // Python's min over (distance, candidate): the lower rate wins a tie.
-    let rate_cap = *SAMPLE_RATES
+    let rate_cap = *SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES
         .iter()
         .min_by_key(|candidate| (candidate.abs_diff(sample_rate_hz), **candidate))
         .unwrap_or(&32000);
-    let channel_cap = channels.clamp(1, 2);
+    let channel_cap = channels.clamp(SIZE_REDUCTION_CHANNELS_RANGE.0, SIZE_REDUCTION_CHANNELS_RANGE.1);
 
     let source_kbps = meta
         .bit_rate

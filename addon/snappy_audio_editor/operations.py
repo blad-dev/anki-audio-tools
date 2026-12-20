@@ -137,13 +137,8 @@ def convert_summary(target: str) -> str:
     return f"Converted audio to {format_label(target)}."
 
 
-# Compress Audio (F-TB-12, F-OPS-18): each level's own caps (kbps, Hz, channels), where its popover starts.
-SIZE_REDUCTION_PRESETS: dict[str, tuple[int, int, int]] = {
-    "gentle": (96, 44100, 2),
-    "normal": (64, 32000, 1),
-    "aggressive": (40, 22050, 1),
-}
-SIZE_REDUCTION_SAMPLE_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
+# Compress Audio (F-TB-12, F-OPS-18): the caps' config keys; each level's own caps (where its popover starts),
+# the ranges and the sample rates come from contracts/common.schema.json.
 SIZE_REDUCTION_CAPS = ("size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels")
 
 

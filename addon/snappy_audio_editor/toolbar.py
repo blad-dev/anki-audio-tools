@@ -7,11 +7,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES, SIZE_REDUCTION_MODE_VALUES, TOOLBAR_COMMAND_VALUES
+from .contracts import (
+    CONVERT_FORMAT_VALUES,
+    SHARE_TARGET_VALUES,
+    SIZE_REDUCTION_BITRATE_KBPS_RANGE,
+    SIZE_REDUCTION_CHANNELS_RANGE,
+    SIZE_REDUCTION_LEVELS,
+    SIZE_REDUCTION_MODE_VALUES,
+    SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
+    TOOLBAR_COMMAND_VALUES,
+)
 from .operations import (
     SIZE_REDUCTION_CAPS,
-    SIZE_REDUCTION_PRESETS,
-    SIZE_REDUCTION_SAMPLE_RATES,
     STEP_RANGES,
     EditConfig,
     clamp_step,
@@ -112,8 +119,9 @@ def _cap(key: str, value: object) -> int | None:
         return None
     number = int(value)
     if key == "size_reduction_sample_rate_hz":
-        return min(SIZE_REDUCTION_SAMPLE_RATES, key=lambda rate: (abs(rate - number), rate))
-    low, high = (16, 320) if key == "size_reduction_bitrate_kbps" else (1, 2)
+        return min(SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES, key=lambda rate: (abs(rate - number), rate))
+    bitrate = key == "size_reduction_bitrate_kbps"
+    low, high = SIZE_REDUCTION_BITRATE_KBPS_RANGE if bitrate else SIZE_REDUCTION_CHANNELS_RANGE
     return max(low, min(high, number))
 
 
@@ -149,7 +157,8 @@ def compress_settings(config: dict[str, Any]) -> dict[str, Any]:
     """The Compress level and caps; a cap without a saved value is the level's own (F-OPS-18)."""
     mode = str(quick_value("size_reduction_mode", config.get("size_reduction_mode")) or "normal")
     settings: dict[str, Any] = {"size_reduction_mode": mode}
-    for key, preset in zip(SIZE_REDUCTION_CAPS, SIZE_REDUCTION_PRESETS[mode], strict=True):
+    level = SIZE_REDUCTION_LEVELS[mode]
+    for key in SIZE_REDUCTION_CAPS:
         cap = _cap(key, config.get(key))
-        settings[key] = preset if cap is None else cap
+        settings[key] = level[key.removeprefix("size_reduction_")] if cap is None else cap
     return settings
