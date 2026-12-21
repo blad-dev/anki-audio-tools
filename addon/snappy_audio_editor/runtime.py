@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import os
 import platform
 import sys
@@ -22,6 +23,22 @@ if TYPE_CHECKING:
 
 ENGINE_VERSION = "0.1.0"
 ENGINE_START_DELAY_MS = 300
+EDITOR_IMPORT_DELAY_MS = 350
+EDITOR_IMPORT_STEP_MS = 10
+# editor.py and what it imports, each after the modules it needs itself.
+EDITOR_MODULES = (
+    "records",
+    "sound_refs",
+    "operations",
+    "field_session",
+    "toolbar",
+    "editor_mount",
+    "graph_prefetch",
+    "file_reveal",
+    "file_sharing",
+    "persistent_undo",
+    "editor",
+)
 DIALOG_HOST_DELAY_MS = 3000
 ADDON_DIR = Path(__file__).resolve().parent
 PACKAGE = __name__.split(".")[0]
@@ -112,12 +129,23 @@ def on_main_window_did_init() -> None:
     assert mw is not None
     _add_tools_menu()
     mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
+    mw.progress.single_shot(EDITOR_IMPORT_DELAY_MS, _import_editor, False)
     mw.progress.single_shot(DIALOG_HOST_DELAY_MS, _prepare_dialog_host, False)
 
 
 @main_thread_work("engine_start")
 def _start_engine() -> None:
     client()
+
+
+@main_thread_work("editor_import")
+def _import_editor() -> None:
+    """The editor code while Anki is idle instead of at the first note: 4-7 ms in all, so a module at a time (P7)."""
+    assert mw is not None
+    name = next((name for name in EDITOR_MODULES if f"{__package__}.{name}" not in sys.modules), None)
+    if name is not None:
+        importlib.import_module(f".{name}", __package__)
+        mw.progress.single_shot(EDITOR_IMPORT_STEP_MS, _import_editor, False)
 
 
 def _add_tools_menu() -> None:

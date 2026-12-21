@@ -173,12 +173,13 @@ The output codec rules of F-OPS-03 and F-OPS-04 live in the engine, so the edito
 #### Scheduling
 
 - **Interactive lane.** One job per field key. A newer job for the same key cancels the queued or running older one, so only the latest result arrives (F-OPS-22, F-PLY-03).
-- **Background lane.** Batch, triggers and export, one job at a time, on lower-priority threads.
+- **Background lane.** Batch, triggers, export and the graph analysis ahead of the click, one job at a time, on lower-priority threads.
 - **Analysis** jobs never wait behind a background job.
 
 #### Caches and memory
 
 - `probe` and `analyze` results are kept in an LRU of 32 entries, keyed by path, size, mtime_ns and parameters (F-GRA-10).
+- A clip of ≤ 10 s is analyzed on the background lane once its note has been shown for 300 ms, so that a Graph click finds the result in this cache (P5; owner, 2026-12-20). A note switch, an edit or a newer request cancels it.
 - Decoded PCM of the active clip is cached if the clip is ≤ 60 s long.
 - Models load on first use, or on `warm`; the UI sends `warm` when a denoise or pause menu opens. They stay loaded while an editor, reviewer or batch window with audio is open, and are freed 120 s after the last one closes. This is how the engine stays ≤ 30 MB when idle (P9).
 

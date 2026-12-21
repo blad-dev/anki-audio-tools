@@ -1,5 +1,5 @@
-"""M0 speed limits in real Anki: P1, P2, P3 (Faster, Convert, Compress Audio), P6, P7, P8, P9, P10 (empty dialog),
-P11, P12.
+"""Speed limits in real Anki: P1, P2, P3 (Faster, Convert, Compress Audio), P5 (graph), P6, P7, P8, P9, P10 (empty
+dialog), P11, P12.
 
 Times inside the page come from the page's own clock (MutationObserver, event listeners);
 Python only waits. Each value is the median of ≥ 20 repetitions; P7 is the maximum. The tests
@@ -362,6 +362,72 @@ def test_p3_click_until_field_holds_new_file(
         manager.writeConfig(ADDON_NUMERIC_ID, saved)
     record("P3", f"{label} on a 3 s clip: click → field holds new file (median)", statistics.median(times[2:]), 40)
     check("P3")
+
+
+# --- P5: graph ---------------------------------------------------------------------------------------
+
+GRAPH = "__snappyTest.graph(0)"
+
+
+@pytest.mark.parametrize(("seconds", "limit"), [(3.0, 15), (60.0, 150)], ids=["3s", "60s"])
+def test_p5_graph_click_until_drawn(anki_mw, load_probe, seconds: float, limit: float) -> None:
+    """Graph on a clip not graphed before (each note its own file), once the note has been shown for 0.5 s: click →
+    the first frame with the graph. By then the 3 s clip was analyzed ahead of the click (owner, 2026-12-20: nobody
+    clicks within 200 ms); the 60 s clip is over the 10 s that allows, so its click waits for the analysis. Then,
+    on the last graph: a resize redraw from the kept series, and a cursor move.
+    """
+    del load_probe
+    notes = _audio_notes(anki_mw, f"graph{int(seconds)}", REPS + 2, seconds)
+    editor, parent = open_editor(anki_mw, notes[0])
+    times: list[float] = []
+    try:
+        for note in notes:
+            editor.set_note(note)
+            _last_load(editor.web)
+            source = sound_filename(note["Front"])
+            _settle(0.5)
+            click_selector(editor.web, button_selector("graph"), timeout=5)
+            _settle(0.05 if seconds < 10 else 0.2)  # asking for the state forces a layout: not before the frame
+            state = wait_for_js_condition(
+                editor.web,
+                GRAPH,
+                lambda g, s=source: g["sourceFilename"] == s and g["frames"]["paintedAt"] > 0,
+                timeout=10,
+            )
+            perf = _value(editor.web, "window.__perf")
+            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == "graph")
+            times.append(state["frames"]["paintedAt"] - click_at)
+            _settle(0.05)
+        record(
+            "P5",
+            f"Graph on a {seconds:g} s clip: click → first frame with the graph (median)",
+            statistics.median(times[2:]),
+            limit,
+        )
+        if seconds == 60.0:
+            redraws, cursor_moves = [], []
+            for index in range(REPS + 2):
+                before = _value(editor.web, GRAPH)["plot"]["redrawnAt"]
+                editor.widget.resize(1000 if index % 2 == 0 else 1400, 800)
+                state = wait_for_js_condition(
+                    editor.web, GRAPH, lambda g, b=before: g["plot"]["redrawnAt"] > b, timeout=5
+                )
+                redraws.append(state["frames"]["drawMs"])
+                _value(editor.web, f"__snappyTest.setCursor(0, {index * 2500})")
+                cursor_moves.append(_value(editor.web, GRAPH)["frames"]["cursorMs"])
+            record(
+                "P5",
+                "Graph, 60 s clip: redraw after a resize, from the kept series (median)",
+                statistics.median(redraws[2:]),
+                4,
+            )
+            record(
+                "P5", "Graph, 60 s clip: a frame that moves the cursor (median)", statistics.median(cursor_moves[2:]), 1
+            )
+    finally:
+        editor.set_note(None)
+        parent.close()
+    check("P5")
 
 
 # --- P6: Play -----------------------------------------------------------------------------------------

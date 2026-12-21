@@ -25,6 +25,7 @@ from .errors import (
     AQE_SHARE_FAILED,
 )
 from .field_session import FieldSession, follow_files, normalize_history_size
+from .graph_prefetch import GraphPrefetch
 from .operations import (
     EDIT_OPS,
     EditConfig,
@@ -103,6 +104,7 @@ SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDiction
 # The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
+_PREFETCHES: weakref.WeakKeyDictionary[Any, GraphPrefetch] = weakref.WeakKeyDictionary()
 
 
 def _config() -> dict[str, Any]:
@@ -119,6 +121,8 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
         if previous.requests and runtime._client is not None:
             for request_id in previous.requests.values():
                 runtime._client.cancel(request_id)
+    if editor in _PREFETCHES:
+        _PREFETCHES[editor].clear()
     note_id = int(getattr(note, "id", 0) or 0)
     found = audio_fields(list(note.fields))
     token = str(next(_tokens))
@@ -149,8 +153,53 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
         else:
             _watch_page(editor)
             PAGE_CONFIG[editor] = key
+        _prefetch(editor, config, [fs for files in fields.values() for fs in files])
     data = {"note": token, "fields": found}
     return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'), page_config)}"
+
+
+def _prefetch(editor: Any, config: dict[str, Any], files: list[FieldSession]) -> None:
+    """Have the engine analyze these files once they have stayed shown, if the editor has a Graph button (P5).
+
+    Every file of a field counts as shown: the page does not say which one its picker is on (SPEC C8).
+    """
+    if all(button["command"] != "graph" for button in toolbar_buttons(config)):
+        return
+    prefetch = _PREFETCHES.get(editor)
+    if prefetch is None:
+        prefetch = _PREFETCHES[editor] = _make_prefetch(editor)
+    settings = graph_settings(config, None)
+    for fs in files:
+        prefetch.add(str(analysis_source(fs)), settings)
+
+
+def _make_prefetch(editor: Any) -> GraphPrefetch:
+    from aqt.qt import QTimer, qconnect
+
+    timer = QTimer()
+    timer.setSingleShot(True)
+    prefetch = GraphPrefetch(runtime.client, timer)
+    editor_ref, prefetch_ref = weakref.ref(editor), weakref.ref(prefetch)
+
+    @runtime.main_thread_work("graph-prefetch")
+    def fire() -> None:
+        editor, prefetch = editor_ref(), prefetch_ref()
+        if prefetch is None:
+            return
+        if editor is None or editor.note is None:
+            prefetch.clear()  # the editor closed meanwhile
+        else:
+            prefetch.fire()
+
+    qconnect(timer.timeout, fire)
+    return prefetch
+
+
+def _drop_prefetch(editor: Any, fs: FieldSession) -> None:
+    """``fs``'s file is about to be replaced, was, or is being analyzed for the user."""
+    prefetch = _PREFETCHES.get(editor)
+    if prefetch is not None:
+        prefetch.drop(str(analysis_source(fs)))
 
 
 def _watch_page(editor: Any) -> None:
@@ -274,6 +323,8 @@ def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
     if not names:
         if ord_ not in session.lost:
             session.lost.add(ord_)
+            for fs in session.fields[ord_]:
+                _drop_prefetch(editor, fs)
             _send(editor, _source_event(token, ord_, []))
         return None
     old = session.fields[ord_]
@@ -288,6 +339,10 @@ def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
         return fs
 
     files = session.fields[ord_] = follow_files(old, names, make)
+    for fs in old:
+        if fs.current_filename not in names:
+            _drop_prefetch(editor, fs)
+    _prefetch(editor, _config(), files)
     _send(editor, _source_event(token, ord_, names), *(_history_event(token, fs) for fs in files))
     if note_id > 0:
         for fs in files:
@@ -335,6 +390,7 @@ def _history(
     if direction == "undo" and not fs.undo:
         _restore_persistent(editor, session, fs, old_html, steps)
         return
+    _drop_prefetch(editor, fs)
     text = fs.jump(str(direction), steps)
     if text is None:
         reason = NOTHING_TO[str(direction)] if steps == 1 else HISTORY_ITEM_UNAVAILABLE
@@ -411,6 +467,7 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
             return
         row = rows[steps - 1]
         base_filename, state = state_from_json(row.old_state_json, row.old_filename)
+        _drop_prefetch(editor, fs)
         text = fs.restore(row.old_filename, base_filename, state, row.status_summary)
         runtime.persistent_undo().mark_undone([undone.id for undone in rows[:steps]])
         _show_file(editor, fs, token, restored, text)
@@ -429,6 +486,8 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
         return
     config = {**_config(), **checked}
     mw.addonManager.writeConfig(__name__, config)
+    if any(key.startswith("graph_") for key in checked):
+        _prefetch(editor, config, [fs for files in session.fields.values() for fs in files])
     _send(
         editor,
         {"type": "defaults", "note": session.token, "ord": ord_, "quick": quick_settings(config)},
@@ -527,6 +586,7 @@ def _analyze(editor: Any, session: EditorSession, fs: FieldSession, requested: o
     a graph for a file its field no longer shows. A newer analysis of the field cancels the older one.
     """
     settings = graph_settings(_config(), requested)
+    _drop_prefetch(editor, fs)  # one already computing still ends in the engine's cache, where this request finds it
     token, key = session.token, f"graph:{fs.ord}"
     event = {"type": "graph", "note": token, "ord": fs.ord, "file": fs.index, "filename": fs.current_filename}
     editor_ref = weakref.ref(editor)
@@ -620,6 +680,7 @@ def _render(
             editor, session.token, fs.ord, f"Audio file not found: {name}", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
         )
         return
+    _drop_prefetch(editor, fs)
     editor_ref = weakref.ref(editor)
     token = session.token
     show_commands = bool(_config().get("show_ffmpeg_commands", False))
@@ -768,3 +829,4 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
         "text": text,
     }
     _send(editor, field, _history_event(token, fs))
+    _prefetch(editor, _config(), [fs])

@@ -23,6 +23,9 @@ class HeldReplies:
         request = client.request
 
         def held_request(method: str, params: dict[str, Any], *, on_reply=None, **kwargs: Any) -> int:
+            if kwargs.get("lane") == "background":  # the graph's prefetch is not what these tests hold
+                return request(method, params, on_reply=on_reply, **kwargs)
+
             def hold(reply: dict[str, Any]) -> dict[str, Any]:
                 self.arrived.set()
                 self.release.wait(30.0)
