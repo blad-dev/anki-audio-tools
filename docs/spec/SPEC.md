@@ -259,7 +259,7 @@ Each module hides a lot behind a small interface.
 
 - `editor_will_load_note` injects a bootstrap of ≤ 1 KB. It carries this note's audio fields and the config hash; the full config and the locale strings are sent only when they change.
 - The first note of a page loads `editor-core.js` once. Later notes reuse it (P1, P2).
-- The toolbar is cloned from a pre-parsed `<template>`. Events are handled by one delegated listener per document. Tooltips and popovers are created when first opened.
+- The toolbar is cloned from a pre-parsed `<template>`. Events are handled by one delegated listener per document. Tooltips and popovers are created when first opened; `editor-lazy.js` loads as soon as the pointer or the focus reaches a toolbar, so the first tooltip is instant.
 - Mounting is synchronous and ≤ 1 ms. There is no debounce. A newer note disposes the older controls and cancels their engine jobs.
 
 #### Graph
@@ -500,7 +500,7 @@ Every milestone ends with its acceptance scenarios passing on Linux, every limit
 - Dialog host with all views.
 - Health check, support report and logs.
 - F-SET, F-RUN-02..06, F-ENT-03. P10.
-- From M1, moved here because they need this milestone: the toolbar's Settings button (F-TB-20, opens F-SET) and the popovers' "See video" link (F-SPL-05, opens through the F-RUN-05 trusted-URL bridge).
+- From M1, moved here because they need this milestone: the toolbar's Settings button (F-TB-20, opens F-SET). The popovers' "See video" link (F-SPL-05) is already built: Anki itself opens plain `https` links in the browser, so it needs no bridge command.
 
 ### M8: Migration, languages and packaging
 

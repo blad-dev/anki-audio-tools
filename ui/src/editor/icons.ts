@@ -1,7 +1,7 @@
 // Toolbar icons, as the original drew them (F-TB-03). SVG markup, so a toolbar is still one cloned template.
 //
 // Lucide 1.3.0 (ISC, https://lucide.dev): play, pause, folder-open, share, file-audio, minimize-2, snail, volume-1, volume-2, undo-2,
-// redo-2, chevron-down, save, chart-line. The hare is the original's: Framework7's hare (MIT) with outline motion lines. Notices are in
+// redo-2, chevron-down, save, chart-line, circle-question-mark; in help.ts external-link, bug, lightbulb. The hare is the original's: Framework7's hare (MIT) with outline motion lines. Notices are in
 // addon/snappy_audio_editor/THIRD_PARTY_NOTICES.md.
 
 const VOLUME = "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z";
@@ -27,6 +27,7 @@ const LUCIDE = {
   "redo-2": '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
   "chart-line": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
+  "circle-help": '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   save:
     '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>' +
     '<path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
@@ -47,9 +48,13 @@ export function icon(name: IconName): string {
       `viewBox="0 0 76 56" fill="none" stroke="currentColor" aria-hidden="true">${HARE}</svg>`
     );
   }
+  return svgIcon(name, LUCIDE[name]);
+}
+
+/** A Lucide drawing at the icons' size. */
+export function svgIcon(name: string, shapes: string): string {
   return (
     `<svg data-icon="${name}" xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 24 24" ` +
-    `fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
-    `${LUCIDE[name]}</svg>`
+    `fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`
   );
 }

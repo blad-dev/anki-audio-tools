@@ -54,6 +54,7 @@ export const GRAPH_TEXT = {
   connectNote:
     "Bridges tiny missing gaps when the pitch line disappears for a moment.",
   draw: "Draw",
+  drawTitle: "Draw a pitch/intensity graph",
   zoomGroup: "Graph zoom",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
@@ -78,7 +79,7 @@ const ZOOM_ICONS = {
 
 function zoomIcon(name: keyof typeof ZOOM_ICONS): string {
   return (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     `stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ZOOM_ICONS[name]}</svg>`
   );
 }
@@ -234,19 +235,19 @@ export function clampDropouts(raw: number): number {
 }
 
 export const GRAPH_STYLE =
-  ".sae-graph{flex:1 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'actions graph zoom' '. scroll .' '. settings .';" +
-  "gap:4px 8px;align-items:center;color:var(--fg,inherit);--sae-accent:#1d4ed8;--sae-progress:#7a1600}" +
+  ".sae-graph{flex:1 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'actions graph zoom' '. scroll zoom' '. settings zoom';" +
+  "gap:0 10px;align-items:start;color:var(--fg,inherit);--sae-accent:#1d4ed8;--sae-progress:#7a1600}" +
   ":is(html.night-mode,body.nightMode,[data-bs-theme=dark]) .sae-graph{--sae-accent:#8ab4ff;--sae-progress:#ff8a80}" +
   "@media (max-width:680px){.sae-graph{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'actions zoom' 'graph graph' 'scroll scroll' 'settings settings'}" +
-  ".sae-graph .sae-graph-zoom{flex-direction:row}}" +
-  ".sae-graph-actions{grid-area:actions}.sae-graph-plot{grid-area:graph;position:relative;min-width:0}" +
+  ".sae-graph .sae-graph-zoom{flex-direction:row;justify-self:end}.sae-graph .sae-graph-actions{min-width:0;padding-bottom:0}.sae-graph .sae-graph-settings>label{flex:1 1 180px}}" +
+  ".sae-graph-actions{grid-area:actions;align-self:stretch;display:grid;place-content:center;min-width:58px;padding-bottom:10px}.sae-graph-plot{grid-area:graph;position:relative;min-width:0}" +
   ".sae-graph-plot>canvas{display:block;width:100%}" +
   ".sae-graph-plot:focus-visible{outline:2px solid #2563eb;outline-offset:1px}" +
   ".sae-graph-zoom{grid-area:zoom;align-self:start;display:flex;flex-direction:column;gap:4px}.sae-graph-zoom[hidden]{display:flex;visibility:hidden}" +
-  ".sae-graph-zoom button{width:26px;height:26px;display:grid;place-items:center;padding:0;border:1px solid currentColor;border-radius:6px;" +
-  "background:transparent;color:inherit;opacity:.8;cursor:pointer}.sae-graph-zoom button:hover:not(:disabled){opacity:1}" +
-  ".sae-graph-zoom button:disabled,.sae-graph-zoom button[aria-disabled=true]{opacity:.35;cursor:not-allowed}" +
-  ".sae-time-scrollbar{grid-area:scroll;min-width:0}.sae-time-scrollbar[hidden]{display:none}" +
+  ".sae-graph .sae-graph-zoom button{width:26px;height:27px;display:grid;place-items:center;margin:0;padding:0;border:1px solid var(--sae-border);border-radius:7px;" +
+  "background:transparent;color:inherit;cursor:pointer}" +
+  ".sae-graph .sae-graph-zoom button:is(:disabled,[aria-disabled=true]){opacity:.45;cursor:not-allowed}" +
+  ".sae-time-scrollbar{grid-area:scroll;min-width:0;margin-top:6px}.sae-time-scrollbar[hidden]{display:none}" +
   ".sae-time-scrollbar-scroll{height:14px;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}" +
   ".sae-time-scrollbar-spacer{height:1px}" +
   // Under .sae-graph, so that Anki's own style of every button does not win.
@@ -254,20 +255,27 @@ export const GRAPH_STYLE =
   ".sae-graph .sae-graph-play:is(:hover,:focus-visible):not(:disabled){background:#1d4ed8;border-color:#1d4ed8;color:#fff}" +
   ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:34px;height:34px}" +
   ".sae-graph-selection,.sae-graph-shade,.sae-selection-handle{position:absolute;left:0;box-sizing:border-box}.sae-graph-selection[hidden],.sae-graph-shade[hidden],.sae-graph .sae-selection-handle[hidden]{display:none}" +
-  ".sae-graph-selection{border:1px solid var(--sae-accent);opacity:.65;pointer-events:none}.sae-graph-selection.draft{opacity:1;border-color:currentColor;border-style:dashed}" +
+  ".sae-graph-selection{border:1px solid;border-color:var(--sae-accent) currentColor;opacity:.65;pointer-events:none}.sae-graph-selection.draft{opacity:1;border-color:currentColor;border-style:dashed}" +
   ".sae-graph-shade{background:rgb(0 0 0/18%);pointer-events:none}" +
-  ".sae-graph .sae-selection-handle{display:flex;padding:0;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:ButtonFace;color:ButtonText;" +
-  "border:1.25px solid currentColor;border-radius:3px;cursor:col-resize;touch-action:none}.sae-selection-handle>span{display:block;width:6px;border-top:1px solid currentColor}" +
+  ".sae-graph .sae-selection-handle{display:flex;padding:0;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:var(--button-bg,ButtonFace);color:var(--fg,ButtonText);" +
+  "border:1px solid var(--border-subtle,var(--sae-border));border-radius:5px;cursor:col-resize;touch-action:none}.sae-selection-handle>span{display:block;width:6px;border-top:1px solid currentColor}" +
   ".sae-graph .sae-selection-handle:is(:hover,.dragging){box-shadow:0 0 5px currentColor}" +
-  ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;background:var(--sae-progress);pointer-events:none;will-change:transform}" +
+  ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;opacity:.95;background:var(--sae-progress);pointer-events:none;will-change:transform}" +
   `.sae-graph-flag{position:absolute;left:0;top:0;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:10px;font-weight:700;` +
   "line-height:18px;text-align:center;white-space:nowrap;border:1px solid var(--sae-progress);color:var(--sae-progress);border-radius:4px;pointer-events:none;" +
-  "background:var(--canvas,#fff)}" +
+  "background:var(--canvas,Canvas)}.sae-graph-flag>span{font-weight:600;opacity:.62}" +
   // Two backgrounds: Chromium before 111 has no color-mix() and keeps the first.
   ".sae-graph-countdown{position:absolute;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none;border-radius:8px;font-size:72px;font-weight:700;" +
   "line-height:1;background:rgb(128 128 128/25%);background:color-mix(in srgb,var(--canvas,Canvas) 84%,transparent)}" +
-  ".sae-graph-settings{grid-area:settings;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}" +
-  ".sae-graph-settings input{width:4.5em;margin:0 4px}.sae-graph-settings select{margin-left:4px}";
+  ".sae-graph-settings{grid-area:settings;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;padding-top:10px}" +
+  ".sae-graph-settings>label{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-height:32px;padding:3px 8px;border:1px solid var(--sae-border);border-radius:7px;" +
+  "font-weight:700;white-space:nowrap;color:var(--fg-subtle,GrayText)}" +
+  "@supports (color:color-mix(in srgb,red,blue)){.sae-graph-settings>label{border-color:color-mix(in srgb,var(--sae-border) 70%,transparent);" +
+  "background:color-mix(in srgb,var(--canvas,Canvas) 92%,var(--sae-border))}}" +
+  // Under .sae-graph for the same reason.
+  ".sae-graph .sae-graph-settings :is(select,input){box-sizing:border-box;min-height:24px;margin:0;padding:0;border:0;background:transparent;color:var(--fg,CanvasText);font:inherit;font-size:13px;font-weight:400}" +
+  ".sae-graph .sae-graph-settings select{min-width:8em;padding-right:18px}" +
+  ".sae-graph .sae-graph-settings input{width:61px;padding:2px 5px;border:1px solid var(--sae-border);border-radius:5px;background:var(--canvas-elevated,Canvas);font-size:11px;text-align:right}.sae-graph-settings small{font-size:11px}";
 
 export function formatTime(ms: number, durationMs: number): string {
   return durationMs < 2000
@@ -380,6 +388,8 @@ export class FieldGraph {
   private readonly canvas: HTMLCanvasElement;
   private readonly cursor: HTMLElement;
   private readonly flag: HTMLElement;
+  private voice!: HTMLSelectElement;
+  private readonly flagPitch = document.createElement("span");
   private track: GraphEvent | null = null;
   private model: GraphModel | null = null;
   private live = false; // the audio plays or is paused: the line is its position
@@ -458,6 +468,7 @@ export class FieldGraph {
     this.cursor.className = "sae-graph-cursor";
     this.flag = document.createElement("div");
     this.flag.className = "sae-graph-flag";
+    this.flag.append("", this.flagPitch);
     this.band = this.overlay("sae-graph-selection", "selection");
     this.shades = [this.overlay("sae-graph-shade", "shade-before"), this.overlay("sae-graph-shade", "shade-after")];
     this.handles = { start: this.handle("start"), end: this.handle("end") };
@@ -556,7 +567,7 @@ export class FieldGraph {
     const part = range !== null && this.track !== null && (range.startMs > 0 || range.endMs < this.track.duration_ms);
     const button = this.zoomSelection;
     button.setAttribute("aria-disabled", String(!part));
-    button.title = button.ariaLabel = part ? GRAPH_TEXT.zoomSelection : `${GRAPH_TEXT.zoomSelection}\n${GRAPH_TEXT.noSelection}`;
+    button.title = button.ariaLabel = part ? GRAPH_TEXT.zoomSelection : `${GRAPH_TEXT.zoomSelection}\n\n${GRAPH_TEXT.noSelection}`;
     this.placeSelection();
   }
 
@@ -619,17 +630,18 @@ export class FieldGraph {
     const select = document.createElement("select");
     select.dataset.saeGraphKey = "graph_voice_range";
     select.dataset.testid = `sae-graph-voice-range-${ord}`;
-    for (const [value, label, tooltip] of VOICES) {
+    for (const [value, label] of VOICES) {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
-      option.title = tooltip;
       select.append(option);
     }
     select.value = host.quickValue(ord, "graph_voice_range");
+    this.voice = select;
+    this.nameVoice();
     voice.append(select);
     const holes = document.createElement("label");
-    holes.title = GRAPH_TEXT.connectNote;
+    holes.title = `${GRAPH_TEXT.connect}\n${GRAPH_TEXT.connectNote}`;
     holes.append(GRAPH_TEXT.connect);
     const input = document.createElement("input");
     Object.assign(input, {
@@ -641,12 +653,20 @@ export class FieldGraph {
     input.value = String(host.quickValue(ord, DROPOUTS.key));
     input.dataset.saeGraphKey = DROPOUTS.key;
     input.dataset.testid = `sae-graph-connect-dropouts-${ord}`;
-    holes.append(input, "ms");
+    const unit = document.createElement("small");
+    unit.textContent = "ms";
+    holes.append(input, unit);
     bar.append(voice, holes);
     return bar;
   }
 
-  /** The field's values again, after new defaults (F-SPL-06). */
+  // The voice's tooltip explains the one chosen.
+  private nameVoice(): void {
+    const [, label, about] = VOICES.find(([value]) => value === this.voice.value) ?? VOICES[0];
+    this.voice.title = `${label}\n${about}`;
+  }
+
+  /** The field's values again, after new defaults (F-SPL-06) or a change. */
   syncSettings(host: MenuHost): void {
     this.node
       .querySelectorAll<HTMLInputElement | HTMLSelectElement>(
@@ -661,6 +681,7 @@ export class FieldGraph {
           ),
         );
       });
+    this.nameVoice();
   }
 
   /** No graph while a new one is analyzed; the layout is done now, not when the analysis arrives (P5). */
@@ -1071,11 +1092,12 @@ export class FieldGraph {
     };
   }
 
-  private flagText(): string {
+  // The cursor's time and the pitch there, which the flag shows lighter.
+  private flagText(): readonly [string, string] {
     const track = this.track;
-    if (!track) return "";
+    if (!track) return ["", ""];
     const hz = pitchAt(track, this.cursorMs);
-    return `${formatTime(this.cursorMs, track.duration_ms)} / ${hz === null ? "--" : Math.round(hz)} Hz`;
+    return [formatTime(this.cursorMs, track.duration_ms), `/ ${hz === null ? "--" : Math.round(hz)} Hz`];
   }
 
   private placeCursor(): void {
@@ -1089,14 +1111,16 @@ export class FieldGraph {
     style.top = `${TOP * scale}px`;
     style.height = `${(BASE - TOP) * scale}px`;
     style.transform = `translate3d(${x - 0.75}px,0,0)`;
-    const text = this.flagText();
-    if (this.flag.textContent !== text) this.flag.textContent = text;
+    const [time, pitch] = this.flagText();
+    const shown = this.flag.firstChild as Text;
+    if (shown.data !== time) shown.data = time;
+    if (this.flagPitch.textContent !== pitch) this.flagPitch.textContent = pitch;
     const right = Math.max(
       SIDE * scale,
       this.width - SIDE * scale - FLAG_WIDTH,
     );
     const left = Math.min(right, Math.max(SIDE * scale, x - FLAG_WIDTH / 2));
-    this.flag.style.transform = `translate3d(${left}px,${Math.max(0, TOP * scale - FLAG_HEIGHT - 4)}px,0)`;
+    this.flag.style.transform = `translate3d(${left}px,${Math.max(0, TOP * scale - FLAG_HEIGHT - 1)}px,0)`;
   }
 
   // --- F-GRA-04: zoom and pan ---------------------------------------------------------------------------
@@ -1267,7 +1291,7 @@ export class FieldGraph {
       anchorMs: this.anchorMs,
       cursorX: this.cursor.hidden ? 0 : this.cursor.getBoundingClientRect().left + 0.75,
       progressMs: this.live ? this.cursorMs : this.anchorMs,
-      flag: this.flagText(),
+      flag: this.flagText().join(" "),
       viewportStartMs: this.view.startMs,
       viewportEndMs: this.view.endMs,
       xAxisLabels: track ? axisLabels(track.duration_ms, this.view.startMs, this.view.endMs) : [],

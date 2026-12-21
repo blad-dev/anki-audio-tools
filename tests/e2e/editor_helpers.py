@@ -48,7 +48,9 @@ def editor_token(editor) -> str:
 
 
 def status_js(ord_: int = 0) -> str:
-    return f"document.querySelector('.sae-controls[data-sae-ord=\"{ord_}\"] .sae-status')?.textContent"
+    """The status text, without the Help link or Convert to MP3 that may follow it."""
+    status = f"document.querySelector('.sae-controls[data-sae-ord=\"{ord_}\"] .sae-status')"
+    return f"(n => n && (n.firstChild ? n.firstChild.textContent : ''))({status})"
 
 
 def sound_filename(field_html: str) -> str:

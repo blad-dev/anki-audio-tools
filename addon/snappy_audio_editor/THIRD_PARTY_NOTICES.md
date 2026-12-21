@@ -21,7 +21,7 @@ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
 ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 
-The MIT License (MIT) (for the Lucide icons derived from the Feather project, here chevron-down)
+The MIT License (MIT) (for the Lucide icons derived from the Feather project, here chevron-down, external-link, circle-question-mark, share and minimize-2)
 
 Copyright (c) 2013-present Cole Bemis
 

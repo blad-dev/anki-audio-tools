@@ -55,7 +55,6 @@ export interface FieldControls {
   exhausted: boolean;
   moved: boolean; // the cursor or selection moved while the audio was paused: the next Play starts from there
   copy: AudioCopy | null;
-  recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
   // The graph (F-TB-07, F-GRA-01): asked for on this note, the analysis drawn, and how many were drawn.
   graph: boolean;
   track: GraphEvent | null;
@@ -74,6 +73,12 @@ export interface MenuHost {
   /** The pause between repeats, in seconds; the field position keeps it for later notes. */
   setPause(field: FieldControls, seconds: number): void;
   syncTitles(field: FieldControls): void;
+  /** What a press on the toolbar's Play does. */
+  playPause(field: FieldControls): void;
+  /** The field whose toolbar holds ``target``. */
+  fieldFor(target: EventTarget | null): FieldControls | null;
+  /** The selection when it is a part of the clip. */
+  partial(field: FieldControls): Range | null;
   send(command: BridgeCommand): void;
   startEdit(field: FieldControls, op: EditOp): void;
   runChoice(field: FieldControls, kind: ChoiceKind): void;
@@ -99,6 +104,8 @@ export interface Menus {
   open(field: FieldControls, kind: MenuKind): void;
   close(refocus: boolean): void;
   isOpen(): boolean;
+  /** Opens or closes the field's Help panel under ``toggle`` (F-STA-03). */
+  help(field: FieldControls, toggle: HTMLElement): void;
   /** A click anywhere: closes the menu when outside it; true when the click belonged to the menu. */
   click(event: Event, target: Element | null): boolean;
   /** New defaults (F-SPL-06): an open popover shows the field's values again. */

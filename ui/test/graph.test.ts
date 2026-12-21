@@ -558,7 +558,7 @@ describe("the graph's zoom", () => {
     await drawn();
     const button = id("zoom-selection");
     expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(button.title).toBe("Zoom to selection\nSelect part of the graph before zooming to a selection.");
+    expect(button.title).toBe("Zoom to selection\n\nSelect part of the graph before zooming to a selection.");
     button.click();
     expect(view()).toEqual([0, 4000]);
   });

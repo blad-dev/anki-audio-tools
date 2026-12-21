@@ -85,7 +85,7 @@ def test_three_audio_fields_fast_cross_clicks_lock_globally_and_do_not_corrupt_f
               const button = (ord, command) => document.querySelector(
                 `.sae-controls[data-sae-ord="${{ord}}"] [data-sae-command="${{command}}"]`);
               button(0, "faster").click();
-              const lockedAfterFirst = Array.from(document.querySelectorAll('.sae-controls button'))
+              const lockedAfterFirst = Array.from(document.querySelectorAll('.sae-controls button:not(.sae-help)'))
                 .every((node) => node.disabled);
               const buttonStyle = getComputedStyle(button(0, "faster"));
               const controlsStyle = getComputedStyle(document.querySelector('.sae-controls[data-sae-ord="0"]'));

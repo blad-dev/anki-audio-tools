@@ -144,8 +144,8 @@
         "values": {
           "type": "object",
           "minProperties": 1,
-          "propertyNames": { "$ref": "#/$defs/QuickKey" },
-          "additionalProperties": { "type": ["number", "string"] }
+          "propertyNames": { "anyOf": [{ "$ref": "#/$defs/QuickKey" }, { "enum": ["repeat_playback_by_default", "repeat_pause_seconds"] }] },
+          "additionalProperties": { "type": ["number", "string", "boolean"] }
         }
       }
     },
@@ -261,13 +261,14 @@
     "DefaultsEvent": {
       "type": "object",
       "description": "The saved quick-setting defaults; fields whose value the user has not changed follow them (F-SPL-06).",
-      "required": ["type", "note", "ord", "quick"],
+      "required": ["type", "note", "ord", "quick", "play"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "defaults" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0, "description": "The field that promoted its value." },
-        "quick": { "$ref": "#/$defs/QuickSettings" }
+        "quick": { "$ref": "#/$defs/QuickSettings" },
+        "play": { "$ref": "#/$defs/PlaySettings" }
       }
     },
     "SourceInfoEvent": {

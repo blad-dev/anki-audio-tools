@@ -411,6 +411,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         quick: QuickSettings
+        play: PlaySettings
 
 
     class SourceInfoEvent(TypedDict):

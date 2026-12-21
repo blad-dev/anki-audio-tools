@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js, play_settings
+from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js, play_settings, play_value
 
 URL = "/_addons/1000000003/web/editor-core.js"
 
@@ -80,3 +80,21 @@ def test_play_settings_clamp_the_pause_to_0_to_10_seconds_like_the_original(paus
         "repeat": False,
         "pause": expected,
     }
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "saved"),
+    [
+        ("repeat_playback_by_default", False, False),
+        ("repeat_playback_by_default", 1, None),
+        ("repeat_pause_seconds", 2.44, 2.4),
+        ("repeat_pause_seconds", 99, 10.0),
+        ("repeat_pause_seconds", True, None),
+        ("repeat_pause_seconds", float("nan"), None),
+        ("repeat_pause_seconds", "2", None),
+    ],
+)
+def test_the_play_popover_saves_only_values_of_its_settings(key: str, value: object, saved: object) -> None:
+    # F-SPL-03, F-SPL-04: the page's values are checked before they reach the config.
+    assert play_value(key, value) == saved
+    assert type(play_value(key, value)) is type(saved)

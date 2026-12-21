@@ -13,7 +13,7 @@ from aqt import mw
 
 from . import file_reveal, file_sharing, runtime
 from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES
-from .editor_mount import audio_fields, bootstrap_js, play_settings
+from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, play_settings, play_value
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
     AQE_FILE_REVEAL_FAILED,
@@ -480,7 +480,9 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
     """Promote a field's quick settings to the defaults, all or none (F-SPL-04); the page's untouched fields
     follow (F-SPL-06)."""
     assert mw is not None
-    checked = {key: quick_value(key, value) for key, value in values.items()} if isinstance(values, dict) else {}
+    checked: dict[str, object] = {}
+    for key, value in values.items() if isinstance(values, dict) else ():
+        checked[key] = play_value(key, value) if key in PLAY_KEYS else quick_value(key, value)
     if not checked or None in checked.values():
         _send_error(editor, session.token, ord_, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
         return
@@ -490,7 +492,13 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
         _prefetch(editor, config, [fs for files in session.fields.values() for fs in files])
     _send(
         editor,
-        {"type": "defaults", "note": session.token, "ord": ord_, "quick": quick_settings(config)},
+        {
+            "type": "defaults",
+            "note": session.token,
+            "ord": ord_,
+            "quick": quick_settings(config),
+            "play": play_settings(config),
+        },
         {"type": "status", "note": session.token, "ord": ord_, "kind": "info", "text": SPLIT_DEFAULTS_SAVED},
     )
 

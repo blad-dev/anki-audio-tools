@@ -6,6 +6,7 @@ No engine call and no disk I/O happen here; the scan takes microseconds per fiel
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from .sound_refs import supported_sound_references
 if TYPE_CHECKING:
     from .contracts import MountField, PlaySettings
 
+PLAY_KEYS = ("repeat_playback_by_default", "repeat_pause_seconds")
 MAX_REPEAT_PAUSE_SECONDS = 10.0
 
 
@@ -27,15 +29,19 @@ def audio_fields(fields: Sequence[str]) -> list[MountField]:
     return found
 
 
+def play_value(key: str, value: object) -> bool | float | None:
+    """A Play popover setting checked for its key, the pause brought into its range; None when it is no value of it."""
+    if key == "repeat_playback_by_default":
+        return value if isinstance(value, bool) else None
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    return max(0.0, min(MAX_REPEAT_PAUSE_SECONDS, round(float(value), 1)))
+
+
 def play_settings(config: dict[str, Any]) -> PlaySettings:
-    """Each field's Play menu starts from these (F-PLY-02, F-TB-06); changing them there doesn't change config."""
-    pause = config.get("repeat_pause_seconds")
-    if isinstance(pause, bool) or not isinstance(pause, int | float):
-        pause = 0.0
-    return {
-        "repeat": bool(config.get("repeat_playback_by_default", True)),
-        "pause": max(0.0, min(MAX_REPEAT_PAUSE_SECONDS, round(float(pause), 1))),
-    }
+    """Each field's Play popover starts from these (F-PLY-02, F-TB-06); only its save button changes them."""
+    pause = play_value("repeat_pause_seconds", config.get("repeat_pause_seconds"))
+    return {"repeat": bool(config.get("repeat_playback_by_default", True)), "pause": 0.0 if pause is None else pause}
 
 
 def _json(data: Any) -> str:

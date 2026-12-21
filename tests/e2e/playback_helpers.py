@@ -44,7 +44,7 @@ def set_repeat(editor, enabled: bool, ord_: int = 0) -> None:
         f"""
         (() => {{
           const repeat = document.querySelector({repeat});
-          if (repeat.getAttribute("aria-checked") !== {json.dumps(str(enabled).lower())}) repeat.click();
+          if (repeat.checked !== {json.dumps(enabled)}) repeat.click();
           document.querySelector({toggle}).click();
         }})()
         """,

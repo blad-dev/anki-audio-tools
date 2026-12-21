@@ -20,8 +20,17 @@ function fieldsPage(count: number): void {
   ).join("")}</div>`;
 }
 
+// What the runtime of the test before listens to on the document: jsdom keeps the document, a page would not.
+const listening: Parameters<Document["removeEventListener"]>[] = [];
+const listen = document.addEventListener.bind(document);
+document.addEventListener = (...added: Parameters<Document["addEventListener"]>) => {
+  listening.push(added);
+  listen(...added);
+};
+
 // ``lazy``: the menus (editor-lazy.js) are already on the page, as after their first use.
 async function loadRuntime(lazy = true): Promise<Runtime> {
+  for (const args of listening.splice(0)) document.removeEventListener(...args);
   vi.resetModules();
   delete window.__snappy;
   delete (window as { __snappyLazy?: unknown }).__snappyLazy;
@@ -41,6 +50,11 @@ function button(ord: number, command: string): HTMLButtonElement {
 
 function status(ord: number): HTMLElement {
   return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-status`)!;
+}
+
+// The status text without what follows it: a Help link, Convert to MP3.
+function message(ord: number): string {
+  return status(ord).firstChild?.textContent ?? "";
 }
 
 let sent: string[];
@@ -254,9 +268,23 @@ describe("Edits", () => {
     runtime.receive({ type: "status", note: "stale", ord: 0, kind: "error", text: "old" });
     expect(status(0).textContent).toBe("Processing...");
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Audio processing failed.", code: "AQE-AUDIO-001" });
-    expect(status(0).textContent).toBe("AQE-AUDIO-001: Audio processing failed.");
+    expect(message(0)).toBe("AQE-AUDIO-001: Audio processing failed.");
     expect(status(0).dataset.kind).toBe("error");
     expect(button(0, "faster").disabled).toBe(false);
+  });
+
+  it.each([
+    ["AQE-AUDIO-001", "https://ganqqwerty.github.io/anki-audio-tools/errors/AQE-AUDIO-001/"],
+    ["AQE-SHARE-001", undefined], // no page explains it
+    [undefined, undefined],
+  ])("an error with the code %s links to its help page, if there is one (F-STA-01)", async (code, page) => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "It failed.", code });
+    const link = status(0).querySelector("a");
+    expect([link?.textContent, link?.href]).toEqual([page && "Help", page]);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Better." });
+    expect(status(0).innerHTML).toBe("Better.");
   });
 });
 
@@ -281,12 +309,10 @@ describe("Undo and redo", () => {
     return runtime;
   }
 
-  it("start disabled with the reason as tooltip, next to a history menu toggle", async () => {
+  it("start disabled, next to a history menu toggle", async () => {
     await mounted();
     expect(button(0, "undo").disabled).toBe(true);
-    expect(button(0, "undo").title).toBe("Nothing to undo yet");
     expect(button(0, "redo").disabled).toBe(true);
-    expect(button(0, "redo").title).toBe("Nothing to redo yet");
     expect(toggle(0, "undo").getAttribute("aria-label")).toBe("Undo history");
     expect(toggle(0, "undo").getAttribute("aria-haspopup")).toBe("menu");
     expect(toggle(0, "undo").getAttribute("aria-expanded")).toBe("false");
@@ -387,7 +413,7 @@ describe("Undo and redo", () => {
 
 describe("One operation at a time (F-OPS-22)", () => {
   function allButtons(): HTMLButtonElement[] {
-    return Array.from(document.querySelectorAll<HTMLButtonElement>(".sae-controls button"));
+    return Array.from(document.querySelectorAll<HTMLButtonElement>(".sae-controls button:not(.sae-help)"));
   }
 
   async function threeFields(): Promise<Runtime> {
@@ -631,7 +657,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
   it("the pause between repeats stays with its field position on later notes, and is counted down over the graph", async () => {
     fakeAudio();
     const runtime = await mounted(true);
-    const input = playMenu(0).querySelector<HTMLInputElement>("[data-sae-repeat-pause]")!;
+    const input = playMenu(0).querySelector<HTMLInputElement>('[data-testid="sae-split-0-play-value"]')!;
     input.value = "2";
     input.dispatchEvent(new Event("change", { bubbles: true }));
     runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }], play: { repeat: true, pause: 0 }, test: true });
@@ -649,13 +675,13 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     vi.stubGlobal("innerHeight", 480);
     try {
       const menu = playMenu(0);
-      expect([menu.style.top, menu.style.maxHeight]).toEqual(["332px", ""]); // below, whole
+      expect([menu.style.top, menu.style.maxHeight]).toEqual(["342px", ""]); // below, whole
       content = 310;
       window.dispatchEvent(new Event("resize"));
-      expect([menu.style.top, menu.style.maxHeight]).toEqual(["0px", "298px"]); // above is more room
+      expect([menu.style.top, menu.style.maxHeight]).toEqual(["8px", "280px"]); // above is more room
       content = 60;
       window.dispatchEvent(new Event("resize"));
-      expect([menu.style.top, menu.style.maxHeight]).toEqual(["332px", ""]);
+      expect([menu.style.top, menu.style.maxHeight]).toEqual(["342px", ""]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -717,14 +743,12 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
   it("the Play menu sets Repeat and the pause for its field only, starting from the mount settings", async () => {
     await mounted(true, 0.5);
     const menu = playMenu(0);
-    expect(menu.getAttribute("role")).toBe("menu");
-    const repeat = menu.querySelector<HTMLButtonElement>("[data-sae-repeat]")!;
-    expect(repeat.getAttribute("role")).toBe("menuitemcheckbox");
-    expect(repeat.getAttribute("aria-checked")).toBe("true");
-    expect(repeat.textContent).toContain("Repeat");
+    expect(menu.getAttribute("role")).toBe("dialog");
+    expect(menu.textContent).toContain("Playback and repeat options for this field.");
+    const repeat = menu.querySelector<HTMLInputElement>("[data-sae-repeat]")!;
+    expect(repeat.checked).toBe(true);
     repeat.click();
-    expect(repeat.getAttribute("aria-checked")).toBe("false");
-    const pause = menu.querySelector<HTMLInputElement>("[data-sae-repeat-pause]")!;
+    const pause = menu.querySelector<HTMLInputElement>('[data-testid="sae-split-0-play-value"]')!;
     expect([pause.value, pause.min, pause.max]).toEqual(["0.5", "0", "10"]);
     pause.value = "12";
     pause.dispatchEvent(new Event("change", { bubbles: true }));
@@ -732,6 +756,49 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(api().playback(0)).toMatchObject({ repeat: false, pause: 10 });
     expect(api().playback(1)).toMatchObject({ repeat: true, pause: 0.5 });
     expect(sent).toEqual([]);
+  });
+
+  it("the Play popover's slider and presets set the pause, and Play audio plays the field", async () => {
+    const { calls } = fakeAudio();
+    await mounted(true);
+    const menu = playMenu(0);
+    const part = (name: string) => menu.querySelector<HTMLInputElement>(`[data-testid="sae-split-0-play-${name}"]`)!;
+    expect(menu.querySelector(".sae-pin")!.textContent).toBe("0 s");
+    expect(["0", "0.5", "2", "10"].map((preset) => part(`preset-${preset}`).textContent)).toEqual(["0 s", "0.5 s", "2 s", "10 s"]);
+    part("preset-2").click();
+    expect([part("value").value, part("slider").value, part("preset-2").getAttribute("aria-pressed")]).toEqual(["2", "2", "true"]);
+    part("slider").value = "3.5";
+    part("slider").dispatchEvent(new Event("input", { bubbles: true }));
+    expect([part("value").value, menu.querySelector(".sae-pin")!.textContent, api().playback(0).pause]).toEqual(["3.5", "3.5 s", 3.5]);
+    expect(part("run-play").textContent).toBe("Play audio");
+    part("run-play").click();
+    expect(calls).toEqual(["play a.mp3 at 0"]);
+    expect(document.querySelector(".sae-menu")).toBeNull();
+  });
+
+  it("Promote saves Repeat and the pause; later notes and fields without their own pause start from them (F-SPL-04)", async () => {
+    fakeAudio();
+    vi.useFakeTimers();
+    try {
+      const runtime = await mounted(true);
+      const menu = playMenu(0);
+      menu.querySelector<HTMLInputElement>("[data-sae-repeat]")!.click();
+      menu.querySelector<HTMLElement>('[data-testid="sae-split-0-play-preset-2"]')!.click();
+      const save = menu.querySelector<HTMLElement>('[data-testid="sae-split-0-play-save-default"]')!;
+      save.click();
+      expect(sent.map((text) => JSON.parse(text.slice(7)))).toEqual([
+        { cmd: "defaults", note: "n1", ord: 0, values: { repeat_playback_by_default: false, repeat_pause_seconds: 2 } },
+      ]);
+      expect(save.classList.contains("saved")).toBe(false); // not before Python saved them
+      const quick = { speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox" };
+      runtime.receive({ type: "defaults", note: "n1", ord: 0, quick, play: { repeat: false, pause: 2 } });
+      expect(save.classList.contains("saved")).toBe(true);
+      vi.advanceTimersByTime(1400);
+      expect(save.classList.contains("saved")).toBe(false);
+      expect(api().playback(1)).toMatchObject({ repeat: true, pause: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("after an edit or an undo the new file plays from the start; a failed edit plays nothing", async () => {
@@ -810,7 +877,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       button(0, "play").click();
       Object.defineProperty(audio(0), "error", { value: { code: mediaError }, configurable: true });
       audio(0).dispatchEvent(new Event("error"));
-      await vi.waitFor(() => expect(status(0).textContent).toBe(text));
+      await vi.waitFor(() => expect(message(0)).toBe(text));
       expect(status(0).dataset.kind).toBe("error");
       expect(fetched).toEqual(["HEAD a.mp3"]);
       expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
@@ -860,7 +927,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
     controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
     button(0, "play").click();
-    expect(status(0).textContent).toBe("AQE-MEDIA-001: The field no longer has audio.");
+    expect(message(0)).toBe("AQE-MEDIA-001: The field no longer has audio.");
     expect(status(0).dataset.kind).toBe("error");
     expect(api().playback(0)).toMatchObject({ state: "stopped", src: "a.mp3" });
     expect(calls).toEqual(["play a.mp3 at 0"]);
@@ -1011,7 +1078,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
       "faster",
     ]);
     const volume = document.querySelector('.sae-controls[data-sae-ord="0"] [data-sae-split="volume"]')!;
-    expect(volume.querySelector('[data-sae-menu="volume"]')?.getAttribute("title")).toBe("Volume quick settings.");
+    expect(volume.querySelector('[data-sae-menu="volume"]')?.getAttribute("aria-label")).toBe("Volume quick settings");
   });
 
   it("the Speed popover starts from the config step, with its range, presets and run buttons", async () => {
@@ -1107,7 +1174,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     part(0, "volume", "save-default")!.click();
     expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, values: { volume_step_db: 6 } }]);
     expect(document.querySelector(".sae-menu")).not.toBeNull();
-    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { speed_step: 2, volume_step_db: 6 } });
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { speed_step: 2, volume_step_db: 6 }, play: { repeat: true, pause: 0 } });
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Saved quick settings as defaults." });
     expect(status(0).textContent).toBe("Saved quick settings as defaults.");
     open(2, "volume");
@@ -1201,7 +1268,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     part(0, "preset-wav")!.click();
     part(0, "save-default")!.click();
     expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, values: { output_format: "wav" } }]);
-    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { ...QUICK, output_format: "wav" } });
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { ...QUICK, output_format: "wav" }, play: { repeat: true, pause: 0 } });
     expect(button(2, "convert").title).toBe("Create a new WAV file");
   });
 
@@ -1480,7 +1547,7 @@ describe("Compress Audio (F-TB-12)", () => {
       speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox",
       size_reduction_mode: "gentle", size_reduction_bitrate_kbps: 96, size_reduction_sample_rate_hz: 44100, size_reduction_channels: 2,
     };
-    runtime.receive({ type: "defaults", note: "n1", ord: 1, quick });
+    runtime.receive({ type: "defaults", note: "n1", ord: 1, quick, play: { repeat: true, pause: 0 } });
     expect(button(0, "reduce-size").title).toBe("Compress audio with Aggressive compression");
     expect(button(1, "reduce-size").title).toBe("Compress audio with Gentle compression");
   });
@@ -1517,13 +1584,100 @@ describe("menus load on first use (P12, SPEC §5.3)", () => {
     expect(lazyScripts()).toHaveLength(1);
   });
 
-  it("starts fetching the menus when the pointer reaches a toggle, so the click finds them loaded", async () => {
+  it("starts fetching the menus when the pointer reaches a toolbar, so the click finds them loaded", async () => {
     const runtime = await loadRuntime(false);
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
-    button(0, "faster").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    document.querySelector(".field")!.dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(lazyScripts()).toHaveLength(0);
-    toggle(0, "volume").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    button(0, "faster").dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(lazyScripts()).toHaveLength(1);
+  });
+
+  it("a click on Help before they arrived opens it when they do", async () => {
+    const runtime = await loadRuntime(false);
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
+    document.querySelector<HTMLElement>(".sae-help")!.click();
+    await import("../src/editor/lazy");
+    lazyScripts()[0].dispatchEvent(new Event("load"));
+    expect(document.querySelector(".sae-help-body")).not.toBeNull();
+  });
+});
+
+describe("Tooltips and Help (F-STA-02, F-STA-03)", () => {
+  const bubble = () => document.querySelector<HTMLElement>(".sae-tooltip:not([hidden])")?.textContent ?? null;
+  const reach = (node: Element) => node.dispatchEvent(new Event("pointerover", { bubbles: true }));
+
+  async function mounted(): Promise<Runtime> {
+    document.querySelectorAll(".sae-tooltip").forEach((node) => node.remove());
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }] });
+    reach(controls()[0]);
+    return runtime;
+  }
+
+  it("a button's tooltip names it and says what it does, at once; its title is back when the pointer leaves", async () => {
+    await mounted();
+    const folder = button(0, "show-file");
+    reach(folder);
+    expect(bubble()).toBe("Folder\nShow the current audio file in its folder");
+    expect(folder.hasAttribute("title")).toBe(false); // else the browser shows its own too
+    reach(document.body);
+    expect(bubble()).toBeNull();
+    expect(folder.title).toBe("Show the current audio file in its folder");
+  });
+
+  it("a disabled button says why: nothing to undo, or an edit is running", async () => {
+    const runtime = await mounted();
+    reach(button(0, "undo"));
+    expect(bubble()).toBe("Undo\nUndo the last action and restore the previous file\n\nNothing to undo yet");
+    button(1, "faster").click();
+    reach(button(0, "slower"));
+    expect(bubble()).toBe("Slower\nCreate a new file with slower audio\n\nWait for the current audio operation to finish.");
+    runtime.receive({ type: "status", note: "n1", ord: 1, kind: "info", text: "" });
+    await vi.waitFor(() => expect(bubble()).toBe("Slower\nCreate a new file with slower audio")); // under the resting pointer
+  });
+
+  it("a click or a key hides it until the pointer comes back", async () => {
+    await mounted();
+    reach(button(0, "slower"));
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(bubble()).toBeNull();
+    reach(document.body);
+    reach(button(0, "slower"));
+    expect(bubble()).not.toBeNull();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    expect(bubble()).toBeNull();
+  });
+
+  it("an option in a popover has one too, and a menu toggle has none", async () => {
+    await mounted();
+    const toggle = document.querySelector<HTMLElement>('[data-sae-menu="share"]')!;
+    reach(toggle);
+    expect(bubble()).toBeNull();
+    toggle.click();
+    reach(document.querySelector('[data-testid="sae-split-0-share-preset-catbox"]')!);
+    expect(bubble()).toMatch(/^Catbox\nPermanent public upload/);
+  });
+
+  it("Help opens under the buttons, also while an edit runs, and is closed again on the next note", async () => {
+    const runtime = await mounted();
+    const help = () => document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] .sae-help')!;
+    button(0, "faster").click();
+    expect(help().disabled).toBe(false);
+    help().click();
+    const body = help().nextElementSibling!;
+    expect(help().getAttribute("aria-expanded")).toBe("true");
+    expect(Array.from(body.querySelectorAll("h4"), (node) => node.textContent)).toEqual(["Graph and regions", "Buttons", "Resources"]);
+    expect(Array.from(body.querySelectorAll(".sae-help-item > .sae-help-command"), (node) => node.textContent)).toEqual([
+      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo",
+    ]);
+    expect(body.querySelector("a")!.href).toBe("https://ganqqwerty.github.io/anki-audio-tools/go/video-play/");
+    help().click();
+    expect(document.querySelector(".sae-help-body")).toBeNull();
+    help().click();
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["b.mp3"] }] });
+    expect(document.querySelector(".sae-help-body")).toBeNull();
+    expect(help().getAttribute("aria-expanded")).toBe("false");
   });
 });
 

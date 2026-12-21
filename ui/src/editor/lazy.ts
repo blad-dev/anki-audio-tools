@@ -1,7 +1,8 @@
-// editor-lazy.js: the split buttons' menus and popovers (SPEC §5.3, P12). editor-core.js fetches this file at
-// the first menu a page opens (or when the pointer reaches a split toggle) and keeps it for every later note.
+// editor-lazy.js: the split buttons' menus and popovers, the tooltips and the Help panel (SPEC §5.3, P12).
+// editor-core.js fetches this file when the pointer or focus first reaches a toolbar and keeps it for every later note.
 // It registers a factory; the runtime hands it a MenuHost, and everything else stays in the runtime.
 import type {
+  BridgeCommand,
   ConvertFormat,
   EditOp,
   QuickKey,
@@ -17,7 +18,11 @@ import {
 } from "../shared/contracts";
 import { seekableCopy } from "./seekable";
 import { DROPOUTS, FieldGraph, GRAPH_CHOICES, GRAPH_STYLE, GRAPH_TEXT, clampDropouts } from "./graph";
+import { HELP_STYLE, helpBody } from "./help";
 import { icon } from "./icons";
+import { VIDEOS } from "./links";
+import { POPOVER_STYLE, button, h, link, placePopover, slider, syncPin } from "./popover";
+import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
   type ChoiceKind,
   type FieldControls,
@@ -43,14 +48,18 @@ const TEXT = {
   sampleRateHelp: "Sets the sample-rate cap passed as -ar. The renderer omits upsampling when the source is already lower.",
   channelsHelp: "Sets the channel cap passed as -ac. Mono saves the most space; stereo preserves left/right separation.",
   sourceInfoLoading: "Loading source info...",
+  playDescription: "Playback and repeat options for this field.",
+  playAudio: "Play audio",
+  playTitle: "Play or pause the current audio",
+  playSelection: "Play or pause the selected audio fragment",
+  busy: "Wait for the current audio operation to finish.",
   repeat: "Repeat",
   repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
   repeatPause: "Pause between repeats",
   saveDefaults: "Promote these settings to default",
   files: "Audio files in this field",
 };
-const MAX_REPEAT_PAUSE = 10;
-const MIN_MENU_HEIGHT = 120; // px; in a window with less room than this beside the button, a menu covers it
+const SAVED_MS = 1400; // how long the save button shows that Python saved the defaults
 
 // The Convert popover's formats (F-TB-11): the original's labels and descriptions; "source" is the Settings-only
 // "Same as source", which converts nothing.
@@ -87,6 +96,7 @@ function clampCap(key: CapKey, raw: number): number {
 interface ChoiceSpec {
   key: "output_format" | "share_target" | "size_reduction_mode";
   description: string;
+  video?: string;
   options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
   run: string;
 }
@@ -94,12 +104,14 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
   convert: {
     key: "output_format",
     description: "Converts to a different format.",
+    video: VIDEOS.convert,
     options: FORMATS.map(([format, tooltip]) => [format, formatLabel(format), tooltip] as const),
     run: "Run",
   },
   share: {
     key: "share_target",
     description: "Share this file online. The link will be copied to the clipboard.",
+    video: VIDEOS.share,
     options: [
       ["catbox", "Catbox", "Permanent public upload while the Catbox service keeps it available.\nUse this when you want a link that should last."],
       ["litterbox", "Litterbox (3 days)", "Temporary public upload that expires after about 3 days.\nUse this for quick sharing when the link does not need to last."],
@@ -114,26 +126,33 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
   },
 };
 
-// The Speed and Volume popovers (F-TB-16, F-TB-17): the ranges of the original's Settings fields.
-interface QuickSpec {
-  description: string;
-  inputLabel: string;
+// The popovers with a number: Speed and Volume (F-TB-16, F-TB-17) with the ranges of the original's Settings fields, and
+// Play's pause between repeats (F-TB-06).
+type NumberKind = QuickKind | "play";
+interface NumberSpec {
+  label: string;
   min: number;
   max: number;
   step: number;
+  decimals: number;
   presets: readonly number[];
+  unit: readonly [string, string]; // before and after the number field
   format: (value: number) => string;
+}
+const NUMBERS: Readonly<Record<NumberKind, NumberSpec>> = {
+  speed: { label: "Speed factor", min: 1.01, max: 5, step: 0.01, decimals: 2, presets: [1.25, 1.5, 2, 3, 5], unit: ["x", ""], format: (value) => `x${value}` },
+  volume: { label: "Volume step (dB)", min: 1, max: 40, step: 0.5, decimals: 2, presets: [3, 6, 15, 24, 40], unit: ["", "dB"], format: (value) => `${value} dB` },
+  play: { label: TEXT.repeatPause, min: 0, max: 10, step: 0.1, decimals: 1, presets: [0, 0.5, 2, 10], unit: ["", "s"], format: (value) => `${value} s` },
+};
+interface QuickSpec {
+  description: string;
+  video: string;
   runs: ReadonlyArray<readonly [EditOp, string]>;
 }
 const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   speed: {
     description: "How much faster or slower to make the audio.",
-    inputLabel: "Speed factor",
-    min: 1.01,
-    max: 5,
-    step: 0.01,
-    presets: [1.25, 1.5, 2, 3, 5],
-    format: (value) => `x${value}`,
+    video: VIDEOS.speed,
     runs: [
       ["slower", "Make slower"],
       ["faster", "Make faster"],
@@ -141,12 +160,7 @@ const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   },
   volume: {
     description: "How much louder or quieter to make the audio.",
-    inputLabel: "Volume step (dB)",
-    min: 1,
-    max: 40,
-    step: 0.5,
-    presets: [3, 6, 15, 24, 40],
-    format: (value) => `${value} dB`,
+    video: VIDEOS.volume,
     runs: [
       ["volume-down", "Make quieter"],
       ["volume-up", "Make louder"],
@@ -154,36 +168,21 @@ const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   },
 };
 
-function clampQuick(spec: QuickSpec, value: number): number {
-  return Math.min(spec.max, Math.max(spec.min, Math.round(value * 100) / 100));
+function clampNumber(spec: NumberSpec, value: number): number {
+  return Math.min(spec.max, Math.max(spec.min, Number(value.toFixed(spec.decimals))));
 }
 
-const STYLE =
-  ".sae-pop-button>svg{display:block}" +
-  ".sae-menu{position:fixed;z-index:10000;display:flex;flex-direction:column;min-width:180px;" +
-  "max-height:320px;overflow:auto;padding:4px;border:1px solid var(--border,#999);border-radius:4px;" +
-  "background:var(--canvas-elevated,var(--canvas,#fff));box-shadow:0 2px 8px rgba(0,0,0,.25)}" +
-  ".sae-menu-item{font:inherit;font-size:12px;text-align:left;padding:4px 8px;border:0;border-radius:3px;" +
-  "background:transparent;color:var(--fg,inherit);cursor:pointer}" +
-  ".sae-menu-item:hover,.sae-menu-item:focus-visible{background:var(--button-hover-bg,rgba(128,128,128,.2))}" +
-  '.sae-menu-item[aria-checked="true"]::before{content:"✓ "}.sae-menu-item[aria-checked="false"]::before{content:"   "}' +
-  ".sae-menu-field{font-size:12px;padding:4px 8px;white-space:nowrap}.sae-menu-field input{width:4em;margin:0 4px}" +
-  ".sae-popover{min-width:240px;gap:6px;padding:8px;font-size:12px}" +
-  ".sae-pop-head{display:flex;align-items:center;gap:6px}.sae-pop-head input{width:5em}.sae-pop-head .sae-pop-save{margin-left:auto}" +
-  ".sae-pop-desc{margin:0;color:var(--fg-subtle,#666)}.sae-pop-range{display:flex;justify-content:space-between;color:var(--fg-subtle,#666)}" +
-  ".sae-pop-row{display:flex;flex-wrap:wrap;gap:4px}" +
-  ".sae-advanced summary{cursor:pointer}.sae-advanced .sae-menu-field{justify-content:space-between}.sae-source-info{margin:4px 0}" +
-  ".sae-pop-button{font:inherit;font-size:12px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;cursor:pointer;" +
-  "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
-  '.sae-pop-button[aria-pressed="true"]{background:var(--button-hover-bg,rgba(128,128,128,.25))}' +
-  ".sae-graph-pop{max-height:min(520px,80vh);min-width:280px}.sae-graph-pop h4{margin:6px 0 0;font-size:12px}" +
-  ".sae-graph-pop .sae-pop-desc{font-size:11px}.sae-graph-pop input[type=range]{width:100%}" +
-  GRAPH_STYLE;
+function isNumberKind(kind: MenuKind): kind is NumberKind {
+  return kind === "speed" || kind === "volume" || kind === "play";
+}
+
+const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE;
 
 interface OpenMenu {
   field: FieldControls;
   kind: MenuKind;
   node: HTMLElement;
+  arrow: HTMLElement;
 }
 
 interface SourceInfo {
@@ -194,6 +193,8 @@ interface SourceInfo {
 
 class SplitMenus implements Menus {
   private menu: OpenMenu | null = null;
+  private saving: OpenMenu | null = null; // its save button was pressed; Python has not answered yet
+  private readonly tooltips: Tooltips;
   // The Compress popover's line about each field's current file (F-TB-12); a new mount asks again.
   private info = new WeakMap<FieldControls, SourceInfo>();
   // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
@@ -228,6 +229,25 @@ class SplitMenus implements Menus {
     const style = document.createElement("style");
     style.textContent = STYLE;
     document.head.appendChild(style);
+    this.tooltips = new Tooltips((node, title) => this.describe(node, title));
+  }
+
+  // What a control's tooltip says beside its own title: Play names a selection it would play, and a disabled control
+  // the reason (F-STA-02).
+  private describe(node: HTMLElement, title: string): readonly [string, string] {
+    const field = this.host.fieldFor(node);
+    const command = node.dataset.saeCommand;
+    if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
+    if (!(node as HTMLButtonElement).disabled) return [title, ""];
+    if (field?.root.dataset.busy === "true") return [title, TEXT.busy];
+    return [title, command === "undo" || command === "redo" ? `Nothing to ${command} yet` : ""];
+  }
+
+  help(field: FieldControls, toggle: HTMLElement): void {
+    const open = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!open));
+    if (open) field.root.querySelector(".sae-help-body")?.remove();
+    else toggle.after(helpBody(field.ord));
   }
 
   isOpen(): boolean {
@@ -237,23 +257,32 @@ class SplitMenus implements Menus {
   open(field: FieldControls, kind: MenuKind): void {
     const toggle = field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${kind}"]`);
     if (!toggle) return;
-    const node = document.createElement("div");
-    node.className = "sae-menu";
-    node.setAttribute("role", kind === "speed" || kind === "volume" || kind === "graph" || isChoice(kind) ? "dialog" : "menu");
-    node.setAttribute("aria-label", kind === "file" ? TEXT.files : toggle.getAttribute("aria-label") ?? "");
-    toggle.after(node);
+    this.tooltips.hide();
+    const list = kind === "file" || kind === "undo" || kind === "redo";
+    const node = h("div", {
+      class: list ? "sae-menu" : "sae-menu sae-popover",
+      role: list ? "menu" : "dialog",
+      "aria-label": kind === "file" ? TEXT.files : toggle.getAttribute("aria-label") ?? "",
+      "data-kind": kind,
+    });
+    const arrow = h("span", { class: "sae-menu-arrow" });
+    toggle.after(node, arrow);
     toggle.setAttribute("aria-expanded", "true");
-    this.menu = { field, kind, node };
+    this.menu = { field, kind, node, arrow };
     this.fill(this.menu);
     this.place();
-    node.querySelector<HTMLElement>("[role^=menuitem],input")?.focus();
+    // The first field, or the chosen option.
+    (node.querySelector<HTMLElement>('[role^=menuitem],input,[aria-checked="true"]') ?? node.querySelector<HTMLElement>("[role=radio]"))?.focus();
+    this.tooltips.hide(); // the focused option's would cover the popover
   }
 
   close(refocus: boolean): void {
+    this.tooltips.hide();
     const menu = this.menu;
     if (!menu) return;
     this.menu = null;
     menu.node.remove();
+    menu.arrow.remove();
     const toggle = this.toggleOf(menu);
     toggle?.setAttribute("aria-expanded", "false");
     if (refocus) toggle?.focus();
@@ -273,7 +302,7 @@ class SplitMenus implements Menus {
     const field = menu.field;
     const host = this.host;
     if (button.dataset.saePreset !== undefined) {
-      this.setQuick(menu, Number(button.dataset.saePreset), null);
+      this.setNumber(menu, Number(button.dataset.saePreset), null);
     } else if (button.dataset.saeGraphChoice !== undefined) {
       // A Graph option is the field's own until Draw or Graph uses it (F-GRA-11): it draws nothing itself.
       const [key, value] = button.dataset.saeGraphChoice.split("=");
@@ -299,25 +328,18 @@ class SplitMenus implements Menus {
       host.syncTitles(field);
       this.syncChoice(menu);
     } else if (button.dataset.saeSave !== undefined) {
-      const kind = menu.kind;
-      const keys: readonly QuickKey[] =
-        kind === "reduce-size"
-          ? COMPRESS_KEYS
-          : kind === "graph"
-            ? GRAPH_KEYS
-            : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
-      const values = Object.fromEntries(keys.map((key) => [key, host.quickValue(field.ord, key)]));
-      host.send({ cmd: "defaults", note: host.note, ord: field.ord, values });
+      this.saving = menu;
+      host.send({ cmd: "defaults", note: host.note, ord: field.ord, values: this.defaultsOf(menu) });
     } else if (isEdit(button.dataset.saeRun)) {
       host.startEdit(field, button.dataset.saeRun);
     } else if (isChoice(button.dataset.saeRun)) {
       host.runChoice(field, button.dataset.saeRun);
+    } else if (button.dataset.saeRun === "play") {
+      this.close(false);
+      host.playPause(field);
     } else if (button.dataset.saeFile !== undefined) {
       this.close(true);
       host.pickFile(field, Number(button.dataset.saeFile));
-    } else if (button.dataset.saeRepeat !== undefined) {
-      field.repeat = !field.repeat;
-      button.setAttribute("aria-checked", String(field.repeat));
     } else {
       const history = button.dataset.saeHistory;
       if (history === "undo" || history === "redo") {
@@ -330,7 +352,9 @@ class SplitMenus implements Menus {
 
   refresh(): void {
     const menu = this.menu;
-    if (menu?.kind === "speed" || menu?.kind === "volume") this.syncQuick(menu);
+    if (menu && this.saving === menu) this.showSaved(menu);
+    this.saving = null;
+    if (menu && isNumberKind(menu.kind)) this.syncNumber(menu);
     else if (menu && isChoice(menu.kind)) this.syncChoice(menu);
     else if (menu?.kind === "graph") this.syncGraph(menu);
     for (const graph of this.graphs.values()) graph.syncSettings(this.host);
@@ -400,34 +424,9 @@ class SplitMenus implements Menus {
     return menu.field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${menu.kind}"]`);
   }
 
-  // Fixed, not absolute: Anki's field list scrolls (overflow:auto) and would cut a menu off at the last field.
-  // Below its split button, or above it when only there is room; kept beside the button while the page scrolls.
   private place(): void {
-    const menu = this.menu;
-    const split = menu?.node.parentElement;
-    if (!menu || !split) return;
-    const anchor = split.getBoundingClientRect();
-    const scrolled = menu.node.scrollTop;
-    menu.node.style.maxHeight = ""; // its own height, from its styles
-    const { width, height } = menu.node.getBoundingClientRect();
-    const below = innerHeight - anchor.bottom - 2;
-    const above = anchor.top - 2;
-    const up = height > below && above > below;
-    const room = Math.max(MIN_MENU_HEIGHT, up ? above : below);
-    if (height > room) menu.node.style.maxHeight = `${room}px`; // it scrolls: a button past the window can't be reached
-    menu.node.scrollTop = scrolled;
-    const shown = Math.min(height, room);
-    menu.node.style.top = `${Math.max(0, Math.min(up ? above - shown : anchor.bottom + 2, innerHeight - shown))}px`;
-    menu.node.style.left = `${Math.max(0, Math.min(anchor.left, innerWidth - width))}px`;
-  }
-
-  private item(role: string, text: string): HTMLButtonElement {
-    const node = document.createElement("button");
-    node.type = "button";
-    node.className = "sae-menu-item";
-    node.setAttribute("role", role);
-    node.textContent = text;
-    return node;
+    const toggle = this.menu && this.toggleOf(this.menu);
+    if (this.menu && toggle) placePopover(this.menu.node, this.menu.arrow, toggle);
   }
 
   private fill(menu: OpenMenu): void {
@@ -435,203 +434,144 @@ class SplitMenus implements Menus {
     const kind = menu.kind;
     if (kind === "speed" || kind === "volume") {
       this.fillQuick(menu, kind);
-      return;
-    }
-    if (isChoice(kind)) {
+    } else if (isChoice(kind)) {
       this.fillChoice(menu, kind);
-      return;
-    }
-    if (kind === "graph") {
+    } else if (kind === "graph") {
       this.fillGraph(menu);
-      return;
-    }
-    if (kind === "file") {
+    } else if (kind === "play") {
+      this.fillPlay(menu);
+    } else if (kind === "file") {
       // The picker (SPEC C8): each file with its position; the picked one is checked.
-      menu.node.replaceChildren(
-        ...field.files.map((name, index) => {
-          const node = this.item("menuitemradio", `${index + 1} ${name}`);
-          node.dataset.saeFile = String(index);
-          node.setAttribute("aria-checked", String(index === field.file));
-          return node;
-        }),
+      const files = field.files.map((name, index) => {
+        const picked = String(index === field.file);
+        return button({ class: "sae-menu-item", role: "menuitemradio", "aria-checked": picked, "data-sae-file": String(index) }, `${index + 1} ${name}`);
+      });
+      menu.node.replaceChildren(...files);
+    } else {
+      const steps = field.history[kind].map((label, index) =>
+        button({ class: "sae-menu-item", role: "menuitem", "data-sae-history": kind, "data-sae-steps": String(index + 1) }, label),
       );
-      return;
+      menu.node.replaceChildren(...steps);
     }
-    if (kind !== "play") {
-      menu.node.replaceChildren(
-        ...field.history[kind].map((label, index) => {
-          const node = this.item("menuitem", label);
-          node.dataset.saeHistory = kind;
-          node.dataset.saeSteps = String(index + 1);
-          return node;
-        }),
-      );
-      return;
-    }
-    const repeat = this.item("menuitemcheckbox", TEXT.repeat);
-    repeat.dataset.saeRepeat = "";
-    repeat.title = TEXT.repeatTitle;
-    repeat.setAttribute("aria-checked", String(field.repeat));
-    const label = document.createElement("label");
-    label.className = "sae-menu-field";
-    label.append(TEXT.repeatPause);
-    const input = document.createElement("input");
-    Object.assign(input, { type: "number", min: "0", max: String(MAX_REPEAT_PAUSE), step: "0.1", value: String(field.pause) });
-    input.dataset.saeRepeatPause = "";
-    label.append(input, "s");
-    menu.node.replaceChildren(repeat, label);
+  }
+
+  // A popover's title row, with what belongs beside the title and the button that makes its values the defaults (F-SPL-04).
+  private head(title: string, saveId: string, beside: HTMLElement | null = null): HTMLElement {
+    const save = button({ class: "sae-pop-button sae-pop-save", "data-sae-save": "", "data-testid": saveId, title: TEXT.saveDefaults, "aria-label": TEXT.saveDefaults });
+    save.innerHTML = icon("save");
+    return h("div", { class: "sae-pop-head" }, h("strong", {}, title), beside, save);
+  }
+
+  private description(text: string, video?: string): HTMLElement {
+    return h("p", { class: "sae-pop-desc" }, text, ...(video ? [" ", link(video, "See video")] : []));
+  }
+
+  private run(menu: OpenMenu, value: string, text: string, title = ""): HTMLButtonElement {
+    const id = `sae-split-${menu.field.ord}-${menu.kind}-run-${value}`;
+    return button({ class: "sae-pop-button sae-pop-run", "data-sae-run": value, "data-testid": id, ...(title && { title }) }, text);
+  }
+
+  // A number popover's field with its unit, and its slider with the range's ends and the presets.
+  private numberParts(menu: OpenMenu, kind: NumberKind): { field: HTMLElement; scale: HTMLElement[] } {
+    const spec = NUMBERS[kind];
+    const id = (name: string): string => `sae-split-${menu.field.ord}-${kind}-${name}`;
+    const input = (type: "number" | "range", name: string) =>
+      h("input", { type, min: String(spec.min), max: String(spec.max), step: String(spec.step), "aria-label": spec.label, "data-sae-number": name, "data-testid": id(name) });
+    const presets = spec.presets.map((preset) =>
+      button({ class: "sae-pop-button", "data-sae-preset": String(preset), "data-testid": id(`preset-${preset}`) }, spec.format(preset)),
+    );
+    return {
+      field: h("span", { class: "sae-pop-number" }, spec.unit[0] || null, input("number", "value"), spec.unit[1] || null),
+      scale: [
+        slider(input("range", "slider")),
+        h("div", { class: "sae-pop-range" }, h("span", {}, spec.format(spec.min)), h("span", {}, spec.format(spec.max))),
+        h("div", { class: "sae-pop-row" }, ...presets),
+      ],
+    };
   }
 
   // The Speed or Volume popover: a number field, a slider, presets, run buttons and Promote (F-SPL-01..04).
   private fillQuick(menu: OpenMenu, kind: QuickKind): void {
     const spec = QUICK[kind];
+    const { field, scale } = this.numberParts(menu, kind);
+    const runs = spec.runs.filter(([op]) => menu.field.root.querySelector(`[data-sae-command="${op}"]`)).map(([op, text]) => this.run(menu, op, text));
+    menu.node.replaceChildren(
+      this.head(TITLES[kind], `sae-split-${menu.field.ord}-${kind}-save-default`, field),
+      this.description(spec.description, spec.video),
+      ...scale,
+      h("div", { class: "sae-pop-runs" }, ...runs),
+    );
+    this.syncNumber(menu);
+  }
+
+  // The Play popover (F-TB-06, F-PLY-02): Repeat and the pause between repeats, the field's own until saved as defaults.
+  private fillPlay(menu: OpenMenu): void {
     const ord = menu.field.ord;
-    const id = (name: string): string => `sae-split-${ord}-${kind}-${name}`;
-    const range = (type: "number" | "range", name: string): HTMLInputElement => {
-      const input = document.createElement("input");
-      Object.assign(input, { type, min: String(spec.min), max: String(spec.max), step: String(spec.step) });
-      input.dataset.testid = id(name);
-      input.dataset.saeQuick = name;
-      input.setAttribute("aria-label", spec.inputLabel);
-      return input;
-    };
-    const button = (text: string, data: string, value: string, testid: string): HTMLButtonElement => {
-      const node = document.createElement("button");
-      node.type = "button";
-      node.className = "sae-pop-button";
-      node.textContent = text;
-      node.dataset[data] = value;
-      node.dataset.testid = id(testid);
-      return node;
-    };
-    const head = document.createElement("div");
-    head.className = "sae-pop-head";
-    const title = document.createElement("strong");
-    title.textContent = TITLES[kind];
-    const value = range("number", "value");
-    const unit = document.createElement("label");
-    if (kind === "speed") {
-      unit.append("x", value);
-    } else {
-      unit.append(value, "dB");
-    }
-    head.append(title, unit, this.saveButton(id("save-default")));
-    const description = document.createElement("p");
-    description.className = "sae-pop-desc";
-    description.textContent = spec.description;
-    const ends = document.createElement("div");
-    ends.className = "sae-pop-range";
-    for (const end of [spec.min, spec.max]) {
-      const span = document.createElement("span");
-      span.textContent = spec.format(end);
-      ends.append(span);
-    }
-    const presets = document.createElement("div");
-    presets.className = "sae-pop-row";
-    for (const preset of spec.presets) {
-      const node = button(spec.format(preset), "saePreset", String(preset), `preset-${preset}`);
-      node.title = spec.format(preset);
-      presets.append(node);
-    }
-    const runs = document.createElement("div");
-    runs.className = "sae-pop-row";
-    for (const [op, text] of spec.runs) {
-      if (menu.field.root.querySelector(`[data-sae-command="${op}"]`)) runs.append(button(text, "saeRun", op, `run-${op}`));
-    }
-    menu.node.classList.add("sae-popover");
-    menu.node.replaceChildren(head, description, range("range", "slider"), ends, presets, runs);
-    this.syncQuick(menu);
+    const { field, scale } = this.numberParts(menu, "play");
+    const repeat = h("input", { type: "checkbox", "data-sae-repeat": "", "data-testid": `sae-split-${ord}-play-repeat` });
+    repeat.checked = menu.field.repeat;
+    menu.node.replaceChildren(
+      this.head("Play", `sae-split-${ord}-play-save-default`),
+      this.description(TEXT.playDescription, VIDEOS.play),
+      h("label", { class: "sae-pop-check", title: `${TEXT.repeat}\n${TEXT.repeatTitle}` }, repeat, TEXT.repeat),
+      h("div", { class: "sae-pop-head" }, h("label", {}, TEXT.repeatPause), field),
+      ...scale,
+      h("div", { class: "sae-pop-runs" }, this.run(menu, "play", TEXT.playAudio, TEXT.playTitle)),
+    );
+    this.syncNumber(menu);
+  }
+
+  // Options to pick one of; ``data`` names the attribute that holds each one's value.
+  private options(label: string, data: string, options: ReadonlyArray<readonly [string, string, string, string]>): HTMLElement {
+    const nodes = options.map(([value, text, title, testid]) =>
+      button({ class: "sae-pop-button", role: "radio", "aria-checked": "false", [data]: value, "data-testid": testid, title }, text),
+    );
+    return h("div", { class: "sae-pop-row", role: "radiogroup", "aria-label": label }, ...nodes);
   }
 
   // A pick-one popover: the values with the field's own checked, Promote and a run button (F-SPL-01, F-SPL-04).
   private fillChoice(menu: OpenMenu, kind: ChoiceKind): void {
     const spec = CHOICES[kind];
     const id = (name: string): string => `sae-split-${menu.field.ord}-${kind}-${name}`;
-    const head = document.createElement("div");
-    head.className = "sae-pop-head";
-    const title = document.createElement("strong");
-    title.textContent = TITLES[kind];
-    head.append(title, this.saveButton(id("save-default")));
-    const description = document.createElement("p");
-    description.className = "sae-pop-desc";
-    description.textContent = spec.description;
-    const options = spec.options.map(([value, label, tooltip]) => {
-      const node = this.item("menuitemradio", label);
-      node.dataset.saeChoice = value;
-      node.dataset.testid = id(`preset-${value}`);
-      node.title = tooltip;
-      return node;
-    });
-    const run = document.createElement("button");
-    run.type = "button";
-    run.className = "sae-pop-button";
-    run.textContent = spec.run;
-    run.dataset.saeRun = kind;
-    run.dataset.testid = id(`run-${kind}`);
-    const runs = document.createElement("div");
-    runs.className = "sae-pop-row";
-    runs.append(run);
-    menu.node.classList.add("sae-popover");
-    menu.node.replaceChildren(head, description, ...options, ...(kind === "reduce-size" ? [this.advanced(menu)] : []), runs);
+    const options = spec.options.map(([value, label, title]) => [value, label, title, id(`preset-${value}`)] as const);
+    menu.node.replaceChildren(
+      this.head(TITLES[kind], id("save-default")),
+      this.description(spec.description, spec.video),
+      this.options(TITLES[kind], "data-sae-choice", options),
+      ...(kind === "reduce-size" ? [this.advanced(menu)] : []),
+      h("div", { class: "sae-pop-runs" }, this.run(menu, kind, spec.run)),
+    );
     this.syncChoice(menu);
   }
 
   // The Graph popover (F-TB-07, F-GRA-11): what the analysis should know of the speaker and the recording,
   // the hole bridging, Draw and Promote, as the original's.
   private fillGraph(menu: OpenMenu): void {
-    const head = document.createElement("div");
-    head.className = "sae-pop-head";
-    const title = document.createElement("strong");
-    title.textContent = "Graph";
-    head.append(title, this.saveButton("sae-graph-save-default"));
-    const description = document.createElement("p");
-    description.className = "sae-pop-desc";
-    description.textContent = GRAPH_TEXT.description;
-    const parts: HTMLElement[] = [head, description];
-    for (const choice of GRAPH_CHOICES) {
-      const heading = document.createElement("h4");
-      heading.textContent = choice.title;
-      parts.push(heading);
-      if (choice.note) {
-        const note = document.createElement("p");
-        note.className = "sae-pop-desc";
-        note.textContent = choice.note;
-        parts.push(note);
-      }
-      for (const [value, label, tooltip] of choice.options) {
-        const node = this.item("menuitemradio", label);
-        node.dataset.saeGraphChoice = `${choice.key}=${value}`;
-        node.dataset.testid = `sae-graph-${choice.slug}-${value}`;
-        node.title = tooltip;
-        parts.push(node);
-      }
-    }
-    const heading = document.createElement("h4");
-    heading.textContent = GRAPH_TEXT.connect;
-    const note = document.createElement("p");
-    note.className = "sae-pop-desc";
-    note.textContent = GRAPH_TEXT.connectNote;
-    const row = document.createElement("label");
-    row.className = "sae-pop-range";
-    const slider = document.createElement("input");
-    Object.assign(slider, { type: "range", min: String(DROPOUTS.min), max: String(DROPOUTS.max), step: String(DROPOUTS.step) });
-    slider.dataset.saeGraphSlider = "";
-    slider.dataset.testid = "sae-graph-connect-dropouts-slider";
-    slider.setAttribute("aria-label", GRAPH_TEXT.connect);
-    const shown = document.createElement("span");
-    shown.dataset.saeGraphShown = "";
-    row.append(slider, shown);
-    const draw = document.createElement("button");
-    draw.type = "button";
-    draw.className = "sae-pop-button";
-    draw.textContent = GRAPH_TEXT.draw;
-    draw.dataset.saeGraphDraw = "";
-    draw.dataset.testid = "sae-graph-draw";
-    const runs = document.createElement("div");
-    runs.className = "sae-pop-row";
-    runs.append(draw);
-    menu.node.classList.add("sae-popover", "sae-graph-pop");
-    menu.node.replaceChildren(...parts, heading, note, row, runs);
+    const group = (title: string, note: string, body: HTMLElement) =>
+      h("section", { class: "sae-pop-group" }, h("h4", {}, title), note ? h("p", { class: "sae-pop-desc" }, note) : null, body);
+    const groups = GRAPH_CHOICES.map((choice) => {
+      const options = choice.options.map(
+        ([value, label, title]) => [`${choice.key}=${value}`, label, title, `sae-graph-${choice.slug}-${value}`] as const,
+      );
+      return group(choice.title, choice.note, this.options(choice.title, "data-sae-graph-choice", options));
+    });
+    const dropouts = h("input", {
+      type: "range",
+      min: String(DROPOUTS.min),
+      max: String(DROPOUTS.max),
+      step: String(DROPOUTS.step),
+      "aria-label": GRAPH_TEXT.connect,
+      "data-sae-graph-slider": "",
+      "data-testid": "sae-graph-connect-dropouts-slider",
+    });
+    const draw = button({ class: "sae-pop-button sae-pop-run", "data-sae-graph-draw": "", "data-testid": "sae-graph-draw", title: GRAPH_TEXT.drawTitle }, GRAPH_TEXT.draw);
+    menu.node.replaceChildren(
+      this.head("Graph", "sae-graph-save-default"),
+      this.description(GRAPH_TEXT.description, VIDEOS.graph),
+      ...groups,
+      group(GRAPH_TEXT.connect, GRAPH_TEXT.connectNote, slider(dropouts)),
+      h("div", { class: "sae-pop-runs" }, draw),
+    );
     this.syncGraph(menu);
   }
 
@@ -643,9 +583,8 @@ class SplitMenus implements Menus {
     });
     const value = this.host.quickValue(ord, DROPOUTS.key);
     const slider = menu.node.querySelector<HTMLInputElement>("[data-sae-graph-slider]");
-    if (slider && slider !== document.activeElement) slider.value = String(value);
-    const shown = menu.node.querySelector<HTMLElement>("[data-sae-graph-shown]");
-    if (shown) shown.textContent = `${value} ms`;
+    if (slider) slider.value = String(value);
+    if (slider) syncPin(slider, `${value} ms`);
   }
 
   // A graph-area control (F-GRA-03): the field's own value, and a shown graph drawn again with it at once.
@@ -666,6 +605,7 @@ class SplitMenus implements Menus {
     }
     if (this.host.quickValue(field.ord, key) === value) return true;
     this.host.setLocal(field.ord, key, value as never);
+    entry[1].syncSettings(this.host);
     this.host.analyze(field, false);
     return true;
   }
@@ -674,37 +614,32 @@ class SplitMenus implements Menus {
   // the original's; opening it asks Python for the source once per file.
   private advanced(menu: OpenMenu): HTMLDetailsElement {
     const id = (name: string): string => `sae-split-${menu.field.ord}-reduce-size-size-reduction-${name}`;
-    const details = document.createElement("details");
-    details.className = "sae-advanced";
-    details.dataset.testid = id("advanced-params");
-    const summary = document.createElement("summary");
-    summary.textContent = "Advanced Params";
-    const info = document.createElement("p");
-    info.className = "sae-pop-desc sae-source-info";
-    info.hidden = true;
-    const cap = (key: CapKey, name: string, text: string, help: string, control: HTMLInputElement | HTMLSelectElement) => {
-      const label = document.createElement("label");
-      label.className = "sae-menu-field";
-      label.title = help;
+    const cap = (key: CapKey, name: string, text: string, help: string, control: HTMLElement, body: HTMLElement = control) => {
       control.dataset.saeCap = key;
       control.dataset.testid = id(name);
-      label.append(text, control);
-      return label;
+      const mark = h("span", { class: "sae-cap-help", title: help });
+      mark.innerHTML = icon("circle-help");
+      return h("label", { class: "sae-cap" }, h("span", {}, text, mark), body);
     };
-    const bitrate = document.createElement("input");
-    Object.assign(bitrate, { type: "number", min: String(SIZE_REDUCTION_BITRATE_KBPS_RANGE[0]), max: String(SIZE_REDUCTION_BITRATE_KBPS_RANGE[1]), step: "1" });
-    const select = (options: ReadonlyArray<readonly [number, string]>): HTMLSelectElement => {
-      const node = document.createElement("select");
-      for (const [value, text] of options) node.append(new Option(text, String(value)));
-      return node;
-    };
-    details.append(
-      summary,
+    const [low, high] = SIZE_REDUCTION_BITRATE_KBPS_RANGE;
+    const bitrate = h("input", { type: "number", min: String(low), max: String(high), step: "1" });
+    const select = (options: ReadonlyArray<readonly [number, string]>) => h("select", {}, ...options.map(([value, text]) => new Option(text, String(value))));
+    const rates = select(SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.map((rate) => [rate, `${rate} Hz`] as const));
+    const channels = select([[1, "Mono"], [2, "Stereo"]]);
+    const info = h("p", { class: "sae-pop-desc sae-source-info" });
+    info.hidden = true;
+    const details = h(
+      "details",
+      { class: "sae-advanced", "data-testid": id("advanced-params") },
+      h("summary", {}, "Advanced Params"),
       info,
-      cap("size_reduction_bitrate_kbps", "bitrate-kbps", "Bitrate cap (kbps)", TEXT.bitrateHelp, bitrate),
-      cap("size_reduction_sample_rate_hz", "sample-rate-hz", "Sample rate cap (Hz)", TEXT.sampleRateHelp,
-        select(SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.map((rate) => [rate, String(rate)] as const))),
-      cap("size_reduction_channels", "channels", "Channel cap", TEXT.channelsHelp, select([[1, "Mono"], [2, "Stereo"]])),
+      h(
+        "div",
+        { class: "sae-caps" },
+        cap("size_reduction_bitrate_kbps", "bitrate-kbps", "Bitrate cap (kbps)", TEXT.bitrateHelp, bitrate, h("span", { class: "sae-pop-number" }, bitrate, "kbps")),
+        cap("size_reduction_sample_rate_hz", "sample-rate-hz", "Sample rate cap (Hz)", TEXT.sampleRateHelp, rates),
+        cap("size_reduction_channels", "channels", "Channel cap", TEXT.channelsHelp, channels),
+      ),
     );
     // `toggle` does not bubble, so it gets its own listener.
     details.addEventListener("toggle", () => {
@@ -735,16 +670,19 @@ class SplitMenus implements Menus {
     this.place();
   }
 
-  private saveButton(testid: string): HTMLButtonElement {
-    const save = document.createElement("button");
-    save.type = "button";
-    save.className = "sae-pop-button sae-pop-save";
-    save.dataset.saeSave = "";
-    save.dataset.testid = testid;
-    save.innerHTML = icon("save");
-    save.title = TEXT.saveDefaults;
-    save.setAttribute("aria-label", TEXT.saveDefaults);
-    return save;
+  // Everything a popover sets, for Python to save (F-SPL-04).
+  private defaultsOf(menu: OpenMenu): Extract<BridgeCommand, { cmd: "defaults" }>["values"] {
+    const { field, kind } = menu;
+    if (kind === "play") return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause };
+    const keys: readonly QuickKey[] =
+      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
+    return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
+  }
+
+  private showSaved(menu: OpenMenu): void {
+    const save = menu.node.querySelector("[data-sae-save]");
+    save?.classList.add("saved");
+    setTimeout(() => save?.classList.remove("saved"), SAVED_MS);
   }
 
   // A Compress cap the user sets makes the whole level and caps the field's own, as the original's
@@ -770,22 +708,29 @@ class SplitMenus implements Menus {
     else run.title = SHARE_TITLE;
   }
 
+  private numberOf(menu: OpenMenu): number {
+    return menu.kind === "play" ? menu.field.pause : this.host.quickValue(menu.field.ord, QUICK_KEY[menu.kind as QuickKind]);
+  }
+
   // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.
-  private syncQuick(menu: OpenMenu, typing: HTMLInputElement | null = null): void {
-    const value = this.host.quickValue(menu.field.ord, QUICK_KEY[menu.kind as QuickKind]);
-    menu.node.querySelectorAll<HTMLInputElement>("[data-sae-quick]").forEach((input) => {
+  private syncNumber(menu: OpenMenu, typing: HTMLInputElement | null = null): void {
+    const value = this.numberOf(menu);
+    menu.node.querySelectorAll<HTMLInputElement>("[data-sae-number]").forEach((input) => {
       if (input !== typing) input.value = String(value);
+      if (input.type === "range") syncPin(input, NUMBERS[menu.kind as NumberKind].format(value));
     });
     menu.node.querySelectorAll<HTMLElement>("[data-sae-preset]").forEach((node) => {
       node.setAttribute("aria-pressed", String(Number(node.dataset.saePreset) === value));
     });
   }
 
-  private setQuick(menu: OpenMenu, raw: number, typing: HTMLInputElement | null): void {
-    const kind = menu.kind as QuickKind;
+  private setNumber(menu: OpenMenu, raw: number, typing: HTMLInputElement | null): void {
     if (!Number.isFinite(raw)) return;
-    this.host.setLocal(menu.field.ord, QUICK_KEY[kind], clampQuick(QUICK[kind], raw));
-    this.syncQuick(menu, typing);
+    const kind = menu.kind as NumberKind;
+    const value = clampNumber(NUMBERS[kind], raw);
+    if (kind === "play") this.host.setPause(menu.field, value);
+    else this.host.setLocal(menu.field.ord, QUICK_KEY[kind], value);
+    this.syncNumber(menu, typing);
   }
 
   private onInput(event: Event): void {
@@ -797,8 +742,8 @@ class SplitMenus implements Menus {
       this.syncGraph(menu);
       return;
     }
-    if (!input || input.dataset.saeQuick === undefined || !menu?.node.contains(input) || input.value.trim() === "") return;
-    this.setQuick(menu, Number(input.value), input);
+    if (!input || input.dataset.saeNumber === undefined || !menu?.node.contains(input) || input.value.trim() === "") return;
+    this.setNumber(menu, Number(input.value), input);
   }
 
   private onChange(event: Event): void {
@@ -813,15 +758,10 @@ class SplitMenus implements Menus {
       this.syncChoice(menu);
       return;
     }
-    if (control.dataset.saeQuick !== undefined) {
-      this.syncQuick(menu); // typing ended: show the clamped value
-      return;
-    }
-    if (control.dataset.saeRepeatPause === undefined) return;
-    const field = menu.field;
-    const value = Number(control.value);
-    this.host.setPause(field, Number.isFinite(value) ? Math.round(Math.min(MAX_REPEAT_PAUSE, Math.max(0, value)) * 10) / 10 : 0);
-    control.value = String(field.pause);
+    if (control.dataset.saeNumber !== undefined) {
+      if (control.value.trim() !== "") this.setNumber(menu, Number(control.value), null);
+      else this.syncNumber(menu); // typing ended: show the value it kept
+    } else if (control.dataset.saeRepeat !== undefined) menu.field.repeat = (control as HTMLInputElement).checked;
   }
 
   private onKeyDown(event: KeyboardEvent): void {
@@ -833,9 +773,10 @@ class SplitMenus implements Menus {
       this.close(true);
       return;
     }
-    const items = Array.from(menu.node.querySelectorAll<HTMLElement>("[role^=menuitem]"));
+    const items = Array.from(menu.node.querySelectorAll<HTMLElement>("[role^=menuitem],[role=radio]"));
     const index = items.indexOf(document.activeElement as HTMLElement);
-    if (index < 0 && document.activeElement instanceof HTMLInputElement) return; // arrows step the number
+    // Arrows step a number and pick in a select.
+    if (index < 0 && (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement)) return;
     const next =
       event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? -1 : null;
     if (next === null || !items.length) return;

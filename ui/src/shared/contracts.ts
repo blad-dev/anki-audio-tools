@@ -381,6 +381,7 @@ export interface DefaultsEvent {
   note: string;
   ord: number;
   quick: QuickSettings;
+  play: PlaySettings;
 }
 
 /** The field's current file as the Compress popover shows it, or why it could not be read (F-TB-12). */

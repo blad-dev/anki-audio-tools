@@ -28,6 +28,7 @@ import type {
   ToolbarCommand,
 } from "../shared/contracts";
 import { icon, type IconName } from "./icons";
+import { errorPage } from "./links";
 import { playbackWindow, type Range } from "./region";
 import {
   type AudioCopy,
@@ -65,26 +66,20 @@ const TEXT = {
   play: "Play",
   pause: "Pause",
   playTitle: "Play or pause the current audio",
-  playMenu: "Play quick settings",
+  help: "Help",
+  helpTitle: "Show editor help",
   processing: "Processing...",
   missing: "The referenced audio file was not found in Anki's media folder.",
   unsupported: "This audio format cannot be played in Snappy Audio Editor.",
   unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
   unavailable: "Browser audio is unavailable.",
-  noAudio: "AQE-MEDIA-001: The field no longer has audio.",
+  noAudio: "The field no longer has audio.",
   convertToMp3: "Convert to MP3",
   analyzing: "Analyzing...",
   graph: "Graph",
   graphTitle: "Draw a pitch/intensity graph",
   redraw: "Redraw",
   redrawTitle: "Redraw the pitch graph",
-  graphMenu: "Graph quick settings",
-};
-
-// The undo and redo split buttons (F-TB-19): label, tooltip, and the reason shown while disabled.
-const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, string]>> = {
-  undo: ["Undo", "Undo the last action and restore the previous file", "Nothing to undo yet"],
-  redo: ["Redo", "Redo the last undone action and restore the next file", "Nothing to redo yet"],
 };
 
 // Label, tooltip and icon of each toolbar button, in toolbar order (the original's texts and icons, F-TB-01).
@@ -99,8 +94,8 @@ const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconNam
   "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
   convert: ["Convert", convertTitle("source"), "file-audio"],
   "reduce-size": ["Compress Audio", compressTitle("normal"), "minimize-2"],
-  undo: [HISTORY.undo[0], HISTORY.undo[2], "undo-2"],
-  redo: [HISTORY.redo[0], HISTORY.redo[2], "redo-2"],
+  undo: ["Undo", "Undo the last action and restore the previous file", "undo-2"],
+  redo: ["Redo", "Redo the last undone action and restore the next file", "redo-2"],
 };
 const ALL_TEXT: ToolbarButton[] = (Object.keys(BUTTONS) as ToolbarCommand[]).map((command) => ({ command, mode: "text" }));
 
@@ -166,13 +161,14 @@ function commandButton({ command, mode }: ToolbarButton): string {
   const disabled = command === "undo" || command === "redo" ? " disabled" : "";
   // aria-label before disabled, as a kept toolbar's reset writes them (see reset).
   const named = mode === "icon" ? ` aria-label="${label}"` : "";
-  return `<button type="button" class="sae-button" data-sae-command="${command}" title="${title}"${named}${disabled}>${mode === "icon" ? icon(iconName) : label}</button>`;
+  const look = mode === "icon" ? "sae-button sae-icon" : "sae-button";
+  return `<button type="button" class="${look}" data-sae-command="${command}" title="${title}"${named}${disabled}>${mode === "icon" ? icon(iconName) : label}</button>`;
 }
 
-function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: string, title: string): string {
+function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: string): string {
   return (
     `<button type="button" class="sae-button sae-split-toggle" data-sae-menu="${kind}" aria-haspopup="${popup}" aria-expanded="false" ` +
-    `aria-label="${ariaLabel}" title="${title}">${icon("chevron-down")}</button>`
+    `aria-label="${ariaLabel}">${icon("chevron-down")}</button>`
   );
 }
 
@@ -191,49 +187,51 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
         index += 1;
         group += commandButton(toolbar[index]);
       }
-      const title = TITLES[kind];
-      html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${title} quick settings`, `${title} quick settings.`)}</span>`;
-    } else if (command === "graph") {
-      html += `<span class="sae-split" data-sae-split="graph">${commandButton(item)}${toggleButton("graph", "dialog", TEXT.graphMenu, `${TEXT.graphMenu}.`)}</span>`;
-    } else if (command === "play") {
-      html += `<span class="sae-split" data-sae-split="play">${commandButton(item)}${toggleButton("play", "menu", TEXT.playMenu, `${TEXT.playMenu}.`)}</span>`;
-    } else if (isChoice(command)) {
-      const label = `${TITLES[command]} quick settings`;
-      html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, "dialog", label, `${label}.`)}</span>`;
+      html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${TITLES[kind]} quick settings`)}</span>`;
     } else if (command === "show-file") {
       html += commandButton(item);
     } else {
-      const label = `${HISTORY[command][0]} history`;
-      html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, "menu", label, label)}</span>`;
+      const history = command === "undo" || command === "redo";
+      const label = `${BUTTONS[command][0]} ${history ? "history" : "quick settings"}`;
+      html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, history ? "menu" : "dialog", label)}</span>`;
     }
   }
   const template = document.createElement("template");
   const picker =
     '<span class="sae-split" data-sae-split="file" hidden>' +
     '<button type="button" class="sae-button" data-sae-menu="file" aria-haspopup="menu" aria-expanded="false"></button></span>';
-  template.innerHTML = `<div class="sae-controls" role="toolbar">${picker}${html}<span class="sae-status" role="status" aria-live="polite"></span></div>`;
+  const help = `<button type="button" class="sae-help" aria-expanded="false" title="${TEXT.helpTitle}">${icon("circle-help")}${TEXT.help}</button>`;
+  template.innerHTML = `<div class="sae-controls" role="toolbar">${picker}${html}${help}<span class="sae-status" role="status" aria-live="polite"></span></div>`;
   return template;
 }
 
 const STYLE =
-  ".sae-controls{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:6px 8px;" +
-  "border:1px solid var(--border,#999);border-radius:10px}" +
+  ".sae-controls{--sae-border:var(--border,rgba(128,128,128,.55));position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:6px 8px;" +
+  'border:1px solid var(--sae-border);border-radius:10px;font:12px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}' +
   // Room for the file chip on the top border, only where there is one (SPEC C8: one file looks as before).
   ".sae-controls[data-files]{margin-top:14px}" +
   '.sae-controls[data-busy="true"]{border-style:dashed}' +
-  ".sae-button{font:inherit;font-size:12px;box-sizing:border-box;height:27px;line-height:17px;padding:4px 8px;border-radius:7px;cursor:pointer;" +
-  "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
-  ".sae-button:disabled{opacity:.45;cursor:not-allowed}" +
-  ".sae-status{font-size:12px;color:var(--fg-subtle,#666)}" +
-  '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00);font-weight:700}' +
+  // Under .sae-controls, so that Anki's own style of every button does not win.
+  ".sae-controls .sae-button{font:inherit;box-sizing:border-box;height:27px;margin:0;padding:4px 8px;border-radius:7px;cursor:pointer;" +
+  "border:1px solid var(--sae-border);background:transparent;color:inherit}" +
+  ".sae-controls .sae-button.sae-icon{min-width:30px;padding:4px 6px}" +
+  // Anki greys a disabled button's text itself: with the fading it would be hardly visible.
+  ".sae-controls :is(.sae-button,.sae-graph-zoom button):disabled{opacity:.45;cursor:not-allowed;color:inherit!important;background:transparent!important;" +
+  "border-bottom-color:var(--sae-border)!important}" +
+  // Help has its row: the triangle before it turns when the panel is open (F-STA-03).
+  ".sae-controls .sae-help{display:flex;flex:1 0 100%;align-items:center;gap:5px;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}" +
+  '.sae-help::before{content:"";border:solid transparent;border-width:4px 0 4px 6px;border-left-color:currentColor;transform-origin:35% 50%;transition:transform .12s}' +
+  ".sae-status{flex:1 0 100%;white-space:pre-wrap}" +
+  '.sae-status[data-kind="error"]{font-weight:700}' +
+  ".sae-status :is(a,button){margin:0 0 0 6px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}" +
   ".sae-button>svg{display:block}" +
   ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
   // The file chip sits on the top border, out of the flow: showing it moves no button, and a one-file field looks as before.
   '.sae-split[data-sae-split="file"]{position:absolute;top:-13px;right:10px;background:var(--canvas,Canvas)}' +
-  '.sae-split[data-sae-split="file"]>.sae-button{height:auto;padding:1px 6px;font-size:11px;line-height:13px;border-radius:4px}' +
-  ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
-  ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
-  ".sae-split-toggle{padding:4px 1px}" +
+  '.sae-controls [data-sae-split="file"]>.sae-button{height:auto;padding:1px 6px;font-size:11px;line-height:13px;border-radius:4px}' +
+  ".sae-controls .sae-split>.sae-button:not(:last-of-type){border-right-width:0;border-top-right-radius:0;border-bottom-right-radius:0;padding:4px 6px}" +
+  ".sae-controls .sae-split>.sae-button:not(:first-of-type){border-top-left-radius:0;border-bottom-left-radius:0}" +
+  ".sae-controls .sae-split>.sae-split-toggle{width:16px;padding:0 1px}.sae-split-toggle>svg{width:12px;height:12px}" +
   ".sae-spin::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:-1px;" +
   "border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sae-spin .8s linear infinite}" +
   "@keyframes sae-spin{to{transform:rotate(360deg)}}";
@@ -257,7 +255,7 @@ class Runtime implements MenuHost {
   // ``pending`` the menu the user asked for meanwhile.
   private menus: Menus | null = null;
   private lazy: HTMLScriptElement | null = null;
-  private pending: { field: FieldControls; kind: MenuKind } | null = null;
+  private pending: { field: FieldControls; kind: MenuKind | "help" } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   private busy: FieldControls | null = null;
   // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
@@ -313,7 +311,7 @@ class Runtime implements MenuHost {
   receive(event: BridgeEvent): void {
     if (event.note !== this.note) return;
     if (event.type === "defaults") {
-      this.applyDefaults(event.quick);
+      this.applyDefaults(event.quick, event.play);
       return;
     }
     const field = this.fields.get(event.ord);
@@ -375,7 +373,7 @@ class Runtime implements MenuHost {
 
   // New defaults reach every field position that has not set its own value (F-SPL-06); a value equal to the
   // new default is no longer the field's own.
-  private applyDefaults(quick: QuickSettings): void {
+  private applyDefaults(quick: QuickSettings, play: PlaySettings): void {
     quick = { ...DEFAULT_QUICK, ...quick };
     this.quick = quick;
     for (const values of this.local.values()) {
@@ -383,8 +381,14 @@ class Runtime implements MenuHost {
         if (values[key] === quick[key]) delete values[key];
       }
     }
+    // Repeat is a field's own from its mount on, the pause its position's; the next note starts from both.
+    this.play = play;
+    for (const [ord, pause] of this.pauses) if (pause === play.pause) this.pauses.delete(ord);
+    for (const field of this.fields.values()) {
+      field.pause = this.pauses.get(field.ord) ?? play.pause;
+      this.syncTitles(field);
+    }
     this.menus?.refresh();
-    for (const field of this.fields.values()) this.syncTitles(field);
   }
 
   private mountReady(timing: MountTiming): void {
@@ -432,7 +436,6 @@ class Runtime implements MenuHost {
         exhausted: false,
         moved: false,
         copy: null,
-        recover: null,
         graph: false,
         track: null,
         analyses: 0,
@@ -471,7 +474,6 @@ class Runtime implements MenuHost {
       this.stopPlayback(field);
       this.menus?.dropGraph(field);
       this.dropCopy(field);
-      field.recover?.remove();
       if (field.audio) {
         field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
         field.audio.load?.();
@@ -492,6 +494,11 @@ class Runtime implements MenuHost {
     if (active instanceof HTMLElement && field.root.contains(active)) active.blur();
     this.setLocked(field, false);
     field.root.querySelector(".sae-graph")?.remove();
+    const help = field.root.querySelector(".sae-help-body");
+    if (help) {
+      help.previousElementSibling?.setAttribute("aria-expanded", "false");
+      help.remove();
+    }
     this.setGraphButton(field);
     delete field.status.dataset.kind;
     if (field.status.classList.contains("sae-spin")) field.status.classList.remove("sae-spin");
@@ -499,19 +506,19 @@ class Runtime implements MenuHost {
     if (field.status.hasAttribute("title")) field.status.removeAttribute("title");
   }
 
-  private fieldFor(target: EventTarget | null): FieldControls | null {
+  fieldFor(target: EventTarget | null): FieldControls | null {
     const root = target instanceof Element ? target.closest<HTMLElement>(".sae-controls") : null;
     if (!root) return null;
     const field = this.fields.get(Number(root.dataset.saeOrd));
     return field && field.root === root ? field : null;
   }
 
-  // The pointer or focus reaching a toolbar prepares its audio (P6); reaching a split toggle fetches the menus.
+  // The pointer or focus reaching a toolbar prepares its audio (P6) and fetches the tooltips and menus.
   private prepareFrom(target: EventTarget | null): void {
     const field = this.fieldFor(target);
     if (!field) return;
     this.prepare(field);
-    if ((target as Element).closest("[data-sae-menu]")) this.loadMenus();
+    this.loadMenus();
   }
 
   // The menus now, or null while editor-lazy.js loads (it is fetched once per page and kept).
@@ -543,11 +550,22 @@ class Runtime implements MenuHost {
           }
         }
         if (!menus) failed();
-        else if (wanted && !this.busy && this.fields.get(wanted.field.ord) === wanted.field) menus.open(wanted.field, wanted.kind);
+        else if (wanted && this.fields.get(wanted.field.ord) === wanted.field) {
+          if (wanted.kind === "help") this.toggleHelp(wanted.field);
+          else if (!this.busy) menus.open(wanted.field, wanted.kind);
+        }
       };
       document.head.appendChild(script);
     }
     return null;
+  }
+
+  // Help opens at any time, also while an edit runs.
+  private toggleHelp(field: FieldControls): void {
+    const toggle = field.root.querySelector<HTMLElement>(".sae-help");
+    const menus = this.loadMenus();
+    if (menus && toggle) menus.help(field, toggle);
+    else this.pending = { field, kind: "help" };
   }
 
   private closeMenus(): void {
@@ -616,9 +634,13 @@ class Runtime implements MenuHost {
   private onClick(event: Event): void {
     const target = event.target instanceof Element ? event.target : null;
     if (this.menus?.click(event, target)) return;
-    const button = target?.closest<HTMLButtonElement>("[data-sae-command],[data-sae-menu],[data-sae-recover]") ?? null;
+    const button = target?.closest<HTMLButtonElement>("[data-sae-command],[data-sae-menu],[data-sae-recover],.sae-help") ?? null;
     if (!button) return;
     const field = this.fieldFor(button);
+    if (field && button.classList.contains("sae-help")) {
+      this.toggleHelp(field);
+      return;
+    }
     if (!field || button.disabled || this.busy) return;
     event.preventDefault();
     const menuKind = button.dataset.saeMenu;
@@ -641,13 +663,7 @@ class Runtime implements MenuHost {
     if (command === "undo" || command === "redo") {
       this.sendHistory(field, command, 1);
     } else if (command === "play") {
-      if (field.state === "playing") {
-        this.pausePlayback(field);
-      } else if (field.state === "paused" && field.repeat && this.partial(field)) {
-        this.startPlayback(field, true, false, true); // a paused repeat of a selection starts its loop over (F-PLY-04)
-      } else {
-        this.startPlayback(field, field.state === "stopped" || field.moved, false);
-      }
+      this.playPause(field);
     } else if (isEdit(command)) {
       this.startEdit(field, command);
     } else if (isChoice(command)) {
@@ -659,12 +675,22 @@ class Runtime implements MenuHost {
     }
   }
 
+  playPause(field: FieldControls): void {
+    if (field.state === "playing") {
+      this.pausePlayback(field);
+    } else if (field.state === "paused" && field.repeat && this.partial(field)) {
+      this.startPlayback(field, true, false, true); // a paused repeat of a selection starts its loop over (F-PLY-04)
+    } else {
+      this.startPlayback(field, field.state === "stopped" || field.moved, false);
+    }
+  }
+
   // Graph and Redraw (F-TB-07) stop playback and lock the toolbar until the graph is drawn. A shown graph
   // follows its field's file and settings by itself (``wait`` false): playback and the toolbar carry on.
   analyze(field: FieldControls, wait: boolean): void {
     if (this.busy || this.fields.get(field.ord) !== field || (!wait && !field.graph)) return;
     if (field.filename === null) {
-      if (wait) this.setStatus(field, "error", TEXT.noAudio);
+      if (wait) this.setStatus(field, "error", TEXT.noAudio, { code: "AQE-MEDIA-001" });
       return;
     }
     if (wait) {
@@ -684,7 +710,7 @@ class Runtime implements MenuHost {
       if (this.analyzing !== field || field.track) return;
       this.showLock();
       this.setGraphButton(field);
-      this.setStatus(field, "processing", TEXT.analyzing, "", true);
+      this.setStatus(field, "processing", TEXT.analyzing, { spin: true });
       this.loadMenus()?.graph(field);
     }, SHOW_ANALYZING_MS);
   }
@@ -741,7 +767,7 @@ class Runtime implements MenuHost {
   }
 
   // The selection when it is a part of the clip: what repeat loops, and where playback finishes.
-  private partial(field: FieldControls): Range | null {
+  partial(field: FieldControls): Range | null {
     const track = field.track;
     const selection = track && track.filename === field.filename ? (this.mark(field).selection ?? null) : null;
     return selection && track && (selection.startMs > 0 || selection.endMs < track.duration_ms) ? selection : null;
@@ -943,7 +969,7 @@ class Runtime implements MenuHost {
     }
     // Only real changes are written (P1): even a write of the same value dirties the toolbar's style. Undo and
     // redo are set by updateHistoryButtons, so unlocking does not enable them just to disable them again.
-    field.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select").forEach((node) => {
+    field.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button:not(.sae-help),input,select").forEach((node) => {
       const command = (node as HTMLElement).dataset.saeCommand;
       if (!locked && (command === "undo" || command === "redo")) return;
       if (node.disabled !== locked) node.disabled = locked;
@@ -955,11 +981,8 @@ class Runtime implements MenuHost {
     for (const direction of ["undo", "redo"] as const) {
       const node = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${direction}"]`);
       if (!node) continue;
-      const empty = field.history[direction].length === 0;
-      const disabled = !!this.busy || empty;
-      const title = HISTORY[direction][empty ? 2 : 1];
+      const disabled = !!this.busy || field.history[direction].length === 0;
       if (node.disabled !== disabled) node.disabled = disabled;
-      if (node.title !== title) node.title = title;
     }
   }
 
@@ -996,7 +1019,7 @@ class Runtime implements MenuHost {
     const audio = this.prepare(field);
     this.clearWait(field);
     if (field.filename === null || !audio) {
-      this.setStatus(field, "error", TEXT.noAudio);
+      this.setStatus(field, "error", TEXT.noAudio, { code: "AQE-MEDIA-001" });
       return;
     }
     for (const other of this.fields.values()) if (other !== field) this.stopPlayback(other); // one at a time
@@ -1130,9 +1153,9 @@ class Runtime implements MenuHost {
     if (this.fields.get(field.ord) !== field || audio.getAttribute("src") !== src) return;
     const unsupported = mediaError === 3 || mediaError === 4;
     if (missing) {
-      this.setStatus(field, "error", `AQE-MEDIA-002: ${TEXT.missing}`);
+      this.setStatus(field, "error", TEXT.missing, { code: "AQE-MEDIA-002" });
     } else if (unsupported) {
-      this.setStatus(field, "error", `AQE-PLAYBACK-002: ${field.afterEdit ? TEXT.unsupportedAfterEdit : TEXT.unsupported}`);
+      this.setStatus(field, "error", field.afterEdit ? TEXT.unsupportedAfterEdit : TEXT.unsupported, { code: "AQE-PLAYBACK-002" });
       if (field.filename !== null) this.offerMp3(field, field.filename);
     } else {
       this.setStatus(field, "error", TEXT.unavailable);
@@ -1142,27 +1165,32 @@ class Runtime implements MenuHost {
   private offerMp3(field: FieldControls, filename: string): void {
     const action = document.createElement("button");
     action.type = "button";
-    action.className = "sae-button sae-recover";
     action.textContent = TEXT.convertToMp3;
     action.dataset.saeRecover = filename;
     action.dataset.testid = `sae-convert-to-mp3-${field.ord}`;
     action.disabled = this.busy !== null;
-    field.status.after(action);
-    field.recover = action;
+    field.status.append(action);
   }
 
-  // ``spin``: the spinner the original showed while it analyzed (F-TB-07).
-  private setStatus(field: FieldControls, kind: StatusKind, text: string, title = "", spin = false): void {
-    field.recover?.remove();
-    field.recover = null;
+  // The status line (F-STA-01): a coded error links to its help page; ``spin`` is the spinner the original showed while
+  // it analyzed (F-TB-07).
+  private setStatus(field: FieldControls, kind: StatusKind, text: string, more: { code?: string; title?: string; spin?: boolean } = {}): void {
+    const { code, title = "", spin = false } = more;
     field.status.classList.toggle("sae-spin", spin);
     field.status.dataset.kind = kind;
-    field.status.textContent = text;
+    field.status.textContent = code ? `${code}: ${text}` : text;
     field.status.title = title;
+    const page = code ? errorPage(code) : null;
+    if (page === null) return;
+    const help = document.createElement("a");
+    help.href = page;
+    help.rel = "noopener noreferrer";
+    help.textContent = TEXT.help;
+    field.status.append(help);
   }
 
   private applyStatus(field: FieldControls, event: StatusEvent): void {
-    this.setStatus(field, event.kind, event.code ? `${event.code}: ${event.text}` : event.text, event.title);
+    this.setStatus(field, event.kind, event.text, { code: event.code, title: event.title });
     if (event.kind === "processing") return;
     if (this.analyzing === field) {
       // Graph or Redraw failed: the cleared graph area goes, and the button reads Graph again.
@@ -1293,7 +1321,7 @@ function createTestApi(runtime: Runtime): TestApi {
         graphButtonLabel: button?.getAttribute("aria-label") ?? button?.textContent ?? "",
         graphButtonState: button?.dataset.saeGraph ?? "graph",
         allButtonsDisabled: buttons.every((node) => node.disabled),
-        status: field.status.textContent ?? "",
+        status: field.status.firstChild?.textContent ?? "",
         statusKind: field.status.dataset.kind ?? "",
         settings: inside.graphSettings(ord),
       };

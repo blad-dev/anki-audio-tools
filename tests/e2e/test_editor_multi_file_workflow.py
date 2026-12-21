@@ -59,10 +59,13 @@ def _names(note) -> list[str]:
 
 
 def _chip_is(editor, position: str, name: str) -> None:
-    """The chip reads ``position`` and the (maybe shortened) name; its tooltip has the whole name."""
+    """The chip reads ``position`` and the (maybe shortened) name; its tooltip has the whole name.
+
+    A chip that has the focus or the pointer has given its title to the tooltip, whose last line it is."""
     wait_for_js_condition(
         editor.web,
-        f"(n => n && [n.textContent, n.title])(document.querySelector({json.dumps(CHIP)}))",
+        "(n => n && [n.textContent, n.title || document.querySelector('.sae-tooltip')?.textContent.split('\\n').pop()])"
+        f"(document.querySelector({json.dumps(CHIP)}))",
         lambda value: (
             value is not None and value[1] == name and value[0].startswith(f"{position} ") and value[0].endswith(" ▾")
         ),
