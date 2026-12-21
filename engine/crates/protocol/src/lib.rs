@@ -146,6 +146,12 @@ pub enum Step {
         sample_rate_hz: u32,
         channels: u32,
     },
+    /// Delete Region, or with `keep` Delete the rest (F-OPS-21): alone in its render.
+    Region {
+        start_ms: u64,
+        end_ms: u64,
+        keep: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

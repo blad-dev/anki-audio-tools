@@ -164,6 +164,30 @@ def compress_summary(mode: str) -> str:
     return f"Compressed audio with {mode.capitalize()} level."
 
 
+def region_params(
+    source_path: str,
+    output_dir: str,
+    output_stem: str,
+    start_ms: int,
+    end_ms: int,
+    output_format: object = "source",
+    *,
+    keep: bool,
+) -> dict[str, Any]:
+    """The engine `render` params that cut a region out of the current file, or everything else (F-OPS-21)."""
+    return {
+        "source": source_path,
+        "output_dir": output_dir,
+        "output_stem": output_stem,
+        "steps": [{"op": "region", "start_ms": start_ms, "end_ms": end_ms, "keep": keep}],
+        "format": output_format if output_format in OUTPUT_FORMAT_VALUES else "source",
+    }
+
+
+def region_summary(start_ms: int, end_ms: int, *, keep: bool) -> str:
+    return f"{'Kept only' if keep else 'Deleted'} selection {start_ms}-{end_ms} ms."
+
+
 def source_info_text(bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int) -> str:
     """The Compress popover's line about the current file, as the original's formatSourceMetadata wrote it."""
 

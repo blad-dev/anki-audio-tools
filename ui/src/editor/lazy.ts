@@ -22,6 +22,7 @@ import { HELP_STYLE, helpBody } from "./help";
 import { icon } from "./icons";
 import { VIDEOS } from "./links";
 import { POPOVER_STYLE, button, h, link, placePopover, slider, syncPin } from "./popover";
+import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
   type ChoiceKind,
@@ -52,6 +53,8 @@ const TEXT = {
   playAudio: "Play audio",
   playTitle: "Play or pause the current audio",
   playSelection: "Play or pause the selected audio fragment",
+  playPart: "Play selection",
+  pausePart: "Pause selection",
   busy: "Wait for the current audio operation to finish.",
   repeat: "Repeat",
   repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
@@ -176,7 +179,7 @@ function isNumberKind(kind: MenuKind): kind is NumberKind {
   return kind === "speed" || kind === "volume" || kind === "play";
 }
 
-const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE;
+const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE + SELECTION_TOOLBAR_STYLE;
 
 interface OpenMenu {
   field: FieldControls;
@@ -237,7 +240,8 @@ class SplitMenus implements Menus {
   private describe(node: HTMLElement, title: string): readonly [string, string] {
     const field = this.host.fieldFor(node);
     const command = node.dataset.saeCommand;
-    if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
+    if (node.closest(".sae-selection-toolbar") && command === "play") title = field?.state === "playing" ? TEXT.pausePart : TEXT.playPart;
+    else if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
     if (!(node as HTMLButtonElement).disabled) return [title, ""];
     if (field?.root.dataset.busy === "true") return [title, TEXT.busy];
     return [title, command === "undo" || command === "redo" ? `Nothing to ${command} yet` : ""];

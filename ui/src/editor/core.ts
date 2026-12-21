@@ -43,6 +43,8 @@ import {
   type PlayState,
   QUICK_KEY,
   QUICK_OF,
+  type RegionButton,
+  type RegionOp,
   SHARE_TITLE,
   TITLES,
   compressTitle,
@@ -82,8 +84,13 @@ const TEXT = {
   redrawTitle: "Redraw the pitch graph",
 };
 
+type RowCommand = Exclude<ToolbarCommand, RegionOp>;
+type RowButton = ToolbarButton & { command: RowCommand };
+const isRegionButton = (item: ToolbarButton): item is RegionButton => item.command === "delete-selection" || item.command === "delete-rest";
+const isRowButton = (item: ToolbarButton): item is RowButton => !isRegionButton(item);
+
 // Label, tooltip and icon of each toolbar button, in toolbar order (the original's texts and icons, F-TB-01).
-const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconName]>> = {
+const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>> = {
   play: [TEXT.play, TEXT.playTitle, "play"],
   graph: [TEXT.graph, TEXT.graphTitle, "chart-line"],
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
@@ -97,7 +104,9 @@ const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconNam
   undo: ["Undo", "Undo the last action and restore the previous file", "undo-2"],
   redo: ["Redo", "Redo the last undone action and restore the next file", "redo-2"],
 };
-const ALL_TEXT: ToolbarButton[] = (Object.keys(BUTTONS) as ToolbarCommand[]).map((command) => ({ command, mode: "text" }));
+const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "delete-selection" as const, "delete-rest" as const].map(
+  (command) => ({ command, mode: "text" }),
+);
 
 const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
 // How long Graph waits for an analysis the engine already has before it shows that it is analyzing.
@@ -156,7 +165,7 @@ function mediaUrl(filename: string): string {
 
 // Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
 // icon with the label as its accessible name.
-function commandButton({ command, mode }: ToolbarButton): string {
+function commandButton({ command, mode }: RowButton): string {
   const [label, title, iconName] = BUTTONS[command];
   const disabled = command === "undo" || command === "redo" ? " disabled" : "";
   // aria-label before disabled, as a kept toolbar's reset writes them (see reset).
@@ -175,7 +184,7 @@ function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: strin
 // One template per toolbar configuration; every mount clones it (P1). The file picker (SPEC C8) is in every
 // toolbar, first and hidden until a field has two files: showing it costs a third of inserting it (P1). Slower+Faster and Volume -/+ share a
 // popover (F-TB-16, F-TB-17); Play, Undo and Redo are split buttons of their own (F-TB-06, F-TB-19).
-function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement {
+function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
   let html = "";
   for (let index = 0; index < toolbar.length; index += 1) {
     const item = toolbar[index];
@@ -238,7 +247,8 @@ const STYLE =
 
 class Runtime implements MenuHost {
   private templates = new Map<string, HTMLTemplateElement>();
-  private template = this.templateFor(ALL_TEXT);
+  private template = this.templateFor(ALL_TEXT.filter(isRowButton));
+  regionButtons: readonly RegionButton[] = [];
   note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
   private quick: QuickSettings = DEFAULT_QUICK;
@@ -284,7 +294,9 @@ class Runtime implements MenuHost {
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
     this.quick = { ...DEFAULT_QUICK, ...data.quick };
-    this.template = this.templateFor(data.toolbar ?? ALL_TEXT);
+    const toolbar = data.toolbar ?? ALL_TEXT;
+    this.template = this.templateFor(toolbar.filter(isRowButton));
+    this.regionButtons = toolbar.filter(isRegionButton);
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
@@ -334,7 +346,7 @@ class Runtime implements MenuHost {
     }
   }
 
-  private templateFor(toolbar: readonly ToolbarButton[]): HTMLTemplateElement {
+  private templateFor(toolbar: readonly RowButton[]): HTMLTemplateElement {
     const key = toolbar.map((item) => `${item.command}:${item.mode}`).join(",");
     let template = this.templates.get(key);
     if (!template) {
@@ -672,6 +684,8 @@ class Runtime implements MenuHost {
       this.send({ cmd: "reveal", note: this.note, ord: field.ord, file: field.file });
     } else if (command === "graph") {
       this.analyze(field, true);
+    } else if (command === "delete-selection" || command === "delete-rest") {
+      this.deleteRegion(field, command);
     }
   }
 
@@ -873,6 +887,25 @@ class Runtime implements MenuHost {
     this.lock(field);
     this.setStatus(field, "processing", `Sharing to ${SHARE_NAMES[target]}...`);
     this.send({ cmd: "share", note: this.note, ord: field.ord, file: field.file, target });
+  }
+
+  // Python cuts nothing if the field's file is no longer the one the selection was made on (F-OPS-21).
+  deleteRegion(field: FieldControls, op: RegionOp): void {
+    const part = this.partial(field);
+    if (this.busy || !part || field.filename === null) return;
+    const keep = op === "delete-rest";
+    this.lock(field);
+    this.setStatus(field, "processing", keep ? "Deleting rest..." : "Deleting region...");
+    this.send({
+      cmd: "region",
+      note: this.note,
+      ord: field.ord,
+      file: field.file,
+      source: field.filename,
+      start_ms: Math.round(part.startMs),
+      end_ms: Math.round(part.endMs),
+      keep,
+    });
   }
 
   // ``source``: the file the page could not play, so Python converts nothing if the field moved on (F-PLY-05).

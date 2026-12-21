@@ -35,7 +35,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_edit_current_from_filtered_deck_recovers_when_fields_render_late`
 - **`editor_async_race_workflow`**: F-OPS-22
   - [x] `test_stale_standard_render_does_not_mutate_new_note_or_write_media`
-  - [ ] `test_stale_region_delete_does_not_mutate_new_field_or_write_media`
+  - [x] `test_stale_region_delete_does_not_mutate_new_field_or_write_media`
 - **`editor_audible_playback_interactions_workflow`**: F-PLY-01, F-PLY-04
   - [ ] `test_audible_replacing_selection_during_repeat_cancels_the_old_region`
   - [ ] `test_audible_transform_during_repeat_stops_old_audio_and_autoplays_new_source`
@@ -181,8 +181,8 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
 - **`editor_processing_graph_default_workflow`**: F-GRA-09
   - [ ] `test_multi_field_processing_undo_redo_survives_graph_default_auto_analysis`
 - **`editor_region_delete_workflow`**: F-OPS-21
-  - [ ] `test_delete_region_button_cuts_middle_region_and_redraws_graph`
-  - [ ] `test_delete_rest_button_keeps_selected_middle_region_and_redraws_graph`
+  - [x] `test_delete_region_button_cuts_middle_region_and_redraws_graph`
+  - [x] `test_delete_rest_button_keeps_selected_middle_region_and_redraws_graph`
 - **`editor_region_loop_graph_repeat_workflow`**: F-PLY-02, F-GRA-06
   - [ ] `test_graph_default_repeat_can_be_turned_off_for_selected_region_playback`
   - [x] `test_aac_full_repeat_stops_with_warning_when_browser_audio_rejects_after_graph`
@@ -215,16 +215,16 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [x] `test_resize_handles_update_stopped_selection_and_preserve_graph_gestures`
   - [x] `test_resize_while_playing_restarts_progress_from_resized_region_start`
   - [x] `test_resize_paused_and_repeat_playback_use_updated_boundaries`
-  - [ ] `test_delete_region_after_resize_uses_resized_range`
+  - [x] `test_delete_region_after_resize_uses_resized_range`
 - **`editor_selection_marker_shift_workflow`**: F-GRA-07
   - [ ] `test_selection_marker_shift_buttons_track_marker_changes_and_hide_inner_pair`
   - [ ] `test_selection_marker_shift_click_moves_edge_and_keeps_html_playback_running`
 - **`editor_selection_toolbar_workflow`**: F-TB-18
-  - [ ] `test_selection_toolbar_appears_and_remains_visible`
-  - [ ] `test_selection_toolbar_delete_hover_previews_clear_and_switch`
-  - [ ] `test_selection_toolbar_play_pause_uses_selected_html_audio`
-  - [ ] `test_selection_toolbar_delete_rest_keeps_selected_audio`
-  - [ ] `test_selection_toolbar_shows_for_whole_clip_selection`
+  - [x] `test_selection_toolbar_appears_and_remains_visible`
+  - [x] `test_selection_toolbar_delete_hover_previews_clear_and_switch`
+  - [x] `test_selection_toolbar_play_pause_uses_selected_html_audio`
+  - [x] `test_selection_toolbar_delete_rest_keeps_selected_audio`
+  - [x] `test_selection_toolbar_shows_for_whole_clip_selection`
 
 ## M3
 

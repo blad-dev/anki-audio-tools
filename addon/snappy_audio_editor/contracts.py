@@ -56,7 +56,7 @@ CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
 QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -171,7 +171,7 @@ if TYPE_CHECKING:
         sample_fmt: str | None
 
 
-    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep'
+    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep'
 
 
     class CompressStep(TypedDict):
@@ -182,6 +182,15 @@ if TYPE_CHECKING:
         bitrate_kbps: SizeReductionBitrateKbps
         sample_rate_hz: SizeReductionSampleRateHz
         channels: SizeReductionChannels
+
+
+    class RegionStep(TypedDict):
+        """Delete Region, or with keep Delete the rest (F-OPS-21): cuts start_ms to end_ms out of the source, or everything else. Alone in its render."""
+
+        op: Literal["region"]
+        start_ms: int
+        end_ms: int
+        keep: bool
 
 
     class SpeedStep(TypedDict):
@@ -240,7 +249,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand'
 
 
     class CompressCommand(TypedDict):
@@ -254,6 +263,19 @@ if TYPE_CHECKING:
         bitrate_kbps: float
         sample_rate_hz: float
         channels: float
+
+
+    class RegionCommand(TypedDict):
+        """Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. Refused if the field's file is no longer source, the one the selection was made on."""
+
+        cmd: Literal["region"]
+        note: str
+        ord: int
+        file: int
+        source: str
+        start_ms: int
+        end_ms: int
+        keep: bool
 
 
     class AnalyzeCommand(TypedDict):
@@ -460,7 +482,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):

@@ -263,6 +263,7 @@ typedef struct Render {
     int64_t last_frame_pts, last_frame_duration_est, last_filter_in_rescale_delta;
     int64_t ts_offset;
     int64_t samples_out;
+    int filters_done;  // the filters take no more input
     int dec_bits_per_raw_sample;
 } Render;
 
@@ -586,7 +587,9 @@ static int filter_frame(Render *r, AVFrame *frame, const AVCodec *enc_codec, cha
         return AVERROR_INVALIDDATA;
     }
     ret = av_buffersrc_add_frame_flags(r->src, frame, AV_BUFFERSRC_FLAG_PUSH);
-    if (ret < 0) return ret;
+    // An atrim with an end needs nothing after it: the rest of the input is not read.
+    if (ret == AVERROR_EOF) r->filters_done = 1;
+    else if (ret < 0) return ret;
     return drain_sink(r, frame == NULL);
 }
 
@@ -604,6 +607,7 @@ static int decode_packet(Render *r, const AVPacket *pkt, const AVCodec *enc_code
         ret = filter_frame(r, r->frame, enc_codec, err, errlen);
         av_frame_unref(r->frame);
         if (ret < 0) return ret;
+        if (r->filters_done) return 0;
     }
 }
 
@@ -663,8 +667,9 @@ int sae_render(const SaeRenderSpec *spec, SaeRenderOut *out, char *err, int errl
         ret = decode_packet(&r, r.pkt, enc_codec, err, errlen);
         av_packet_unref(r.pkt);
         if (ret < 0) goto done;
+        if (r.filters_done) break;
     }
-    if ((ret = decode_packet(&r, NULL, enc_codec, err, errlen)) < 0) goto done;
+    if (!r.filters_done && (ret = decode_packet(&r, NULL, enc_codec, err, errlen)) < 0) goto done;
     if ((ret = filter_frame(&r, NULL, enc_codec, err, errlen)) < 0) goto done;
     ret = av_write_trailer(r.oc);
     if (ret < 0) set_err(err, errlen, "Could not finish the output file", ret);

@@ -6,6 +6,7 @@ import { h, link } from "./popover";
 const LISTS = [
   "Shift-drag on the graph to select a region.",
   "Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.",
+  "Delete Region removes the selected region; Delete the rest keeps only the selected region. Backspace deletes the selected region when the graph is focused.",
   "In the graph, grey is loudness and lines are pitch of the voice.",
 ];
 const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
@@ -22,6 +23,7 @@ const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["undo-2", "Undo", "Restore the previous edit."],
   ["redo-2", "Redo", "Restore the undone edit."],
 ];
+const TRASH = '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>';
 const NOTE = "Every edit creates a new media file and updates the field to point at it. The original file remains in your media collection.";
 const RESOURCES: ReadonlyArray<readonly [string, string, string]> = [
   ["GitHub Pages", SITE, '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'],
@@ -47,14 +49,15 @@ function drawn(markup: string): HTMLElement {
 
 export function helpBody(ord: number): HTMLElement {
   const section = (title: string, body: HTMLElement) => h("section", {}, h("h4", {}, title), body);
-  const items = BUTTONS.map(([name, label, text, video]) =>
+  const item = (drawing: string, label: string, text: string, video?: string) =>
     h(
       "div",
       { class: "sae-help-item" },
-      h("span", { class: "sae-help-command" }, drawn(icon(name)), h("span", {}, label)),
+      h("span", { class: "sae-help-command" }, drawn(drawing), h("span", {}, label)),
       h("span", {}, text, ...(video ? [" ", link(video, "See video", "sae-help-video")] : [])),
-    ),
-  );
+    );
+  const items = BUTTONS.map(([name, ...rest]) => item(icon(name), ...rest));
+  items.push(item(svgIcon("trash-2", TRASH), "Delete Region / Delete the rest", "Creates a new file that removes the selected region or keeps only that region."));
   const resources = RESOURCES.map(([label, url, shapes]) => {
     const node = link(url, "", "sae-help-command");
     node.append(drawn(svgIcon(label, shapes)), label);

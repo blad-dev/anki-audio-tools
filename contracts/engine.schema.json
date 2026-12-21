@@ -129,11 +129,12 @@
       }
     },
     "Step": {
-      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress step stands alone.",
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress or region step stands alone.",
       "oneOf": [
         { "$ref": "#/$defs/SpeedStep" },
         { "$ref": "#/$defs/VolumeStep" },
-        { "$ref": "#/$defs/CompressStep" }
+        { "$ref": "#/$defs/CompressStep" },
+        { "$ref": "#/$defs/RegionStep" }
       ]
     },
     "CompressStep": {
@@ -147,6 +148,18 @@
         "bitrate_kbps": { "$ref": "common.schema.json#/$defs/SizeReductionBitrateKbps" },
         "sample_rate_hz": { "$ref": "common.schema.json#/$defs/SizeReductionSampleRateHz" },
         "channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" }
+      }
+    },
+    "RegionStep": {
+      "type": "object",
+      "description": "Delete Region, or with keep Delete the rest (F-OPS-21): cuts start_ms to end_ms out of the source, or everything else. Alone in its render.",
+      "required": ["op", "start_ms", "end_ms", "keep"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "region" },
+        "start_ms": { "type": "integer", "minimum": 0 },
+        "end_ms": { "type": "integer", "minimum": 0 },
+        "keep": { "type": "boolean" }
       }
     },
     "SpeedStep": {

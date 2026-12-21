@@ -10,6 +10,8 @@ import type {
   QuickSettings,
   SizeReductionMode,
   SourceInfoEvent,
+  ToolbarButton,
+  ToolbarCommand,
 } from "../shared/contracts";
 
 import type { Range } from "./region";
@@ -65,9 +67,18 @@ export interface FieldControls {
   frame: number;
 }
 
+// The commands of the graph's selection toolbar; the main toolbar has none of them (F-TB-18).
+export type RegionOp = Extract<ToolbarCommand, "delete-selection" | "delete-rest">;
+export interface RegionButton {
+  command: RegionOp;
+  mode: ToolbarButton["mode"];
+}
+
 // What the menus may ask of the runtime in editor-core.js.
 export interface MenuHost {
   readonly note: string;
+  /** The delete buttons the settings show in the graph's selection toolbar. */
+  readonly regionButtons: readonly RegionButton[];
   quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K];
   setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void;
   /** The pause between repeats, in seconds; the field position keeps it for later notes. */
@@ -82,6 +93,8 @@ export interface MenuHost {
   send(command: BridgeCommand): void;
   startEdit(field: FieldControls, op: EditOp): void;
   runChoice(field: FieldControls, kind: ChoiceKind): void;
+  /** Cuts the selection out of the clip, or everything else; does nothing while the whole clip is selected. */
+  deleteRegion(field: FieldControls, op: RegionOp): void;
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void;
   pickFile(field: FieldControls, index: number): void;
   /** The picked file's cursor and selection; made on first use. */

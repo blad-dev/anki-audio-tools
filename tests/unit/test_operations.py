@@ -19,6 +19,8 @@ from snappy_audio_editor.operations import (
     make_output_stem,
     operation_summary,
     processing_status,
+    region_params,
+    region_summary,
     render_params,
     share_status,
     source_info_text,
@@ -234,3 +236,28 @@ def test_the_source_info_line_reads_like_the_originals(
     bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int, text: str
 ) -> None:
     assert source_info_text(bit_rate, sample_rate, channels, size) == text
+
+
+# --- Delete Region, Delete the rest (F-TB-18, F-OPS-21) ---
+
+
+def test_region_edits_render_the_current_file_in_its_own_format() -> None:
+    assert region_params("/m/clip.ogg", "/out", "clip__aqe_x", 500, 1250, keep=True) == {
+        "source": "/m/clip.ogg",
+        "output_dir": "/out",
+        "output_stem": "clip__aqe_x",
+        "steps": [{"op": "region", "start_ms": 500, "end_ms": 1250, "keep": True}],
+        "format": "source",
+    }
+
+
+def test_region_edits_follow_the_configured_output_format_and_ignore_an_invalid_one() -> None:
+    def fmt(value: object) -> str:
+        return region_params("/m/clip.ogg", "/out", "x", 0, 9, value, keep=False)["format"]
+
+    assert [fmt("wav"), fmt("exe"), fmt(None)] == ["wav", "source", "source"]
+
+
+def test_region_edits_say_what_they_did_like_the_original() -> None:
+    assert region_summary(500, 1250, keep=False) == "Deleted selection 500-1250 ms."
+    assert region_summary(500, 1250, keep=True) == "Kept only selection 500-1250 ms."

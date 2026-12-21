@@ -247,12 +247,14 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool) -> None:
         (() => {{
           const node = document.querySelector({json.dumps(selector)});
           if (!node || node.disabled || node.getAttribute('aria-disabled') === 'true') return null;
-          let rect = node.getBoundingClientRect();
-          if (rect.top < 0 || rect.bottom > window.innerHeight) {{
-            node.scrollIntoView({{ block: "center" }}); // a click outside the window hits nothing
-            rect = node.getBoundingClientRect();
-          }}
-          return {{ x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }};
+          const middle = () => {{
+            const rect = node.getBoundingClientRect();
+            return {{ x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }};
+          }};
+          // Scrolled out of the window, or under Anki's Tags area at its bottom, a click would hit something else.
+          const reached = ({{ x, y }}) => node.contains(document.elementFromPoint(x, y));
+          if (!reached(middle())) node.scrollIntoView({{ block: "center" }});
+          return reached(middle()) ? middle() : null;
         }})()
         """,
         lambda value: isinstance(value, dict),

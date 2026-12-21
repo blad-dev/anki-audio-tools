@@ -10,8 +10,8 @@ use std::time::{Instant, SystemTime};
 use serde_json::{json, Value};
 use snappy_media::{MediaError, RenderSpec};
 use snappy_ops::{
-    duration_ms_from_us, edit_filter_chain, resolve_output_policy, size_reduction_policy, visible_extension, Edit,
-    SourceMeta,
+    duration_ms_from_us, edit_filter_chain, region_filter_graph, resolve_output_policy, size_reduction_policy,
+    visible_extension, Edit, SourceMeta,
 };
 use snappy_protocol::{
     AnalyzeParams, Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult,
@@ -285,7 +285,9 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
                 edit.volume_db = *db;
                 std::mem::replace(&mut volume_seen, true)
             }
-            Step::Compress { .. } => return Err(Failure::new(ErrorCode::Protocol, "compress stands alone")),
+            Step::Compress { .. } | Step::Region { .. } => {
+                return Err(Failure::new(ErrorCode::Protocol, "compress and region stand alone"))
+            }
         };
         if seen {
             return Err(Failure::new(ErrorCode::Protocol, "a step kind appears twice"));
@@ -310,11 +312,19 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) ->
         _ => None,
     };
     let compressing = compress.is_some();
-    let (policy, edit) = match compress {
-        Some(policy) => (policy, Edit::default()),
-        None => (resolve_output_policy(p.format, &probed.meta), edit_of(&p.steps)?),
+    let duration_ms = probed.result.duration_ms;
+    let (policy, filters) = match (compress, p.steps.as_slice()) {
+        (Some(policy), _) => (policy, edit_filter_chain(duration_ms, &Edit::default())),
+        (None, [Step::Region { start_ms, end_ms, keep }]) => (
+            resolve_output_policy(p.format, &probed.meta),
+            region_filter_graph(duration_ms, *start_ms, *end_ms, *keep)
+                .map_err(|message| Failure::new(ErrorCode::AudioProcessingFailed, message))?,
+        ),
+        (None, steps) => (
+            resolve_output_policy(p.format, &probed.meta),
+            edit_filter_chain(duration_ms, &edit_of(steps)?),
+        ),
     };
-    let filters = edit_filter_chain(probed.result.duration_ms, &edit);
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
     let spec = RenderSpec {
         input: source,

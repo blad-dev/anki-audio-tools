@@ -1,6 +1,6 @@
 //! Filter chains as the original's audio_commands.build_audio_filters wrote them (F-OPS-07).
 
-use snappy_ops::{atempo_filters, edit_filter_chain, Edit};
+use snappy_ops::{atempo_filters, edit_filter_chain, region_filter_graph, Edit};
 
 fn speed_filter_chain(duration_ms: u64, speed: f64) -> String {
     edit_filter_chain(duration_ms, &Edit { speed, volume_db: 0.0 })
@@ -45,4 +45,33 @@ fn volume_comes_before_atempo_with_two_decimals() {
         "atrim=start=0.000:end=2.000,asetpts=PTS-STARTPTS,volume=7.12dB,atempo=0.670"
     );
     assert_eq!(chain(1.0, -0.0), "atrim=start=0.000:end=2.000,asetpts=PTS-STARTPTS");
+}
+
+#[test]
+fn deleting_a_region_joins_what_is_before_and_after_it() {
+    let graph = |start, end| region_filter_graph(3000, start, end, false).unwrap();
+    assert_eq!(
+        graph(1000, 1250),
+        "asplit[b][c];[b]atrim=start=0.000:end=1.000,asetpts=PTS-STARTPTS[a0];\
+         [c]atrim=start=1.250:end=3.000,asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1"
+    );
+    assert_eq!(graph(0, 1250), "atrim=start=1.250,asetpts=PTS-STARTPTS");
+    assert_eq!(graph(1000, 9999), "atrim=end=1.000,asetpts=PTS-STARTPTS"); // an end past the clip is the clip's
+}
+
+#[test]
+fn deleting_the_rest_keeps_only_the_region() {
+    assert_eq!(
+        region_filter_graph(3000, 1000, 1250, true).unwrap(),
+        "atrim=start=1.000:end=1.250,asetpts=PTS-STARTPTS"
+    );
+}
+
+#[test]
+fn an_empty_region_and_the_whole_clip_are_refused_with_the_originals_texts() {
+    let refused = |start, end, keep| region_filter_graph(3000, start, end, keep).unwrap_err();
+    assert_eq!(refused(500, 500, false), "Select a region before deleting it.");
+    assert_eq!(refused(3000, 4000, true), "Select a region before deleting the rest.");
+    assert_eq!(refused(0, 3000, false), "Cannot delete the whole audio clip.");
+    assert_eq!(refused(0, 3001, true), "Selection already covers the whole audio clip.");
 }

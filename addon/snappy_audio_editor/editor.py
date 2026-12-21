@@ -38,6 +38,8 @@ from .operations import (
     make_output_stem,
     operation_summary,
     processing_status,
+    region_params,
+    region_summary,
     render_params,
     share_status,
     source_info_text,
@@ -60,6 +62,7 @@ EMPTY_UNDO_LABEL = "Previous edit"
 NO_AUDIO = "The field no longer has audio."
 SPLIT_DEFAULTS_SAVED = "Saved quick settings as defaults."
 SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
+GRAPH_STALE = "The selected graph no longer matches the current audio."
 RECOVERY_STALE = "The audio changed before conversion. Try playing it again, then convert the current file."
 REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
 SHARE_INVALID_TARGET = "Unsupported share target."
@@ -68,7 +71,7 @@ COMMAND_FAILED = "Audio processing failed."
 GRAPH_FAILED = "Audio visualization failed."
 CANCELLED = "AQE-ENGINE-CANCELLED"
 COMMANDS = frozenset(
-    {"edit", "history", "defaults", "convert", "reveal", "share", "compress", "source-info", "analyze"}
+    {"edit", "history", "defaults", "convert", "reveal", "share", "compress", "source-info", "analyze", "region"}
 )
 # What a graph event carries of the engine's analyze result (F-GRA-01).
 GRAPH_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder")
@@ -300,6 +303,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _share(editor, session, fs, command.get("target"))
     elif command["cmd"] == "compress":
         _compress(editor, session, fs, command)
+    elif command["cmd"] == "region":
+        _delete_region(editor, session, fs, command)
     elif command["cmd"] == "history":
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
@@ -569,6 +574,25 @@ def _compress(editor: Any, session: EditorSession, fs: FieldSession, command: di
         str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, "mp3"), caps
     )
     summary = compress_summary(str(caps["size_reduction_mode"]))
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
+
+
+def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
+    """Cut the graph's selection out of the current file, or everything else; the result is the new base (F-TB-18,
+    F-OPS-06, F-OPS-21). The engine refuses a selection that leaves nothing or changes nothing."""
+    assert mw is not None and mw.col is not None
+    start_ms, end_ms, keep = command.get("start_ms"), command.get("end_ms"), command.get("keep")
+    if not _is_index(start_ms) or not _is_index(end_ms) or not isinstance(keep, bool):
+        return
+    assert isinstance(start_ms, int) and isinstance(end_ms, int)
+    if command.get("source") != fs.current_filename:
+        _send_error(editor, session.token, fs.ord, GRAPH_STALE, AQE_GRAPH_ANALYSIS_FAILED)
+        return
+    current = Path(mw.col.media.dir()) / fs.current_filename
+    output_format = _config().get("output_format", "source")
+    stem = make_output_stem(fs.current_filename, output_format)
+    params = region_params(str(current), str(runtime.output_dir()), stem, start_ms, end_ms, output_format, keep=keep)
+    summary = region_summary(start_ms, end_ms, keep=keep)
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
 
 

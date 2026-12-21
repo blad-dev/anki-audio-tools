@@ -2,7 +2,7 @@
 // graph area's own controls and the Graph popover (F-TB-07, F-GRA-01, F-GRA-03, F-GRA-11).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GraphEvent, MountData } from "../src/shared/contracts";
+import type { GraphEvent, MountData, ToolbarButton } from "../src/shared/contracts";
 import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt, pitchAxisLabels } from "../src/editor/graph";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
@@ -623,5 +623,118 @@ describe("the graph's zoom", () => {
     expect(view()).toEqual([0, 4000]);
     api().setViewport(0, 1000, 1010);
     expect(view()[1] - view()[0]).toBe(250);
+  });
+});
+
+describe("the selection toolbar (F-TB-18, F-OPS-21)", () => {
+  const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 5)));
+  const plot = () => root().querySelector<HTMLElement>(".sae-graph-plot")!;
+  const bar = () => root().querySelector<HTMLElement>(".sae-selection-toolbar");
+  const deleteButton = (name: "delete-selection" | "delete-rest") => root().querySelector<HTMLButtonElement>(`[data-sae-command="${name}"]`)!;
+  const regionCommands = () =>
+    sent.map((message) => JSON.parse(message.slice("snappy:".length)) as Record<string, unknown>).filter((command) => command.cmd === "region");
+  const pointer = (target: EventTarget, type: string, clientX: number) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, shiftKey: true, clientX }));
+
+  // A 4 s clip; in jsdom the plot is 600 logical px wide from x = 10, so 25 % of it is at clientX 160.
+  function select(from: number, to: number): void {
+    pointer(plot(), "pointerdown", 10 + 600 * from);
+    pointer(window, "pointermove", 10 + 600 * to);
+  }
+  const release = (at: number) => pointer(window, "pointerup", 10 + 600 * at);
+
+  async function drawn(toolbar?: ToolbarButton[]): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, toolbar });
+    graphButton().click();
+    runtime.receive(track("a.wav", { duration_ms: 4000 }));
+    await settled();
+    return runtime;
+  }
+
+  it("shows only Play while the whole clip is selected, and the delete buttons for a part of it", async () => {
+    await drawn();
+    expect(bar()!.hidden).toBe(false);
+    expect(bar()!.querySelectorAll('[data-sae-command="play"]').length).toBe(1);
+    expect([deleteButton("delete-selection").hidden, deleteButton("delete-rest").hidden]).toEqual([true, true]);
+    select(0.25, 0.5);
+    expect(bar()!.hidden).toBe(true); // out of the way while the selection is being dragged
+    release(0.5);
+    expect(bar()!.hidden).toBe(false);
+    expect([deleteButton("delete-selection").hidden, deleteButton("delete-rest").hidden]).toEqual([false, false]);
+  });
+
+  it("disappears when a Shift-click clears the selection", async () => {
+    await drawn();
+    select(0.5, 0.5);
+    release(0.5);
+    expect(bar()!.hidden).toBe(true);
+  });
+
+  it("asks Python to cut the selection, or everything else, out of the file it was made on", async () => {
+    const runtime = await drawn();
+    select(0.25, 0.5);
+    release(0.5);
+    deleteButton("delete-selection").click();
+    expect(root().querySelector(".sae-status")!.textContent).toBe("Deleting region...");
+    expect(root().dataset.busy).toBe("true");
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "No." });
+    deleteButton("delete-rest").click();
+    expect(root().querySelector(".sae-status")!.textContent).toBe("Deleting rest...");
+    const cut = { cmd: "region", note: "n1", ord: 0, file: 0, source: "a.wav", start_ms: 1000, end_ms: 2000 };
+    expect(regionCommands()).toEqual([
+      { ...cut, keep: false },
+      { ...cut, keep: true },
+    ]);
+  });
+
+  it("deletes the selection with Backspace only while the graph itself has the focus", async () => {
+    await drawn();
+    const press = (target: HTMLElement) => {
+      const event = new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press(plot())).toBe(false); // the whole clip is selected: nothing to delete
+    select(0.25, 0.5);
+    release(0.5);
+    expect(press(root().querySelector<HTMLElement>(".sae-selection-handle")!)).toBe(false);
+    expect(regionCommands()).toEqual([]);
+    expect(press(plot())).toBe(true);
+    expect(regionCommands()).toEqual([expect.objectContaining({ keep: false, start_ms: 1000, end_ms: 2000 })]);
+  });
+
+  it("previews on the graph what a delete button would take away", async () => {
+    await drawn();
+    select(0.25, 0.5);
+    release(0.5);
+    const over = (name: "delete-selection" | "delete-rest", type: string) => deleteButton(name).dispatchEvent(new MouseEvent(type, { bubbles: false }));
+    over("delete-selection", "mouseenter");
+    expect(plot().dataset.preview).toBe("region");
+    over("delete-selection", "mouseleave");
+    expect(plot().dataset.preview).toBeUndefined();
+    over("delete-rest", "mouseenter");
+    expect(plot().dataset.preview).toBe("rest");
+    deleteButton("delete-rest").click(); // the button goes away under the pointer, which then sends no mouseleave
+    expect(plot().dataset.preview).toBeUndefined();
+  });
+
+  it("starts no selection or cursor drag on the plot under it", async () => {
+    await drawn();
+    pointer(bar()!, "pointerdown", 160);
+    pointer(window, "pointermove", 310);
+    expect(api().graph(0)).toMatchObject({ draft: null, cursorMs: 0 });
+  });
+
+  it("has the delete buttons the settings show, as icon or text, and none of them in the main toolbar", async () => {
+    await drawn([
+      { command: "play", mode: "icon" },
+      { command: "graph", mode: "text" },
+      { command: "delete-rest", mode: "text" },
+    ]);
+    expect(deleteButton("delete-selection")).toBeNull();
+    expect(deleteButton("delete-rest").textContent).toBe("Delete the rest");
+    expect(root().querySelectorAll('[data-sae-command="delete-rest"]').length).toBe(1);
+    expect(deleteButton("delete-rest").closest(".sae-selection-toolbar")).not.toBeNull();
   });
 });

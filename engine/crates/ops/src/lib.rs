@@ -60,6 +60,43 @@ pub fn edit_filter_chain(duration_ms: u64, edit: &Edit) -> String {
     filters.join(",")
 }
 
+/// The filter graph that cuts [start, end] out of a clip, or with `keep` cuts everything else (F-OPS-21), as the
+/// original's `build_region_delete_plan` and `build_region_keep_plan`. One input and one output, so the clip is
+/// split here where the original named its input twice. The error is what the user reads.
+pub fn region_filter_graph(duration_ms: u64, start_ms: u64, end_ms: u64, keep: bool) -> Result<String, &'static str> {
+    let start = start_ms.min(duration_ms);
+    let end = end_ms.min(duration_ms);
+    if end <= start {
+        return Err(if keep {
+            "Select a region before deleting the rest."
+        } else {
+            "Select a region before deleting it."
+        });
+    }
+    if start == 0 && end == duration_ms {
+        return Err(if keep {
+            "Selection already covers the whole audio clip."
+        } else {
+            "Cannot delete the whole audio clip."
+        });
+    }
+    let s = |ms: u64| format!("{:.3}", ms as f64 / 1000.0);
+    let (start_s, end_s) = (s(start), s(end));
+    Ok(if keep {
+        format!("atrim=start={start_s}:end={end_s},asetpts=PTS-STARTPTS")
+    } else if start == 0 {
+        format!("atrim=start={end_s},asetpts=PTS-STARTPTS")
+    } else if end == duration_ms {
+        format!("atrim=end={start_s},asetpts=PTS-STARTPTS")
+    } else {
+        format!(
+            "asplit[b][c];[b]atrim=start=0.000:end={start_s},asetpts=PTS-STARTPTS[a0];\
+             [c]atrim=start={end_s}:end={},asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1",
+            s(duration_ms)
+        )
+    })
+}
+
 /// Python's `max(0, round(float("%f" % seconds) * 1000))`: the original's ffprobe duration.
 pub fn duration_ms_from_us(duration_us: i64) -> u64 {
     let printed: f64 = format!("{:.6}", duration_us as f64 / 1_000_000.0)

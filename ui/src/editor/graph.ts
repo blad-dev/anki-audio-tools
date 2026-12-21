@@ -33,6 +33,7 @@ import {
   zoomViewport,
   type Viewport,
 } from "./viewport";
+import { SelectionToolbar } from "./selection-toolbar";
 
 // The original's SVG geometry (viewBox 620×150, scaled down below 620 px): the plot runs from y 28 to its
 // baseline at 116, 10 px in from each side; time labels sit at y 142.
@@ -256,7 +257,8 @@ export const GRAPH_STYLE =
   ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:34px;height:34px}" +
   ".sae-graph-selection,.sae-graph-shade,.sae-selection-handle{position:absolute;left:0;box-sizing:border-box}.sae-graph-selection[hidden],.sae-graph-shade[hidden],.sae-graph .sae-selection-handle[hidden]{display:none}" +
   ".sae-graph-selection{border:1px solid;border-color:var(--sae-accent) currentColor;opacity:.65;pointer-events:none}.sae-graph-selection.draft{opacity:1;border-color:currentColor;border-style:dashed}" +
-  ".sae-graph-shade{background:rgb(0 0 0/18%);pointer-events:none}" +
+  // As dark as the original's two layers of 18 %, without the blur of the upper one.
+  ".sae-graph-shade{background:rgb(0 0 0/33%);pointer-events:none}" +
   ".sae-graph .sae-selection-handle{display:flex;padding:0;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:var(--button-bg,ButtonFace);color:var(--fg,ButtonText);" +
   "border:1px solid var(--border-subtle,var(--sae-border));border-radius:5px;cursor:col-resize;touch-action:none}.sae-selection-handle>span{display:block;width:6px;border-top:1px solid currentColor}" +
   ".sae-graph .sae-selection-handle:is(:hover,.dragging){box-shadow:0 0 5px currentColor}" +
@@ -400,6 +402,9 @@ export class FieldGraph {
   private width = 0;
   private logical = WIDTH;
   private scale = 1;
+  // The graph area is always 150 px high, as the original's; a narrow graph is drawn smaller, in the middle of it.
+  private offset = 0;
+  private toolbar: SelectionToolbar | null = null;
   private color = "";
   private ratio = 0; // the screen's, which moving the window to another one changes
   private counting: { node: HTMLElement; timer: number } | null = null;
@@ -581,11 +586,12 @@ export class FieldGraph {
     };
     if (!shown || !range) {
       [this.band, ...this.shades, this.handles.start, this.handles.end].forEach(hide);
+      this.toolbar?.hide();
       return;
     }
     const view = this.view;
     const scale = this.scale;
-    const top = TOP * scale;
+    const top = this.offset + TOP * scale;
     const height = (BASE - TOP) * scale;
     const left = SIDE * scale;
     const right = this.width - SIDE * scale;
@@ -618,6 +624,8 @@ export class FieldGraph {
       if (visible) node.style.height = `${height * 0.8}px`;
       node.classList.toggle("dragging", this.draft !== null && this.selection !== null);
     }
+    if (this.draft) this.toolbar?.hide();
+    else this.toolbar?.place(end, top + height, HEIGHT, !whole);
   }
 
   // The settings bar (F-GRA-03): Speaker's voice and Connect holes, the field's own values.
@@ -714,7 +722,11 @@ export class FieldGraph {
     // P5's end: the first frame showing it, as the harness measures first frames (the frame, then a task).
     requestAnimationFrame(() =>
       setTimeout(() => {
-        if (this.track === track) this.paintedAt = performance.now();
+        if (this.track !== track) return;
+        this.paintedAt = performance.now();
+        // The selection toolbar comes after the graph, which the user waits for (P5).
+        this.toolbar ??= new SelectionToolbar(this.field, this.host, this.plot);
+        this.placeSelection();
       }, 0),
     );
   }
@@ -733,12 +745,10 @@ export class FieldGraph {
     this.scale = width > 0 ? width / this.logical : 1;
     this.color = getComputedStyle(this.node).color; // each time: the theme may have changed
     this.ratio = ratio;
-    const height = HEIGHT * this.scale;
+    this.offset = (HEIGHT * (1 - this.scale)) / 2;
     // Resizing the canvas reallocates it; a zoom frame, which keeps the size, only paints over it.
-    const cssHeight = `${height}px`;
-    if (this.canvas.style.height !== cssHeight) this.canvas.style.height = cssHeight;
     const pixelsWide = Math.round(width * ratio);
-    const pixelsHigh = Math.round(height * ratio);
+    const pixelsHigh = Math.round(HEIGHT * ratio);
     if (this.canvas.width !== pixelsWide) this.canvas.width = pixelsWide;
     if (this.canvas.height !== pixelsHigh) this.canvas.height = pixelsHigh;
     const context = this.canvas.getContext("2d");
@@ -762,8 +772,9 @@ export class FieldGraph {
     ratio: number,
   ): void {
     const scale = this.scale * ratio;
-    context.setTransform(scale, 0, 0, scale, 0, 0);
-    context.clearRect(0, 0, this.logical, HEIGHT);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    context.setTransform(scale, 0, 0, scale, 0, this.offset * ratio);
     context.fillStyle = context.strokeStyle = this.color;
     // Zoomed in, the series stop at the plot's edges; only the frames in view are drawn (F-GRA-04).
     const view = this.view;
@@ -1108,7 +1119,7 @@ export class FieldGraph {
     const scale = this.scale;
     const x = this.x(this.cursorMs) * scale;
     const style = this.cursor.style;
-    style.top = `${TOP * scale}px`;
+    style.top = `${this.offset + TOP * scale}px`;
     style.height = `${(BASE - TOP) * scale}px`;
     style.transform = `translate3d(${x - 0.75}px,0,0)`;
     const [time, pitch] = this.flagText();
@@ -1120,7 +1131,7 @@ export class FieldGraph {
       this.width - SIDE * scale - FLAG_WIDTH,
     );
     const left = Math.min(right, Math.max(SIDE * scale, x - FLAG_WIDTH / 2));
-    this.flag.style.transform = `translate3d(${left}px,${Math.max(0, TOP * scale - FLAG_HEIGHT - 1)}px,0)`;
+    this.flag.style.transform = `translate3d(${left}px,${Math.max(0, this.offset + TOP * scale - FLAG_HEIGHT - 1)}px,0)`;
   }
 
   // --- F-GRA-04: zoom and pan ---------------------------------------------------------------------------
@@ -1227,7 +1238,8 @@ export class FieldGraph {
   private onKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || !this.track) return;
     const key = event.key;
-    if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
+    if (key === "Backspace" && event.target === this.plot && this.host.partial(this.field)) this.host.deleteRegion(this.field, "delete-selection");
+    else if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
     else if (key === "-" || key === "_") this.zoomBy(1 / ZOOM_FACTOR);
     else if (key === "0") this.fit();
     else if ((key === "ArrowLeft" || key === "ArrowRight") && canPan(this.view))

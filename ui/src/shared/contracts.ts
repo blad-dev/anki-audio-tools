@@ -151,7 +151,7 @@ export interface ProbeResult {
   sample_fmt: string | null;
 }
 
-export type Step = SpeedStep | VolumeStep | CompressStep;
+export type Step = SpeedStep | VolumeStep | CompressStep | RegionStep;
 
 /** Compress Audio (F-OPS-18): always MP3, planned from the probed source; never raises a known bitrate, sample rate or channel count. Alone in its render. */
 export interface CompressStep {
@@ -160,6 +160,14 @@ export interface CompressStep {
   bitrate_kbps: SizeReductionBitrateKbps;
   sample_rate_hz: SizeReductionSampleRateHz;
   channels: SizeReductionChannels;
+}
+
+/** Delete Region, or with keep Delete the rest (F-OPS-21): cuts start_ms to end_ms out of the source, or everything else. Alone in its render. */
+export interface RegionStep {
+  op: "region";
+  start_ms: number;
+  end_ms: number;
+  keep: boolean;
 }
 
 export interface SpeedStep {
@@ -219,7 +227,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand;
 
 /** Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them. */
 export interface CompressCommand {
@@ -231,6 +239,18 @@ export interface CompressCommand {
   bitrate_kbps: number;
   sample_rate_hz: number;
   channels: number;
+}
+
+/** Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. Refused if the field's file is no longer source, the one the selection was made on. */
+export interface RegionCommand {
+  cmd: "region";
+  note: string;
+  ord: number;
+  file: number;
+  source: string;
+  start_ms: number;
+  end_ms: number;
+  keep: boolean;
 }
 
 /** Draw the graph of the field's current file (F-TB-07, F-GRA-01) with the field's own graph settings; Python checks them (F-GRA-11). */
@@ -427,9 +447,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "reduce-size" | "undo" | "redo";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;

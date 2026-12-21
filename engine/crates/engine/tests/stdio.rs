@@ -440,6 +440,91 @@ fn compress_refuses_audio_that_is_already_compact_and_writes_nothing() {
 }
 
 #[test]
+fn region_edits_write_the_same_bytes_as_the_originals_command_line() {
+    // F-OPS-21: the original named its input twice (-filter_complex); the engine splits it. Same samples, same file.
+    let dir = temp_dir("render-region");
+    let sources = [
+        tone(&dir, "clip.mp3", 3.0, &["-b:a", "64k"]),
+        tone(&dir, "clip.wav", 3.0, &["-ac", "2"]),
+        tone(&dir, "clip24.wav", 3.0, &["-c:a", "pcm_s24le"]),
+        tone(&dir, "clip.flac", 3.0, &[]),
+        tone(&dir, "clip.m4a", 3.0, &["-c:a", "aac"]),
+        tone(&dir, "clip.ogg", 3.0, &["-c:a", "libvorbis", "-b:a", "96k"]),
+    ];
+    let trim = |range: &str| format!("[0:a]atrim={range},asetpts=PTS-STARTPTS[out]");
+    let cases = [
+        (500, 1250, false, None),
+        (0, 1250, false, Some(trim("start=1.250"))),
+        (500, 60_000, false, Some(trim("end=0.500"))),
+        (500, 1250, true, Some(trim("start=0.500:end=1.250"))),
+    ];
+    let (mut engine, _, _) = Engine::start();
+    let mut id = 0;
+    for source in &sources {
+        let name = source.file_name().unwrap().to_str().unwrap();
+        let ext = source.extension().unwrap().to_str().unwrap();
+        for (start, end, keep, original) in &cases {
+            id += 1;
+            let reply = engine.call(
+                id,
+                "render",
+                json!({"source": source, "output_dir": dir, "output_stem": format!("out{id}"), "format": "source",
+                       "steps": [{"op": "region", "start_ms": start, "end_ms": end, "keep": keep}]}),
+            );
+            let ok = &reply["ok"];
+            assert!(ok.is_object(), "{name}: {reply}");
+            let output = PathBuf::from(ok["output"].as_str().unwrap());
+            let argv: Vec<String> = serde_json::from_value(ok["ffmpeg_equivalent"].clone()).unwrap();
+            let seconds = ffprobe_duration_ms(source) as f64 / 1000.0;
+            let original = original.clone().unwrap_or_else(|| {
+                format!(
+                    "[0:a]atrim=start=0.000:end=0.500,asetpts=PTS-STARTPTS[a0];\
+                     [0:a]atrim=start=1.250:end={seconds:.3},asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1[out]"
+                )
+            });
+            for (which, filter) in [
+                ("own", ["-filter:a", &argv[6]].as_slice()),
+                ("original", ["-filter_complex", &original, "-map", "[out]"].as_slice()),
+            ] {
+                let reference = dir.join(format!("{which}{id}.{ext}"));
+                let mut cli = vec!["-i", source.to_str().unwrap(), "-vn"];
+                cli.extend_from_slice(filter);
+                cli.extend(argv[7..argv.len() - 1].iter().map(String::as_str));
+                cli.push(reference.to_str().unwrap());
+                ffmpeg(&cli);
+                assert!(
+                    comparable_bytes(&output) == comparable_bytes(&reference),
+                    "{name} {start}-{end} keep={keep}: bytes differ from the {which} command ({})",
+                    argv.join(" ")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn region_edits_that_would_change_nothing_or_everything_are_refused() {
+    let dir = temp_dir("render-region-refused");
+    let source = tone(&dir, "clip.wav", 1.0, &[]);
+    let (mut engine, _, _) = Engine::start();
+    for (id, start, end, keep, message) in [
+        (1, 0, 1000, false, "Cannot delete the whole audio clip."),
+        (2, 0, 5000, true, "Selection already covers the whole audio clip."),
+        (3, 400, 400, false, "Select a region before deleting it."),
+    ] {
+        let reply = engine.call(
+            id,
+            "render",
+            json!({"source": source, "output_dir": dir, "output_stem": "none", "format": "source",
+                   "steps": [{"op": "region", "start_ms": start, "end_ms": end, "keep": keep}]}),
+        );
+        assert_eq!(reply["error"]["code"], "AQE-AUDIO-001", "{reply}");
+        assert_eq!(reply["error"]["message"], message);
+    }
+    assert!(!dir.join("none.wav").exists());
+}
+
+#[test]
 fn render_reports_its_command_line_before_the_result() {
     // F-STA-01, C5: the status shows the equivalent command line while processing.
     let dir = temp_dir("render-progress");
