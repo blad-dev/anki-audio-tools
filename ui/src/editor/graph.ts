@@ -33,6 +33,7 @@ import {
   zoomViewport,
   type Viewport,
 } from "./viewport";
+import { Markers } from "./markers";
 import { SelectionToolbar } from "./selection-toolbar";
 
 // The original's SVG geometry (viewBox 620×150, scaled down below 620 px): the plot runs from y 28 to its
@@ -243,7 +244,7 @@ export const GRAPH_STYLE =
   ".sae-graph .sae-graph-zoom{flex-direction:row;justify-self:end}.sae-graph .sae-graph-actions{min-width:0;padding-bottom:0}.sae-graph .sae-graph-settings>label{flex:1 1 180px}}" +
   ".sae-graph-actions{grid-area:actions;align-self:stretch;display:grid;place-content:center;min-width:58px;padding-bottom:10px}.sae-graph-plot{grid-area:graph;position:relative;min-width:0}" +
   ".sae-graph-plot>canvas{display:block;width:100%}" +
-  ".sae-graph-plot:focus-visible{outline:2px solid #2563eb;outline-offset:1px}" +
+  ".sae-graph-plot:focus{outline:none}.sae-graph-plot:focus-visible:not(.sae-clicked){outline:2px solid #2563eb;outline-offset:1px}" +
   ".sae-graph-zoom{grid-area:zoom;align-self:start;display:flex;flex-direction:column;gap:4px}.sae-graph-zoom[hidden]{display:flex;visibility:hidden}" +
   ".sae-graph .sae-graph-zoom button{width:26px;height:27px;display:grid;place-items:center;margin:0;padding:0;border:1px solid var(--sae-border);border-radius:7px;" +
   "background:transparent;color:inherit;cursor:pointer}" +
@@ -423,6 +424,7 @@ export class FieldGraph {
   private zoomFrameMs = 0;
   private paints = 0;
   private wheel: { factor: number; ratio: number; pan: number; frame: number } | null = null;
+  private readonly markers: Markers | null = null;
   private readonly zoom: HTMLElement;
   private readonly zoomSelection: HTMLButtonElement;
   private readonly scrollbar: HTMLElement;
@@ -481,9 +483,17 @@ export class FieldGraph {
     plot.setAttribute("role", "group");
     plot.setAttribute("aria-label", GRAPH_TEXT.imageAria);
     plot.addEventListener("pointerdown", (event) => this.onPointerDown(event));
+    plot.addEventListener("blur", () => plot.classList.remove("sae-clicked"));
     plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
     plot.addEventListener("keydown", (event) => this.onKey(event));
     const zoom = (this.zoom = this.zoomButtons());
+    if (host.markerIntervalMs !== null) {
+      this.markers = new Markers(field, plot, host.markerIntervalMs, () => host.mark(field), {
+        msAt: (clientX) => this.msAt(clientX),
+        changed: () => this.placeSelection(),
+        move: (range) => this.commit(range, range.startMs, host.suspend(field)),
+      });
+    }
     this.zoomSelection = zoom.querySelector<HTMLButtonElement>('[data-zoom="selection"]') as HTMLButtonElement;
     const scrollbar = (this.scrollbar = document.createElement("div"));
     scrollbar.className = "sae-time-scrollbar";
@@ -592,6 +602,8 @@ export class FieldGraph {
     if (!shown || !range) {
       [this.band, ...this.shades, this.handles.start, this.handles.end].forEach(hide);
       this.toolbar?.hide();
+      if (track) this.placeMarkers(track, null);
+      else this.markers?.hide();
       return;
     }
     const view = this.view;
@@ -631,6 +643,22 @@ export class FieldGraph {
     }
     if (this.draft) this.toolbar?.hide();
     else this.toolbar?.place(end, top + height, HEIGHT, !whole);
+    this.placeMarkers(track, this.draft ? null : range);
+  }
+
+  private placeMarkers(track: GraphEvent, selection: Range | null): void {
+    if (!this.markers) return;
+    const scale = this.scale;
+    const place = {
+      ...this.view,
+      left: SIDE * scale,
+      right: this.width - SIDE * scale,
+      top: this.offset + TOP * scale,
+      bottom: this.offset + BASE * scale,
+      scale,
+      x: (ms: number) => this.x(ms) * scale,
+    };
+    this.markers.place(place, track.duration_ms, selection);
   }
 
   // The settings bar (F-GRA-03): Speaker's voice and Connect holes, the field's own values.
@@ -717,6 +745,7 @@ export class FieldGraph {
     this.model = graphModel(track);
     const mark = this.host.mark(this.field);
     if (mark.selection === undefined) mark.selection = { startMs: 0, endMs: track.duration_ms };
+    this.markers?.show(track.filename, track.duration_ms);
     this.cursorMs = this.anchorMs = Math.min(track.duration_ms, mark.cursorMs);
     this.draft = null;
     this.resetView(track.duration_ms);
@@ -954,6 +983,7 @@ export class FieldGraph {
     if (!this.track || event.button !== 0 || this.gesture) return;
     event.preventDefault();
     this.plot.focus({ preventScroll: true });
+    this.plot.classList.add("sae-clicked"); // Chromium draws the focus ring after a click too, if the user typed before
     if (event.shiftKey) this.selectGesture(event);
     else this.cursorGesture(event);
   }
@@ -1314,6 +1344,7 @@ export class FieldGraph {
       xAxisLabels: track ? axisLabels(track.duration_ms, this.view.startMs, this.view.endMs) : [],
       yAxisLabels: track ? pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null) : [],
       selection: track ? this.selection : null,
+      markersMs: (track && this.host.mark(this.field).markers) ?? [],
       draft: this.draft,
       startHandleVisible: !this.handles.start.hidden,
       endHandleVisible: !this.handles.end.hidden,

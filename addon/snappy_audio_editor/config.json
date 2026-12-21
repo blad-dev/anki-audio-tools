@@ -16,6 +16,8 @@
   "editor_history_size": 100,
   "repeat_playback_by_default": true,
   "repeat_pause_seconds": 0.0,
+  "selection_marker_shift_buttons_enabled": false,
+  "chorusing_marker_interval_ms": 500,
   "visible_editor_buttons": [
     "aqe:play",
     "aqe:analyze",

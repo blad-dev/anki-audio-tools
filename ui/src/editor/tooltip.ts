@@ -2,7 +2,7 @@
 //
 // An element's text is its ``title``. The browser would show that late and plainly, so the title is taken off while the
 // pointer or the keyboard focus is on the element, and put back when it leaves.
-const DISTANCE = 8; // px above the element, and to the window's edges
+const DISTANCE = 8; // px above the element (or below: too high up, or data-sae-tip="below"), and to the window's edges
 
 export const TOOLTIP_STYLE =
   ".sae-tooltip{position:fixed;z-index:10002;box-sizing:border-box;max-width:min(32ch,calc(100vw - 24px));width:max-content;padding:6px 8px;border:1px solid var(--border,rgba(128,128,128,.55));" +
@@ -87,6 +87,6 @@ export class Tooltips {
     const left = anchor.left + anchor.width / 2 - width / 2;
     const top = anchor.top - DISTANCE - height;
     this.bubble.style.left = `${Math.max(DISTANCE, Math.min(left, innerWidth - width - DISTANCE))}px`;
-    this.bubble.style.top = `${top >= DISTANCE ? top : Math.min(anchor.bottom + DISTANCE, innerHeight - height - DISTANCE)}px`;
+    this.bubble.style.top = `${top >= DISTANCE && node.dataset.saeTip !== "below" ? top : Math.min(anchor.bottom + DISTANCE, innerHeight - height - DISTANCE)}px`;
   }
 }

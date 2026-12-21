@@ -496,4 +496,5 @@ if TYPE_CHECKING:
         play: NotRequired[PlaySettings]
         toolbar: NotRequired[list[ToolbarButton]]
         quick: NotRequired[QuickSettings]
+        markers: NotRequired[int]
         test: NotRequired[bool]

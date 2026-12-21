@@ -462,5 +462,6 @@ export interface MountData {
   play?: PlaySettings;
   toolbar?: Array<ToolbarButton>;
   quick?: QuickSettings;
+  markers?: number;
   test?: boolean;
 }

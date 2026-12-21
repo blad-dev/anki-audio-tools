@@ -217,8 +217,8 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [x] `test_resize_paused_and_repeat_playback_use_updated_boundaries`
   - [x] `test_delete_region_after_resize_uses_resized_range`
 - **`editor_selection_marker_shift_workflow`**: F-GRA-07
-  - [ ] `test_selection_marker_shift_buttons_track_marker_changes_and_hide_inner_pair`
-  - [ ] `test_selection_marker_shift_click_moves_edge_and_keeps_html_playback_running`
+  - [x] `test_selection_marker_shift_buttons_track_marker_changes_and_hide_inner_pair`
+  - [x] `test_selection_marker_shift_click_moves_edge_and_keeps_html_playback_running`
 - **`editor_selection_toolbar_workflow`**: F-TB-18
   - [x] `test_selection_toolbar_appears_and_remains_visible`
   - [x] `test_selection_toolbar_delete_hover_previews_clear_and_switch`

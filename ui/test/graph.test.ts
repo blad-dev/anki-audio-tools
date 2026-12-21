@@ -1,8 +1,9 @@
 // The inline graph as the page sees it: the Graph/Redraw button, the analyze command, the drawn series, the
 // graph area's own controls and the Graph popover (F-TB-07, F-GRA-01, F-GRA-03, F-GRA-11).
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GraphEvent, MountData, ToolbarButton } from "../src/shared/contracts";
+import { defaultMarkers, shiftEdge, toggleMarker } from "../src/editor/markers";
 import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt, pitchAxisLabels } from "../src/editor/graph";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
@@ -737,5 +738,137 @@ describe("the selection toolbar (F-TB-18, F-OPS-21)", () => {
     expect(deleteButton("delete-rest").textContent).toBe("Delete the rest");
     expect(root().querySelectorAll('[data-sae-command="delete-rest"]').length).toBe(1);
     expect(deleteButton("delete-rest").closest(".sae-selection-toolbar")).not.toBeNull();
+  });
+});
+
+describe("the graph's focus ring", () => {
+  it("shows for the keyboard, not after a click, as Chromium would when the user typed before", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true });
+    graphButton().click();
+    runtime.receive(track("a.wav"));
+    const plot = root().querySelector<HTMLElement>(".sae-graph-plot")!;
+    plot.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 100 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 100 }));
+    expect(document.activeElement).toBe(plot);
+    expect(plot.classList.contains("sae-clicked")).toBe(true);
+    plot.blur();
+    plot.focus();
+    expect(plot.classList.contains("sae-clicked")).toBe(false);
+  });
+});
+
+describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
+  const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 5)));
+  const plot = () => root().querySelector<HTMLElement>(".sae-graph-plot")!;
+  const strip = () => root().querySelector<HTMLElement>(".sae-marker-strip");
+  const shift = (edge: string, direction: string) => root().querySelector<HTMLButtonElement>(`[data-testid="sae-selection-shift-${edge}-${direction}-0"]`)!;
+  const shown = () => ["start-previous", "start-next", "end-previous", "end-next"].filter((name) => !shift(...(name.split("-") as [string, string])).hidden);
+  const unavailable = (edge: string, direction: string) => shift(edge, direction).getAttribute("aria-disabled") === "true";
+  const pointer = (target: EventTarget, type: string, clientX: number, shiftKey = false) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, shiftKey, clientX }));
+  const state = () => api().graph(0) as unknown as { markersMs: number[]; selection: { startMs: number; endMs: number }; cursorMs: number };
+
+  // A 4 s clip; in jsdom the plot is 600 logical px wide from x = 10, so 1 s is at clientX 160.
+  const at = (ms: number) => 10 + (600 * ms) / 4000;
+  function select(from: number, to: number): void {
+    pointer(plot(), "pointerdown", at(from), true);
+    pointer(window, "pointermove", at(to), true);
+    pointer(window, "pointerup", at(to), true);
+  }
+
+  afterEach(() => void vi.restoreAllMocks());
+
+  async function drawn(markers?: number): Promise<Runtime> {
+    vi.spyOn(window.HTMLElement.prototype, "clientWidth", "get").mockReturnValue(620); // jsdom lays nothing out
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers });
+    graphButton().click();
+    runtime.receive(track("a.wav", { duration_ms: 4000 }));
+    await settled();
+    return runtime;
+  }
+
+  it("places a marker every so many ms from the start, none at the end", () => {
+    expect(defaultMarkers(2000, 500)).toEqual([0, 500, 1000, 1500]);
+    expect(defaultMarkers(2001, 500)).toEqual([0, 500, 1000, 1500, 2000]);
+  });
+
+  it("takes away a marker within 35 ms, or else adds one in its place", () => {
+    expect(toggleMarker([0, 500, 1000], 535)).toEqual([0, 1000]);
+    expect(toggleMarker([0, 500, 1000], 536)).toEqual([0, 500, 536, 1000]);
+  });
+
+  it("moves an edge to the nearest marker, or says why it can't", () => {
+    const markers = [0, 500, 520, 1000];
+    expect(shiftEdge({ startMs: 500, endMs: 1000 }, "start", "previous", markers)).toEqual({ startMs: 0, endMs: 1000 });
+    expect(shiftEdge({ startMs: 0, endMs: 510 }, "end", "next", markers)).toEqual({ startMs: 0, endMs: 520 });
+    expect(shiftEdge({ startMs: 0, endMs: 1000 }, "start", "previous", markers)).toBe("No earlier marker is available.");
+    expect(shiftEdge({ startMs: 0, endMs: 1000 }, "end", "next", markers)).toBe("No later marker is available.");
+    expect(shiftEdge({ startMs: 0, endMs: 500 }, "end", "previous", markers)).toBe("That marker would cross the other selection edge.");
+    expect(shiftEdge({ startMs: 480, endMs: 900 }, "end", "previous", markers)).toBe("That marker would make the selection too short.");
+  });
+
+  it("is not there while the setting is off", async () => {
+    await drawn();
+    expect(strip()).toBeNull();
+    expect(root().querySelector(".sae-shift")).toBeNull();
+    expect(state().markersMs).toEqual([]);
+  });
+
+  it("shows the strip, and a click on it adds or removes a marker without moving the cursor or the selection", async () => {
+    await drawn(1000);
+    expect(strip()!.hidden).toBe(false);
+    expect(state().markersMs).toEqual([0, 1000, 2000, 3000]);
+    pointer(strip()!, "pointerdown", at(1500));
+    expect(state().markersMs).toEqual([0, 1000, 1500, 2000, 3000]);
+    pointer(strip()!, "pointerdown", at(2000));
+    expect(state().markersMs).toEqual([0, 1000, 1500, 3000]);
+    expect(state()).toMatchObject({ cursorMs: 0, selection: { startMs: 0, endMs: 4000 } });
+  });
+
+  it("moves the selection's edges from marker to marker, and says on the button why one can't", async () => {
+    await drawn(1000);
+    select(1000, 2500);
+    expect(shown()).toEqual(["start-previous", "start-next", "end-previous", "end-next"]);
+    shift("end", "next").click();
+    expect(state().selection).toEqual({ startMs: 1000, endMs: 3000 });
+    shift("start", "next").click();
+    expect(state()).toMatchObject({ selection: { startMs: 2000, endMs: 3000 }, cursorMs: 2000 });
+    expect([unavailable("end", "previous"), unavailable("end", "next"), unavailable("start", "previous")]).toEqual([true, true, false]);
+    expect(shift("end", "next").title).toBe("Move selection end to next marker\n\nNo later marker is available.");
+    shift("end", "next").click();
+    expect(state().selection).toEqual({ startMs: 2000, endMs: 3000 });
+  });
+
+  it("hides the two inner buttons on a narrow selection, and all four while one is dragged", async () => {
+    await drawn(1000);
+    select(1000, 1300);
+    expect(shown()).toEqual(["start-previous", "end-next"]);
+    pointer(plot(), "pointerdown", at(1000), true);
+    pointer(window, "pointermove", at(3000), true);
+    expect(shown()).toEqual([]);
+    pointer(window, "pointerup", at(3000), true);
+    expect(shown().length).toBe(4);
+  });
+
+  it("starts over with the default markers for another file and on Redraw", async () => {
+    const runtime = await drawn(1000);
+    pointer(strip()!, "pointerdown", at(1500));
+    graphButton().click();
+    runtime.receive(track("a.wav", { duration_ms: 4000 }));
+    expect(state().markersMs).toEqual([0, 1000, 2000, 3000]);
+  });
+
+  it("stays available after an operation unlocks the toolbar only where a marker is", async () => {
+    const runtime = await drawn(1000);
+    select(1000, 2500);
+    shift("end", "next").click();
+    root().querySelector<HTMLButtonElement>('[data-sae-command="delete-selection"]')!.click();
+    expect(shift("start", "previous").disabled).toBe(true);
+    pointer(strip()!, "pointerdown", at(1500));
+    expect(state().markersMs).toEqual([0, 1000, 2000, 3000]);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "No." });
+    expect([shift("start", "previous").disabled, unavailable("start", "previous"), unavailable("end", "next")]).toEqual([false, false, true]);
   });
 });

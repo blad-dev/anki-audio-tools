@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js, play_settings, play_value
+from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 
 URL = "/_addons/1000000003/web/editor-core.js"
 
@@ -98,3 +98,17 @@ def test_the_play_popover_saves_only_values_of_its_settings(key: str, value: obj
     # F-SPL-03, F-SPL-04: the page's values are checked before they reach the config.
     assert play_value(key, value) == saved
     assert type(play_value(key, value)) is type(saved)
+
+
+def test_the_markers_are_left_out_unless_the_setting_turns_them_on() -> None:
+    assert marker_settings({}) == {}
+    assert marker_settings({"selection_marker_shift_buttons_enabled": False, "chorusing_marker_interval_ms": 200}) == {}
+
+
+@pytest.mark.parametrize(
+    ("interval", "expected"),
+    [(200, 200), (1, 50), (99_999, 10_000), (250.6, 251), (None, 500), (True, 500), ("200", 500)],
+)
+def test_the_marker_interval_is_kept_between_50_ms_and_10_s_like_the_original(interval: object, expected: int) -> None:
+    config = {"selection_marker_shift_buttons_enabled": True, "chorusing_marker_interval_ms": interval}
+    assert marker_settings(config) == {"markers": expected}

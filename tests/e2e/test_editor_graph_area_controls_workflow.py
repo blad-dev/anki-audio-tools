@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests.e2e.cursor_helpers import open_real_graph_editor, real_mp3
 from tests.e2e.editor_helpers import basic_audio_note, open_editor
 from tests.e2e.graph_helpers import click_graph_and_wait, wait_for_track
-from tests.e2e.helpers import generate_tone, run_js, wait_for_js_condition
+from tests.e2e.helpers import generate_tone, run_js, trusted_pointer_to_selector, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 
 
@@ -89,3 +90,20 @@ def test_graph_area_action_rail_stays_play_only_with_recording_configured(anki_m
         finally:
             editor.set_note(None)
             parent.close()
+
+
+def test_a_real_click_focuses_the_graph_without_a_focus_ring(anki_mw) -> None:
+    """Its keys work after a click; the ring is for the keyboard (the original showed none after a click)."""
+    editor, parent, _track = open_real_graph_editor(anki_mw, real_mp3(anki_mw))
+    try:
+        trusted_pointer_to_selector(editor.web, ".sae-graph-plot", click=True)
+        focus = """
+        (() => {
+          const plot = document.querySelector('.sae-graph-plot');
+          return [document.activeElement === plot, getComputedStyle(plot).outlineStyle];
+        })()
+        """
+        wait_for_js_condition(editor.web, focus, lambda state: state == [True, "none"], timeout=5.0)
+    finally:
+        editor.set_note(None)
+        parent.close()

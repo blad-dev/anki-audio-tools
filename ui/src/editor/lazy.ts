@@ -22,6 +22,7 @@ import { HELP_STYLE, helpBody } from "./help";
 import { icon } from "./icons";
 import { VIDEOS } from "./links";
 import { POPOVER_STYLE, button, h, link, placePopover, slider, syncPin } from "./popover";
+import { MARKERS_STYLE } from "./markers";
 import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
@@ -179,7 +180,7 @@ function isNumberKind(kind: MenuKind): kind is NumberKind {
   return kind === "speed" || kind === "volume" || kind === "play";
 }
 
-const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE + SELECTION_TOOLBAR_STYLE;
+const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE + SELECTION_TOOLBAR_STYLE + MARKERS_STYLE;
 
 interface OpenMenu {
   field: FieldControls;

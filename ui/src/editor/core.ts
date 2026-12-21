@@ -249,6 +249,7 @@ class Runtime implements MenuHost {
   private templates = new Map<string, HTMLTemplateElement>();
   private template = this.templateFor(ALL_TEXT.filter(isRowButton));
   regionButtons: readonly RegionButton[] = [];
+  markerIntervalMs: number | null = null;
   note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
   private quick: QuickSettings = DEFAULT_QUICK;
@@ -297,6 +298,7 @@ class Runtime implements MenuHost {
     const toolbar = data.toolbar ?? ALL_TEXT;
     this.template = this.templateFor(toolbar.filter(isRowButton));
     this.regionButtons = toolbar.filter(isRegionButton);
+    this.markerIntervalMs = data.markers ?? null;
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
@@ -1305,6 +1307,7 @@ const NO_GRAPH: GraphState = {
   xAxisLabels: [],
   yAxisLabels: [],
   selection: null,
+  markersMs: [],
   draft: null,
   startHandleVisible: false,
   endHandleVisible: false,

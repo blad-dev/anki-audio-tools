@@ -375,6 +375,12 @@
           "description": "Visible buttons in toolbar order (F-TB-03); without it every built button shows as text."
         },
         "quick": { "$ref": "#/$defs/QuickSettings" },
+        "markers": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 10000,
+          "description": "The graph shows the marker strip and the buttons that move the selection to a marker, with a marker every so many ms at first (F-GRA-07, F-CHO-01); without it neither shows."
+        },
         "test": { "type": "boolean", "description": "Turns on window.__snappyTest (e2e only)." }
       }
     }

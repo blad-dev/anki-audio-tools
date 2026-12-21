@@ -27,6 +27,8 @@ export interface Mark {
   cursorMs: number;
   // undefined: the graph has not drawn this file yet, and will select the whole clip, as the original did.
   selection?: Range | null;
+  // The marker strip's (F-CHO-01), in order; undefined until a graph shows them.
+  markers?: number[];
 }
 
 // An Ogg clip's WAV copy to seek in: its blob URL (null: not there, or it could not be made) and the wait for it.
@@ -79,6 +81,8 @@ export interface MenuHost {
   readonly note: string;
   /** The delete buttons the settings show in the graph's selection toolbar. */
   readonly regionButtons: readonly RegionButton[];
+  /** How far apart the graph's markers start; null while the settings show no markers. */
+  readonly markerIntervalMs: number | null;
   quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K];
   setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void;
   /** The pause between repeats, in seconds; the field position keeps it for later notes. */
@@ -163,6 +167,7 @@ export interface GraphState {
   // F-GRA-06: the selection (the whole clip until the user changes it; null once cleared), the draft of a gesture in
   // progress, and whether each edge's handle is on the plot.
   selection: Range | null;
+  markersMs: readonly number[];
   draft: Range | null;
   startHandleVisible: boolean;
   endHandleVisible: boolean;

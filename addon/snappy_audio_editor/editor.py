@@ -13,7 +13,7 @@ from aqt import mw
 
 from . import file_reveal, file_sharing, runtime
 from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES
-from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, play_settings, play_value
+from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
     AQE_FILE_REVEAL_FAILED,
@@ -156,6 +156,7 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
             "play": play_settings(config),
             "toolbar": toolbar_buttons(config),
             "quick": quick_settings(config),
+            **marker_settings(config),
         }
         if runtime.TEST_MODE:
             page_config["test"] = True
