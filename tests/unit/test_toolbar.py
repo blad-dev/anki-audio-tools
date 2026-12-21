@@ -9,10 +9,20 @@ from snappy_audio_editor.operations import EditConfig, EditState, clamp_step, op
 from snappy_audio_editor.toolbar import (
     DEFAULT_EDITOR_BUTTON_MODES,
     DEFAULT_VISIBLE_EDITOR_BUTTONS,
+    graph_settings,
     quick_settings,
     quick_value,
     toolbar_buttons,
 )
+
+# The original's graph defaults (config.json; F-GRA-11).
+GRAPH_DEFAULTS = {
+    "graph_voice_range": "general",
+    "graph_recording_condition": "auto",
+    "graph_smoothness": "very_smooth",
+    "graph_voice_lock": "balanced",
+    "graph_connect_short_dropouts_ms": 240,
+}
 
 
 def test_defaults_are_the_originals_17_visible_commands_and_per_command_modes() -> None:
@@ -26,6 +36,7 @@ def test_defaults_are_the_originals_17_visible_commands_and_per_command_modes() 
 def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume() -> None:
     assert toolbar_buttons({}) == [
         {"command": "play", "mode": "icon"},
+        {"command": "graph", "mode": "icon"},
         {"command": "show-file", "mode": "icon"},
         {"command": "share", "mode": "icon"},
         {"command": "slower", "mode": "icon"},
@@ -80,6 +91,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_bitrate_kbps": 64,
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
+        **GRAPH_DEFAULTS,
     }
     config = {"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac", "share_target": "catbox"}
     assert quick_settings(config) == {
@@ -91,6 +103,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_bitrate_kbps": 64,
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
+        **GRAPH_DEFAULTS,
     }
 
 
@@ -144,6 +157,7 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         "size_reduction_bitrate_kbps": 320,
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
+        **GRAPH_DEFAULTS,
     }
 
 
@@ -171,6 +185,18 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         ("size_reduction_channels", 5, 2),
         ("size_reduction_channels", 0, 1),
         ("speed_step", "fast", None),
+        ("graph_voice_range", "child", "child"),
+        ("graph_voice_range", "soprano", None),
+        ("graph_recording_condition", "very_noisy", "very_noisy"),
+        ("graph_smoothness", "raw", "raw"),
+        ("graph_voice_lock", "stable", "stable"),
+        ("graph_voice_lock", 1, None),
+        ("graph_connect_short_dropouts_ms", 90, 90),
+        ("graph_connect_short_dropouts_ms", 90.4, 90),
+        ("graph_connect_short_dropouts_ms", 900, 500),
+        ("graph_connect_short_dropouts_ms", -30, 0),
+        ("graph_connect_short_dropouts_ms", "90", None),
+        ("graph_connect_short_dropouts_ms", True, None),
         ("nope", 1, None),
     ],
 )
@@ -196,3 +222,36 @@ def test_a_field_value_drives_the_edit_and_its_status_like_the_original() -> Non
     config = EditConfig().with_value("volume-up", 6.5)
     assert EditState().apply("volume-up", config).volume_db == 6.5
     assert operation_summary("volume-up", config) == "Increased volume by 6.5 dB."
+
+
+def test_graph_settings_start_from_the_config_and_hand_edited_values_fall_back_to_the_defaults() -> None:
+    config = {"graph_voice_range": "low", "graph_smoothness": "jagged", "graph_connect_short_dropouts_ms": 9999}
+    assert quick_settings(config) == {
+        **quick_settings({}),
+        "graph_voice_range": "low",
+        "graph_connect_short_dropouts_ms": 500,
+    }
+
+
+def test_the_engine_gets_the_fields_graph_settings_checked_and_the_saved_ones_for_anything_invalid() -> None:
+    config = {"graph_voice_range": "high", "graph_connect_short_dropouts_ms": 120}
+    assert graph_settings(config, None) == {
+        "voice_range": "high",
+        "recording_condition": "auto",
+        "smoothness": "very_smooth",
+        "voice_lock": "balanced",
+        "connect_short_dropouts_ms": 120,
+    }
+    requested = {
+        "voice_range": "child",
+        "recording_condition": "loud",
+        "smoothness": "raw",
+        "connect_short_dropouts_ms": 90,
+    }
+    assert graph_settings(config, requested) == {
+        "voice_range": "child",
+        "recording_condition": "auto",
+        "smoothness": "raw",
+        "voice_lock": "balanced",
+        "connect_short_dropouts_ms": 90,
+    }

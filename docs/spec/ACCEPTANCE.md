@@ -138,23 +138,23 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [ ] `test_zoomed_selected_playback_pans_to_offscreen_selection_start`
   - [ ] `test_zoomed_selected_repeat_stops_before_transformation_and_redraws_cleanly`
 - **`editor_graph_area_controls_workflow`**: F-GRA-03
-  - [ ] `test_graph_area_settings_redraw_active_graph`
-  - [ ] `test_graph_area_action_rail_stays_play_only_with_recording_configured`
+  - [x] `test_graph_area_settings_redraw_active_graph`
+  - [x] `test_graph_area_action_rail_stays_play_only_with_recording_configured`
 - **`editor_graph_parameters_workflow`**: F-GRA-11
-  - [ ] `test_graph_smoothness_changes_real_praat_rendered_pitch_density`
-  - [ ] `test_graph_smoothness_changes_real_ffmpeg_pcm_rendered_pitch_density`
+  - [x] `test_graph_smoothness_changes_real_praat_rendered_pitch_density`
+  - [x] `test_graph_smoothness_changes_real_ffmpeg_pcm_rendered_pitch_density`
 - **`editor_graph_visualizer_edges_workflow`**: F-GRA-01
-  - [ ] `test_redraw_button_resets_cursor_and_reanalyzes_current_clip`
-  - [ ] `test_cursor_normalization_matches_pointer_position_at_multiple_widths`
-  - [ ] `test_visualizer_splits_internal_silence_into_separate_pitch_paths`
-  - [ ] `test_silence_visualizer_renders_pitch_gaps_without_crashing`
-  - [ ] `test_visualizer_failure_is_non_mutating_and_edit_buttons_still_work`
+  - [x] `test_redraw_button_resets_cursor_and_reanalyzes_current_clip`
+  - [x] `test_cursor_normalization_matches_pointer_position_at_multiple_widths`
+  - [x] `test_visualizer_splits_internal_silence_into_separate_pitch_paths`
+  - [x] `test_silence_visualizer_renders_pitch_gaps_without_crashing`
+  - [x] `test_visualizer_failure_is_non_mutating_and_edit_buttons_still_work`
 - **`editor_graph_visualizer_workflow`**: F-GRA-01, F-GRA-08
-  - [ ] `test_visualizer_renders_pitch_intensity_paths_and_cursor`
-  - [ ] `test_editor_controls_and_graph_are_dark_mode_aware`
-  - [ ] `test_visualizer_uses_second_axis_for_long_clip`
-  - [ ] `test_graph_redraw_resets_after_audio_edit_when_active`
-  - [ ] `test_graph_hides_when_browser_editor_switches_to_another_note`
+  - [x] `test_visualizer_renders_pitch_intensity_paths_and_cursor`
+  - [x] `test_editor_controls_and_graph_are_dark_mode_aware`
+  - [x] `test_visualizer_uses_second_axis_for_long_clip`
+  - [x] `test_graph_redraw_resets_after_audio_edit_when_active`
+  - [x] `test_graph_hides_when_browser_editor_switches_to_another_note`
 - **`editor_graph_workflow`**: F-TB-07, F-GRA-10
   - [ ] `test_show_graph_by_default_auto_analyzes_all_audio_fields`
   - [ ] `test_manual_graph_after_clearing_default_graph_field_shows_error_without_analyzing`

@@ -15,10 +15,12 @@ import {
   SIZE_REDUCTION_LEVELS,
   SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
 } from "../shared/contracts";
+import { DROPOUTS, FieldGraph, GRAPH_CHOICES, GRAPH_STYLE, GRAPH_TEXT, clampDropouts } from "./graph";
 import { icon } from "./icons";
 import {
   type ChoiceKind,
   type FieldControls,
+  type GraphState,
   type MenuHost,
   type MenuKind,
   type Menus,
@@ -66,6 +68,7 @@ const LEVELS: ReadonlyArray<readonly [SizeReductionMode, string]> = [
 const CAPS = ["size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
 type CapKey = (typeof CAPS)[number];
 const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
+const GRAPH_KEYS: readonly QuickKey[] = [...GRAPH_CHOICES.map((choice) => choice.key), DROPOUTS.key];
 
 // A cap brought into its setting (F-OPS-18): 16–320 kbps, the nearest MP3 sample rate, 1–2 channels.
 function clampCap(key: CapKey, raw: number): number {
@@ -170,7 +173,10 @@ const STYLE =
   ".sae-advanced summary{cursor:pointer}.sae-advanced .sae-menu-field{justify-content:space-between}.sae-source-info{margin:4px 0}" +
   ".sae-pop-button{font:inherit;font-size:12px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;cursor:pointer;" +
   "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
-  '.sae-pop-button[aria-pressed="true"]{background:var(--button-hover-bg,rgba(128,128,128,.25))}';
+  '.sae-pop-button[aria-pressed="true"]{background:var(--button-hover-bg,rgba(128,128,128,.25))}' +
+  ".sae-graph-pop{max-height:min(520px,80vh);min-width:280px}.sae-graph-pop h4{margin:6px 0 0;font-size:12px}" +
+  ".sae-graph-pop .sae-pop-desc{font-size:11px}.sae-graph-pop input[type=range]{width:100%}" +
+  GRAPH_STYLE;
 
 interface OpenMenu {
   field: FieldControls;
@@ -188,6 +194,18 @@ class SplitMenus implements Menus {
   private menu: OpenMenu | null = null;
   // The Compress popover's line about each field's current file (F-TB-12); a new mount asks again.
   private info = new WeakMap<FieldControls, SourceInfo>();
+  // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
+  private graphs = new Map<FieldControls, FieldGraph>();
+  private resized =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            for (const graph of this.graphs.values()) {
+              if (graph.node.contains(entry.target)) graph.draw();
+            }
+          }
+        });
 
   constructor(private readonly host: MenuHost) {
     document.addEventListener("keydown", (event) => this.onKeyDown(event), true);
@@ -210,7 +228,7 @@ class SplitMenus implements Menus {
     if (!toggle) return;
     const node = document.createElement("div");
     node.className = "sae-menu";
-    node.setAttribute("role", kind === "speed" || kind === "volume" || isChoice(kind) ? "dialog" : "menu");
+    node.setAttribute("role", kind === "speed" || kind === "volume" || kind === "graph" || isChoice(kind) ? "dialog" : "menu");
     node.setAttribute("aria-label", kind === "file" ? TEXT.files : toggle.getAttribute("aria-label") ?? "");
     toggle.after(node);
     toggle.setAttribute("aria-expanded", "true");
@@ -245,6 +263,15 @@ class SplitMenus implements Menus {
     const host = this.host;
     if (button.dataset.saePreset !== undefined) {
       this.setQuick(menu, Number(button.dataset.saePreset), null);
+    } else if (button.dataset.saeGraphChoice !== undefined) {
+      // A Graph option is the field's own until Draw or Graph uses it (F-GRA-11): it draws nothing itself.
+      const [key, value] = button.dataset.saeGraphChoice.split("=");
+      host.setLocal(field.ord, key as QuickKey, value as never);
+      this.syncGraph(menu);
+      this.graphs.get(field)?.syncSettings(host);
+    } else if (button.dataset.saeGraphDraw !== undefined) {
+      this.close(false);
+      host.analyze(field, true);
     } else if (button.dataset.saeChoice !== undefined && isChoice(menu.kind)) {
       const choice = button.dataset.saeChoice;
       if (menu.kind === "reduce-size") {
@@ -263,7 +290,11 @@ class SplitMenus implements Menus {
     } else if (button.dataset.saeSave !== undefined) {
       const kind = menu.kind;
       const keys: readonly QuickKey[] =
-        kind === "reduce-size" ? COMPRESS_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
+        kind === "reduce-size"
+          ? COMPRESS_KEYS
+          : kind === "graph"
+            ? GRAPH_KEYS
+            : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
       const values = Object.fromEntries(keys.map((key) => [key, host.quickValue(field.ord, key)]));
       host.send({ cmd: "defaults", note: host.note, ord: field.ord, values });
     } else if (isEdit(button.dataset.saeRun)) {
@@ -290,6 +321,39 @@ class SplitMenus implements Menus {
     const menu = this.menu;
     if (menu?.kind === "speed" || menu?.kind === "volume") this.syncQuick(menu);
     else if (menu && isChoice(menu.kind)) this.syncChoice(menu);
+    else if (menu?.kind === "graph") this.syncGraph(menu);
+    for (const graph of this.graphs.values()) graph.syncSettings(this.host);
+  }
+
+  graph(field: FieldControls): void {
+    let graph = this.graphs.get(field);
+    if (!graph) {
+      graph = new FieldGraph(field, this.host);
+      this.graphs.set(field, graph);
+      this.resized?.observe(graph.node);
+    }
+    if (field.track) graph.show(field.track);
+    else graph.clear();
+  }
+
+  dropGraph(field: FieldControls): void {
+    const graph = this.graphs.get(field);
+    if (!graph) return;
+    this.graphs.delete(field);
+    this.resized?.unobserve(graph.node);
+    graph.node.remove();
+  }
+
+  graphState(field: FieldControls): GraphState | null {
+    return this.graphs.get(field)?.state() ?? null;
+  }
+
+  setCursor(field: FieldControls, ms: number): void {
+    this.graphs.get(field)?.setCursor(ms);
+  }
+
+  setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null {
+    return this.graphs.get(field)?.setCursorAtClientX(clientX) ?? null;
   }
 
   historyChanged(field: FieldControls): void {
@@ -340,6 +404,10 @@ class SplitMenus implements Menus {
     }
     if (isChoice(kind)) {
       this.fillChoice(menu, kind);
+      return;
+    }
+    if (kind === "graph") {
+      this.fillGraph(menu);
       return;
     }
     if (kind === "file") {
@@ -473,6 +541,100 @@ class SplitMenus implements Menus {
     this.syncChoice(menu);
   }
 
+  // The Graph popover (F-TB-07, F-GRA-11): what the analysis should know of the speaker and the recording,
+  // the hole bridging, Draw and Promote, as the original's.
+  private fillGraph(menu: OpenMenu): void {
+    const head = document.createElement("div");
+    head.className = "sae-pop-head";
+    const title = document.createElement("strong");
+    title.textContent = "Graph";
+    head.append(title, this.saveButton("sae-graph-save-default"));
+    const description = document.createElement("p");
+    description.className = "sae-pop-desc";
+    description.textContent = GRAPH_TEXT.description;
+    const parts: HTMLElement[] = [head, description];
+    for (const choice of GRAPH_CHOICES) {
+      const heading = document.createElement("h4");
+      heading.textContent = choice.title;
+      parts.push(heading);
+      if (choice.note) {
+        const note = document.createElement("p");
+        note.className = "sae-pop-desc";
+        note.textContent = choice.note;
+        parts.push(note);
+      }
+      for (const [value, label, tooltip] of choice.options) {
+        const node = this.item("menuitemradio", label);
+        node.dataset.saeGraphChoice = `${choice.key}=${value}`;
+        node.dataset.testid = `sae-graph-${choice.slug}-${value}`;
+        node.title = tooltip;
+        parts.push(node);
+      }
+    }
+    const heading = document.createElement("h4");
+    heading.textContent = GRAPH_TEXT.connect;
+    const note = document.createElement("p");
+    note.className = "sae-pop-desc";
+    note.textContent = GRAPH_TEXT.connectNote;
+    const row = document.createElement("label");
+    row.className = "sae-pop-range";
+    const slider = document.createElement("input");
+    Object.assign(slider, { type: "range", min: String(DROPOUTS.min), max: String(DROPOUTS.max), step: String(DROPOUTS.step) });
+    slider.dataset.saeGraphSlider = "";
+    slider.dataset.testid = "sae-graph-connect-dropouts-slider";
+    slider.setAttribute("aria-label", GRAPH_TEXT.connect);
+    const shown = document.createElement("span");
+    shown.dataset.saeGraphShown = "";
+    row.append(slider, shown);
+    const draw = document.createElement("button");
+    draw.type = "button";
+    draw.className = "sae-pop-button";
+    draw.textContent = GRAPH_TEXT.draw;
+    draw.dataset.saeGraphDraw = "";
+    draw.dataset.testid = "sae-graph-draw";
+    const runs = document.createElement("div");
+    runs.className = "sae-pop-row";
+    runs.append(draw);
+    menu.node.classList.add("sae-popover", "sae-graph-pop");
+    menu.node.replaceChildren(...parts, heading, note, row, runs);
+    this.syncGraph(menu);
+  }
+
+  private syncGraph(menu: OpenMenu): void {
+    const ord = menu.field.ord;
+    menu.node.querySelectorAll<HTMLElement>("[data-sae-graph-choice]").forEach((node) => {
+      const [key, value] = (node.dataset.saeGraphChoice as string).split("=");
+      node.setAttribute("aria-checked", String(this.host.quickValue(ord, key as QuickKey) === value));
+    });
+    const value = this.host.quickValue(ord, DROPOUTS.key);
+    const slider = menu.node.querySelector<HTMLInputElement>("[data-sae-graph-slider]");
+    if (slider && slider !== document.activeElement) slider.value = String(value);
+    const shown = menu.node.querySelector<HTMLElement>("[data-sae-graph-shown]");
+    if (shown) shown.textContent = `${value} ms`;
+  }
+
+  // A graph-area control (F-GRA-03): the field's own value, and a shown graph drawn again with it at once.
+  private onGraphControl(control: HTMLInputElement | HTMLSelectElement, ended: boolean): boolean {
+    const key = control.dataset.saeGraphKey as QuickKey | undefined;
+    if (!key) return false;
+    const entry = Array.from(this.graphs).find(([, graph]) => graph.node.contains(control));
+    if (!entry) return true;
+    const [field] = entry;
+    let value: string | number = control.value;
+    if (key === DROPOUTS.key) {
+      if (control.value.trim() === "" || !Number.isFinite(Number(control.value))) {
+        if (ended) control.value = String(this.host.quickValue(field.ord, key));
+        return true;
+      }
+      value = clampDropouts(Number(control.value));
+      if (ended) control.value = String(value);
+    }
+    if (this.host.quickValue(field.ord, key) === value) return true;
+    this.host.setLocal(field.ord, key, value as never);
+    this.host.analyze(field, false);
+    return true;
+  }
+
   // Compress's Advanced Params: the source's current values, then the caps (F-TB-12). Closed at first, as
   // the original's; opening it asks Python for the source once per file.
   private advanced(menu: OpenMenu): HTMLDetailsElement {
@@ -591,7 +753,13 @@ class SplitMenus implements Menus {
 
   private onInput(event: Event): void {
     const input = event.target instanceof HTMLInputElement ? event.target : null;
+    if (input && this.onGraphControl(input, false)) return;
     const menu = this.menu;
+    if (input?.dataset.saeGraphSlider !== undefined && menu?.node.contains(input)) {
+      this.host.setLocal(menu.field.ord, DROPOUTS.key, clampDropouts(Number(input.value)));
+      this.syncGraph(menu);
+      return;
+    }
     if (!input || input.dataset.saeQuick === undefined || !menu?.node.contains(input) || input.value.trim() === "") return;
     this.setQuick(menu, Number(input.value), input);
   }
@@ -599,6 +767,7 @@ class SplitMenus implements Menus {
   private onChange(event: Event): void {
     const menu = this.menu;
     const control = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement ? event.target : null;
+    if (control && this.onGraphControl(control, true)) return;
     if (!menu || !control || !menu.node.contains(control)) return;
     const key = control.dataset.saeCap as CapKey | undefined;
     if (key) {

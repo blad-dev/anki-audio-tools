@@ -67,6 +67,10 @@ export type GraphConnectShortDropoutsMs = number;
 
 export const GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = [0, 500] as const;
 
+export type AnalysisDecoder = "praat" | "ffmpeg";
+
+export const ANALYSIS_DECODER_VALUES = ["praat", "ffmpeg"] as const;
+
 /** What the graph analysis depends on (F-GRA-11); part of the analysis cache key (F-GRA-10). */
 export interface GraphSettings {
   voice_range: GraphVoiceRange;
@@ -201,7 +205,7 @@ export interface AnalyzeResult {
   times_ms: Array<number>;
   pitch_hz: Array<number | null>;
   intensity: Array<number>;
-  decoder: "praat" | "ffmpeg";
+  decoder: AnalysisDecoder;
   cached: boolean;
   compute_ms: number;
 }
@@ -215,7 +219,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand;
 
 /** Compress the field's current file to MP3 with its level and caps (F-TB-12, F-OPS-18). Python checks them. */
 export interface CompressCommand {
@@ -227,6 +231,15 @@ export interface CompressCommand {
   bitrate_kbps: number;
   sample_rate_hz: number;
   channels: number;
+}
+
+/** Draw the graph of the field's current file (F-TB-07, F-GRA-01) with the field's own graph settings; Python checks them (F-GRA-11). */
+export interface AnalyzeCommand {
+  cmd: "analyze";
+  note: string;
+  ord: number;
+  file: number;
+  settings: GraphSettings;
 }
 
 /** The Compress popover's Advanced Params opened: Python answers with a SourceInfoEvent (F-TB-12). */
@@ -281,9 +294,9 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
 
-export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
+export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
 
 /** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
@@ -311,7 +324,7 @@ export type StatusKind = "idle" | "processing" | "info" | "error";
 
 export const STATUS_KIND_VALUES = ["idle", "processing", "info", "error"] as const;
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent;
 
 export interface StatusEvent {
   type: "status";
@@ -380,7 +393,23 @@ export interface SourceInfoEvent {
   error: boolean;
 }
 
-/** Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17). */
+/** The analysis the page asked to draw (F-GRA-01): the engine's series as analyze returns them. A failure arrives as a status event with its code (AQE-GRAPH-001). */
+export interface GraphEvent {
+  type: "graph";
+  note: string;
+  ord: number;
+  file: number;
+  filename: string;
+  duration_ms: number;
+  pitch_min_hz: number | null;
+  pitch_max_hz: number | null;
+  times_ms: Array<number>;
+  pitch_hz: Array<number | null>;
+  intensity: Array<number>;
+  decoder: AnalysisDecoder;
+}
+
+/** Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11). */
 export interface QuickSettings {
   speed_step: number;
   volume_step_db: number;
@@ -390,11 +419,16 @@ export interface QuickSettings {
   size_reduction_bitrate_kbps: SizeReductionBitrateKbps;
   size_reduction_sample_rate_hz: SizeReductionSampleRateHz;
   size_reduction_channels: SizeReductionChannels;
+  graph_voice_range: GraphVoiceRange;
+  graph_recording_condition: GraphRecordingCondition;
+  graph_smoothness: GraphSmoothness;
+  graph_voice_lock: GraphVoiceLock;
+  graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "reduce-size" | "undo" | "redo";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "reduce-size" | "undo" | "redo";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;

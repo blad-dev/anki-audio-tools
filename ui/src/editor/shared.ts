@@ -4,6 +4,7 @@ import type {
   BridgeCommand,
   ConvertFormat,
   EditOp,
+  GraphEvent,
   HistoryDirection,
   QuickKey,
   QuickSettings,
@@ -13,7 +14,7 @@ import type {
 
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size";
-export type MenuKind = HistoryDirection | "play" | "file" | QuickKind | ChoiceKind;
+export type MenuKind = HistoryDirection | "play" | "file" | "graph" | QuickKind | ChoiceKind;
 export type PlayState = "stopped" | "playing" | "paused";
 
 export interface FieldControls {
@@ -36,6 +37,10 @@ export interface FieldControls {
   afterEdit: boolean;
   exhausted: boolean;
   recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
+  // The graph (F-TB-07, F-GRA-01): asked for on this note, the analysis drawn, and how many were drawn.
+  graph: boolean;
+  track: GraphEvent | null;
+  analyses: number;
 }
 
 // What the menus may ask of the runtime in editor-core.js.
@@ -49,6 +54,8 @@ export interface MenuHost {
   runChoice(field: FieldControls, kind: ChoiceKind): void;
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void;
   pickFile(field: FieldControls, index: number): void;
+  /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
+  analyze(field: FieldControls, wait: boolean): void;
 }
 
 // The split buttons' menus and popovers, from editor-lazy.js.
@@ -62,6 +69,33 @@ export interface Menus {
   refresh(): void;
   historyChanged(field: FieldControls): void;
   sourceInfo(field: FieldControls, event: SourceInfoEvent): void;
+  /** Shows the field's graph area and draws ``field.track``. */
+  graph(field: FieldControls): void;
+  dropGraph(field: FieldControls): void;
+  graphState(field: FieldControls): GraphState | null;
+  setCursor(field: FieldControls, ms: number): void;
+  setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null;
+}
+
+// What the test API reads of a drawn graph (editor-lazy.js's graph.ts fills it).
+export interface GraphState {
+  hidden: boolean;
+  hasTrack: boolean;
+  durationMs: number;
+  sourceFilename: string | null;
+  decoder: string | null;
+  pitchPaths: number;
+  pitchPoints: number;
+  intensityPoints: number;
+  cursorVisible: boolean;
+  cursorMs: number;
+  progressMs: number;
+  flag: string;
+  xAxisLabels: string[];
+  colors: { cursor: string; pitch: string; intensity: string };
+  plot: { left: number; width: number; redrawnAt: number };
+  // P5: the first frame after a new analysis was drawn, and what the last draw and cursor move cost.
+  frames: { paintedAt: number; drawMs: number; cursorMs: number };
 }
 
 export type MenusFactory = (host: MenuHost) => Menus;
@@ -88,7 +122,14 @@ export function isChoice(kind: string | undefined): kind is ChoiceKind {
 
 export function isMenuKind(kind: string | undefined): kind is MenuKind {
   return (
-    kind === "undo" || kind === "redo" || kind === "play" || kind === "file" || kind === "speed" || kind === "volume" || isChoice(kind)
+    kind === "undo" ||
+    kind === "redo" ||
+    kind === "play" ||
+    kind === "file" ||
+    kind === "graph" ||
+    kind === "speed" ||
+    kind === "volume" ||
+    isChoice(kind)
   );
 }
 

@@ -5,10 +5,16 @@ Config keeps the original's command ids (`aqe:play`), so the original's settings
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, cast
 
 from .contracts import (
     CONVERT_FORMAT_VALUES,
+    GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE,
+    GRAPH_RECORDING_CONDITION_VALUES,
+    GRAPH_SMOOTHNESS_VALUES,
+    GRAPH_VOICE_LOCK_VALUES,
+    GRAPH_VOICE_RANGE_VALUES,
     SHARE_TARGET_VALUES,
     SIZE_REDUCTION_BITRATE_KBPS_RANGE,
     SIZE_REDUCTION_CHANNELS_RANGE,
@@ -25,7 +31,7 @@ from .operations import (
 )
 
 if TYPE_CHECKING:
-    from .contracts import QuickSettings, ToolbarButton
+    from .contracts import GraphSettings, QuickSettings, ToolbarButton
 
 DEFAULT_VISIBLE_EDITOR_BUTTONS = (
     "aqe:play",
@@ -81,6 +87,7 @@ DEFAULT_EDITOR_BUTTON_MODES = {
     )
 }
 _MODES = frozenset({"text", "icon"})
+_CONFIG_IDS = {"graph": "aqe:analyze"}  # the original's id for the Graph button
 
 
 def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
@@ -98,7 +105,7 @@ def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
         modes = {}
     buttons: list[ToolbarButton] = []
     for command in TOOLBAR_COMMAND_VALUES:
-        key = f"aqe:{command}"
+        key = _CONFIG_IDS.get(command, f"aqe:{command}")
         if key in shown:
             mode = modes.get(key)
             mode = mode if mode in _MODES else DEFAULT_EDITOR_BUTTON_MODES[key]
@@ -110,6 +117,19 @@ _CHOICES = {
     "output_format": CONVERT_FORMAT_VALUES,
     "share_target": SHARE_TARGET_VALUES,
     "size_reduction_mode": SIZE_REDUCTION_MODE_VALUES,
+    "graph_voice_range": GRAPH_VOICE_RANGE_VALUES,
+    "graph_recording_condition": GRAPH_RECORDING_CONDITION_VALUES,
+    "graph_smoothness": GRAPH_SMOOTHNESS_VALUES,
+    "graph_voice_lock": GRAPH_VOICE_LOCK_VALUES,
+}
+DROPOUTS = "graph_connect_short_dropouts_ms"
+# The original's graph defaults (config.json, F-GRA-11), by quick-setting key.
+GRAPH_DEFAULTS: dict[str, str | int] = {
+    "graph_voice_range": "general",
+    "graph_recording_condition": "auto",
+    "graph_smoothness": "very_smooth",
+    "graph_voice_lock": "balanced",
+    DROPOUTS: 240,
 }
 
 
@@ -134,6 +154,11 @@ def quick_value(key: str, value: object) -> float | str | None:
         return choice if choice in choices else None
     if key in SIZE_REDUCTION_CAPS:
         return _cap(key, value)
+    if key == DROPOUTS:
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            return None
+        low, high = GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE
+        return max(low, min(high, round(value)))
     return clamp_step(key, value) if key in STEP_RANGES else None
 
 
@@ -149,8 +174,27 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         "output_format": cast("Any", output_format or "source"),
         "share_target": cast("Any", quick_value("share_target", config.get("share_target")) or "litterbox"),
         **compress_settings(config),
+        **_saved_graph(config),
     }
     return cast("QuickSettings", settings)
+
+
+def _saved_graph(config: dict[str, Any]) -> dict[str, Any]:
+    """The graph settings the config holds, a hand-edited value that is none falling back to the original's."""
+    values = {key: quick_value(key, config.get(key)) for key in GRAPH_DEFAULTS}
+    return {key: default if values[key] is None else values[key] for key, default in GRAPH_DEFAULTS.items()}
+
+
+def graph_settings(config: dict[str, Any], requested: object) -> GraphSettings:
+    """What the engine analyzes with (F-GRA-11): the field's own settings from the page, checked, and the
+    saved ones for any that are missing or invalid."""
+    saved = _saved_graph(config)
+    values = requested if isinstance(requested, dict) else {}
+    settings: dict[str, Any] = {}
+    for key, fallback in saved.items():
+        value = quick_value(key, values.get(key.removeprefix("graph_")))
+        settings[key.removeprefix("graph_")] = fallback if value is None else value
+    return cast("GraphSettings", settings)
 
 
 def compress_settings(config: dict[str, Any]) -> dict[str, Any]:

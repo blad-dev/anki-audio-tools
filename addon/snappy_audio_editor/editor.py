@@ -7,7 +7,7 @@ import json
 import logging
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from aqt import mw
 
@@ -17,6 +17,7 @@ from .editor_mount import audio_fields, bootstrap_js, play_settings
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
     AQE_FILE_REVEAL_FAILED,
+    AQE_GRAPH_ANALYSIS_FAILED,
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
     AQE_MEDIA_REFERENCED_AUDIO_MISSING,
     AQE_PERSISTENT_UNDO_UNAVAILABLE,
@@ -42,10 +43,10 @@ from .operations import (
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
-from .toolbar import quick_settings, quick_value, toolbar_buttons
+from .toolbar import graph_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
-    from .contracts import BridgeEvent, FieldEvent, HistoryEvent, SourceEvent, StatusKind
+    from .contracts import BridgeEvent, FieldEvent, GraphEvent, HistoryEvent, SourceEvent, StatusKind
 
 log = logging.getLogger(__name__)
 _tokens = itertools.count(1)
@@ -62,7 +63,13 @@ RECOVERY_STALE = "The audio changed before conversion. Try playing it again, the
 REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
 SHARE_INVALID_TARGET = "Unsupported share target."
 SOURCE_INFO_FAILED = "Could not inspect source info."
-COMMANDS = frozenset({"edit", "history", "defaults", "convert", "reveal", "share", "compress", "source-info"})
+GRAPH_FAILED = "Audio visualization failed."
+CANCELLED = "AQE-ENGINE-CANCELLED"
+COMMANDS = frozenset(
+    {"edit", "history", "defaults", "convert", "reveal", "share", "compress", "source-info", "analyze"}
+)
+# What a graph event carries of the engine's analyze result (F-GRA-01).
+GRAPH_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder")
 # CompressCommand's fields and the quick settings they come from (F-TB-12)
 COMPRESS_FIELDS = {
     "mode": "size_reduction_mode",
@@ -88,7 +95,8 @@ class EditorSession:
     @property
     def busy(self) -> bool:
         """One operation at a time in the whole editor (F-OPS-22)."""
-        return self.restoring or self.sharing or any(fs.busy for files in self.fields.values() for fs in files)
+        files = (fs for each in self.fields.values() for fs in each)
+        return self.restoring or self.sharing or any(fs.busy for fs in files)
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
@@ -162,7 +170,11 @@ def _watch_page(editor: Any) -> None:
 
 def _send(editor: Any, *events: BridgeEvent) -> None:
     """Deliver ``events`` to the page; before editor-core.js has loaded they wait in __snappyE."""
-    editor.web.eval(
+    editor.web.eval(_events_script(events))
+
+
+def _events_script(events: tuple[BridgeEvent, ...] | list[BridgeEvent]) -> str:
+    return (
         "(function(e){var w=window;if(w.__snappy)e.forEach(function(x){w.__snappy.receive(x)});"
         f"else(w.__snappyE=w.__snappyE||[]).push.apply(w.__snappyE,e)}})({json.dumps(events, ensure_ascii=False)})"
     )
@@ -222,6 +234,8 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         _compress(context, session, fs, command)
     elif command["cmd"] == "history":
         _history(context, session, fs, html, command.get("direction"), command.get("steps"))
+    elif command["cmd"] == "analyze":
+        _analyze(context, session, fs, command.get("settings"))
     return (True, None)
 
 
@@ -497,6 +511,52 @@ def _source_info(editor: Any, session: EditorSession, fs: FieldSession) -> None:
         _send(editor, {**event, "text": text or SOURCE_INFO_FAILED, "error": text is None})  # type: ignore[typeddict-item]
 
     runtime.client().request("probe", {"path": str(path)}, callback=done, lane="background", on_reply=describe)
+
+
+def analysis_source(fs: FieldSession) -> Path:
+    """The file the graph analyzes: the field's current one."""
+    return _media_dir() / fs.current_filename
+
+
+def _analyze(editor: Any, session: EditorSession, fs: FieldSession, requested: object) -> None:
+    """Analyze the field's current file with the field's graph settings, checked (F-GRA-01, F-GRA-11).
+
+    The engine keeps the analysis cache (F-GRA-10). The graph event is encoded on the reader thread: a long
+    clip's series are hundreds of KB of JSON, too much for the main thread (P7). An analysis reads only, so it
+    does not hold the editor's one-operation lock: the page locks its toolbar while the user waits, and drops
+    a graph for a file its field no longer shows. A newer analysis of the field cancels the older one.
+    """
+    settings = graph_settings(_config(), requested)
+    token, key = session.token, f"graph:{fs.ord}"
+    event = {"type": "graph", "note": token, "ord": fs.ord, "file": fs.index, "filename": fs.current_filename}
+    editor_ref = weakref.ref(editor)
+
+    def encode(reply: dict[str, Any]) -> dict[str, Any]:  # reader thread
+        result = reply.get("ok")
+        if not isinstance(result, dict):
+            return reply
+        graph = cast("GraphEvent", {**event, **{name: result.get(name) for name in GRAPH_FIELDS}})
+        return {"script": _events_script([graph])}
+
+    def done(reply: dict[str, Any]) -> None:
+        if session.requests.get(key) == request_id:
+            session.requests.pop(key)
+        editor = editor_ref()
+        if editor is None or SESSIONS.get(editor) is not session:
+            return
+        script = reply.get("script")
+        if isinstance(script, str):
+            editor.web.eval(script)
+            return
+        error = reply.get("error", {})
+        if error.get("code") == CANCELLED:
+            return
+        message = str(error.get("message") or GRAPH_FAILED)
+        _send_error(editor, token, fs.ord, message, str(error.get("code") or AQE_GRAPH_ANALYSIS_FAILED))
+
+    params = {"path": str(analysis_source(fs)), "settings": settings}
+    request_id = runtime.client().request("analyze", params, callback=done, key=f"{token}:{key}", on_reply=encode)
+    session.requests[key] = request_id
 
 
 def _reveal(editor: Any, session: EditorSession, fs: FieldSession) -> None:

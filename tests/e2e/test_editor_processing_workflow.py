@@ -37,7 +37,7 @@ SHIPPED_TOOLBAR_LABELS = [
     "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options", "Compress Audio", "Options",
     "Undo", "Options", "Redo", "Options", "Settings",
 ]  # fmt: skip
-NOT_YET_BUILT = {"Graph", "Denoise", "Shorten Pauses", "Back", "Forward", "Pitch Hum",
+NOT_YET_BUILT = {"Denoise", "Shorten Pauses", "Back", "Forward", "Pitch Hum",
                  "Settings"}  # fmt: skip
 
 

@@ -19,7 +19,8 @@
         { "$ref": "#/$defs/RevealCommand" },
         { "$ref": "#/$defs/ShareCommand" },
         { "$ref": "#/$defs/CompressCommand" },
-        { "$ref": "#/$defs/SourceInfoCommand" }
+        { "$ref": "#/$defs/SourceInfoCommand" },
+        { "$ref": "#/$defs/AnalyzeCommand" }
       ]
     },
     "CompressCommand": {
@@ -36,6 +37,19 @@
         "bitrate_kbps": { "type": "number" },
         "sample_rate_hz": { "type": "number" },
         "channels": { "type": "number" }
+      }
+    },
+    "AnalyzeCommand": {
+      "type": "object",
+      "description": "Draw the graph of the field's current file (F-TB-07, F-GRA-01) with the field's own graph settings; Python checks them (F-GRA-11).",
+      "required": ["cmd", "note", "ord", "file", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "analyze" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" }
       }
     },
     "SourceInfoCommand": {
@@ -114,7 +128,8 @@
       "type": "string",
       "enum": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
-        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range",
+        "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
     },
     "DefaultsCommand": {
@@ -157,7 +172,8 @@
         { "$ref": "#/$defs/HistoryEvent" },
         { "$ref": "#/$defs/SourceEvent" },
         { "$ref": "#/$defs/DefaultsEvent" },
-        { "$ref": "#/$defs/SourceInfoEvent" }
+        { "$ref": "#/$defs/SourceInfoEvent" },
+        { "$ref": "#/$defs/GraphEvent" }
       ]
     },
     "StatusEvent": {
@@ -268,12 +284,33 @@
         "error": { "type": "boolean" }
       }
     },
+    "GraphEvent": {
+      "type": "object",
+      "description": "The analysis the page asked to draw (F-GRA-01): the engine's series as analyze returns them. A failure arrives as a status event with its code (AQE-GRAPH-001).",
+      "required": ["type", "note", "ord", "file", "filename", "duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "graph" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "filename": { "type": "string", "description": "The analyzed file; the page drops a graph for a file the field no longer shows." },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "pitch_min_hz": { "type": ["number", "null"] },
+        "pitch_max_hz": { "type": ["number", "null"] },
+        "times_ms": { "type": "array", "items": { "type": "integer" } },
+        "pitch_hz": { "type": "array", "items": { "type": ["number", "null"] }, "description": "null: unvoiced." },
+        "intensity": { "type": "array", "items": { "type": "number" }, "description": "0..1, normalized between the 5th and 95th percentile." },
+        "decoder": { "$ref": "common.schema.json#/$defs/AnalysisDecoder" }
+      }
+    },
     "QuickSettings": {
       "type": "object",
-      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17).",
+      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11).",
       "required": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
-        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range",
+        "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
       "additionalProperties": false,
       "properties": {
@@ -284,13 +321,18 @@
         "size_reduction_mode": { "$ref": "common.schema.json#/$defs/SizeReductionMode" },
         "size_reduction_bitrate_kbps": { "$ref": "common.schema.json#/$defs/SizeReductionBitrateKbps" },
         "size_reduction_sample_rate_hz": { "$ref": "common.schema.json#/$defs/SizeReductionSampleRateHz" },
-        "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" }
+        "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" },
+        "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
+        "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
+        "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
+        "graph_voice_lock": { "$ref": "common.schema.json#/$defs/GraphVoiceLock" },
+        "graph_connect_short_dropouts_ms": { "$ref": "common.schema.json#/$defs/GraphConnectShortDropoutsMs" }
       }
     },
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01).",
-      "enum": ["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]
+      "enum": ["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]
     },
     "ToolbarButton": {
       "type": "object",

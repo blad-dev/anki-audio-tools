@@ -12,6 +12,8 @@ import type {
   ConvertFormat,
   ShareTarget,
   FieldEvent,
+  GraphEvent,
+  GraphSettings,
   HistoryDirection,
   HistoryEvent,
   MountData,
@@ -29,6 +31,7 @@ import { icon, type IconName } from "./icons";
 import {
   type ChoiceKind,
   type FieldControls,
+  type GraphState,
   type MenuHost,
   type MenuKind,
   type Menus,
@@ -67,6 +70,12 @@ const TEXT = {
   unavailable: "Browser audio is unavailable.",
   noAudio: "AQE-MEDIA-001: The field no longer has audio.",
   convertToMp3: "Convert to MP3",
+  analyzing: "Analyzing...",
+  graph: "Graph",
+  graphTitle: "Draw a pitch/intensity graph",
+  redraw: "Redraw",
+  redrawTitle: "Redraw the pitch graph",
+  graphMenu: "Graph quick settings",
 };
 
 // The undo and redo split buttons (F-TB-19): label, tooltip, and the reason shown while disabled.
@@ -78,6 +87,7 @@ const HISTORY: Readonly<Record<HistoryDirection, readonly [string, string, strin
 // Label, tooltip and icon of each toolbar button, in toolbar order (the original's texts and icons, F-TB-01).
 const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconName]>> = {
   play: [TEXT.play, TEXT.playTitle, "play"],
+  graph: [TEXT.graph, TEXT.graphTitle, "chart-line"],
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
   share: ["Share", SHARE_TITLE, "share"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
@@ -92,6 +102,9 @@ const BUTTONS: Readonly<Record<ToolbarCommand, readonly [string, string, IconNam
 const ALL_TEXT: ToolbarButton[] = (Object.keys(BUTTONS) as ToolbarCommand[]).map((command) => ({ command, mode: "text" }));
 
 const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
+// How long Graph waits for an analysis the engine already has before it shows that it is analyzing.
+const SHOW_ANALYZING_MS = 20;
+
 const DEFAULT_QUICK: QuickSettings = {
   speed_step: 1.5,
   volume_step_db: 15,
@@ -101,6 +114,11 @@ const DEFAULT_QUICK: QuickSettings = {
   size_reduction_bitrate_kbps: 64,
   size_reduction_sample_rate_hz: 32000,
   size_reduction_channels: 1,
+  graph_voice_range: "general",
+  graph_recording_condition: "auto",
+  graph_smoothness: "very_smooth",
+  graph_voice_lock: "balanced",
+  graph_connect_short_dropouts_ms: 240,
 };
 
 interface MountTiming {
@@ -173,6 +191,8 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
       }
       const title = TITLES[kind];
       html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${title} quick settings`, `${title} quick settings.`)}</span>`;
+    } else if (command === "graph") {
+      html += `<span class="sae-split" data-sae-split="graph">${commandButton(item)}${toggleButton("graph", "dialog", TEXT.graphMenu, `${TEXT.graphMenu}.`)}</span>`;
     } else if (command === "play") {
       html += `<span class="sae-split" data-sae-split="play">${commandButton(item)}${toggleButton("play", "menu", TEXT.playMenu, `${TEXT.playMenu}.`)}</span>`;
     } else if (isChoice(command)) {
@@ -206,7 +226,10 @@ const STYLE =
   ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
   ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
   ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
-  ".sae-split-toggle{padding:2px 3px}";
+  ".sae-split-toggle{padding:2px 3px}" +
+  ".sae-spin::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:-1px;" +
+  "border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sae-spin .8s linear infinite}" +
+  "@keyframes sae-spin{to{transform:rotate(360deg)}}";
 
 class Runtime implements MenuHost {
   private templates = new Map<string, HTMLTemplateElement>();
@@ -229,6 +252,8 @@ class Runtime implements MenuHost {
   private pending: { field: FieldControls; kind: MenuKind } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   private busy: FieldControls | null = null;
+  // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
+  private analyzing: FieldControls | null = null;
   // History that arrived before its field mounted (Python reads it on a worker while the page loads), by
   // "ord:file".
   private early = new Map<string, HistoryEvent>();
@@ -292,6 +317,8 @@ class Runtime implements MenuHost {
       this.applySource(field, event);
     } else if (event.type === "source-info") {
       if (event.file === field.file) this.menus?.sourceInfo(field, event);
+    } else if (event.type === "graph") {
+      this.applyGraph(field, event);
     } else {
       this.applyStatus(field, event);
     }
@@ -387,6 +414,9 @@ class Runtime implements MenuHost {
         afterEdit: false,
         exhausted: false,
         recover: null,
+        graph: false,
+        track: null,
+        analyses: 0,
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
@@ -412,10 +442,12 @@ class Runtime implements MenuHost {
   private dispose(): void {
     this.closeMenus();
     this.busy = null;
+    this.analyzing = null;
     this.observer?.disconnect();
     this.observer = null;
     for (const field of this.fields.values()) {
       this.stopPlayback(field);
+      this.menus?.dropGraph(field);
       field.recover?.remove();
       if (field.audio) {
         field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
@@ -436,7 +468,10 @@ class Runtime implements MenuHost {
     const active = document.activeElement;
     if (active instanceof HTMLElement && field.root.contains(active)) active.blur();
     this.setLocked(field, false);
+    field.root.querySelector(".sae-graph")?.remove();
+    this.setGraphButton(field);
     delete field.status.dataset.kind;
+    field.status.classList.remove("sae-spin");
     field.status.textContent = "";
     field.status.removeAttribute("title");
   }
@@ -477,6 +512,9 @@ class Runtime implements MenuHost {
         const menus = this.loadMenus();
         const wanted = this.pending;
         this.pending = null;
+        if (menus) {
+          for (const field of this.fields.values()) if (field.track) menus.graph(field);
+        }
         if (!menus) failed();
         else if (wanted && !this.busy && this.fields.get(wanted.field.ord) === wanted.field) menus.open(wanted.field, wanted.kind);
       };
@@ -550,7 +588,76 @@ class Runtime implements MenuHost {
       this.runChoice(field, command);
     } else if (command === "show-file") {
       this.send({ cmd: "reveal", note: this.note, ord: field.ord, file: field.file });
+    } else if (command === "graph") {
+      this.analyze(field, true);
     }
+  }
+
+  // Graph and Redraw (F-TB-07) stop playback and lock the toolbar until the graph is drawn. A shown graph
+  // follows its field's file and settings by itself (``wait`` false): playback and the toolbar carry on.
+  analyze(field: FieldControls, wait: boolean): void {
+    if (this.busy || this.fields.get(field.ord) !== field || (!wait && !field.graph)) return;
+    if (field.filename === null) {
+      if (wait) this.setStatus(field, "error", TEXT.noAudio);
+      return;
+    }
+    if (wait) {
+      this.hold(field);
+      this.analyzing = field;
+    }
+    field.graph = true;
+    this.send({ cmd: "analyze", note: this.note, ord: field.ord, file: field.file, settings: this.graphSettings(field.ord) });
+    this.loadMenus(); // the drawing code arrives while the engine works
+    if (!wait) return;
+    field.track = null;
+    // Then the toolbar locks, "Analyzing..." and Redraw show and the graph area is cleared, as the original cleared its
+    // track, and laid out. A clip analyzed ahead of the click is drawn before that: locking and unlocking the
+    // toolbar around it would only cost it layouts and a frame (P5).
+    window.setTimeout(() => {
+      if (this.analyzing !== field || field.track) return;
+      this.showLock();
+      this.setGraphButton(field);
+      this.setStatus(field, "processing", TEXT.analyzing, "", true);
+      this.loadMenus()?.graph(field);
+    }, SHOW_ANALYZING_MS);
+  }
+
+  private graphSettings(ord: number): GraphSettings {
+    return {
+      voice_range: this.quickValue(ord, "graph_voice_range"),
+      recording_condition: this.quickValue(ord, "graph_recording_condition"),
+      smoothness: this.quickValue(ord, "graph_smoothness"),
+      voice_lock: this.quickValue(ord, "graph_voice_lock"),
+      connect_short_dropouts_ms: this.quickValue(ord, "graph_connect_short_dropouts_ms"),
+    };
+  }
+
+  private setGraphButton(field: FieldControls): void {
+    const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="graph"]');
+    if (!button) return;
+    const state = field.graph ? "redraw" : "graph";
+    if (button.dataset.saeGraph === state) return;
+    button.dataset.saeGraph = state;
+    const [label, title] = field.graph ? [TEXT.redraw, TEXT.redrawTitle] : [TEXT.graph, TEXT.graphTitle];
+    button.title = title;
+    if (button.hasAttribute("aria-label")) button.setAttribute("aria-label", label);
+    else button.textContent = label;
+  }
+
+  // An analysis of the file the field shows now is drawn; one of a file it moved away from is dropped.
+  // The toolbar unlocks first: the drawing's own layout is then the only one (P5).
+  private applyGraph(field: FieldControls, event: GraphEvent): void {
+    if (this.analyzing === field) this.analyzing = null;
+    if (field.graph && event.file === field.file && event.filename === field.filename) {
+      field.track = event;
+      field.analyses += 1;
+    }
+    if (this.busy === field) {
+      this.setStatus(field, "info", "");
+      this.unlock(field);
+    }
+    this.setGraphButton(field);
+    if (field.track === event) this.loadMenus()?.graph(field);
   }
 
   send(command: BridgeCommand): void {
@@ -612,6 +719,7 @@ class Runtime implements MenuHost {
     this.stopPlayback(field);
     this.select(field, index);
     this.setStatus(field, "info", "");
+    this.follow(field);
   }
 
   private select(field: FieldControls, index: number): void {
@@ -626,6 +734,11 @@ class Runtime implements MenuHost {
     this.syncPicker(field);
     this.updateHistoryButtons(field);
     this.menus?.historyChanged(field);
+  }
+
+  // A shown graph follows the field to its new file (F-GRA-08), as the original's resetGraphAfterEdit.
+  private follow(field: FieldControls): void {
+    if (field.graph && field.filename !== null && field.track?.filename !== field.filename) this.analyze(field, false);
   }
 
   // A field with several files shows the picker chip first in its toolbar: the picked file's position and name.
@@ -654,12 +767,19 @@ class Runtime implements MenuHost {
 
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
   private lock(field: FieldControls): void {
+    this.hold(field);
+    this.showLock();
+  }
+
+  // The lock itself: no command runs until ``field``'s result. showLock() disables the controls.
+  private hold(field: FieldControls): void {
     this.busy = field;
     this.closeMenus();
-    for (const each of this.fields.values()) {
-      this.stopPlayback(each);
-      this.setLocked(each, true);
-    }
+    for (const each of this.fields.values()) this.stopPlayback(each);
+  }
+
+  private showLock(): void {
+    for (const each of this.fields.values()) this.setLocked(each, true);
   }
 
   // Only the busy field's result or final status ends the lock.
@@ -675,7 +795,7 @@ class Runtime implements MenuHost {
     } else {
       delete field.root.dataset.busy;
     }
-    field.root.querySelectorAll<HTMLButtonElement>("button").forEach((node) => {
+    field.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select").forEach((node) => {
       node.disabled = locked;
     });
     if (!locked) this.updateHistoryButtons(field);
@@ -700,18 +820,19 @@ class Runtime implements MenuHost {
     this.menus?.historyChanged(field);
   }
 
+  // The toolbar's Play and the graph area's (F-GRA-03).
   private setPlayState(field: FieldControls, state: PlayState): void {
     if (field.state === state) return;
     field.state = state;
-    const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="play"]');
-    if (!button) return;
     const label = state === "playing" ? TEXT.pause : TEXT.play;
-    if (button.hasAttribute("aria-label")) {
-      button.setAttribute("aria-label", label);
-      button.innerHTML = icon(state === "playing" ? "pause" : "play");
-    } else {
-      button.textContent = label;
-    }
+    field.root.querySelectorAll<HTMLButtonElement>('[data-sae-command="play"]').forEach((button) => {
+      if (button.hasAttribute("aria-label")) {
+        button.setAttribute("aria-label", label);
+        button.innerHTML = icon(state === "playing" ? "pause" : "play");
+      } else {
+        button.textContent = label;
+      }
+    });
   }
 
   private startPlayback(field: FieldControls, fromStart: boolean, afterEdit: boolean): void {
@@ -832,9 +953,11 @@ class Runtime implements MenuHost {
     field.recover = action;
   }
 
-  private setStatus(field: FieldControls, kind: StatusKind, text: string, title = ""): void {
+  // ``spin``: the spinner the original showed while it analyzed (F-TB-07).
+  private setStatus(field: FieldControls, kind: StatusKind, text: string, title = "", spin = false): void {
     field.recover?.remove();
     field.recover = null;
+    field.status.classList.toggle("sae-spin", spin);
     field.status.dataset.kind = kind;
     field.status.textContent = text;
     field.status.title = title;
@@ -842,7 +965,15 @@ class Runtime implements MenuHost {
 
   private applyStatus(field: FieldControls, event: StatusEvent): void {
     this.setStatus(field, event.kind, event.code ? `${event.code}: ${event.text}` : event.text, event.title);
-    if (event.kind !== "processing") this.unlock(field);
+    if (event.kind === "processing") return;
+    if (this.analyzing === field) {
+      // Graph or Redraw failed: the cleared graph area goes, and the button reads Graph again.
+      this.analyzing = null;
+      field.graph = false;
+      this.menus?.dropGraph(field);
+      this.setGraphButton(field);
+    }
+    this.unlock(field);
   }
 
   // The user changed the field's audio by hand: follow it, but play only when asked (F-HIS-01). The picked file
@@ -855,6 +986,7 @@ class Runtime implements MenuHost {
     field.histories = field.files.map(emptyHistory);
     this.select(field, kept ? field.file : Math.max(0, picked === null ? 0 : field.files.indexOf(picked)));
     if (this.busy !== field) this.setStatus(field, "info", "");
+    this.follow(field);
   }
 
   private applyField(field: FieldControls, event: FieldEvent): void {
@@ -865,6 +997,7 @@ class Runtime implements MenuHost {
     this.setStatus(field, "info", event.text ?? "");
     this.unlock(field);
     this.startPlayback(field, true, true); // play after an edit, undo or redo (F-PLY-03, F-HIS-01)
+    this.follow(field);
   }
 }
 
@@ -876,10 +1009,45 @@ interface TestApi {
   playback(ord: number): { state: PlayState; repeat: boolean; pause: number; label: string; src: string | null } | null;
   // The <audio> element's load state, as the original's htmlAudioReadinessState.
   readiness(ord: number): { state: "none" | "loading_metadata" | "ready" | "failed"; reason: "audio_error" | null };
+  // The graph as the original's e2e read it from its SVG (F-GRA-01): the runtime's part and what was drawn.
+  graph(ord: number): (GraphCore & GraphState) | null;
+  setCursor(ord: number, ms: number): number | null;
+  setCursorAtClientX(ord: number, clientX: number): { cursorMs: number; cursorX: number } | null;
 }
 
+interface GraphCore {
+  active: boolean;
+  analyses: number;
+  graphButtonLabel: string;
+  graphButtonState: string;
+  allButtonsDisabled: boolean;
+  status: string;
+  statusKind: string;
+  settings: GraphSettings;
+}
+
+const NO_GRAPH: GraphState = {
+  hidden: true,
+  hasTrack: false,
+  durationMs: 0,
+  sourceFilename: null,
+  decoder: null,
+  pitchPaths: 0,
+  pitchPoints: 0,
+  intensityPoints: 0,
+  cursorVisible: false,
+  cursorMs: 0,
+  progressMs: 0,
+  flag: "",
+  xAxisLabels: [],
+  colors: { cursor: "", pitch: "", intensity: "" },
+  plot: { left: 0, width: 0, redrawnAt: 0 },
+  frames: { paintedAt: 0, drawMs: 0, cursorMs: 0 },
+};
+
 function createTestApi(runtime: Runtime): TestApi {
-  const fields = (runtime as unknown as { fields: Map<number, FieldControls> }).fields;
+  const inside = runtime as unknown as { fields: Map<number, FieldControls>; menus: Menus | null; graphSettings(ord: number): GraphSettings };
+  const fields = inside.fields;
   return {
     get loadMs() {
       return loadMs;
@@ -902,6 +1070,33 @@ function createTestApi(runtime: Runtime): TestApi {
       if (!audio) return { state: "none", reason: null };
       if (audio.error) return { state: "failed", reason: "audio_error" };
       return { state: audio.readyState >= HTMLMediaElement.HAVE_METADATA ? "ready" : "loading_metadata", reason: null };
+    },
+    graph: (ord) => {
+      const field = fields.get(ord);
+      if (!field) return null;
+      const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="graph"]');
+      const buttons = Array.from(field.root.querySelectorAll<HTMLButtonElement>(".sae-button"));
+      return {
+        ...(inside.menus?.graphState(field) ?? NO_GRAPH),
+        active: field.graph,
+        analyses: field.analyses,
+        graphButtonLabel: button?.getAttribute("aria-label") ?? button?.textContent ?? "",
+        graphButtonState: button?.dataset.saeGraph ?? "graph",
+        allButtonsDisabled: buttons.every((node) => node.disabled),
+        status: field.status.textContent ?? "",
+        statusKind: field.status.dataset.kind ?? "",
+        settings: inside.graphSettings(ord),
+      };
+    },
+    setCursor: (ord, ms) => {
+      const field = fields.get(ord);
+      if (!field) return null;
+      inside.menus?.setCursor(field, ms);
+      return ms;
+    },
+    setCursorAtClientX: (ord, clientX) => {
+      const field = fields.get(ord);
+      return field ? (inside.menus?.setCursorAtClientX(field, clientX) ?? null) : null;
     },
   };
 }

@@ -140,8 +140,15 @@ def rust_source() -> str:
     schema = _load("common")
     enums = sorted(name for name, node in schema["$defs"].items() if node.get("type") == "string" and "enum" in node)
     lines = [f"//! {HEADER}", ""]
-    if any("x-levels" in schema["$defs"][name] for name in enums):
-        lines += ["use crate::{" + ", ".join(enums) + "};" if len(enums) > 1 else f"use crate::{enums[0]};", ""]
+    enums = [name for name in enums if "x-levels" in schema["$defs"][name]]  # the level tables' row types
+    if enums:
+        names = ", ".join(enums)
+        if len(enums) == 1:
+            lines += [f"use crate::{names};", ""]
+        elif len(f"use crate::{{{names}}};") <= 120:  # rustfmt's max_width (engine/rustfmt.toml)
+            lines += [f"use crate::{{{names}}};", ""]
+        else:
+            lines += ["use crate::{", f"    {names},", "};", ""]
     for def_name, node in schema["$defs"].items():
         const = _constant(def_name)
         if "minimum" in node and "maximum" in node:

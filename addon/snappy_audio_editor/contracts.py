@@ -44,6 +44,7 @@ GRAPH_VOICE_LOCK_LEVELS = {
     "stable": {"octave_cost": 0.02, "octave_jump_cost": 0.6, "voiced_unvoiced_cost": 0.25},
 }
 GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = (0, 500)
+ANALYSIS_DECODER_VALUES = ("praat", "ffmpeg")
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
 METHOD_VALUES = ("probe", "render", "analyze", "stats")
@@ -52,10 +53,10 @@ OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -85,6 +86,9 @@ if TYPE_CHECKING:
 
 
     GraphConnectShortDropoutsMs: TypeAlias = 'int'
+
+
+    AnalysisDecoder: TypeAlias = 'Literal["praat", "ffmpeg"]'
 
 
     class GraphSettings(TypedDict):
@@ -223,7 +227,7 @@ if TYPE_CHECKING:
         times_ms: list[int]
         pitch_hz: list[float | None]
         intensity: list[float]
-        decoder: Literal["praat", "ffmpeg"]
+        decoder: AnalysisDecoder
         cached: bool
         compute_ms: float
 
@@ -236,7 +240,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand'
 
 
     class CompressCommand(TypedDict):
@@ -250,6 +254,16 @@ if TYPE_CHECKING:
         bitrate_kbps: float
         sample_rate_hz: float
         channels: float
+
+
+    class AnalyzeCommand(TypedDict):
+        """Draw the graph of the field's current file (F-TB-07, F-GRA-01) with the field's own graph settings; Python checks them (F-GRA-11)."""
+
+        cmd: Literal["analyze"]
+        note: str
+        ord: int
+        file: int
+        settings: GraphSettings
 
 
     class SourceInfoCommand(TypedDict):
@@ -306,7 +320,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -335,7 +349,7 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent'
 
 
     class StatusEvent(TypedDict):
@@ -410,8 +424,25 @@ if TYPE_CHECKING:
         error: bool
 
 
+    class GraphEvent(TypedDict):
+        """The analysis the page asked to draw (F-GRA-01): the engine's series as analyze returns them. A failure arrives as a status event with its code (AQE-GRAPH-001)."""
+
+        type: Literal["graph"]
+        note: str
+        ord: int
+        file: int
+        filename: str
+        duration_ms: int
+        pitch_min_hz: float | None
+        pitch_max_hz: float | None
+        times_ms: list[int]
+        pitch_hz: list[float | None]
+        intensity: list[float]
+        decoder: AnalysisDecoder
+
+
     class QuickSettings(TypedDict):
-        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17)."""
+        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11)."""
 
         speed_step: float
         volume_step_db: float
@@ -421,9 +452,14 @@ if TYPE_CHECKING:
         size_reduction_bitrate_kbps: SizeReductionBitrateKbps
         size_reduction_sample_rate_hz: SizeReductionSampleRateHz
         size_reduction_channels: SizeReductionChannels
+        graph_voice_range: GraphVoiceRange
+        graph_recording_condition: GraphRecordingCondition
+        graph_smoothness: GraphSmoothness
+        graph_voice_lock: GraphVoiceLock
+        graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo"]'
 
 
     class ToolbarButton(TypedDict):

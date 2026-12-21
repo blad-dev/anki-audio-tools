@@ -69,6 +69,7 @@ describe("mounting", () => {
     expect(first.getAttribute("role")).toBe("toolbar");
     expect(Array.from(first.querySelectorAll("[data-sae-command]")).map((node) => [node.getAttribute("data-sae-command"), node.textContent])).toEqual([
       ["play", "Play"],
+      ["graph", "Graph"],
       ["show-file", "Folder"],
       ["share", "Share"],
       ["slower", "Slower"],
@@ -840,7 +841,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Folder", "Share", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });

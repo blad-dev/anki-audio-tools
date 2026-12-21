@@ -73,6 +73,11 @@
       "maximum": 500,
       "description": "Unvoiced gaps up to this long, between two voiced frames, are bridged by linear interpolation (F-GRA-11)."
     },
+    "AnalysisDecoder": {
+      "type": "string",
+      "enum": ["praat", "ffmpeg"],
+      "description": "praat: Praat read the file itself (WAV, AIFF, FLAC, MP3), as parselmouth did in the original; ffmpeg: the engine decoded it and handed Praat the samples."
+    },
     "GraphSettings": {
       "type": "object",
       "description": "What the graph analysis depends on (F-GRA-11); part of the analysis cache key (F-GRA-10).",

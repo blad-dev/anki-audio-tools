@@ -216,7 +216,7 @@
         "times_ms": { "type": "array", "items": { "type": "integer" } },
         "pitch_hz": { "type": "array", "items": { "type": ["number", "null"] } },
         "intensity": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } },
-        "decoder": { "type": "string", "enum": ["praat", "ffmpeg"], "description": "praat: Praat read the file itself (WAV, AIFF, FLAC, MP3), as parselmouth did in the original; ffmpeg: the engine decoded it and handed Praat the samples." },
+        "decoder": { "$ref": "common.schema.json#/$defs/AnalysisDecoder" },
         "cached": { "type": "boolean", "description": "Served from the analysis cache (F-GRA-10)." },
         "compute_ms": { "type": "number", "minimum": 0 }
       }
