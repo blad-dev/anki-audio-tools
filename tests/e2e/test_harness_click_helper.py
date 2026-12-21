@@ -32,10 +32,9 @@ def _install_click_fixture(web, variant: str) -> None:
           if ({variant!r} === 'pointer-none') target.style.pointerEvents = 'none';
           if ({variant!r} === 'covered') {{
             target.scrollIntoView({{ block: 'center' }});
-            const rect = target.getBoundingClientRect();
+            // The whole window: a cover the target's size would miss it if the dialog were still laid out afterwards.
             Object.assign(cover.style, {{
-              position: 'fixed', left: `${{rect.left}}px`, top: `${{rect.top}}px`,
-              width: `${{rect.width}}px`, height: `${{rect.height}}px`, zIndex: '999999'
+              position: 'fixed', inset: '0', width: 'auto', height: 'auto', zIndex: '999999'
             }});
           }}
           return true;
