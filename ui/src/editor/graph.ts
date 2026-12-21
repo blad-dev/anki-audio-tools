@@ -699,12 +699,13 @@ export class FieldGraph {
             : "center";
       context.fillText(label, x, 142);
     });
-    // The pitch axis: the highest and lowest Hz at the left edge, which is the same at every zoom.
+    // The pitch axis: the highest and lowest Hz at the left edge, which is the same at every zoom. They start right of
+    // the line a cursor at the clip's start makes, so that line does not strike through them.
     const hz = pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null);
     if (hz.length) {
       context.textAlign = "left";
-      context.fillText(hz[0], 3, TOP + 9);
-      context.fillText(hz[1], 3, BASE - 3);
+      context.fillText(hz[0], SIDE + 4, TOP + 9);
+      context.fillText(hz[1], SIDE + 4, BASE - 3);
     }
     context.globalAlpha = 1;
   }
