@@ -7,13 +7,14 @@ every reply, and restarts it after a crash with backoff. Replies reach the calle
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess  # nosec B404
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .contracts import ENGINE_PROTOCOL
 from .errors import (
@@ -215,7 +216,9 @@ class EngineClient:
         with self._lock:
             self.process = process
         assert process.stdout is not None
-        for raw in process.stdout:
+        # bufsize=0 keeps stdin unbuffered; read stdout through a buffer, as an unbuffered pipe reads a line
+        # a byte at a time (a 60 s clip's ~50 KB graph took 60 ms that way, P5).
+        for raw in io.BufferedReader(cast("io.RawIOBase", process.stdout), 1 << 16):
             try:
                 message = json.loads(raw)
             except ValueError:

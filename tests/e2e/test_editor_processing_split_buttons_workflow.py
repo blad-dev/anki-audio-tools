@@ -54,7 +54,10 @@ def split_value_state_js(command: str, ord_: int = 0) -> str:
 
 
 def set_split_input(editor, command: str, name: str, value: str, ord_: int = 0) -> None:
-    """Set the popover's number field or slider as typing or dragging does: the value, then an input event."""
+    """Set the popover's number field or slider as typing or dragging does: the value, then an input event.
+    Waits for it first: the popover comes with the lazy bundle, which may still be loading after the click."""
+    selector = json.dumps(split_part(command, name, ord_))
+    wait_for_js_condition(editor.web, f"!!document.querySelector({selector})", bool, timeout=5.0)
     run_js(
         editor.web,
         f"""

@@ -10,14 +10,25 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from PyQt6.QtCore import QEventLoop, QTimer
 from PyQt6.QtWidgets import QApplication
 
 DEFAULT_E2E_TIMEOUT = 2.0
 
 
+_TICK: QTimer | None = None
+
+
 def _run_event_loop_step() -> None:
-    QApplication.processEvents()
-    time.sleep(0.01)
+    """Wait for Qt events and handle them, as Anki's own event loop does: a page's message or an engine reply
+    is handled the moment it arrives (sleeping between polls delayed each by up to 10 ms, which P3 and P5
+    measured). A 10 ms timer wakes the wait, so the callers still check their conditions and deadlines."""
+    global _TICK
+    if _TICK is None:
+        _TICK = QTimer()
+        _TICK.setInterval(10)
+        _TICK.start()
+    QApplication.processEvents(QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
 
 
 def run_js(target, expr: str, callback: Callable[[Any], None] | None = None) -> None:
