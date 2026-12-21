@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime};
 
 use snappy_media::MediaError;
@@ -19,6 +19,7 @@ use snappy_protocol::{
 use crate::jobs::{Failure, ProbeCache};
 
 type FileKey = (PathBuf, u64, Option<SystemTime>);
+type Key = (FileKey, GraphSettings);
 
 /// Decoded PCM of the active clip is kept if it is at most this long (SPEC §5.1 caches).
 const ACTIVE_CLIP_MAX_MS: u64 = 60_000;
@@ -26,14 +27,39 @@ const ACTIVE_CLIP_MAX_MS: u64 = 60_000;
 /// The analysis LRU of 32 results keyed by file and settings, and the active clip's Sound.
 #[derive(Default)]
 pub struct Analyses {
-    results: Mutex<Vec<((FileKey, GraphSettings), AnalyzeResult)>>,
+    results: Mutex<Vec<(Key, AnalyzeResult)>>,
     active: Mutex<Option<(FileKey, Arc<Sound>, AnalysisDecoder)>>,
+    running: Mutex<Vec<Key>>,
+    finished: Condvar,
+}
+
+/// The right to analyze one file with one set of settings; given back when dropped.
+struct Claim<'a> {
+    analyses: &'a Analyses,
+    key: &'a Key,
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.analyses.running.lock().unwrap().retain(|key| key != self.key);
+        self.analyses.finished.notify_all();
+    }
 }
 
 impl Analyses {
     const CAPACITY: usize = 32;
 
-    fn cached(&self, key: &(FileKey, GraphSettings)) -> Option<AnalyzeResult> {
+    /// Waits while the same analysis runs, so that a Graph click during its prefetch (P5) takes that result.
+    fn claim<'a>(&'a self, key: &'a Key) -> Claim<'a> {
+        let mut running = self
+            .finished
+            .wait_while(self.running.lock().unwrap(), |running| running.contains(key))
+            .unwrap();
+        running.push(key.clone());
+        Claim { analyses: self, key }
+    }
+
+    fn cached(&self, key: &Key) -> Option<AnalyzeResult> {
         let mut results = self.results.lock().unwrap();
         let index = results.iter().position(|(k, _)| k == key)?;
         let entry = results.remove(index);
@@ -42,7 +68,7 @@ impl Analyses {
         Some(result)
     }
 
-    fn store(&self, key: (FileKey, GraphSettings), result: &AnalyzeResult) {
+    fn store(&self, key: Key, result: &AnalyzeResult) {
         let mut results = self.results.lock().unwrap();
         results.retain(|(k, _)| *k != key);
         results.push((key, result.clone()));
@@ -140,6 +166,8 @@ pub fn analyze(
     })?;
     let file: FileKey = (path.to_path_buf(), metadata.len(), metadata.modified().ok());
     let key = (file, p.settings);
+    let claim = analyses.claim(&key);
+    check(cancel)?;
     if let Some(mut result) = analyses.cached(&key) {
         result.cached = true;
         result.compute_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -149,17 +177,14 @@ pub fn analyze(
     let (sound, decoder) = analyses.sound(&key.0, duration_ms, cancel)?;
     check(cancel)?;
     let options = analysis_options(&p.settings);
-    let pitch = sound
-        .pitch_ac(&pitch_params(&options))
-        .map_err(|e| graph_failure(e.to_string()))?;
-    check(cancel)?;
-    let intensity = sound
-        .intensity(&IntensityParams {
-            minimum_pitch: options.pitch_floor_hz,
-            time_step: options.time_step_s,
-            subtract_mean: true,
-        })
-        .map_err(|e| graph_failure(e.to_string()))?;
+    let intensity_params = IntensityParams {
+        minimum_pitch: options.pitch_floor_hz,
+        time_step: options.time_step_s,
+        subtract_mean: true,
+    };
+    let (pitch, intensity) = sound.pitch_ac_and_intensity(&pitch_params(&options), &intensity_params);
+    let pitch = pitch.map_err(|e| graph_failure(e.to_string()))?;
+    let intensity = intensity.map_err(|e| graph_failure(e.to_string()))?;
     let track = prosody(
         &pitch.times,
         &pitch.values,
@@ -178,6 +203,7 @@ pub fn analyze(
         cached: false,
         compute_ms: started.elapsed().as_secs_f64() * 1000.0,
     };
-    analyses.store(key, &result);
+    analyses.store(key.clone(), &result);
+    drop(claim);
     Ok(result)
 }

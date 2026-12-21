@@ -248,6 +248,37 @@ impl Sound {
     /// `To Pitch (ac)`: the selected candidate's frequency per frame, 0 where unvoiced
     /// (parselmouth's `selected_array["frequency"]`).
     pub fn pitch_ac(&self, p: &PitchParams) -> Result<Series, Error> {
+        let _praat = praat();
+        self.pitch_ac_held(p)
+    }
+
+    /// `To Intensity`: dB per frame.
+    pub fn intensity(&self, p: &IntensityParams) -> Result<Series, Error> {
+        let _praat = praat();
+        self.intensity_held(p)
+    }
+
+    /// Pitch on this thread and intensity on another, under one hold of the Praat lock (P5: a 60 s MP3
+    /// takes ~94 ms instead of ~116). Both only read the Sound; Praat keeps its error text
+    /// process-wide, so if both failed at once their messages could mix.
+    pub fn pitch_ac_and_intensity(
+        &self,
+        pitch: &PitchParams,
+        intensity: &IntensityParams,
+    ) -> (Result<Series, Error>, Result<Series, Error>) {
+        let _praat = praat();
+        std::thread::scope(|scope| {
+            let other = scope.spawn(|| self.intensity_held(intensity));
+            let pitch = self.pitch_ac_held(pitch);
+            let intensity = other
+                .join()
+                .unwrap_or_else(|_| Err(Error("The intensity analysis stopped unexpectedly.".to_owned())));
+            (pitch, intensity)
+        })
+    }
+
+    // The callers hold PRAAT.
+    fn pitch_ac_held(&self, p: &PitchParams) -> Result<Series, Error> {
         let params = ffi::SaePraatPitchParams {
             time_step: p.time_step,
             pitch_floor: p.pitch_floor,
@@ -266,8 +297,7 @@ impl Sound {
         })
     }
 
-    /// `To Intensity`: dB per frame.
-    pub fn intensity(&self, p: &IntensityParams) -> Result<Series, Error> {
+    fn intensity_held(&self, p: &IntensityParams) -> Result<Series, Error> {
         self.series(|out, err| {
             // SAFETY: live sound, valid output and error buffer.
             unsafe {
@@ -291,7 +321,6 @@ impl Sound {
             len: 0,
         };
         let mut err = [0 as c_char; ERR_LEN];
-        let _praat = praat();
         if call(&mut out, err.as_mut_ptr()) == 0 {
             return Err(error_from(&err));
         }

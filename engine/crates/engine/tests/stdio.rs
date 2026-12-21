@@ -802,6 +802,23 @@ fn analyze_results_are_cached_per_file_and_settings() {
 }
 
 #[test]
+fn a_click_during_the_same_background_analysis_waits_for_it_instead_of_analysing_twice() {
+    let dir = temp_dir("analyze-join");
+    let clip = tone(&dir, "clip.mp3", 20.0, &[]);
+    let (mut engine, _, _) = Engine::start();
+    let settings = graph_settings(json!({}));
+    for (id, lane) in [(1, "background"), (2, "interactive")] {
+        engine.send(json!({"id": id, "method": "analyze", "lane": lane,
+                           "params": {"path": clip, "settings": settings}}));
+    }
+    let replies = [engine.next_reply(), engine.next_reply()];
+    let cached = replies.iter().filter(|r| r["ok"]["cached"] == true).count();
+    assert_eq!(cached, 1, "one analysis, one cache hit");
+    assert_eq!(series(&replies[0]["ok"]), series(&replies[1]["ok"]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn analyze_errors_are_coded_as_the_originals() {
     let dir = temp_dir("analyze-errors");
     let text = dir.join("notes.mp3");
