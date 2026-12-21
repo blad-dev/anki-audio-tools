@@ -250,16 +250,16 @@ def test_p12_bundle_and_p2_first_editor(anki_mw, load_probe) -> None:
 HEARTBEAT = """(() => {
   if (!window.__hb) {
     const channel = new MessageChannel();
-    window.__hb = {last: performance.now(), gaps: [], on: false};
+    window.__hb = {last: performance.now(), longest: 0, on: false};
     channel.port1.onmessage = () => {
       const now = performance.now(), gap = now - __hb.last;
-      if (__hb.on && gap > 4) __hb.gaps.push(gap);
+      if (__hb.on && gap > __hb.longest) __hb.longest = gap;
       __hb.last = now;
       setTimeout(() => channel.port2.postMessage(0), 0);
     };
     channel.port2.postMessage(0);
   }
-  __hb.gaps = []; __hb.on = true; return 1;
+  __hb.longest = 0; __hb.on = true; return 1;
 })()"""
 
 
@@ -286,7 +286,7 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
             if with_addon:
                 load = _last_load(web)
             _settle(0.6)
-            row = {"blocked": sum(_value(web, "(() => { __hb.on = false; return __hb.gaps; })()"))}
+            row = {"blocked": _value(web, "(() => { __hb.on = false; return __hb.longest; })()")}
             if with_addon:
                 timing = _value(web, "__snappyTest.timings[__snappyTest.timings.length - 1]")
                 python_ms = sum(item[1] for item in work[before:] if item[0] == "editor_will_load_note")
@@ -307,12 +307,15 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
     finally:
         _close_browser(browser)
 
+    # The longest heartbeat gap of a switch, not the sum of gaps over 4 ms: that sum is a cliff just above
+    # Anki's own median gap, so a few tenths of a millisecond flipped it between 0 and 4 ms.
     blocked_without = statistics.median(row["blocked"] for row in without)
     blocked_with = statistics.median(row["blocked"] for row in with_addon)
     noise = statistics.median(abs(row["blocked"] - blocked_without) for row in without)
     record("P1", "add-on code per switch, Python + JS (median)", statistics.median(r["own"] for r in with_addon), 1)
-    record("P1", "page frozen per switch, Anki alone (info)", blocked_without, float("inf"))
-    record("P1", "page frozen per switch, with add-on minus alone", blocked_with - blocked_without, round(1 + noise, 2))
+    record("P1", "longest page freeze per switch, Anki alone (info)", blocked_without, float("inf"))
+    extra = blocked_with - blocked_without
+    record("P1", "longest page freeze per switch, with add-on minus alone", extra, round(1 + noise, 2))
     record("P2", "switch: fields set → controls (median)", statistics.median(r["controls"] for r in with_addon), 16)
     check("P1", "P2")
 
