@@ -50,6 +50,7 @@ const TEXT = {
   files: "Audio files in this field",
 };
 const MAX_REPEAT_PAUSE = 10;
+const MIN_MENU_HEIGHT = 120; // px; in a window with less room than this beside the button, a menu covers it
 
 // The Convert popover's formats (F-TB-11): the original's labels and descriptions; "source" is the Settings-only
 // "Same as source", which converts nothing.
@@ -209,10 +210,19 @@ class SplitMenus implements Menus {
         });
 
   constructor(private readonly host: MenuHost) {
+    // Anki switches its theme by these attributes; the canvas has the old theme's colour until it is painted again.
+    const themed = new MutationObserver(() => {
+      for (const graph of this.graphs.values()) graph.draw(true);
+    });
+    for (const node of [document.documentElement, document.body]) {
+      themed.observe(node, { attributes: true, attributeFilter: ["class", "data-bs-theme"] });
+    }
     document.addEventListener("keydown", (event) => this.onKeyDown(event), true);
     document.addEventListener("change", (event) => this.onChange(event));
     document.addEventListener("input", (event) => this.onInput(event));
-    const place = () => this.menu && this.place();
+    const place = (event: Event) => {
+      if (this.menu && !(event.target instanceof Node && this.menu.node.contains(event.target))) this.place();
+    };
     document.addEventListener("scroll", place, { capture: true, passive: true });
     window.addEventListener("resize", place, { passive: true });
     const style = document.createElement("style");
@@ -397,10 +407,17 @@ class SplitMenus implements Menus {
     const split = menu?.node.parentElement;
     if (!menu || !split) return;
     const anchor = split.getBoundingClientRect();
+    const scrolled = menu.node.scrollTop;
+    menu.node.style.maxHeight = ""; // its own height, from its styles
     const { width, height } = menu.node.getBoundingClientRect();
     const below = innerHeight - anchor.bottom - 2;
-    const top = height > below && anchor.top - 2 > below ? anchor.top - 2 - height : anchor.bottom + 2;
-    menu.node.style.top = `${Math.max(0, top)}px`;
+    const above = anchor.top - 2;
+    const up = height > below && above > below;
+    const room = Math.max(MIN_MENU_HEIGHT, up ? above : below);
+    if (height > room) menu.node.style.maxHeight = `${room}px`; // it scrolls: a button past the window can't be reached
+    menu.node.scrollTop = scrolled;
+    const shown = Math.min(height, room);
+    menu.node.style.top = `${Math.max(0, Math.min(up ? above - shown : anchor.bottom + 2, innerHeight - shown))}px`;
     menu.node.style.left = `${Math.max(0, Math.min(anchor.left, innerWidth - width))}px`;
   }
 
@@ -692,6 +709,7 @@ class SplitMenus implements Menus {
     // `toggle` does not bubble, so it gets its own listener.
     details.addEventListener("toggle", () => {
       if (details.open) this.requestSourceInfo(menu.field);
+      if (this.menu === menu) this.place(); // it grew or shrank
     });
     return details;
   }
@@ -714,6 +732,7 @@ class SplitMenus implements Menus {
     node.hidden = false;
     node.textContent = info.text ?? TEXT.sourceInfoLoading;
     node.dataset.testid = `sae-split-${field.ord}-reduce-size-size-reduction-source-metadata${state}`;
+    this.place();
   }
 
   private saveButton(testid: string): HTMLButtonElement {

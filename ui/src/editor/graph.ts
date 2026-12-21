@@ -59,6 +59,8 @@ export const GRAPH_TEXT = {
   zoomOut: "Zoom out",
   zoomSelection: "Zoom to selection",
   zoomFit: "Fit whole clip",
+  resizeStart: "Resize selection start",
+  resizeEnd: "Resize selection end",
   repeating: (seconds: number) => `Repeating in ${seconds}s`,
   noSelection: "Select part of the graph before zooming to a selection.",
 };
@@ -233,7 +235,10 @@ export function clampDropouts(raw: number): number {
 
 export const GRAPH_STYLE =
   ".sae-graph{flex:1 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'actions graph zoom' '. scroll .' '. settings .';" +
-  "gap:4px 8px;align-items:center;color:var(--fg,inherit)}" +
+  "gap:4px 8px;align-items:center;color:var(--fg,inherit);--sae-accent:#1d4ed8;--sae-progress:#7a1600}" +
+  ":is(html.night-mode,body.nightMode,[data-bs-theme=dark]) .sae-graph{--sae-accent:#8ab4ff;--sae-progress:#ff8a80}" +
+  "@media (max-width:680px){.sae-graph{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'actions zoom' 'graph graph' 'scroll scroll' 'settings settings'}" +
+  ".sae-graph .sae-graph-zoom{flex-direction:row}}" +
   ".sae-graph-actions{grid-area:actions}.sae-graph-plot{grid-area:graph;position:relative;min-width:0}" +
   ".sae-graph-plot>canvas{display:block;width:100%}" +
   ".sae-graph-plot:focus-visible{outline:2px solid #2563eb;outline-offset:1px}" +
@@ -244,18 +249,19 @@ export const GRAPH_STYLE =
   ".sae-time-scrollbar{grid-area:scroll;min-width:0}.sae-time-scrollbar[hidden]{display:none}" +
   ".sae-time-scrollbar-scroll{height:14px;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}" +
   ".sae-time-scrollbar-spacer{height:1px}" +
-  ".sae-graph-play{width:58px;height:58px;display:grid;place-items:center;border:0;border-radius:12px;background:#2563eb;color:#fff;cursor:pointer}" +
-  ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:28px;height:28px}" +
-  ".sae-graph-selection,.sae-graph-shade,.sae-selection-handle{position:absolute;left:0;box-sizing:border-box}.sae-graph-selection[hidden],.sae-graph-shade[hidden],.sae-selection-handle[hidden]{display:none}" +
-  ".sae-graph-selection{border:1px solid currentColor;opacity:.65;pointer-events:none}.sae-graph-selection.draft{opacity:1;border-style:dashed}" +
+  // Under .sae-graph, so that Anki's own style of every button does not win.
+  ".sae-graph .sae-graph-play{width:58px;height:58px;display:grid;place-items:center;border:1px solid #2563eb;border-radius:8px;background:transparent;color:#2563eb;cursor:pointer}" +
+  ".sae-graph .sae-graph-play:is(:hover,:focus-visible):not(:disabled){background:#1d4ed8;border-color:#1d4ed8;color:#fff}" +
+  ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:34px;height:34px}" +
+  ".sae-graph-selection,.sae-graph-shade,.sae-selection-handle{position:absolute;left:0;box-sizing:border-box}.sae-graph-selection[hidden],.sae-graph-shade[hidden],.sae-graph .sae-selection-handle[hidden]{display:none}" +
+  ".sae-graph-selection{border:1px solid var(--sae-accent);opacity:.65;pointer-events:none}.sae-graph-selection.draft{opacity:1;border-color:currentColor;border-style:dashed}" +
   ".sae-graph-shade{background:rgb(0 0 0/18%);pointer-events:none}" +
-  ".sae-selection-handle{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:ButtonFace;color:ButtonText;" +
+  ".sae-graph .sae-selection-handle{display:flex;padding:0;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:ButtonFace;color:ButtonText;" +
   "border:1.25px solid currentColor;border-radius:3px;cursor:col-resize;touch-action:none}.sae-selection-handle>span{display:block;width:6px;border-top:1px solid currentColor}" +
-  ".sae-selection-handle:hover,.sae-selection-handle.dragging{box-shadow:0 0 5px currentColor}" +
-  ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;background:#7a1600;pointer-events:none;will-change:transform}" +
-  "html.night-mode .sae-graph-cursor,body.nightMode .sae-graph-cursor,[data-bs-theme=dark] .sae-graph-cursor{background:#ff8a80}" +
-  `.sae-graph-flag{position:absolute;left:0;top:0;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:11px;` +
-  "line-height:18px;text-align:center;white-space:nowrap;border:1px solid currentColor;border-radius:4px;pointer-events:none;" +
+  ".sae-graph .sae-selection-handle:is(:hover,.dragging){box-shadow:0 0 5px currentColor}" +
+  ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;background:var(--sae-progress);pointer-events:none;will-change:transform}" +
+  `.sae-graph-flag{position:absolute;left:0;top:0;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:10px;font-weight:700;` +
+  "line-height:18px;text-align:center;white-space:nowrap;border:1px solid var(--sae-progress);color:var(--sae-progress);border-radius:4px;pointer-events:none;" +
   "background:var(--canvas,#fff)}" +
   // Two backgrounds: Chromium before 111 has no color-mix() and keeps the first.
   ".sae-graph-countdown{position:absolute;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none;border-radius:8px;font-size:72px;font-weight:700;" +
@@ -385,6 +391,7 @@ export class FieldGraph {
   private logical = WIDTH;
   private scale = 1;
   private color = "";
+  private ratio = 0; // the screen's, which moving the window to another one changes
   private counting: { node: HTMLElement; timer: number } | null = null;
   private redrawnAt = 0;
   private paintedAt = 0;
@@ -424,7 +431,8 @@ export class FieldGraph {
     actions.className = "sae-graph-actions";
     actions.dataset.testid = `sae-graph-action-rail-${ord}`;
     // Play is the toolbar's Play in the graph area (F-GRA-03): the runtime's click handler plays and pauses it.
-    if (field.root.querySelector('[data-sae-command="play"]')) {
+    const toolbarPlay = field.root.querySelector<HTMLButtonElement>('[data-sae-command="play"]');
+    if (toolbarPlay) {
       const play = document.createElement("button");
       play.type = "button";
       play.className = "sae-graph-play";
@@ -434,6 +442,7 @@ export class FieldGraph {
         "aria-label",
         field.state === "playing" ? "Pause" : GRAPH_TEXT.play,
       );
+      play.title = toolbarPlay.title;
       play.innerHTML = icon(field.state === "playing" ? "pause" : "play");
       play.disabled = field.root.dataset.busy === "true";
       actions.append(play);
@@ -454,6 +463,8 @@ export class FieldGraph {
     this.handles = { start: this.handle("start"), end: this.handle("end") };
     plot.append(canvas, ...this.shades, this.band, this.handles.start, this.handles.end, this.cursor, this.flag);
     plot.tabIndex = 0; // the zoom keys
+    plot.setAttribute("role", "group");
+    plot.setAttribute("aria-label", GRAPH_TEXT.imageAria);
     plot.addEventListener("pointerdown", (event) => this.onPointerDown(event));
     plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
     plot.addEventListener("keydown", (event) => this.onKey(event));
@@ -476,8 +487,8 @@ export class FieldGraph {
     this.syncSelection();
   }
 
-  private overlay(className: string, name: string): HTMLElement {
-    const node = document.createElement("div");
+  private overlay(className: string, name: string, tag: "div" | "button" = "div"): HTMLElement {
+    const node = document.createElement(tag);
     node.className = className;
     node.dataset.testid = `sae-graph-${name}-${this.field.ord}`;
     node.hidden = true;
@@ -486,7 +497,9 @@ export class FieldGraph {
 
   // A selection's edge handle (F-GRA-06): dragging it resizes the selection.
   private handle(edge: "start" | "end"): HTMLElement {
-    const node = this.overlay("sae-selection-handle", `selection-resize-${edge}`);
+    const node = this.overlay("sae-selection-handle", `selection-resize-${edge}`, "button") as HTMLButtonElement;
+    node.type = "button";
+    node.setAttribute("aria-label", edge === "start" ? GRAPH_TEXT.resizeStart : GRAPH_TEXT.resizeEnd);
     node.dataset.testid = `sae-selection-resize-${edge}-${this.field.ord}`;
     node.dataset.edge = edge;
     node.innerHTML = "<span></span><span></span><span></span>";
@@ -662,7 +675,6 @@ export class FieldGraph {
       ?.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.cursor.hidden = this.flag.hidden = true;
     this.width = this.plot.clientWidth;
-    this.color = getComputedStyle(this.node).color;
   }
 
   /** A new analysis: drawn with the cursor back at the start (F-GRA-08). */
@@ -692,14 +704,15 @@ export class FieldGraph {
     const model = this.model;
     if (!track || !model) return;
     const width = this.plot.clientWidth;
-    if (!force && width === this.width) return;
+    const ratio = window.devicePixelRatio || 1;
+    if (!force && width === this.width && ratio === this.ratio) return;
     const started = performance.now();
     this.width = width;
     this.logical = Math.max(WIDTH, width);
     this.scale = width > 0 ? width / this.logical : 1;
-    this.color ||= getComputedStyle(this.node).color;
+    this.color = getComputedStyle(this.node).color; // each time: the theme may have changed
+    this.ratio = ratio;
     const height = HEIGHT * this.scale;
-    const ratio = window.devicePixelRatio || 1;
     // Resizing the canvas reallocates it; a zoom frame, which keeps the size, only paints over it.
     const cssHeight = `${height}px`;
     if (this.canvas.style.height !== cssHeight) this.canvas.style.height = cssHeight;

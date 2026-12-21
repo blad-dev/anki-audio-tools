@@ -639,6 +639,36 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(api().playback(1).pause).toBe(0);
   });
 
+  it("a popover higher than the room it has is cut to it and scrolls, also when its content grows", async () => {
+    await mounted(false);
+    let content = 100;
+    vi.spyOn(window.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (!this.classList.contains("sae-menu")) return new DOMRect(0, 300, 80, 30); // the split button, in a 480 px window
+      return new DOMRect(0, 0, 200, Math.min(content, Number.parseFloat(this.style.maxHeight) || 320));
+    });
+    vi.stubGlobal("innerHeight", 480);
+    try {
+      const menu = playMenu(0);
+      expect([menu.style.top, menu.style.maxHeight]).toEqual(["332px", ""]); // below, whole
+      content = 310;
+      window.dispatchEvent(new Event("resize"));
+      expect([menu.style.top, menu.style.maxHeight]).toEqual(["0px", "298px"]); // above is more room
+      content = 60;
+      window.dispatchEvent(new Event("resize"));
+      expect([menu.style.top, menu.style.maxHeight]).toEqual(["332px", ""]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a press on a command keeps the caret where it is; a press on a menu's input does not", async () => {
+    await mounted(false);
+    const press = (node: Element) => !node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(press(button(0, "play"))).toBe(true);
+    expect(press(button(0, "faster"))).toBe(true);
+    expect(press(playMenu(0).querySelector("input")!)).toBe(false);
+  });
+
   it("Play in one field stops the other field's audio, also while it waits to repeat", async () => {
     fakeAudio();
     await mounted(true, 1);

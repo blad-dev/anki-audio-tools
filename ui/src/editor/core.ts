@@ -216,22 +216,24 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
 }
 
 const STYLE =
-  ".sae-controls{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:14px 0 10px;padding:4px 6px;" +
+  ".sae-controls{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:6px 8px;" +
   "border:1px solid var(--border,#999);border-radius:10px}" +
+  // Room for the file chip on the top border, only where there is one (SPEC C8: one file looks as before).
+  ".sae-controls[data-files]{margin-top:14px}" +
   '.sae-controls[data-busy="true"]{border-style:dashed}' +
-  ".sae-button{font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;" +
+  ".sae-button{font:inherit;font-size:12px;box-sizing:border-box;height:27px;line-height:17px;padding:4px 8px;border-radius:7px;cursor:pointer;" +
   "border:1px solid var(--border,#999);background:var(--button-bg,transparent);color:var(--fg,inherit)}" +
   ".sae-button:disabled{opacity:.45;cursor:not-allowed}" +
   ".sae-status{font-size:12px;color:var(--fg-subtle,#666)}" +
-  '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00)}' +
+  '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00);font-weight:700}' +
   ".sae-button>svg{display:block}" +
   ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
   // The file chip sits on the top border, out of the flow: showing it moves no button, and a one-file field looks as before.
   '.sae-split[data-sae-split="file"]{position:absolute;top:-13px;right:10px;background:var(--canvas,Canvas)}' +
-  '.sae-split[data-sae-split="file"]>.sae-button{padding:1px 6px;font-size:11px;line-height:13px}' +
+  '.sae-split[data-sae-split="file"]>.sae-button{height:auto;padding:1px 6px;font-size:11px;line-height:13px;border-radius:4px}' +
   ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
   ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
-  ".sae-split-toggle{padding:2px 3px}" +
+  ".sae-split-toggle{padding:4px 1px}" +
   ".sae-spin::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:-1px;" +
   "border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sae-spin .8s linear infinite}" +
   "@keyframes sae-spin{to{transform:rotate(360deg)}}";
@@ -267,6 +269,10 @@ class Runtime implements MenuHost {
 
   constructor() {
     document.addEventListener("click", (event) => this.onClick(event), true);
+    // A press on a command keeps the caret in the field being typed in, as the original's buttons.
+    document.addEventListener("mousedown", (event) => {
+      if (event.target instanceof Element && event.target.closest(".sae-controls :is([data-sae-command],[data-sae-recover])")) event.preventDefault();
+    });
     document.addEventListener("pointerover", (event) => this.prepareFrom(event.target));
     document.addEventListener("focusin", (event) => this.prepareFrom(event.target));
     const style = document.createElement("style");
@@ -898,7 +904,11 @@ class Runtime implements MenuHost {
       if (chip.textContent !== text) chip.textContent = text;
       if (chip.title !== name) chip.title = name;
     }
-    if (split.hidden === shown) split.hidden = !shown;
+    if (split.hidden === shown) {
+      split.hidden = !shown;
+      if (shown) field.root.dataset.files = "";
+      else delete field.root.dataset.files;
+    }
   }
 
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
