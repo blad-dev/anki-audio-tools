@@ -64,6 +64,7 @@ RECOVERY_STALE = "The audio changed before conversion. Try playing it again, the
 REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
 SHARE_INVALID_TARGET = "Unsupported share target."
 SOURCE_INFO_FAILED = "Could not inspect source info."
+COMMAND_FAILED = "Audio processing failed."
 GRAPH_FAILED = "Audio visualization failed."
 CANCELLED = "AQE-ENGINE-CANCELLED"
 COMMANDS = frozenset(
@@ -105,6 +106,14 @@ SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDiction
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
 _PREFETCHES: weakref.WeakKeyDictionary[Any, GraphPrefetch] = weakref.WeakKeyDictionary()
+
+
+def _session(editor: Any) -> EditorSession | None:
+    """What ``editor`` shows; None once it has let go of its note or its window has closed. Results and commands
+    still under way then find neither a note nor a page."""
+    if editor is None or editor.note is None or editor.web is None:
+        return None
+    return SESSIONS.get(editor)
 
 
 def _config() -> dict[str, Any]:
@@ -243,49 +252,58 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         command = json.loads(message[len("snappy:") :])
     except ValueError:
         return (True, None)
-    session = SESSIONS.get(context)
+    session = _session(context)
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
-    ord_, index = command.get("ord"), command.get("file")
+    ord_ = command.get("ord")
     if not _is_index(ord_) or ord_ not in session.fields or command.get("cmd") not in COMMANDS:
         return (True, None)
     assert isinstance(ord_, int)
+    try:
+        _run_command(context, session, ord_, command)
+    except Exception:  # an error of ours must not leave the toolbar locked
+        log.exception("command %s failed", command["cmd"])
+        _send_error(context, session.token, ord_, COMMAND_FAILED, AQE_AUDIO_PROCESSING_FAILED)
+    return (True, None)
+
+
+def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[str, Any]) -> None:
+    index = command.get("file")
     if command["cmd"] == "defaults":
-        _save_defaults(context, session, ord_, command.get("values"))
-        return (True, None)
+        _save_defaults(editor, session, ord_, command.get("values"))
+        return
     if not _is_index(index):
-        return (True, None)
+        return
     assert isinstance(index, int)
     if command["cmd"] == "source-info":
         files = session.fields[ord_]
         if index < len(files):
-            _source_info(context, session, files[index])
-        return (True, None)
+            _source_info(editor, session, files[index])
+        return
     if session.busy:
-        _send_status(context, session.token, ord_, "processing", STILL_PROCESSING)
-        return (True, None)
-    html = _follow(context, session, ord_)
+        _send_status(editor, session.token, ord_, "processing", STILL_PROCESSING)
+        return
+    html = _follow(editor, session, ord_)
     files = session.fields[ord_]
     if html is None or index >= len(files):
-        _send_error(context, session.token, ord_, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
-        return (True, None)
+        _send_error(editor, session.token, ord_, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        return
     fs = files[index]
-    _check_disk(context, session, fs)
+    _check_disk(editor, session, fs)
     if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
-        _start_edit(context, session, fs, command["op"], command.get("value"))
+        _start_edit(editor, session, fs, command["op"], command.get("value"))
     elif command["cmd"] == "convert":
-        _convert(context, session, fs, command.get("format"), command.get("source"))
+        _convert(editor, session, fs, command.get("format"), command.get("source"))
     elif command["cmd"] == "reveal":
-        _reveal(context, session, fs)
+        _reveal(editor, session, fs)
     elif command["cmd"] == "share":
-        _share(context, session, fs, command.get("target"))
+        _share(editor, session, fs, command.get("target"))
     elif command["cmd"] == "compress":
-        _compress(context, session, fs, command)
+        _compress(editor, session, fs, command)
     elif command["cmd"] == "history":
-        _history(context, session, fs, html, command.get("direction"), command.get("steps"))
+        _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
-        _analyze(context, session, fs, command.get("settings"))
-    return (True, None)
+        _analyze(editor, session, fs, command.get("settings"))
 
 
 def _is_index(value: object) -> bool:
@@ -305,7 +323,7 @@ def on_field_changed_by_user(note: Any) -> None:
     While an operation runs nothing changes here; the check before the next command catches up.
     """
     for editor, session in list(SESSIONS.items()):
-        if editor.note is note and not session.busy:
+        if editor.note is note and _session(editor) is session and not session.busy:
             for ord_ in list(session.fields):
                 _follow(editor, session, ord_)
 
@@ -412,7 +430,7 @@ def _field_for(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, gener
     With ``html``, the field must still be exactly that; without, it must still show ``fs.current_filename``.
     """
     editor = editor_ref()
-    session = SESSIONS.get(editor) if editor is not None else None
+    session = _session(editor)
     if (
         editor is None
         or session is None
@@ -572,7 +590,7 @@ def _source_info(editor: Any, session: EditorSession, fs: FieldSession) -> None:
     def done(described: dict[str, Any]) -> None:
         text = described.get("text")
         editor = editor_ref()
-        if editor is None or SESSIONS.get(editor) is not session:
+        if editor is None or _session(editor) is not session:
             return
         event = {"type": "source-info", "note": session.token, "ord": fs.ord, "file": fs.index}
         _send(editor, {**event, "text": text or SOURCE_INFO_FAILED, "error": text is None})  # type: ignore[typeddict-item]
@@ -610,7 +628,7 @@ def _analyze(editor: Any, session: EditorSession, fs: FieldSession, requested: o
         if session.requests.get(key) == request_id:
             session.requests.pop(key)
         editor = editor_ref()
-        if editor is None or SESSIONS.get(editor) is not session:
+        if editor is None or _session(editor) is not session:
             return
         script = reply.get("script")
         if isinstance(script, str):
@@ -656,7 +674,7 @@ def _share(editor: Any, session: EditorSession, fs: FieldSession, target: object
     def done(future: Any) -> None:
         session.sharing = False
         editor = editor_ref()
-        current = editor is not None and SESSIONS.get(editor) is session
+        current = editor is not None and _session(editor) is session
         try:
             url = future.result()
         except Exception as exc:  # the upload's failure is the user's status, whatever it was
@@ -722,7 +740,7 @@ def _render(
 def _is_current(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, generation: int) -> bool:
     """Whether the editor still shows the file this job was for, unchanged (F-UX-04, F-OPS-22)."""
     editor = editor_ref()
-    session = SESSIONS.get(editor) if editor is not None else None
+    session = _session(editor)
     if editor is None or session is None or session.token != token or editor.note is None:
         return False
     return any(fs is each for each in session.fields.get(fs.ord, ())) and fs.is_current(generation)
@@ -766,7 +784,7 @@ def _on_render_done(
     summary: str,
 ) -> None:
     editor = editor_ref()
-    session = SESSIONS.get(editor) if editor is not None else None
+    session = _session(editor)
     if session is not None and session.token == token:
         session.requests.pop(key, None)
     if editor is None or not _is_current(editor_ref, token, fs, generation):

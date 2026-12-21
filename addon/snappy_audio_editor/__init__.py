@@ -6,6 +6,7 @@ Everything else is imported on first use. Without a running Anki (unit tests) it
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -85,6 +86,20 @@ def _on_profile_will_close() -> None:
     runtime.shutdown()
 
 
+def _guarded(fn: Callable[..., Any], fallback: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn`` for a hook of Anki's, which would remove one that raises: a single error would then disable the add-on
+    until Anki restarts. The error is logged, and Anki gets what ``fallback`` makes of the same arguments."""
+
+    def guarded(*args: Any) -> Any:
+        try:
+            return fn(*args)
+        except Exception:
+            logging.getLogger(__name__).exception("%s failed", fn.__name__)
+            return fallback(*args)
+
+    return guarded
+
+
 def _timed(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
     """In test mode, record how long a hook runs, lazy imports included."""
     if not TEST_MODE:
@@ -105,10 +120,19 @@ def _register() -> None:
 
     assert mw is not None
     mw.addonManager.setWebExports(__name__, r"web/.*\.(js|css)$")
-    gui_hooks.editor_will_load_note.append(_timed("editor_will_load_note", _on_editor_will_load_note))
-    gui_hooks.webview_did_receive_js_message.append(_timed("bridge", _on_js_message))
-    gui_hooks.editor_did_fire_typing_timer.append(_timed("editor_typing", _on_editor_field_changed))
-    gui_hooks.editor_did_unfocus_field.append(_timed("editor_unfocus", _on_editor_did_unfocus_field))
+    hooks = (
+        (gui_hooks.editor_will_load_note, "editor_will_load_note", _on_editor_will_load_note, lambda js, *_: js),
+        (gui_hooks.webview_did_receive_js_message, "bridge", _on_js_message, lambda *_: (True, None)),
+        (gui_hooks.editor_did_fire_typing_timer, "editor_typing", _on_editor_field_changed, lambda *_: None),
+        (
+            gui_hooks.editor_did_unfocus_field,
+            "editor_unfocus",
+            _on_editor_did_unfocus_field,
+            lambda changed, *_: changed,
+        ),
+    )
+    for hook, name, fn, fallback in hooks:
+        hook.append(_timed(name, _guarded(fn, fallback)))
     gui_hooks.main_window_did_init.append(_timed("main_window_did_init", _on_main_window_did_init))
     gui_hooks.profile_will_close.append(_on_profile_will_close)
 
