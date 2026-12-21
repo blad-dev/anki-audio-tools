@@ -156,9 +156,9 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [x] `test_graph_redraw_resets_after_audio_edit_when_active`
   - [x] `test_graph_hides_when_browser_editor_switches_to_another_note`
 - **`editor_graph_workflow`**: F-TB-07, F-GRA-10
-  - [ ] `test_show_graph_by_default_auto_analyzes_all_audio_fields`
-  - [ ] `test_manual_graph_after_clearing_default_graph_field_shows_error_without_analyzing`
-  - [ ] `test_show_graph_default_setting_change_applies_to_later_editor_loads`
+  - [x] `test_show_graph_by_default_auto_analyzes_all_audio_fields`
+  - [x] `test_manual_graph_after_clearing_default_graph_field_shows_error_without_analyzing`
+  - [x] `test_show_graph_default_setting_change_applies_to_later_editor_loads`
   - [ ] `test_editor_settings_save_refreshes_current_editor_repeat_default`
 - **`editor_graph_zoom_advanced_workflow`**: F-GRA-04
   - [x] `test_editor_graph_zoom_to_selection_fits_active_region`
@@ -184,14 +184,14 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [x] `test_delete_region_button_cuts_middle_region_and_redraws_graph`
   - [x] `test_delete_rest_button_keeps_selected_middle_region_and_redraws_graph`
 - **`editor_region_loop_graph_repeat_workflow`**: F-PLY-02, F-GRA-06
-  - [ ] `test_graph_default_repeat_can_be_turned_off_for_selected_region_playback`
+  - [x] `test_graph_default_repeat_can_be_turned_off_for_selected_region_playback`
   - [x] `test_aac_full_repeat_stops_with_warning_when_browser_audio_rejects_after_graph`
   - [x] `test_two_audio_fields_keep_region_state_scoped_and_single_active_playback`
   - [x] `test_note_switching_stops_looping_playback_and_clears_stale_selection`
   - [x] `test_repeat_default_config_initializes_editor_controls_and_selected_loop`
 - **`editor_region_loop_graph_selection_workflow`**: F-PLY-02, F-GRA-06
   - [x] `test_graph_render_selects_full_region_and_outside_click_expands_boundaries`
-  - [ ] `test_graph_default_auto_analysis_supports_region_selection`
+  - [x] `test_graph_default_auto_analysis_supports_region_selection`
 - **`editor_region_loop_playback_one_shot_workflow`**: F-PLY-02
   - [x] `test_selected_one_shot_playback_respects_region_boundaries`
   - [x] `test_selected_one_shot_playback_warns_without_temporary_segment_when_browser_audio_rejects`

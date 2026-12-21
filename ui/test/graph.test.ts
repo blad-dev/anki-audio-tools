@@ -872,3 +872,79 @@ describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
     expect([shift("start", "previous").disabled, unavailable("start", "previous"), unavailable("end", "next")]).toEqual([false, false, true]);
   });
 });
+
+describe("graphs that draw by themselves (F-GRA-09)", () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const asked = () => analyzeCommands().map((command) => command.ord);
+  const status = (ord: number) => root(ord).querySelector(".sae-status")!.textContent;
+  const reply = (ord: number, filename: string) => track(filename, { ord });
+
+  async function mounted(note = "n1", graph: boolean | undefined = true, runtime?: Runtime): Promise<Runtime> {
+    runtime ??= await loadRuntime();
+    runtime.mount({ note, fields: [{ ord: 0, files: ["a.wav"] }, { ord: 1, files: ["b.wav"] }], test: true, graph });
+    return runtime;
+  }
+
+  it("asks for one field after another, and draws each without a click", async () => {
+    const runtime = await mounted();
+    await wait(60);
+    expect(asked()).toEqual([0]);
+    runtime.receive(reply(0, "a.wav"));
+    expect(asked()).toEqual([0, 1]);
+    runtime.receive(reply(1, "b.wav"));
+    for (const ord of [0, 1]) expect(api().graph(ord)).toMatchObject({ active: true, hasTrack: true, graphButtonLabel: "Redraw" });
+    expect(asked()).toEqual([0, 1]);
+  });
+
+  it("does nothing while the setting is off", async () => {
+    await mounted("n1", false);
+    await wait(60);
+    expect(asked()).toEqual([]);
+  });
+
+  it("costs a note that is only passed by nothing", async () => {
+    const runtime = await mounted("n1");
+    await wait(20);
+    await mounted("n2", true, runtime);
+    await wait(40);
+    expect(asked()).toEqual([]);
+    await wait(30);
+    expect(analyzeCommands().map((command) => command.note)).toEqual(["n2"]);
+  });
+
+  it("shows that a long clip is being analyzed, but keeps the toolbar usable and the audio playing", async () => {
+    const runtime = await mounted();
+    root(1).querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    await wait(90);
+    expect(status(0)).toBe("Analyzing...");
+    expect(root(0).querySelector(".sae-graph")).not.toBeNull();
+    expect(api().graph(0)).toMatchObject({ allButtonsDisabled: false, hasTrack: false });
+    expect((api() as unknown as { playback(ord: number): { state: string } }).playback(1).state).toBe("playing");
+    runtime.receive(reply(0, "a.wav"));
+    expect(status(0)).toBe("");
+  });
+
+  it("lets an operation of the user's go first, and goes on when it ends, with the new file and the operation's status", async () => {
+    const runtime = await mounted();
+    await wait(60);
+    root(0).querySelector<HTMLButtonElement>('[data-sae-command="faster"]')!.click();
+    runtime.receive(reply(0, "a.wav"));
+    expect(asked()).toEqual([0]);
+    expect([root(0).dataset.busy, status(0)]).toEqual(["true", "Processing..."]); // the graph does not end the edit's lock
+    runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename: "a2.wav", text: "Done." });
+    expect(analyzeCommands().map((command) => [command.ord])).toEqual([[0], [1], [0]]);
+    runtime.receive(reply(1, "b.wav"));
+    runtime.receive(reply(0, "a2.wav"));
+    expect([status(0), api().graph(0).sourceFilename, api().graph(1).sourceFilename]).toEqual(["Done.", "a2.wav", "b.wav"]);
+  });
+
+  it("goes on with the next field when one can't be analyzed", async () => {
+    const runtime = await mounted();
+    await wait(90);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "No audio.", code: "AQE-GRAPH-001" });
+    expect(root(0).querySelector(".sae-graph")).toBeNull();
+    expect(api().graph(0)).toMatchObject({ active: false, graphButtonLabel: "Graph" });
+    expect(status(0)).toContain("No audio.");
+    expect(asked()).toEqual([0, 1]);
+  });
+});

@@ -158,6 +158,8 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
             "quick": quick_settings(config),
             **marker_settings(config),
         }
+        if bool(config.get("show_graph_by_default", False)):
+            page_config["graph"] = True
         if runtime.TEST_MODE:
             page_config["test"] = True
         key = json.dumps(page_config, sort_keys=True)

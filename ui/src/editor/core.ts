@@ -111,6 +111,8 @@ const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "d
 const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
 // How long Graph waits for an analysis the engine already has before it shows that it is analyzing.
 const SHOW_ANALYZING_MS = 20;
+// Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
+const DRAW_BY_ITSELF_MS = 50;
 
 const DEFAULT_QUICK: QuickSettings = {
   speed_step: 1.5,
@@ -271,6 +273,10 @@ class Runtime implements MenuHost {
   private busy: FieldControls | null = null;
   // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
   private analyzing: FieldControls | null = null;
+  // F-GRA-09: the fields whose graphs are still to be drawn by themselves, and the one being analyzed for it.
+  private undrawn: FieldControls[] = [];
+  private drawing: FieldControls | null = null;
+  private drawsGraphs = false;
   // History that arrived before its field mounted (Python reads it on a worker while the page loads), by
   // "ord:file".
   private early = new Map<string, HistoryEvent>();
@@ -299,6 +305,7 @@ class Runtime implements MenuHost {
     this.template = this.templateFor(toolbar.filter(isRowButton));
     this.regionButtons = toolbar.filter(isRegionButton);
     this.markerIntervalMs = data.markers ?? null;
+    this.drawsGraphs = data.graph === true;
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
@@ -458,6 +465,7 @@ class Runtime implements MenuHost {
         frame: 0,
       };
       this.fields.set(field.ord, controls);
+      if (this.drawsGraphs) this.undrawn.push(controls);
       if (kept) this.reset(controls);
       this.syncPicker(controls);
       this.syncTitles(controls);
@@ -475,13 +483,20 @@ class Runtime implements MenuHost {
       this.observer = null;
     }
     if (this.fields.size && timing.mountedAt === null) timing.mountedAt = performance.now();
+    if (this.undrawn.length) {
+      const { note } = this;
+      window.setTimeout(() => {
+        if (this.note === note) this.drawNext();
+      }, DRAW_BY_ITSELF_MS);
+    }
     if (timing.mountMs) timing.mountMs += performance.now() - started;
   }
 
   private dispose(): void {
     this.closeMenus();
     this.busy = null;
-    this.analyzing = null;
+    this.analyzing = this.drawing = null;
+    this.undrawn = [];
     this.observer?.disconnect();
     this.observer = null;
     for (const field of this.fields.values()) {
@@ -732,6 +747,25 @@ class Runtime implements MenuHost {
     }, SHOW_ANALYZING_MS);
   }
 
+  // F-GRA-09: one field's graph after another. The user did not ask for them, so they lock and stop nothing; an
+  // operation of the user's goes first, and its end goes on here.
+  private drawNext(): void {
+    if (this.drawing || this.busy) return;
+    const field = this.undrawn.find((each) => !each.graph && each.filename !== null);
+    this.undrawn = field ? this.undrawn.slice(this.undrawn.indexOf(field) + 1) : [];
+    if (!field) return;
+    this.drawing = field;
+    field.graph = true;
+    this.analyze(field, false);
+    this.menus?.prepareGraph(field);
+    window.setTimeout(() => {
+      if (this.drawing !== field || field.track) return;
+      this.setGraphButton(field);
+      if (!field.status.textContent) this.setStatus(field, "processing", TEXT.analyzing, { spin: true });
+      this.loadMenus()?.graph(field);
+    }, SHOW_ANALYZING_MS);
+  }
+
   private graphSettings(ord: number): GraphSettings {
     return {
       voice_range: this.quickValue(ord, "graph_voice_range"),
@@ -766,12 +800,16 @@ class Runtime implements MenuHost {
     if (asked) {
       this.setStatus(field, "info", "");
       this.unlock(field);
+    } else if (this.drawing === field && field.status.textContent === TEXT.analyzing) {
+      this.setStatus(field, "info", "");
     }
     this.setGraphButton(field);
     if (field.track === event) {
       this.loadMenus()?.graph(field);
       this.makeCopy(field); // after the drawing, which the user waits for (P5)
       if (field.state === "playing") this.tick(field);
+      if (this.drawing === field) this.drawing = null;
+      this.drawNext();
     }
   }
 
@@ -996,6 +1034,7 @@ class Runtime implements MenuHost {
     if (this.busy !== field) return;
     this.busy = null;
     for (const each of this.fields.values()) this.setLocked(each, false);
+    this.drawNext();
   }
 
   private setLocked(field: FieldControls, locked: boolean): void {
@@ -1229,14 +1268,16 @@ class Runtime implements MenuHost {
   private applyStatus(field: FieldControls, event: StatusEvent): void {
     this.setStatus(field, event.kind, event.text, { code: event.code, title: event.title });
     if (event.kind === "processing") return;
-    if (this.analyzing === field) {
+    if (this.analyzing === field || (this.drawing === field && this.busy !== field && event.kind === "error")) {
       // Graph or Redraw failed: the cleared graph area goes, and the button reads Graph again.
-      this.analyzing = null;
+      if (this.analyzing === field) this.analyzing = null;
+      if (this.drawing === field) this.drawing = null;
       field.graph = false;
       this.menus?.dropGraph(field);
       this.setGraphButton(field);
     }
     this.unlock(field);
+    this.drawNext();
   }
 
   // The user changed the field's audio by hand: follow it, but play only when asked (F-HIS-01). The picked file

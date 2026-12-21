@@ -375,6 +375,7 @@
           "description": "Visible buttons in toolbar order (F-TB-03); without it every built button shows as text."
         },
         "quick": { "$ref": "#/$defs/QuickSettings" },
+        "graph": { "type": "boolean", "description": "Every field's graph is drawn by itself, one after another (F-GRA-09)." },
         "markers": {
           "type": "integer",
           "minimum": 50,
