@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GraphEvent, MountData } from "../src/shared/contracts";
-import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt } from "../src/editor/graph";
+import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt, pitchAxisLabels } from "../src/editor/graph";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
 type GraphApi = {
@@ -87,6 +87,12 @@ describe("the series the graph draws", () => {
     expect(axisLabels(1000)).toEqual(["0 ms", "500 ms", "1000 ms"]);
     expect(axisLabels(14000)).toEqual(["0.00s", "7.00s", "14.00s"]);
     expect(axisLabels(1)).toEqual(["0 ms", "1 ms"]);
+  });
+
+  it("labels the pitch axis with the clip's own highest and lowest Hz, none without a voiced frame (F-GRA-01)", () => {
+    expect(pitchAxisLabels(100.4, 299.6)).toEqual(["300 Hz", "100 Hz"]);
+    expect(pitchAxisLabels(null, null)).toEqual([]);
+    expect(pitchAxisLabels(120, null)).toEqual([]);
   });
 
   it("breaks the pitch line at unvoiced frames and skips single points", () => {
@@ -182,6 +188,7 @@ describe("the Graph button", () => {
       cursorMs: 0,
       flag: "0 ms / 100 Hz",
       xAxisLabels: ["0 ms", "500 ms", "1000 ms"],
+      yAxisLabels: ["300 Hz", "100 Hz"],
       allButtonsDisabled: false,
       analyses: 1,
     });

@@ -410,3 +410,33 @@ def test_persistent_undo_rows_keep_the_original_schema(anki_mw) -> None:
         ).fetchall()
     assert "file_index" not in columns and len(columns) == 19
     assert rows == [(note.id, 0, second.name, new_second), (note.id, 0, first.name, new_first)]
+
+
+def test_editor_file_chip_sits_on_the_toolbar_border_and_moves_no_button(anki_mw) -> None:
+    """Showing the chip must not relayout the toolbar (P1): it is out of the flow, on the top border."""
+    first, second = _tones(Path(anki_mw.col.media.dir()), "chip_border")
+    note = _two_file_note(anki_mw, first.name, second.name)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, first.name)
+        _chip_is(editor, "1/2", first.name)
+        measure = """(() => {
+          const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+          const bar = document.querySelector('.sae-controls[data-sae-ord="0"]');
+          const split = bar.querySelector('[data-sae-split="file"]');
+          const buttons = Array.from(bar.querySelectorAll('[data-sae-split]:not([data-sae-split="file"]) .sae-button'));
+          const before = buttons.map(rect);
+          split.hidden = true;
+          const after = buttons.map(rect);
+          split.hidden = false;
+          const chip = rect(split);
+          return {before, after, chip, bar: rect(bar), position: getComputedStyle(split).position};
+        })()"""
+        result = wait_for_js_condition(editor.web, measure, lambda value: value is not None, timeout=5.0)
+        assert result["position"] == "absolute"
+        assert result["before"] == result["after"]
+        chip, bar = result["chip"], result["bar"]
+        assert chip[1] < bar[1] < chip[3]  # the chip straddles the top border
+    finally:
+        editor.set_note(None)
+        parent.close()

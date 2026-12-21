@@ -214,7 +214,7 @@ function createTemplate(toolbar: readonly ToolbarButton[]): HTMLTemplateElement 
 }
 
 const STYLE =
-  ".sae-controls{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:4px 6px;" +
+  ".sae-controls{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:14px 0 10px;padding:4px 6px;" +
   "border:1px solid var(--border,#999);border-radius:10px}" +
   '.sae-controls[data-busy="true"]{border-style:dashed}' +
   ".sae-button{font:inherit;font-size:12px;padding:2px 8px;border-radius:4px;cursor:pointer;" +
@@ -224,6 +224,9 @@ const STYLE =
   '.sae-status[data-kind="error"]{color:var(--accent-danger,#c00)}' +
   ".sae-button>svg{display:block}" +
   ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
+  // The file chip sits on the top border, out of the flow: showing it moves no button, and a one-file field looks as before.
+  '.sae-split[data-sae-split="file"]{position:absolute;top:-13px;right:10px;background:var(--canvas,Canvas)}' +
+  '.sae-split[data-sae-split="file"]>.sae-button{padding:1px 6px;font-size:11px;line-height:13px}' +
   ".sae-split>.sae-button:not(:last-of-type){border-top-right-radius:0;border-bottom-right-radius:0}" +
   ".sae-split>.sae-button:not(:first-of-type){border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}" +
   ".sae-split-toggle{padding:2px 3px}" +
@@ -1047,6 +1050,7 @@ const NO_GRAPH: GraphState = {
   progressMs: 0,
   flag: "",
   xAxisLabels: [],
+  yAxisLabels: [],
   viewportStartMs: 0,
   viewportEndMs: 0,
   colors: { cursor: "", pitch: "", intensity: "" },

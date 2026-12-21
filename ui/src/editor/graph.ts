@@ -262,6 +262,11 @@ export function axisLabels(durationMs: number, startMs = 0, endMs = durationMs):
   return axisTicks(durationMs, startMs, endMs).map(([, label]) => label);
 }
 
+/** The pitch axis: the clip's highest and lowest Hz, which the pitch line spans (F-GRA-01); none without pitch. */
+export function pitchAxisLabels(minHz: number | null, maxHz: number | null): string[] {
+  return minHz === null || maxHz === null ? [] : [`${Math.round(maxHz)} Hz`, `${Math.round(minHz)} Hz`];
+}
+
 function axisTicks(durationMs: number, startMs: number, endMs: number): Array<readonly [number, string]> {
   const ticks: Array<readonly [number, string]> = [];
   for (const ms of [startMs, (startMs + endMs) / 2, endMs]) {
@@ -694,6 +699,13 @@ export class FieldGraph {
             : "center";
       context.fillText(label, x, 142);
     });
+    // The pitch axis: the highest and lowest Hz at the left edge, which is the same at every zoom.
+    const hz = pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null);
+    if (hz.length) {
+      context.textAlign = "left";
+      context.fillText(hz[0], 3, TOP + 9);
+      context.fillText(hz[1], 3, BASE - 3);
+    }
     context.globalAlpha = 1;
   }
 
@@ -921,6 +933,7 @@ export class FieldGraph {
       viewportStartMs: this.view.startMs,
       viewportEndMs: this.view.endMs,
       xAxisLabels: track ? axisLabels(track.duration_ms, this.view.startMs, this.view.endMs) : [],
+      yAxisLabels: track ? pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null) : [],
       colors: {
         cursor: getComputedStyle(this.cursor).backgroundColor,
         pitch: this.color,

@@ -93,6 +93,7 @@ export interface GraphState {
   progressMs: number;
   flag: string;
   xAxisLabels: string[];
+  yAxisLabels: string[];
   // F-GRA-04: the part of the clip in view.
   viewportStartMs: number;
   viewportEndMs: number;
