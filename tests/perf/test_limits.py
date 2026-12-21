@@ -424,6 +424,28 @@ def test_p5_graph_click_until_drawn(anki_mw, load_probe, seconds: float, limit: 
             record(
                 "P5", "Graph, 60 s clip: a frame that moves the cursor (median)", statistics.median(cursor_moves[2:]), 1
             )
+            zooms, pans = [], []
+            for index in range(REPS + 2):
+                for frames, init in ((zooms, "ctrlKey: true, deltaY: -150"), (pans, "shiftKey: true, deltaY: 150")):
+                    before = _value(editor.web, GRAPH)["frames"]["paints"]
+                    # What the wheel does: a zoom in at the plot's middle, then a pan; it paints in the next frame.
+                    options = f"bubbles: true, cancelable: true, {init}, clientX: x"
+                    wheel = f"new WheelEvent('wheel', {{ {options} }})"
+                    _value(
+                        editor.web,
+                        "(() => { const plot = document.querySelector('.sae-graph-plot'); "
+                        "const rect = plot.getBoundingClientRect(); const x = rect.left + rect.width / 2; "
+                        f"plot.dispatchEvent({wheel}); return 1; }})()",
+                    )
+                    state = wait_for_js_condition(
+                        editor.web, GRAPH, lambda g, b=before: g["frames"]["paints"] > b, timeout=5
+                    )
+                    frames.append(state["frames"]["zoomMs"])
+                    _settle(0.05)
+                if index % 2:
+                    _value(editor.web, "document.querySelector('[data-testid=\"sae-zoom-fit-0\"]').click(), 1")
+            record("P5", "Graph, 60 s clip: a wheel zoom frame (median)", statistics.median(zooms[2:]), 4)
+            record("P5", "Graph, 60 s clip: a wheel pan frame (median)", statistics.median(pans[2:]), 4)
     finally:
         editor.set_note(None)
         parent.close()

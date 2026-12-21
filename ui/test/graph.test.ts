@@ -9,6 +9,7 @@ type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
 type GraphApi = {
   graph(ord: number): Record<string, unknown> & { settings: Record<string, unknown> };
   setCursor(ord: number, ms: number): unknown;
+  setViewport(ord: number, startMs: number, endMs: number): unknown;
 };
 
 async function loadRuntime(lazy = true): Promise<Runtime> {
@@ -370,5 +371,196 @@ describe("the Graph popover", () => {
       graph_voice_lock: "balanced",
       graph_connect_short_dropouts_ms: 240,
     });
+  });
+});
+
+describe("the graph's zoom", () => {
+  const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  const view = (): number[] => {
+    const state = api().graph(0) as unknown as { viewportStartMs: number; viewportEndMs: number };
+    return [state.viewportStartMs, state.viewportEndMs];
+  };
+  const id = (name: string) => root().querySelector<HTMLElement>(`[data-testid="sae-${name}-0"]`)!;
+  const plot = () => root().querySelector<HTMLElement>(".sae-graph-plot")!;
+  const wheel = (init: WheelEventInit) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
+    plot().dispatchEvent(event);
+    return event;
+  };
+  const key = (name: string) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    plot().dispatchEvent(event);
+    return event;
+  };
+
+  // A 4 s clip; in jsdom the plot is 600 logical px wide from x = 10, so 25 % of it is at clientX 160.
+  async function drawn(): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true });
+    graphButton().click();
+    runtime.receive(track("a.wav", { duration_ms: 4000 }));
+    return runtime;
+  }
+
+  it("shows the whole clip first, with the zoom controls and no scroller", async () => {
+    await drawn();
+    expect(view()).toEqual([0, 4000]);
+    expect(id("zoom-controls").hidden).toBe(false);
+    expect(id("time-scrollbar").hidden).toBe(true);
+    expect(["zoom-in", "zoom-out", "zoom-selection", "zoom-fit"].map((name) => id(name).tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON"]);
+    expect(id("graph-action-rail").querySelectorAll("button").length).toBe(1); // the rail stays Play-only
+  });
+
+  it("keeps the zoom controls out of sight while there is no graph", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true });
+    graphButton().click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(id("zoom-controls").hidden).toBe(true);
+    runtime.receive(track("a.wav"));
+    expect(id("zoom-controls").hidden).toBe(false);
+  });
+
+  it("zooms in around the cursor and out again, and fits the whole clip", async () => {
+    await drawn();
+    api().setCursor(0, 2000);
+    id("zoom-in").click();
+    expect(view()).toEqual([400, 3600]);
+    expect(api().graph(0).xAxisLabels).toEqual(["0.40s", "2.00s", "3.60s"]);
+    id("zoom-in").click();
+    expect(view()[1] - view()[0]).toBe(2560);
+    id("zoom-fit").click();
+    expect(view()).toEqual([0, 4000]);
+    id("zoom-in").click();
+    id("zoom-out").click();
+    expect(view()).toEqual([0, 4000]);
+  });
+
+  it("resets to the whole clip with a new analysis", async () => {
+    const runtime = await drawn();
+    api().setCursor(0, 2000);
+    id("zoom-in").click();
+    expect(view()[0]).toBeGreaterThan(0);
+    runtime.receive(track("a.wav", { duration_ms: 4000 }));
+    expect(view()).toEqual([0, 4000]);
+  });
+
+  it("zooms with Ctrl, Cmd or Alt and the wheel around the pointer, in one paint per frame", async () => {
+    await drawn();
+    await frame();
+    const before = (api().graph(0).frames as { paints: number }).paints;
+    const first = wheel({ ctrlKey: true, deltaY: -100, clientX: 160 });
+    wheel({ metaKey: true, deltaY: -100, clientX: 160 });
+    expect(first.defaultPrevented).toBe(true);
+    await frame();
+    const [start, end] = view();
+    const factor = Math.exp(0.15) ** 2;
+    expect(end - start).toBeCloseTo(4000 / factor, -1);
+    expect((1000 - start) / (end - start)).toBeCloseTo(0.25, 1); // 25 % of the plot is 1000 ms of the clip
+    expect((api().graph(0).frames as { paints: number }).paints).toBe(before + 1);
+    wheel({ altKey: true, deltaY: 100, clientX: 160 });
+    await frame();
+    expect(view()[1] - view()[0]).toBeGreaterThan(end - start);
+  });
+
+  it("leaves a plain wheel to the page", async () => {
+    await drawn();
+    const event = wheel({ deltaY: -100, clientX: 160 });
+    await frame();
+    expect(event.defaultPrevented).toBe(false);
+    expect(view()).toEqual([0, 4000]);
+  });
+
+  it("pans with Shift and the wheel or a mostly horizontal wheel, only when zoomed in", async () => {
+    await drawn();
+    expect(wheel({ shiftKey: true, deltaY: 100 }).defaultPrevented).toBe(false);
+    api().setViewport(0, 400, 3600);
+    const event = wheel({ shiftKey: true, deltaY: 100 });
+    await frame();
+    expect(event.defaultPrevented).toBe(true);
+    expect(view()).toEqual([800, 4000]); // 100 · 3200 ms · 0.0015 = 480 ms, stopped at the end
+    wheel({ deltaX: -100, deltaY: 10 });
+    await frame();
+    expect(view()).toEqual([320, 3520]);
+  });
+
+  it("zooms and pans with the keys of the focused graph", async () => {
+    await drawn();
+    expect(plot().tabIndex).toBe(0);
+    expect(key("ArrowRight").defaultPrevented).toBe(false); // nothing to pan on the whole clip
+    api().setCursor(0, 2000);
+    expect(key("+").defaultPrevented).toBe(true);
+    expect(view()).toEqual([400, 3600]);
+    key("=");
+    expect(view()[1] - view()[0]).toBe(2560);
+    key("-");
+    key("_");
+    expect(view()).toEqual([0, 4000]);
+    api().setViewport(0, 400, 3600);
+    key("ArrowRight");
+    expect(view()).toEqual([800, 4000]); // 20 % of 3200 ms is 640 ms, stopped at the end
+    key("ArrowLeft");
+    expect(view()).toEqual([160, 3360]);
+    key("0");
+    expect(view()).toEqual([0, 4000]);
+    expect(key("x").defaultPrevented).toBe(false);
+  });
+
+  it("shows the scroller while zoomed in; scrolling pans, and the end snaps to the clip's end", async () => {
+    await drawn();
+    api().setViewport(0, 0, 2000);
+    await frame();
+    const scroller = id("time-scrollbar-scroll");
+    expect(id("time-scrollbar").hidden).toBe(false);
+    expect((scroller.firstElementChild as HTMLElement).style.width).toBe("200%");
+    Object.defineProperty(scroller, "clientWidth", { value: 500, configurable: true });
+    Object.defineProperty(scroller, "scrollWidth", { value: 1000, configurable: true });
+    scroller.scrollLeft = 250;
+    scroller.dispatchEvent(new Event("scroll"));
+    expect(view()).toEqual([1000, 3000]);
+    scroller.scrollLeft = 499; // within 2 px of the end
+    scroller.dispatchEvent(new Event("scroll"));
+    expect(view()).toEqual([2000, 4000]);
+    id("zoom-fit").click();
+    await frame();
+    expect(id("time-scrollbar").hidden).toBe(true);
+  });
+
+  it("hides the cursor and its flag outside the view, and brings them back", async () => {
+    await drawn();
+    const flag = () => root().querySelector<HTMLElement>(".sae-graph-flag")!;
+    api().setViewport(0, 0, 2000);
+    api().setCursor(0, 1000);
+    expect(api().graph(0)).toMatchObject({ cursorVisible: true, cursorMs: 1000 });
+    expect(flag().hidden).toBe(false);
+    api().setViewport(0, 2000, 4000);
+    expect(api().graph(0)).toMatchObject({ cursorVisible: false, cursorMs: 1000 });
+    expect(flag().hidden).toBe(true);
+    api().setViewport(0, 0, 2000);
+    expect(api().graph(0)).toMatchObject({ cursorVisible: true, cursorMs: 1000 });
+  });
+
+  it("puts a click at the time under it in the zoomed view", async () => {
+    await drawn();
+    api().setViewport(0, 1000, 3000);
+    const hit = (api() as unknown as { setCursorAtClientX(ord: number, x: number): { cursorMs: number } }).setCursorAtClientX(0, 310);
+    expect(hit.cursorMs).toBeCloseTo(2000, 0); // the middle of the plot is the middle of the view
+  });
+
+  it("disables Zoom to selection with its reason while nothing is selected", async () => {
+    await drawn();
+    const button = id("zoom-selection");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.title).toBe("Zoom to selection\nSelect part of the graph before zooming to a selection.");
+    button.click();
+    expect(view()).toEqual([0, 4000]);
+  });
+
+  it("keeps the view inside the clip and at least 250 ms wide when asked for more", async () => {
+    await drawn();
+    api().setViewport(0, -500, 99999);
+    expect(view()).toEqual([0, 4000]);
+    api().setViewport(0, 1000, 1010);
+    expect(view()[1] - view()[0]).toBe(250);
   });
 });

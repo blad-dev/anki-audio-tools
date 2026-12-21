@@ -162,15 +162,15 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [ ] `test_editor_settings_save_refreshes_current_editor_repeat_default`
 - **`editor_graph_zoom_advanced_workflow`**: F-GRA-04
   - [ ] `test_editor_graph_zoom_to_selection_fits_active_region`
-  - [ ] `test_editor_graph_zoom_scroll_hides_and_restores_stopped_cursor`
+  - [x] `test_editor_graph_zoom_scroll_hides_and_restores_stopped_cursor`
   - [ ] `test_editor_graph_zoom_selection_handles_follow_true_visible_edges`
   - [ ] `test_editor_graph_zoom_playback_follow_and_completion_restore_cursor`
 - **`editor_graph_zoom_basic_workflow`**: F-GRA-04
-  - [ ] `test_editor_graph_short_clip_initial_viewport_fits_whole_clip`
-  - [ ] `test_editor_graph_long_clip_initial_viewport_fits_whole_clip`
-  - [ ] `test_editor_graph_zoom_in_narrows_viewport_around_cursor`
-  - [ ] `test_editor_graph_zoom_scroll_to_end_snaps_viewport`
-  - [ ] `test_editor_graph_zoom_fit_restores_full_viewport`
+  - [x] `test_editor_graph_short_clip_initial_viewport_fits_whole_clip`
+  - [x] `test_editor_graph_long_clip_initial_viewport_fits_whole_clip`
+  - [x] `test_editor_graph_zoom_in_narrows_viewport_around_cursor`
+  - [x] `test_editor_graph_zoom_scroll_to_end_snaps_viewport`
+  - [x] `test_editor_graph_zoom_fit_restores_full_viewport`
 - **`editor_language_contours`**: F-GRA-12
   - [ ] `test_visualizer_shows_japanese_nakadaka_internal_pitch_drop`
   - [ ] `test_visualizer_shows_japanese_odaka_drop_on_particle`

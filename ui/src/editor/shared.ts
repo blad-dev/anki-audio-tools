@@ -74,6 +74,7 @@ export interface Menus {
   dropGraph(field: FieldControls): void;
   graphState(field: FieldControls): GraphState | null;
   setCursor(field: FieldControls, ms: number): void;
+  setViewport(field: FieldControls, startMs: number, endMs: number): void;
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null;
 }
 
@@ -92,10 +93,14 @@ export interface GraphState {
   progressMs: number;
   flag: string;
   xAxisLabels: string[];
+  // F-GRA-04: the part of the clip in view.
+  viewportStartMs: number;
+  viewportEndMs: number;
   colors: { cursor: string; pitch: string; intensity: string };
   plot: { left: number; width: number; redrawnAt: number };
-  // P5: the first frame after a new analysis was drawn, and what the last draw and cursor move cost.
-  frames: { paintedAt: number; drawMs: number; cursorMs: number };
+  // P5: the first frame after a new analysis was drawn, what the last draw, cursor move and zoom or pan cost, and how
+  // often the graph was painted.
+  frames: { paintedAt: number; drawMs: number; cursorMs: number; zoomMs: number; paints: number };
 }
 
 export type MenusFactory = (host: MenuHost) => Menus;

@@ -342,6 +342,7 @@ class SplitMenus implements Menus {
     this.graphs.delete(field);
     this.resized?.unobserve(graph.node);
     graph.node.remove();
+    graph.dispose();
   }
 
   graphState(field: FieldControls): GraphState | null {
@@ -350,6 +351,10 @@ class SplitMenus implements Menus {
 
   setCursor(field: FieldControls, ms: number): void {
     this.graphs.get(field)?.setCursor(ms);
+  }
+
+  setViewport(field: FieldControls, startMs: number, endMs: number): void {
+    this.graphs.get(field)?.setViewport(startMs, endMs);
   }
 
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null {

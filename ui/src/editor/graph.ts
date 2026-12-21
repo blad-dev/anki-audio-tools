@@ -12,6 +12,25 @@ import type {
 import { GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE } from "../shared/contracts";
 import { icon } from "./icons";
 import type { FieldControls, GraphState, MenuHost } from "./shared";
+import {
+  KEY_PAN,
+  WHEEL_PAN,
+  ZOOM_FACTOR,
+  canPan,
+  fullViewport,
+  isFull,
+  maxSpanMs,
+  normalizeViewport,
+  panViewport,
+  sameViewport,
+  spanOf,
+  visibleSlice,
+  wheelZoomFactor,
+  zoomAround,
+  zoomToRange,
+  zoomViewport,
+  type Viewport,
+} from "./viewport";
 
 // The original's SVG geometry (viewBox 620×150, scaled down below 620 px): the plot runs from y 28 to its
 // baseline at 116, 10 px in from each side; time labels sit at y 142.
@@ -33,7 +52,31 @@ export const GRAPH_TEXT = {
   connectNote:
     "Bridges tiny missing gaps when the pitch line disappears for a moment.",
   draw: "Draw",
+  zoomGroup: "Graph zoom",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  zoomSelection: "Zoom to selection",
+  zoomFit: "Fit whole clip",
+  noSelection: "Select part of the graph before zooming to a selection.",
 };
+
+// The zoom buttons' icons, as the original drew them (Lucide); here, not in icons.ts, so they stay out of the core bundle.
+const CIRCLE = '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>';
+const ZOOM_ICONS = {
+  in: `${CIRCLE}<path d="M11 8v6"/><path d="M8 11h6"/>`,
+  out: `${CIRCLE}<path d="M8 11h6"/>`,
+  selection:
+    '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/>' +
+    '<path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>',
+  fit: '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
+} as const;
+
+function zoomIcon(name: keyof typeof ZOOM_ICONS): string {
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    `stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ZOOM_ICONS[name]}</svg>`
+  );
+}
 
 type Option<T extends string> = readonly [T, string, string]; // value, label, tooltip
 
@@ -186,10 +229,18 @@ export function clampDropouts(raw: number): number {
 }
 
 export const GRAPH_STYLE =
-  ".sae-graph{flex:1 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:'actions graph' '. settings';" +
+  ".sae-graph{flex:1 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'actions graph zoom' '. scroll .' '. settings .';" +
   "gap:4px 8px;align-items:center;color:var(--fg,inherit)}" +
   ".sae-graph-actions{grid-area:actions}.sae-graph-plot{grid-area:graph;position:relative;min-width:0}" +
   ".sae-graph-plot>canvas{display:block;width:100%}" +
+  ".sae-graph-plot:focus-visible{outline:2px solid #2563eb;outline-offset:1px}" +
+  ".sae-graph-zoom{grid-area:zoom;align-self:start;display:flex;flex-direction:column;gap:4px}.sae-graph-zoom[hidden]{display:flex;visibility:hidden}" +
+  ".sae-graph-zoom button{width:26px;height:26px;display:grid;place-items:center;padding:0;border:1px solid currentColor;border-radius:6px;" +
+  "background:transparent;color:inherit;opacity:.8;cursor:pointer}.sae-graph-zoom button:hover:not(:disabled){opacity:1}" +
+  ".sae-graph-zoom button:disabled,.sae-graph-zoom button[aria-disabled=true]{opacity:.35;cursor:not-allowed}" +
+  ".sae-time-scrollbar{grid-area:scroll;min-width:0}.sae-time-scrollbar[hidden]{display:none}" +
+  ".sae-time-scrollbar-scroll{height:14px;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}" +
+  ".sae-time-scrollbar-spacer{height:1px}" +
   ".sae-graph-play{width:58px;height:58px;display:grid;place-items:center;border:0;border-radius:12px;background:#2563eb;color:#fff;cursor:pointer}" +
   ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:28px;height:28px}" +
   ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;background:#7a1600;pointer-events:none;will-change:transform}" +
@@ -206,14 +257,14 @@ export function formatTime(ms: number, durationMs: number): string {
     : `${(ms / 1000).toFixed(2)}s`;
 }
 
-// Start, middle and end; a label equal to the one before it is left out.
-export function axisLabels(durationMs: number): string[] {
-  return axisTicks(durationMs).map(([, label]) => label);
+// Start, middle and end of the view (the whole clip unless zoomed); a label equal to the one before it is left out.
+export function axisLabels(durationMs: number, startMs = 0, endMs = durationMs): string[] {
+  return axisTicks(durationMs, startMs, endMs).map(([, label]) => label);
 }
 
-function axisTicks(durationMs: number): Array<readonly [number, string]> {
+function axisTicks(durationMs: number, startMs: number, endMs: number): Array<readonly [number, string]> {
   const ticks: Array<readonly [number, string]> = [];
-  for (const ms of [0, durationMs / 2, durationMs]) {
+  for (const ms of [startMs, (startMs + endMs) / 2, endMs]) {
     const label = formatTime(ms, durationMs);
     if (ticks[ticks.length - 1]?.[1] !== label) ticks.push([ms, label]);
   }
@@ -318,6 +369,21 @@ export class FieldGraph {
   private paintedAt = 0;
   private drawMs = 0;
   private cursorFrameMs = 0;
+  // F-GRA-04: the part of the clip the plot shows, and the zoom frame's cost; the wheel's events of one frame wait
+  // here to be one paint.
+  private view: Viewport = fullViewport(0);
+  private selection: { startMs: number; endMs: number } | null = null;
+  private zoomFrameMs = 0;
+  private paints = 0;
+  private wheel: { factor: number; ratio: number; pan: number; frame: number } | null = null;
+  private readonly zoom: HTMLElement;
+  private readonly zoomSelection: HTMLButtonElement;
+  private readonly scrollbar: HTMLElement;
+  private readonly scroller: HTMLElement;
+  private readonly spacer: HTMLElement;
+  private scrollerTimer = 0;
+  private spacerPercent = 100;
+  private syncedLeft = 0;
 
   constructor(
     private readonly field: FieldControls,
@@ -358,8 +424,70 @@ export class FieldGraph {
     this.flag = document.createElement("div");
     this.flag.className = "sae-graph-flag";
     plot.append(canvas, this.cursor, this.flag);
-    node.append(actions, plot, this.settings(host));
+    plot.tabIndex = 0; // the zoom keys
+    plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
+    plot.addEventListener("keydown", (event) => this.onKey(event));
+    const zoom = (this.zoom = this.zoomButtons());
+    this.zoomSelection = zoom.querySelector<HTMLButtonElement>('[data-zoom="selection"]') as HTMLButtonElement;
+    const scrollbar = (this.scrollbar = document.createElement("div"));
+    scrollbar.className = "sae-time-scrollbar";
+    scrollbar.dataset.testid = `sae-time-scrollbar-${ord}`;
+    scrollbar.hidden = true;
+    const scroller = (this.scroller = document.createElement("div"));
+    scroller.className = "sae-time-scrollbar-scroll";
+    scroller.dataset.testid = `sae-time-scrollbar-scroll-${ord}`;
+    scroller.addEventListener("scroll", () => this.onScroll());
+    this.spacer = document.createElement("div");
+    this.spacer.className = "sae-time-scrollbar-spacer";
+    scroller.append(this.spacer);
+    scrollbar.append(scroller);
+    node.append(actions, plot, zoom, scrollbar, this.settings(host));
     field.status.before(node);
+    this.setSelection(null);
+  }
+
+  // The zoom buttons (F-GRA-04), beside the plot; out of sight until there is a graph, but taking their place already.
+  private zoomButtons(): HTMLElement {
+    const ord = this.field.ord;
+    const group = document.createElement("div");
+    group.className = "sae-graph-zoom";
+    group.setAttribute("role", "toolbar");
+    group.setAttribute("aria-label", GRAPH_TEXT.zoomGroup);
+    group.dataset.testid = `sae-zoom-controls-${ord}`;
+    group.hidden = true;
+    const buttons: Array<[keyof typeof ZOOM_ICONS, string]> = [
+      ["in", GRAPH_TEXT.zoomIn],
+      ["out", GRAPH_TEXT.zoomOut],
+      ["selection", GRAPH_TEXT.zoomSelection],
+      ["fit", GRAPH_TEXT.zoomFit],
+    ];
+    for (const [name, label] of buttons) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.zoom = name;
+      button.dataset.testid = `sae-zoom-${name}-${ord}`;
+      button.title = button.ariaLabel = label;
+      button.innerHTML = zoomIcon(name);
+      group.append(button);
+    }
+    // A press keeps the focus where it was (the editor's field), as the original's.
+    group.addEventListener("mousedown", (event) => event.preventDefault());
+    group.addEventListener("click", (event) => {
+      const name = (event.target as Element).closest<HTMLElement>("[data-zoom]")?.dataset.zoom;
+      if (name === "in") this.zoomBy(ZOOM_FACTOR);
+      else if (name === "out") this.zoomBy(1 / ZOOM_FACTOR);
+      else if (name === "selection") this.zoomToSelection();
+      else if (name === "fit") this.fit();
+    });
+    return group;
+  }
+
+  /** The selection Zoom to selection fits (F-GRA-06 sets it); none disables the button, with its reason. */
+  setSelection(range: { startMs: number; endMs: number } | null): void {
+    this.selection = range;
+    const button = this.zoomSelection;
+    button.setAttribute("aria-disabled", String(range === null));
+    button.title = button.ariaLabel = range ? GRAPH_TEXT.zoomSelection : `${GRAPH_TEXT.zoomSelection}\n${GRAPH_TEXT.noSelection}`;
   }
 
   // The settings bar (F-GRA-03): Speaker's voice and Connect holes, the field's own values.
@@ -420,6 +548,7 @@ export class FieldGraph {
   clear(): void {
     this.track = this.model = null;
     this.cursorMs = 0;
+    this.resetView(0);
     this.canvas
       .getContext("2d")
       ?.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -433,6 +562,7 @@ export class FieldGraph {
     this.track = track;
     this.model = graphModel(track);
     this.cursorMs = 0;
+    this.resetView(track.duration_ms);
     this.cursor.hidden = this.flag.hidden = false;
     this.width = -1;
     this.draw();
@@ -458,19 +588,24 @@ export class FieldGraph {
     this.color ||= getComputedStyle(this.node).color;
     const height = HEIGHT * this.scale;
     const ratio = window.devicePixelRatio || 1;
-    this.canvas.style.height = `${height}px`;
-    this.canvas.width = Math.round(width * ratio);
-    this.canvas.height = Math.round(height * ratio);
+    // Resizing the canvas reallocates it; a zoom frame, which keeps the size, only paints over it.
+    const cssHeight = `${height}px`;
+    if (this.canvas.style.height !== cssHeight) this.canvas.style.height = cssHeight;
+    const pixelsWide = Math.round(width * ratio);
+    const pixelsHigh = Math.round(height * ratio);
+    if (this.canvas.width !== pixelsWide) this.canvas.width = pixelsWide;
+    if (this.canvas.height !== pixelsHigh) this.canvas.height = pixelsHigh;
     const context = this.canvas.getContext("2d");
     if (context && width > 0) this.paint(context, track, model, ratio);
     this.placeCursor();
+    this.paints++;
     this.redrawnAt = performance.now();
     this.drawMs = this.redrawnAt - started;
   }
 
   private x(ms: number): number {
-    const duration = Math.max(1, this.track?.duration_ms ?? 1);
-    return SIDE + (ms / duration) * (this.logical - 2 * SIDE);
+    const view = this.view;
+    return SIDE + ((ms - view.startMs) / Math.max(1, view.endMs - view.startMs)) * (this.logical - 2 * SIDE);
   }
 
   private paint(
@@ -483,19 +618,28 @@ export class FieldGraph {
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.clearRect(0, 0, this.logical, HEIGHT);
     context.fillStyle = context.strokeStyle = this.color;
+    // Zoomed in, the series stop at the plot's edges; only the frames in view are drawn (F-GRA-04).
+    const view = this.view;
+    const zoomed = !isFull(view);
+    if (zoomed) {
+      context.save();
+      context.beginPath();
+      context.rect(SIDE, 0, this.logical - 2 * SIDE, HEIGHT);
+      context.clip();
+    }
     // Intensity: an area up from the baseline (0..1 of the plot's height).
     const times = track.times_ms;
-    if (times.length) {
+    const [first, last] = visibleSlice(times, view.startMs, view.endMs);
+    if (last > first) {
       context.globalAlpha = 0.12;
       context.beginPath();
-      context.moveTo(this.x(times[0]), BASE);
-      const peaks = columnPeaks(
-        times.map((ms) => this.x(ms) * scale),
-        track.intensity,
-      );
+      context.moveTo(this.x(times[first]), BASE);
+      const columns = new Array<number>(last - first);
+      for (let index = first; index < last; index++) columns[index - first] = this.x(times[index]) * scale;
+      const peaks = columnPeaks(columns, track.intensity.slice(first, last));
       for (const [x, value] of peaks)
         context.lineTo(x / scale, BASE - value * (BASE - TOP));
-      context.lineTo(this.x(times[times.length - 1]), BASE);
+      context.lineTo(this.x(times[last - 1]), BASE);
       context.closePath();
       context.fill();
     }
@@ -508,9 +652,16 @@ export class FieldGraph {
     // costs a long clip tens of ms to raster without a GPU (P5).
     const line = new Path2D();
     for (const path of model.paths) {
-      path.forEach(([ms, hz], index) =>
-        index ? line.lineTo(this.x(ms), y(hz)) : line.moveTo(this.x(ms), y(hz)),
-      );
+      if (path[path.length - 1][0] < view.startMs || path[0][0] > view.endMs) continue;
+      let from = 0;
+      while (from < path.length - 1 && path[from + 1][0] < view.startMs) from++;
+      let to = from;
+      while (to < path.length - 1 && path[to][0] <= view.endMs) to++;
+      for (let index = from; index <= to; index++) {
+        const [ms, hz] = path[index];
+        if (index === from) line.moveTo(this.x(ms), y(hz));
+        else line.lineTo(this.x(ms), y(hz));
+      }
     }
     context.lineWidth = 3;
     context.lineCap = context.lineJoin = "round";
@@ -522,11 +673,13 @@ export class FieldGraph {
     context.globalAlpha = 0.9;
     context.strokeStyle = this.color;
     context.stroke(line);
+    if (zoomed) context.restore();
     // The time axis: three ticks with their labels.
     context.globalAlpha = 0.8;
+    context.strokeStyle = this.color;
     context.lineWidth = 1;
     context.font = "11px sans-serif";
-    const ticks = axisTicks(track.duration_ms);
+    const ticks = axisTicks(track.duration_ms, view.startMs, view.endMs);
     ticks.forEach(([ms, label], index) => {
       const x = this.x(ms);
       context.beginPath();
@@ -558,8 +711,8 @@ export class FieldGraph {
   ): { cursorMs: number; cursorX: number } | null {
     if (!this.track) return null;
     const { left, width } = this.plotBox();
-    const ratio = width > 0 ? (clientX - left) / width : 0;
-    this.setCursor(ratio * this.track.duration_ms);
+    const ratio = width > 0 ? Math.max(0, Math.min(1, (clientX - left) / width)) : 0;
+    this.setCursor(this.view.startMs + ratio * spanOf(this.view));
     const rect = this.cursor.getBoundingClientRect();
     return { cursorMs: this.cursorMs, cursorX: rect.left + rect.width / 2 };
   }
@@ -580,6 +733,10 @@ export class FieldGraph {
   }
 
   private placeCursor(): void {
+    // A cursor outside the zoomed view is hidden, with its flag; it stays where it is for when the view returns.
+    const inView = this.track !== null && this.cursorMs >= this.view.startMs && this.cursorMs <= this.view.endMs;
+    if (this.cursor.hidden === inView) this.cursor.hidden = this.flag.hidden = !inView;
+    if (!inView) return;
     const scale = this.scale;
     const x = this.x(this.cursorMs) * scale;
     const style = this.cursor.style;
@@ -594,6 +751,154 @@ export class FieldGraph {
     );
     const left = Math.min(right, Math.max(SIDE * scale, x - FLAG_WIDTH / 2));
     this.flag.style.transform = `translate3d(${left}px,${Math.max(0, TOP * scale - FLAG_HEIGHT - 4)}px,0)`;
+  }
+
+  // --- F-GRA-04: zoom and pan ---------------------------------------------------------------------------
+
+  private limits(): { maxSpanMs: number } {
+    return { maxSpanMs: maxSpanMs(this.width > 0 ? (this.logical - 2 * SIDE) * this.scale : 0) };
+  }
+
+  /** The graph is gone: its waiting wheel events and scroller update have nothing left to draw. */
+  dispose(): void {
+    this.dropPending();
+    this.track = this.model = null;
+  }
+
+  private dropPending(): void {
+    if (this.wheel) cancelAnimationFrame(this.wheel.frame);
+    this.wheel = null;
+    clearTimeout(this.scrollerTimer);
+    this.scrollerTimer = 0;
+  }
+
+  /** The whole clip again, for a new or cleared analysis; waiting wheel events and scroller updates are dropped. */
+  private resetView(durationMs: number): void {
+    this.dropPending();
+    this.view = fullViewport(durationMs);
+    this.zoom.hidden = durationMs <= 0;
+    this.scrollbar.hidden = true;
+    this.spacerPercent = 100;
+  }
+
+  /** Shows ``next``: one paint, the cursor, and the scroller after it. ``fromScroller``: the scroller moved it already. */
+  private setView(next: Viewport, fromScroller = false): void {
+    if (!this.track || sameViewport(next, this.view)) return;
+    const started = performance.now();
+    this.view = next;
+    this.draw(true);
+    if (!fromScroller) this.syncScroller();
+    this.zoomFrameMs = performance.now() - started;
+  }
+
+  /** The view ``startMs``..``endMs``, kept inside the clip and at least 250 ms wide. */
+  setViewport(startMs: number, endMs: number): void {
+    if (this.track) this.setView(normalizeViewport(startMs, endMs, this.track.duration_ms));
+  }
+
+  private zoomBy(factor: number): void {
+    this.setView(zoomViewport(this.view, this.cursorMs, factor, this.limits()));
+  }
+
+  fit(): void {
+    if (this.track) this.setView(fullViewport(this.track.duration_ms));
+  }
+
+  /** The view that fits ``startMs``..``endMs`` with 10 % of padding. */
+  zoomToRange(startMs: number, endMs: number): void {
+    if (this.track) this.setView(zoomToRange(startMs, endMs, this.track.duration_ms, this.limits()));
+  }
+
+  private zoomToSelection(): void {
+    if (this.selection) this.zoomToRange(this.selection.startMs, this.selection.endMs);
+  }
+
+  // Ctrl, Cmd or Alt and the wheel zoom around the pointer; Shift and the wheel, or a mostly horizontal one, pan a
+  // zoomed view; a plain vertical wheel scrolls the page. A frame's events are one paint (nothing is drawn twice).
+  private onWheel(event: WheelEvent): void {
+    if (!this.track) return;
+    const zoom = event.ctrlKey || event.metaKey || event.altKey;
+    const across = Number(event.deltaX) || 0;
+    const down = Number(event.deltaY) || 0;
+    let pan = 0;
+    if (!zoom) {
+      if (!canPan(this.view) || !(event.shiftKey || Math.abs(across) > Math.abs(down))) return;
+      pan = event.shiftKey ? across || down : across;
+      if (!pan) return;
+    }
+    event.preventDefault();
+    const pending = (this.wheel ??= {
+      factor: 1,
+      ratio: 0.5,
+      pan: 0,
+      frame: requestAnimationFrame(() => this.flushWheel()),
+    });
+    if (zoom) {
+      const { left, width } = this.plotBox();
+      pending.ratio = width > 0 ? Math.max(0, Math.min(1, (event.clientX - left) / width)) : 0.5;
+      pending.factor *= wheelZoomFactor(event.deltaY);
+    } else {
+      pending.pan += pan;
+    }
+  }
+
+  private flushWheel(): void {
+    const pending = this.wheel;
+    this.wheel = null;
+    if (!pending || !this.track) return;
+    let next = this.view;
+    if (pending.factor !== 1) next = zoomAround(next, pending.ratio, pending.factor, this.limits());
+    if (pending.pan) next = panViewport(next, pending.pan * spanOf(next) * WHEEL_PAN);
+    this.setView(next);
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented || !this.track) return;
+    const key = event.key;
+    if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
+    else if (key === "-" || key === "_") this.zoomBy(1 / ZOOM_FACTOR);
+    else if (key === "0") this.fit();
+    else if ((key === "ArrowLeft" || key === "ArrowRight") && canPan(this.view))
+      this.setView(panViewport(this.view, (key === "ArrowLeft" ? -1 : 1) * spanOf(this.view) * KEY_PAN));
+    else return;
+    event.preventDefault();
+  }
+
+  // The scroller under the plot is as wide as the clip is long, in views: its position is the view's start. It is
+  // brought up to date in a task of its own, after the frame that zoomed (its layout is not the plot's business).
+  private syncScroller(): void {
+    if (this.scrollerTimer) return;
+    this.scrollerTimer = window.setTimeout(() => {
+      this.scrollerTimer = 0;
+      const view = this.view;
+      const hidden = !canPan(view);
+      if (this.scrollbar.hidden !== hidden) this.scrollbar.hidden = hidden;
+      if (hidden) return;
+      this.spacerPercent = Math.max(100, (view.durationMs / spanOf(view)) * 100);
+      this.spacer.style.width = `${this.spacerPercent}%`;
+      const maxStart = view.durationMs - spanOf(view);
+      this.scroller.scrollLeft = maxStart > 0 ? (view.startMs / maxStart) * this.scrollRange() : 0;
+      this.syncedLeft = this.scroller.scrollLeft;
+    }, 0);
+  }
+
+  private scrollRange(): number {
+    const scroller = this.scroller;
+    const client = scroller.clientWidth || scroller.getBoundingClientRect().width || 1;
+    const measured = scroller.scrollWidth - client;
+    return measured > 0 ? measured : Math.max(0, client * (this.spacerPercent / 100) - client);
+  }
+
+  private onScroll(): void {
+    const view = this.view;
+    if (!this.track || !canPan(view) || Math.abs(this.scroller.scrollLeft - this.syncedLeft) <= 1) return;
+    const range = this.scrollRange();
+    if (range <= 0) return;
+    const maxStart = view.durationMs - spanOf(view);
+    this.syncedLeft = this.scroller.scrollLeft; // this position is applied; a repeated event is not news
+    const left = Math.max(0, Math.min(range, this.scroller.scrollLeft));
+    const start = range - left <= 2 ? maxStart : Math.max(0, Math.min(maxStart, (left / range) * maxStart));
+    this.setView(panViewport(view, start - view.startMs), true);
   }
 
   state(): GraphState {
@@ -613,7 +918,9 @@ export class FieldGraph {
       cursorMs: this.cursorMs,
       progressMs: 0,
       flag: this.flagText(),
-      xAxisLabels: track ? axisLabels(track.duration_ms) : [],
+      viewportStartMs: this.view.startMs,
+      viewportEndMs: this.view.endMs,
+      xAxisLabels: track ? axisLabels(track.duration_ms, this.view.startMs, this.view.endMs) : [],
       colors: {
         cursor: getComputedStyle(this.cursor).backgroundColor,
         pitch: this.color,
@@ -624,6 +931,8 @@ export class FieldGraph {
         paintedAt: this.paintedAt,
         drawMs: this.drawMs,
         cursorMs: this.cursorFrameMs,
+        zoomMs: this.zoomFrameMs,
+        paints: this.paints,
       },
     };
   }

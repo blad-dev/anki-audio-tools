@@ -1012,6 +1012,7 @@ interface TestApi {
   // The graph as the original's e2e read it from its SVG (F-GRA-01): the runtime's part and what was drawn.
   graph(ord: number): (GraphCore & GraphState) | null;
   setCursor(ord: number, ms: number): number | null;
+  setViewport(ord: number, startMs: number, endMs: number): void;
   setCursorAtClientX(ord: number, clientX: number): { cursorMs: number; cursorX: number } | null;
 }
 
@@ -1040,9 +1041,11 @@ const NO_GRAPH: GraphState = {
   progressMs: 0,
   flag: "",
   xAxisLabels: [],
+  viewportStartMs: 0,
+  viewportEndMs: 0,
   colors: { cursor: "", pitch: "", intensity: "" },
   plot: { left: 0, width: 0, redrawnAt: 0 },
-  frames: { paintedAt: 0, drawMs: 0, cursorMs: 0 },
+  frames: { paintedAt: 0, drawMs: 0, cursorMs: 0, zoomMs: 0, paints: 0 },
 };
 
 function createTestApi(runtime: Runtime): TestApi {
@@ -1093,6 +1096,10 @@ function createTestApi(runtime: Runtime): TestApi {
       if (!field) return null;
       inside.menus?.setCursor(field, ms);
       return ms;
+    },
+    setViewport: (ord, startMs, endMs) => {
+      const field = fields.get(ord);
+      if (field) inside.menus?.setViewport(field, startMs, endMs);
     },
     setCursorAtClientX: (ord, clientX) => {
       const field = fields.get(ord);
