@@ -68,17 +68,17 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_persistent_undo_restores_last_edit_after_reopening_editor`
   - [x] `test_persistent_undo_is_unavailable_after_original_media_is_removed`
 - **`editor_playback_resume_behavior`**: F-PLY-04
-  - [ ] `test_playback_completion_clears_status_and_returns_cursor_to_anchor`
-  - [ ] `test_playback_starts_from_graph_positioned_cursor`
-  - [ ] `test_drag_while_playing_restarts_playback_from_released_cursor`
+  - [x] `test_playback_completion_clears_status_and_returns_cursor_to_anchor`
+  - [x] `test_playback_starts_from_graph_positioned_cursor`
+  - [x] `test_drag_while_playing_restarts_playback_from_released_cursor`
 - **`editor_playback_workflow`**: F-PLY-01..02
-  - [ ] `test_cursor_drag_updates_session_and_play_uses_html_audio`
-  - [ ] `test_drag_to_70_percent_play_starts_html_audio_at_cursor`
+  - [x] `test_cursor_drag_updates_session_and_play_uses_html_audio`
+  - [x] `test_drag_to_70_percent_play_starts_html_audio_at_cursor`
   - [x] `test_play_from_zero_uses_original_file_without_segment`
   - [x] `test_play_without_graph_shown_uses_html_pause_button_until_playback_ends`
   - [x] `test_play_after_field_changes_to_missing_media_shows_error`
-  - [ ] `test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek`
-  - [ ] `test_pause_drag_then_play_restarts_from_dragged_cursor`
+  - [x] `test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek`
+  - [x] `test_pause_drag_then_play_restarts_from_dragged_cursor`
 - **`editor_post_edit_playback_workflow`**: F-PLY-03
   - [x] `test_standard_edit_plays_new_generated_audio`
   - [x] `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`
@@ -106,7 +106,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_real_hidden_repeat_speed_sequence_uses_generated_html_audio`
   - [x] `test_real_hidden_repeat_rapid_speed_sequence_uses_last_generated_html_audio`
 - **`editor_real_media_repeat_workflow`**: F-PLY-02
-  - [ ] `test_real_mp3_playback_advances_graph_cursor_without_test_driver`
+  - [x] `test_real_mp3_playback_advances_graph_cursor_without_test_driver`
   - [x] `test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops`
   - [x] `test_real_m4a_reports_browser_audio_error_in_local_webview`
 - **`editor_real_media_transform_stress_workflow`**: F-OPS-05..07

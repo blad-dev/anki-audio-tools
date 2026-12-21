@@ -1,14 +1,24 @@
 """Play and Pause with HTML audio (F-PLY-01, F-TB-06).
 
-Ported from the original's e2e/test_editor_playback_workflow.py. The scenarios that place the cursor on
-the graph wait for M2; play-from-zero opened the graph only as setup, so its port leaves that step out until
-M2. The original faked the audio clock; these play the real file through the webview.
+Ported from the original's e2e/test_editor_playback_workflow.py. The cursor scenarios play real speech
+(``forvo_Vertrag.ogg``) and move the cursor with the audio. The original faked the audio clock; these play the
+real file through the webview.
 """
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
+from tests.e2e.cursor_helpers import (
+    TOLERANCE_MS,
+    audio_ms_js,
+    drag_cursor,
+    graph_state,
+    open_real_graph_editor,
+    real_clip,
+    wait_for_graph,
+)
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, sound_filename, status_js
 from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure, stop_audio, trusted_click, wait_for_playback
@@ -123,6 +133,98 @@ def test_play_from_zero_uses_original_file_without_segment(anki_mw) -> None:
         assert playing["volume"] == 1
         assert sorted(path.name for path in media_dir.iterdir()) == before
         assert sound_filename(note.fields[0]) == source.name
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_drag_to_70_percent_play_starts_html_audio_at_cursor(anki_mw) -> None:
+    source = real_clip(anki_mw)
+    editor, parent, track = open_real_graph_editor(anki_mw, source)
+    try:
+        drag_cursor(editor, 0.70)
+        dragged = wait_for_graph(editor, lambda s: abs(s["anchorMs"] - 0.7 * track["durationMs"]) <= TOLERANCE_MS)
+        assert dragged["cursorMs"] == dragged["anchorMs"]
+
+        trusted_click(editor, button_selector("play"))
+        wait_for_js_condition(
+            editor.web, audio_ms_js(), lambda ms: ms >= dragged["anchorMs"] - TOLERANCE_MS, timeout=5.0
+        )
+        playing = wait_for_graph(editor, lambda s: s["progressMs"] >= dragged["anchorMs"] - TOLERANCE_MS)
+        assert playing["anchorMs"] == dragged["anchorMs"]
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_drag_to_70_percent_plays_html_audio_70_to_100_without_backend_seek(anki_mw) -> None:
+    source = real_clip(anki_mw)
+    editor, parent, track = open_real_graph_editor(anki_mw, source)
+    try:
+        drag_cursor(editor, 0.70)
+        dragged = wait_for_graph(editor, lambda s: abs(s["anchorMs"] - 0.7 * track["durationMs"]) <= TOLERANCE_MS)
+
+        trusted_click(editor, button_selector("play"))
+        wait_for_playback(editor, lambda state: state["state"] == "playing")
+        ended = wait_for_playback(editor, lambda state: state["state"] == "stopped", timeout=5.0)
+        after = wait_for_graph(editor, lambda s: s["cursorMs"] == dragged["anchorMs"])
+
+        assert ended["src"] == source.name  # the file itself: no generated segment
+        assert ended["label"] == "Play"
+        assert after["anchorMs"] == dragged["anchorMs"]
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_cursor_drag_updates_session_and_play_uses_html_audio(anki_mw) -> None:
+    source = real_clip(anki_mw)
+    editor, parent, track = open_real_graph_editor(anki_mw, source)
+    try:
+        drag_cursor(editor, 0.4)
+        cursor = wait_for_graph(editor, lambda s: s["cursorMs"] >= 0.4 * track["durationMs"] - TOLERANCE_MS)
+
+        trusted_click(editor, button_selector("play"))
+        progressed = wait_for_graph(editor, lambda s: s["progressMs"] > cursor["cursorMs"] + 120)
+        assert " Hz" in progressed["flag"] and "s" in progressed["flag"]  # the flag follows the line: time and pitch
+        assert progressed["cursorMs"] == progressed["progressMs"]  # one line: it moves with the audio
+
+        trusted_click(editor, button_selector("play"))
+        paused = wait_for_playback(editor, lambda state: state["state"] == "paused")
+        assert paused["label"] == "Play"
+        frozen_at = graph_state(editor)["progressMs"]
+        time.sleep(0.35)
+        assert abs(graph_state(editor)["progressMs"] - frozen_at) < 80
+
+        trusted_click(editor, button_selector("play"))
+        wait_for_graph(editor, lambda s: s["progressMs"] > frozen_at + 120)
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_pause_drag_then_play_restarts_from_dragged_cursor(anki_mw) -> None:
+    source = real_clip(anki_mw)
+    editor, parent, track = open_real_graph_editor(anki_mw, source)
+    try:
+        trusted_click(editor, button_selector("play"))
+        wait_for_graph(editor, lambda s: s["progressMs"] >= 400)
+        trusted_click(editor, button_selector("play"))
+        wait_for_playback(editor, lambda state: state["state"] == "paused")
+
+        drag_cursor(editor, 0.8)
+        target = 0.8 * track["durationMs"]
+        dragged = wait_for_graph(editor, lambda s: abs(s["anchorMs"] - target) <= TOLERANCE_MS)
+        assert wait_for_playback(editor, lambda state: True)["state"] == "paused"  # a drag does not start playing
+
+        trusted_click(editor, button_selector("play"))
+        wait_for_js_condition(
+            editor.web, audio_ms_js(), lambda ms: ms >= dragged["anchorMs"] - TOLERANCE_MS, timeout=5.0
+        )
     finally:
         stop_audio(editor)
         editor.set_note(None)

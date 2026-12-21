@@ -12,10 +12,19 @@ import type {
   SourceInfoEvent,
 } from "../shared/contracts";
 
+import type { Range } from "./region";
+
+export type { Range };
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size";
 export type MenuKind = HistoryDirection | "play" | "file" | "graph" | QuickKind | ChoiceKind;
 export type PlayState = "stopped" | "playing" | "paused";
+
+// What the user placed on a file's graph (F-GRA-05, F-GRA-06): kept by file name, so each file of a field has its own.
+export interface Mark {
+  cursorMs: number;
+  selection: Range | null;
+}
 
 export interface FieldControls {
   ord: number;
@@ -41,6 +50,10 @@ export interface FieldControls {
   graph: boolean;
   track: GraphEvent | null;
   analyses: number;
+  marks: Map<string, Mark>;
+  // Where the playing window ends (a selection's end, else the clip's), and the frame that moves the cursor line.
+  windowEnd: number;
+  frame: number;
 }
 
 // What the menus may ask of the runtime in editor-core.js.
@@ -54,6 +67,12 @@ export interface MenuHost {
   runChoice(field: FieldControls, kind: ChoiceKind): void;
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void;
   pickFile(field: FieldControls, index: number): void;
+  /** The picked file's cursor and selection; made on first use. */
+  mark(field: FieldControls): Mark;
+  /** A cursor gesture begins: playing audio pauses (its Pause button stays). True when it was playing. */
+  suspend(field: FieldControls): boolean;
+  /** The gesture ended with the cursor at ``ms``; ``resume``: playback goes on from there. */
+  placed(field: FieldControls, ms: number, resume: boolean): void;
   /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
   analyze(field: FieldControls, wait: boolean): void;
 }
@@ -74,6 +93,8 @@ export interface Menus {
   dropGraph(field: FieldControls): void;
   graphState(field: FieldControls): GraphState | null;
   setCursor(field: FieldControls, ms: number): void;
+  /** The cursor line moves with the audio (``ms``), and goes back to the placed cursor on ``null``. */
+  progress(field: FieldControls, ms: number | null): void;
   setViewport(field: FieldControls, startMs: number, endMs: number): void;
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null;
 }
@@ -89,7 +110,9 @@ export interface GraphState {
   pitchPoints: number;
   intensityPoints: number;
   cursorVisible: boolean;
-  cursorMs: number;
+  cursorMs: number; // the line: with the audio while it plays or is paused
+  anchorMs: number; // where the user placed the cursor; the line returns there when playback ends
+  cursorX: number;
   progressMs: number;
   flag: string;
   xAxisLabels: string[];

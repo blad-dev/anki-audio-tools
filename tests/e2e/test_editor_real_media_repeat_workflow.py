@@ -11,6 +11,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from tests.e2e.cursor_helpers import open_real_graph_editor, real_mp3, wait_for_graph
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor
 from tests.e2e.helpers import trusted_pointer_to_selector, wait_for_js_condition, wait_for_selector
 from tests.e2e.playback_helpers import (
@@ -109,6 +110,28 @@ def test_real_m4a_reports_browser_audio_error_in_local_webview(anki_mw) -> None:
 
         assert failed["src"] == source.name
         assert failed["readyState"] == 0
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_real_mp3_playback_advances_graph_cursor_without_test_driver(anki_mw) -> None:
+    source = real_mp3(anki_mw)
+    editor, parent, _track = open_real_graph_editor(anki_mw, source)
+    try:
+        trusted_click(editor, button_selector("play"))
+        before = wait_for_graph(editor, lambda state: state["cursorVisible"])
+        advanced = wait_for_graph(
+            editor, lambda state: state["progressMs"] >= 180 and state["cursorX"] > before["plot"]["left"] + 20
+        )
+        probe = wait_for_js_condition(
+            editor.web, audio_probe_js(), lambda value: value is not None and value["currentTimeMs"] >= 180, timeout=5.0
+        )
+
+        assert advanced["cursorMs"] == advanced["progressMs"]
+        assert probe["state"]["state"] == "playing" or probe["currentTimeMs"] > 0
+        assert probe["errorCode"] is None
     finally:
         stop_audio(editor)
         editor.set_note(None)

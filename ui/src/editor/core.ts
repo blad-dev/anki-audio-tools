@@ -28,10 +28,12 @@ import type {
   ToolbarCommand,
 } from "../shared/contracts";
 import { icon, type IconName } from "./icons";
+import { playbackWindow, type Range } from "./region";
 import {
   type ChoiceKind,
   type FieldControls,
   type GraphState,
+  type Mark,
   type MenuHost,
   type MenuKind,
   type Menus,
@@ -415,6 +417,9 @@ class Runtime implements MenuHost {
         graph: false,
         track: null,
         analyses: 0,
+        marks: new Map(),
+        windowEnd: Infinity,
+        frame: 0,
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
@@ -602,6 +607,7 @@ class Runtime implements MenuHost {
     if (wait) {
       this.hold(field);
       this.analyzing = field;
+      field.marks.delete(field.filename); // Graph and Redraw start the file's cursor over (F-GRA-08)
     }
     field.graph = true;
     this.send({ cmd: "analyze", note: this.note, ord: field.ord, file: field.file, settings: this.graphSettings(field.ord) });
@@ -655,7 +661,62 @@ class Runtime implements MenuHost {
       this.unlock(field);
     }
     this.setGraphButton(field);
-    if (field.track === event) this.loadMenus()?.graph(field);
+    if (field.track === event) {
+      this.loadMenus()?.graph(field);
+      if (field.state === "playing") this.tick(field);
+    }
+  }
+
+  // --- F-GRA-05, F-PLY-04: the cursor and where playback starts ----------------------------------------------
+
+  mark(field: FieldControls): Mark {
+    const key = field.filename ?? "";
+    let mark = field.marks.get(key);
+    if (!mark) field.marks.set(key, (mark = { cursorMs: 0, selection: null }));
+    return mark;
+  }
+
+  // What Play plays: from the cursor to the end of the selection or clip; after an edit from the region's start. A
+  // field without a drawn graph for its file plays the whole file.
+  private windowOf(field: FieldControls, fromRegionStart: boolean): Range | null {
+    const track = field.track;
+    if (!track || track.filename !== field.filename) return null;
+    const mark = field.marks.get(field.filename ?? "");
+    const selection = mark?.selection ?? null;
+    return playbackWindow(fromRegionStart ? 0 : (mark?.cursorMs ?? 0), selection, track.duration_ms);
+  }
+
+  suspend(field: FieldControls): boolean {
+    if (field.state !== "playing") return false;
+    field.audio?.pause();
+    return true;
+  }
+
+  placed(field: FieldControls, ms: number, resume: boolean): void {
+    this.mark(field).cursorMs = ms;
+    const audio = field.audio;
+    if (!audio) return;
+    if (resume && field.state === "playing") {
+      this.clearWait(field);
+      field.windowEnd = this.windowOf(field, false)?.endMs ?? Infinity;
+      this.playFrom(field, audio, ms, false);
+      this.tick(field);
+    } else if (field.state === "paused" && audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      audio.currentTime = ms / 1000;
+    }
+  }
+
+  // The cursor line follows the audio, one frame at a time, while a graph is shown (F-GRA-01).
+  private tick(field: FieldControls): void {
+    if (field.frame || !field.track) return;
+    const step = () => {
+      field.frame = 0;
+      const audio = field.audio;
+      if (field.state !== "playing" || !audio) return;
+      if (!audio.paused) this.menus?.progress(field, audio.currentTime * 1000);
+      field.frame = requestAnimationFrame(step);
+    };
+    field.frame = requestAnimationFrame(step);
   }
 
   send(command: BridgeCommand): void {
@@ -820,6 +881,11 @@ class Runtime implements MenuHost {
   private setPlayState(field: FieldControls, state: PlayState): void {
     if (field.state === state) return;
     field.state = state;
+    if (state !== "playing" && field.frame) {
+      cancelAnimationFrame(field.frame);
+      field.frame = 0;
+    }
+    if (state === "stopped") this.menus?.progress(field, null); // the line goes back to the placed cursor
     const label = state === "playing" ? TEXT.pause : TEXT.play;
     field.root.querySelectorAll<HTMLButtonElement>('[data-sae-command="play"]').forEach((button) => {
       if (button.hasAttribute("aria-label")) {
@@ -843,32 +909,42 @@ class Runtime implements MenuHost {
       void this.explainError(field, audio);
       return;
     }
-    if (fromStart) this.rewind(field, audio);
+    const region = this.windowOf(field, afterEdit);
+    field.windowEnd = region && region.endMs < (field.track?.duration_ms ?? 0) ? region.endMs : Infinity;
     this.setPlayState(field, "playing");
-    if (afterEdit && audio.readyState < HTMLMediaElement.HAVE_METADATA) this.playWhenLoaded(field, audio);
+    if (fromStart) this.playFrom(field, audio, region?.startMs ?? 0, afterEdit);
     else this.playAudio(field, audio);
+    this.tick(field);
+  }
+
+  // Plays from ``ms``. A clip that played to its end is reloaded first (Qt WebEngine can't replay it from Anki's media
+  // server), and one still loading waits for its metadata before a seek: seeking earlier breaks Ogg playback.
+  private playFrom(field: FieldControls, audio: HTMLAudioElement, ms: number, afterEdit: boolean): void {
+    if (field.exhausted) {
+      field.exhausted = false;
+      audio.load?.();
+    }
+    if (audio.readyState < HTMLMediaElement.HAVE_METADATA && (afterEdit || ms > 0)) {
+      this.playWhenLoaded(field, audio, ms);
+      return;
+    }
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA && Math.abs(audio.currentTime * 1000 - ms) > 1) {
+      audio.currentTime = ms / 1000;
+    }
+    this.playAudio(field, audio);
   }
 
   // An edited file plays once the browser knows its duration and format, as in the original (F-PLY-03); a user's
   // Play click plays at once instead, inside its gesture.
-  private playWhenLoaded(field: FieldControls, audio: HTMLAudioElement): void {
+  private playWhenLoaded(field: FieldControls, audio: HTMLAudioElement, ms: number): void {
     const loaded = () => {
       field.ready = null;
-      if (field.audio === audio && field.state === "playing") this.playAudio(field, audio);
+      if (field.audio !== audio || field.state !== "playing") return;
+      if (ms > 0) audio.currentTime = ms / 1000;
+      this.playAudio(field, audio);
     };
     audio.addEventListener("loadedmetadata", loaded, { once: true });
     field.ready = () => audio.removeEventListener("loadedmetadata", loaded);
-  }
-
-  // A clip played to its end is reloaded before it plays again: Qt WebEngine can't replay it from Anki's media
-  // server. A fresh or reloaded source is at 0 already, and seeking before its metadata loads breaks Ogg playback.
-  private rewind(field: FieldControls, audio: HTMLAudioElement): void {
-    if (field.exhausted) {
-      field.exhausted = false;
-      audio.load?.();
-    } else if (audio.currentTime !== 0) {
-      audio.currentTime = 0;
-    }
   }
 
   // A refused play (no autoplay without a gesture) leaves the field stopped; an AbortError is our own pause.
@@ -909,8 +985,8 @@ class Runtime implements MenuHost {
     field.wait = setTimeout(() => {
       field.wait = null;
       if (field.state !== "playing") return;
-      this.rewind(field, audio);
-      this.playAudio(field, audio);
+      this.playFrom(field, audio, 0, false);
+      this.tick(field);
     }, field.pause * 1000);
   }
 
@@ -1034,6 +1110,8 @@ const NO_GRAPH: GraphState = {
   intensityPoints: 0,
   cursorVisible: false,
   cursorMs: 0,
+  anchorMs: 0,
+  cursorX: 0,
   progressMs: 0,
   flag: "",
   xAxisLabels: [],

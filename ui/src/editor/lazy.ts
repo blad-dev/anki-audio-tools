@@ -353,6 +353,10 @@ class SplitMenus implements Menus {
     this.graphs.get(field)?.setCursor(ms);
   }
 
+  progress(field: FieldControls, ms: number | null): void {
+    this.graphs.get(field)?.progress(ms);
+  }
+
   setViewport(field: FieldControls, startMs: number, endMs: number): void {
     this.graphs.get(field)?.setViewport(startMs, endMs);
   }

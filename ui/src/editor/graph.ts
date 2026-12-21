@@ -11,6 +11,7 @@ import type {
 } from "../shared/contracts";
 import { GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE } from "../shared/contracts";
 import { icon } from "./icons";
+import { clampToRange } from "./region";
 import type { FieldControls, GraphState, MenuHost } from "./shared";
 import {
   KEY_PAN,
@@ -22,6 +23,7 @@ import {
   maxSpanMs,
   normalizeViewport,
   panViewport,
+  playbackFollow,
   sameViewport,
   spanOf,
   visibleSlice,
@@ -364,7 +366,10 @@ export class FieldGraph {
   private readonly flag: HTMLElement;
   private track: GraphEvent | null = null;
   private model: GraphModel | null = null;
-  private cursorMs = 0;
+  private live = false; // the audio plays or is paused: the line is its position
+  private cursorMs = 0; // the line: where the audio is while it plays or is paused, else the anchor
+  private anchorMs = 0; // where the user placed the cursor
+  private gesture: (() => void) | null = null;
   // What the last paint used: the plot's CSS width, the logical width (≥ 620) and the scale between them.
   private width = 0;
   private logical = WIDTH;
@@ -392,7 +397,7 @@ export class FieldGraph {
 
   constructor(
     private readonly field: FieldControls,
-    host: MenuHost,
+    private readonly host: MenuHost,
   ) {
     const ord = field.ord;
     const node = (this.node = document.createElement("div"));
@@ -420,6 +425,7 @@ export class FieldGraph {
     }
     const plot = (this.plot = document.createElement("div"));
     plot.className = "sae-graph-plot";
+    plot.dataset.testid = `sae-graph-plot-${ord}`;
     const canvas = (this.canvas = document.createElement("canvas"));
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", GRAPH_TEXT.imageAria);
@@ -430,6 +436,7 @@ export class FieldGraph {
     this.flag.className = "sae-graph-flag";
     plot.append(canvas, this.cursor, this.flag);
     plot.tabIndex = 0; // the zoom keys
+    plot.addEventListener("pointerdown", (event) => this.onPointerDown(event));
     plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
     plot.addEventListener("keydown", (event) => this.onKey(event));
     const zoom = (this.zoom = this.zoomButtons());
@@ -552,7 +559,7 @@ export class FieldGraph {
   /** No graph while a new one is analyzed; the layout is done now, not when the analysis arrives (P5). */
   clear(): void {
     this.track = this.model = null;
-    this.cursorMs = 0;
+    this.cursorMs = this.anchorMs = 0;
     this.resetView(0);
     this.canvas
       .getContext("2d")
@@ -566,7 +573,7 @@ export class FieldGraph {
   show(track: GraphEvent): void {
     this.track = track;
     this.model = graphModel(track);
-    this.cursorMs = 0;
+    this.cursorMs = this.anchorMs = Math.min(track.duration_ms, this.host.mark(this.field).cursorMs);
     this.resetView(track.duration_ms);
     this.cursor.hidden = this.flag.hidden = false;
     this.width = -1;
@@ -710,12 +717,65 @@ export class FieldGraph {
     context.globalAlpha = 1;
   }
 
+  /** The cursor placed at ``ms``, as a click does: the line and the anchor it returns to after playback. */
   setCursor(ms: number): void {
     const duration = this.track?.duration_ms ?? 0;
     const started = performance.now();
-    this.cursorMs = Math.min(duration, Math.max(0, ms));
+    this.cursorMs = this.anchorMs = Math.round(Math.min(duration, Math.max(0, ms)));
     this.placeCursor();
+    this.host.placed(this.field, this.anchorMs, false);
     this.cursorFrameMs = performance.now() - started;
+  }
+
+  /** The cursor line at ``ms`` while the audio plays (the view follows it), and back at the anchor on ``null``. */
+  progress(ms: number | null): void {
+    if (!this.track) return;
+    this.live = ms !== null;
+    this.cursorMs = ms ?? this.anchorMs;
+    const view = ms === null ? null : playbackFollow(this.view, ms);
+    if (view) this.setView(view);
+    else this.placeCursor();
+  }
+
+  /** The time ``clientX`` is at on the plot, as it shows now. */
+  private msAt(clientX: number): number {
+    const { left, width } = this.plotBox();
+    const ratio = width > 0 ? Math.max(0, Math.min(1, (clientX - left) / width)) : 0;
+    return this.view.startMs + ratio * spanOf(this.view);
+  }
+
+  /** A click or drag moves the cursor; playing audio pauses for it and goes on from where it ends (F-GRA-05). */
+  private onPointerDown(event: PointerEvent): void {
+    if (!this.track || event.button !== 0 || this.gesture) return;
+    event.preventDefault();
+    this.plot.focus({ preventScroll: true });
+    const resume = this.host.suspend(this.field);
+    const at = (moved: PointerEvent): number => Math.round(clampToRange(this.msAt(moved.clientX), this.selection));
+    const move = (moved: PointerEvent): void => {
+      this.cursorMs = at(moved);
+      this.placeCursor();
+    };
+    const end = (released: PointerEvent): void => {
+      this.endGesture();
+      const ms = at(released);
+      this.cursorMs = this.anchorMs = ms;
+      this.placeCursor();
+      this.host.placed(this.field, ms, resume);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    this.gesture = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+    move(event);
+  }
+
+  private endGesture(): void {
+    this.gesture?.();
+    this.gesture = null;
   }
 
   /** The cursor where a click at ``clientX`` puts it. */
@@ -723,9 +783,7 @@ export class FieldGraph {
     clientX: number,
   ): { cursorMs: number; cursorX: number } | null {
     if (!this.track) return null;
-    const { left, width } = this.plotBox();
-    const ratio = width > 0 ? Math.max(0, Math.min(1, (clientX - left) / width)) : 0;
-    this.setCursor(this.view.startMs + ratio * spanOf(this.view));
+    this.setCursor(this.msAt(clientX));
     const rect = this.cursor.getBoundingClientRect();
     return { cursorMs: this.cursorMs, cursorX: rect.left + rect.width / 2 };
   }
@@ -774,6 +832,7 @@ export class FieldGraph {
 
   /** The graph is gone: its waiting wheel events and scroller update have nothing left to draw. */
   dispose(): void {
+    this.endGesture();
     this.dropPending();
     this.track = this.model = null;
   }
@@ -929,7 +988,9 @@ export class FieldGraph {
       intensityPoints: model?.intensityPoints ?? 0,
       cursorVisible: track !== null && !this.cursor.hidden,
       cursorMs: this.cursorMs,
-      progressMs: 0,
+      anchorMs: this.anchorMs,
+      cursorX: this.cursor.hidden ? 0 : this.cursor.getBoundingClientRect().left + 0.75,
+      progressMs: this.live ? this.cursorMs : this.anchorMs,
       flag: this.flagText(),
       viewportStartMs: this.view.startMs,
       viewportEndMs: this.view.endMs,

@@ -86,6 +86,21 @@ export function zoomToRange(startMs: number, endMs: number, durationMs: number, 
   return normalizeViewport(middle - padded / 2, middle + padded / 2, duration, limits);
 }
 
+const FOLLOW_MARGIN = 0.12;
+
+/**
+ * The view that follows playback (the original's playbackFollowViewport): a cursor past 88 % of a zoomed view is
+ * brought to 88 %, one before the view to 12 %; null when the view stays.
+ */
+export function playbackFollow(view: Viewport, cursorMs: number): Viewport | null {
+  const span = spanOf(view);
+  if (view.durationMs <= 0 || span >= view.durationMs) return null;
+  if (cursorMs >= view.startMs && cursorMs <= view.endMs && cursorMs <= view.startMs + span * (1 - FOLLOW_MARGIN)) return null;
+  const ratio = cursorMs < view.startMs ? FOLLOW_MARGIN : 1 - FOLLOW_MARGIN;
+  const next = panViewport(view, cursorMs - span * ratio - view.startMs);
+  return sameViewport(view, next) ? null : next;
+}
+
 /** What one wheel event zooms by: e^(−delta · 0.0015), the delta capped at ±300. */
 export function wheelZoomFactor(deltaY: number): number {
   const delta = Math.max(-WHEEL_ZOOM_MAX_DELTA, Math.min(WHEEL_ZOOM_MAX_DELTA, finite(Number(deltaY))));
