@@ -59,6 +59,7 @@ export const GRAPH_TEXT = {
   zoomOut: "Zoom out",
   zoomSelection: "Zoom to selection",
   zoomFit: "Fit whole clip",
+  repeating: (seconds: number) => `Repeating in ${seconds}s`,
   noSelection: "Select part of the graph before zooming to a selection.",
 };
 
@@ -256,6 +257,9 @@ export const GRAPH_STYLE =
   `.sae-graph-flag{position:absolute;left:0;top:0;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:11px;` +
   "line-height:18px;text-align:center;white-space:nowrap;border:1px solid currentColor;border-radius:4px;pointer-events:none;" +
   "background:var(--canvas,#fff)}" +
+  // Two backgrounds: Chromium before 111 has no color-mix() and keeps the first.
+  ".sae-graph-countdown{position:absolute;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none;border-radius:8px;font-size:72px;font-weight:700;" +
+  "line-height:1;background:rgb(128 128 128/25%);background:color-mix(in srgb,var(--canvas,Canvas) 84%,transparent)}" +
   ".sae-graph-settings{grid-area:settings;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}" +
   ".sae-graph-settings input{width:4.5em;margin:0 4px}.sae-graph-settings select{margin-left:4px}";
 
@@ -381,6 +385,7 @@ export class FieldGraph {
   private logical = WIDTH;
   private scale = 1;
   private color = "";
+  private counting: { node: HTMLElement; timer: number } | null = null;
   private redrawnAt = 0;
   private paintedAt = 0;
   private drawMs = 0;
@@ -823,14 +828,40 @@ export class FieldGraph {
     this.cursorFrameMs = performance.now() - started;
   }
 
-  /** The cursor line at ``ms`` while the audio plays (the view follows it), and back at the anchor on ``null``. */
+  /** The cursor line at ``ms`` while the audio plays, and back at the anchor on ``null``; the view follows it. */
   progress(ms: number | null): void {
     if (!this.track) return;
     this.live = ms !== null;
+    if (ms === null) this.anchorMs = Math.min(this.track.duration_ms, this.host.mark(this.field).cursorMs);
     this.cursorMs = ms ?? this.anchorMs;
-    const view = ms === null ? null : playbackFollow(this.view, ms);
+    // Playback's end brings the view back to the placed cursor, unless that is in it.
+    const shown = ms === null && this.cursorMs >= this.view.startMs && this.cursorMs <= this.view.endMs;
+    const view = shown ? null : playbackFollow(this.view, this.cursorMs);
     if (view) this.setView(view);
     else this.placeCursor();
+  }
+
+  /** Counts ``seconds`` down over the plot, a second at a time; 0 takes the number away. */
+  countdown(seconds: number): void {
+    if (this.counting) {
+      clearTimeout(this.counting.timer);
+      this.counting.node.remove();
+      this.counting = null;
+    }
+    if (!(seconds > 0)) return;
+    const node = document.createElement("div");
+    node.className = "sae-graph-countdown";
+    node.dataset.testid = `sae-graph-countdown-${this.field.ord}`;
+    node.setAttribute("role", "timer");
+    const counting = (this.counting = { node, timer: 0 });
+    const tick = (left: number): void => {
+      if (left <= 0) return this.countdown(0);
+      node.textContent = String(left);
+      node.setAttribute("aria-label", GRAPH_TEXT.repeating(left));
+      counting.timer = window.setTimeout(() => tick(left - 1), 1000);
+    };
+    tick(Math.ceil(seconds));
+    this.plot.append(node);
   }
 
   /** The time ``clientX`` is at on the plot, as it shows now. */
@@ -1063,6 +1094,7 @@ export class FieldGraph {
 
   /** The graph is gone: its waiting wheel events and scroller update have nothing left to draw. */
   dispose(): void {
+    this.countdown(0);
     this.endGesture();
     this.dropPending();
     this.track = this.model = null;

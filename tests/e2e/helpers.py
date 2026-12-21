@@ -247,7 +247,11 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool) -> None:
         (() => {{
           const node = document.querySelector({json.dumps(selector)});
           if (!node || node.disabled || node.getAttribute('aria-disabled') === 'true') return null;
-          const rect = node.getBoundingClientRect();
+          let rect = node.getBoundingClientRect();
+          if (rect.top < 0 || rect.bottom > window.innerHeight) {{
+            node.scrollIntoView({{ block: "center" }}); // a click outside the window hits nothing
+            rect = node.getBoundingClientRect();
+          }}
           return {{ x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }};
         }})()
         """,

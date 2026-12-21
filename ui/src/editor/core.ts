@@ -30,6 +30,7 @@ import type {
 import { icon, type IconName } from "./icons";
 import { playbackWindow, type Range } from "./region";
 import {
+  type AudioCopy,
   type ChoiceKind,
   type FieldControls,
   type GraphState,
@@ -150,6 +151,10 @@ function emptyHistory(): Record<HistoryDirection, string[]> {
   return { undo: [], redo: [] };
 }
 
+// The clips Qt WebEngine can't be trusted to seek in: they seek in a WAV copy (seekable.ts), up to this length.
+const NO_SEEK = /\.(ogg|oga|opus)$/i;
+const MAX_COPY_MS = 300_000; // a mono copy of 5 minutes takes 29 MB
+
 function mediaUrl(filename: string): string {
   return encodeURIComponent(filename).replace(/%2F/g, "/");
 }
@@ -239,6 +244,7 @@ class Runtime implements MenuHost {
   private quick: QuickSettings = DEFAULT_QUICK;
   // The values each field position set in its popovers; they outlive the note, as in the original.
   private local = new Map<number, Partial<QuickSettings>>();
+  private pauses = new Map<number, number>(); // the pause between repeats set in a Play menu, likewise
   private test = false;
   private fields = new Map<number, FieldControls>();
   private waiting: MountField[] = [];
@@ -344,6 +350,11 @@ class Runtime implements MenuHost {
     this.local.set(ord, values);
   }
 
+  setPause(field: FieldControls, seconds: number): void {
+    field.pause = seconds;
+    this.pauses.set(field.ord, seconds);
+  }
+
   // Convert and Compress name the field's format and level (F-TB-11, F-TB-12); written only when changed (P1).
   syncTitles(field: FieldControls): void {
     const titles: ReadonlyArray<readonly [string, string]> = [
@@ -408,11 +419,13 @@ class Runtime implements MenuHost {
         history: histories[0],
         state: "stopped",
         repeat: this.play.repeat,
-        pause: this.play.pause,
+        pause: this.pauses.get(field.ord) ?? this.play.pause,
         wait: null,
         ready: null,
         afterEdit: false,
         exhausted: false,
+        moved: false,
+        copy: null,
         recover: null,
         graph: false,
         track: null,
@@ -451,6 +464,7 @@ class Runtime implements MenuHost {
     for (const field of this.fields.values()) {
       this.stopPlayback(field);
       this.menus?.dropGraph(field);
+      this.dropCopy(field);
       field.recover?.remove();
       if (field.audio) {
         field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
@@ -516,7 +530,11 @@ class Runtime implements MenuHost {
         const wanted = this.pending;
         this.pending = null;
         if (menus) {
-          for (const field of this.fields.values()) if (field.track) menus.graph(field);
+          for (const field of this.fields.values()) {
+            if (!field.track) continue;
+            menus.graph(field);
+            this.makeCopy(field);
+          }
         }
         if (!menus) failed();
         else if (wanted && !this.busy && this.fields.get(wanted.field.ord) === wanted.field) menus.open(wanted.field, wanted.kind);
@@ -533,23 +551,60 @@ class Runtime implements MenuHost {
 
   private prepare(field: FieldControls): HTMLAudioElement | null {
     if (field.filename === null) return field.audio;
-    const url = mediaUrl(field.filename);
+    const media = mediaUrl(field.filename);
+    const url = this.copyOf(field) ?? media;
     if (!field.audio) {
       const audio = (field.audio = document.createElement("audio"));
       audio.preload = "auto";
       audio.hidden = true;
       audio.addEventListener("ended", () => this.onEnded(field, audio));
+      audio.addEventListener("timeupdate", () => this.atWindowEnd(field, audio)); // frames stop in a hidden window
       audio.addEventListener("error", () => {
         if (field.state === "playing") void this.explainError(field, audio);
       });
       field.root.appendChild(audio);
     }
-    if (field.audio.getAttribute("src") !== url) {
-      field.audio.setAttribute("src", url);
-      field.audio.load?.();
-      field.exhausted = false;
-    }
+    // Paused or playing audio keeps the source it has: a new one would start over.
+    const src = field.audio.getAttribute("src");
+    if (src !== url && (field.state === "stopped" || src !== media)) this.setSource(field, field.audio, url);
     return field.audio;
+  }
+
+  private setSource(field: FieldControls, audio: HTMLAudioElement, url: string): void {
+    audio.setAttribute("src", url);
+    audio.load?.();
+    field.exhausted = false;
+  }
+
+  // The WAV copy of the field's Ogg clip once there is one.
+  private copyOf(field: FieldControls): string | null {
+    return field.copy !== null && field.copy.filename === field.filename ? field.copy.url : null;
+  }
+
+  // An Ogg clip gets its copy as soon as its graph is drawn, for a cursor or selection to play from; a stopped clip
+  // moves to it at once, so the next Play click only plays (P6).
+  private makeCopy(field: FieldControls): void {
+    const filename = field.filename;
+    if (filename === null || !NO_SEEK.test(filename) || field.copy?.filename === filename) return;
+    this.dropCopy(field);
+    const menus = this.loadMenus();
+    if (!menus || !field.track || field.track.duration_ms > MAX_COPY_MS) return;
+    const copy: AudioCopy = { filename, url: null, made: null };
+    field.copy = copy;
+    copy.made = menus.seekable(mediaUrl(filename)).then((url) => {
+      copy.made = null;
+      if (field.copy !== copy) {
+        if (url !== null) URL.revokeObjectURL(url); // the field moved on
+        return;
+      }
+      copy.url = url;
+      if (field.state === "stopped" && field.audio) this.prepare(field);
+    });
+  }
+
+  private dropCopy(field: FieldControls): void {
+    if (field.copy?.url) URL.revokeObjectURL(field.copy.url);
+    field.copy = null;
   }
 
   private onClick(event: Event): void {
@@ -582,8 +637,10 @@ class Runtime implements MenuHost {
     } else if (command === "play") {
       if (field.state === "playing") {
         this.pausePlayback(field);
+      } else if (field.state === "paused" && field.repeat && this.partial(field)) {
+        this.startPlayback(field, true, false, true); // a paused repeat of a selection starts its loop over (F-PLY-04)
       } else {
-        this.startPlayback(field, field.state === "stopped", false);
+        this.startPlayback(field, field.state === "stopped" || field.moved, false);
       }
     } else if (isEdit(command)) {
       this.startEdit(field, command);
@@ -663,6 +720,7 @@ class Runtime implements MenuHost {
     this.setGraphButton(field);
     if (field.track === event) {
       this.loadMenus()?.graph(field);
+      this.makeCopy(field); // after the drawing, which the user waits for (P5)
       if (field.state === "playing") this.tick(field);
     }
   }
@@ -674,6 +732,13 @@ class Runtime implements MenuHost {
     let mark = field.marks.get(key);
     if (!mark) field.marks.set(key, (mark = { cursorMs: 0 }));
     return mark;
+  }
+
+  // The selection when it is a part of the clip: what repeat loops, and where playback finishes.
+  private partial(field: FieldControls): Range | null {
+    const track = field.track;
+    const selection = track && track.filename === field.filename ? (this.mark(field).selection ?? null) : null;
+    return selection && track && (selection.startMs > 0 || selection.endMs < track.duration_ms) ? selection : null;
   }
 
   // What Play plays: from the cursor to the end of the selection or clip; after an edit from the region's start. A
@@ -705,8 +770,8 @@ class Runtime implements MenuHost {
       this.clearWait(field);
       this.playFrom(field, audio, start, false);
       this.tick(field);
-    } else if (field.state === "paused" && audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
-      audio.currentTime = start / 1000;
+    } else if (field.state === "paused") {
+      field.moved = true; // the next Play starts there
     }
   }
 
@@ -723,10 +788,20 @@ class Runtime implements MenuHost {
       field.frame = 0;
       const audio = field.audio;
       if (field.state !== "playing" || !audio) return;
-      if (!audio.paused) this.menus?.progress(field, audio.currentTime * 1000);
+      if (!audio.paused) {
+        this.menus?.progress(field, audio.currentTime * 1000);
+        if (this.atWindowEnd(field, audio)) return;
+      }
       field.frame = requestAnimationFrame(step);
     };
     field.frame = requestAnimationFrame(step);
+  }
+
+  // The selection's end: the clip would play on, but not for us.
+  private atWindowEnd(field: FieldControls, audio: HTMLAudioElement): boolean {
+    if (field.state !== "playing" || audio.paused || audio.currentTime * 1000 < field.windowEnd) return false;
+    this.passEnded(field, audio);
+    return true;
   }
 
   send(command: BridgeCommand): void {
@@ -907,19 +982,21 @@ class Runtime implements MenuHost {
     });
   }
 
-  private startPlayback(field: FieldControls, fromStart: boolean, afterEdit: boolean): void {
+  private startPlayback(field: FieldControls, fromStart: boolean, afterEdit: boolean, atRegionStart = afterEdit): void {
     const audio = this.prepare(field);
     this.clearWait(field);
     if (field.filename === null || !audio) {
       this.setStatus(field, "error", TEXT.noAudio);
       return;
     }
+    for (const other of this.fields.values()) if (other !== field) this.stopPlayback(other); // one at a time
     field.afterEdit = afterEdit;
+    field.moved = false;
     if (audio.error) {
       void this.explainError(field, audio);
       return;
     }
-    const region = this.windowOf(field, afterEdit);
+    const region = this.windowOf(field, atRegionStart);
     field.windowEnd = region && region.endMs < (field.track?.duration_ms ?? 0) ? region.endMs : Infinity;
     this.setPlayState(field, "playing");
     if (fromStart) this.playFrom(field, audio, region?.startMs ?? 0, afterEdit);
@@ -927,10 +1004,24 @@ class Runtime implements MenuHost {
     this.tick(field);
   }
 
-  // Plays from ``ms``. A clip that played to its end is reloaded first (Qt WebEngine can't replay it from Anki's media
-  // server), and one still loading waits for its metadata before a seek: seeking earlier breaks Ogg playback.
+  // Plays from ``ms``. A clip that played to its end is loaded anew first; one still loading waits for its metadata
+  // before it seeks. An Ogg clip seeks in its copy, and waits for one being made; without a copy it is loaded anew,
+  // which mostly works.
   private playFrom(field: FieldControls, audio: HTMLAudioElement, ms: number, afterEdit: boolean): void {
-    if (field.exhausted) {
+    if (ms > 0 && field.copy?.made && field.copy.filename === field.filename) {
+      let wanted = true;
+      field.ready = () => (wanted = false);
+      void field.copy.made.then(() => {
+        if (!wanted || field.audio !== audio || field.state !== "playing") return;
+        field.ready = null;
+        this.playFrom(field, audio, ms, afterEdit);
+      });
+      return;
+    }
+    const copy = this.copyOf(field);
+    if (ms > 0 && copy !== null && audio.getAttribute("src") !== copy) this.setSource(field, audio, copy);
+    const seeks = audio.readyState >= HTMLMediaElement.HAVE_METADATA && Math.abs(audio.currentTime * 1000 - ms) > 1;
+    if (field.exhausted || (seeks && copy !== audio.getAttribute("src") && NO_SEEK.test(field.filename ?? ""))) {
       field.exhausted = false;
       audio.load?.();
     }
@@ -977,25 +1068,39 @@ class Runtime implements MenuHost {
   }
 
   private clearWait(field: FieldControls): void {
-    if (field.wait !== null) clearTimeout(field.wait);
+    if (field.wait !== null) {
+      clearTimeout(field.wait);
+      this.menus?.countdown(field, 0);
+    }
     field.wait = null;
     field.ready?.();
     field.ready = null;
   }
 
-  // Repeat replays the whole clip after the field's pause; the button reads Pause while it waits (F-PLY-02).
   private onEnded(field: FieldControls, audio: HTMLAudioElement): void {
     if (field.audio !== audio) return;
     field.exhausted = true;
+    this.passEnded(field, audio);
+  }
+
+  // A pass reached its end, the clip's or the selection's. Without repeat playback stops, with the cursor back at the
+  // selection's start; with it the pass starts again there, or at the clip's start, after the field's pause (F-PLY-02).
+  private passEnded(field: FieldControls, audio: HTMLAudioElement): void {
     if (field.state !== "playing") return;
+    audio.pause();
+    const part = this.partial(field);
+    if (part) this.mark(field).cursorMs = part.startMs;
     if (!field.repeat) {
       this.setPlayState(field, "stopped");
       return;
     }
+    if (field.pause > 0) this.menus?.countdown(field, field.pause);
     field.wait = setTimeout(() => {
-      field.wait = null;
+      this.clearWait(field);
       if (field.state !== "playing") return;
-      this.playFrom(field, audio, 0, false);
+      const again = this.partial(field);
+      field.windowEnd = again ? again.endMs : Infinity;
+      this.playFrom(field, audio, again?.startMs ?? 0, false);
       this.tick(field);
     }, field.pause * 1000);
   }
@@ -1004,10 +1109,11 @@ class Runtime implements MenuHost {
   private async explainError(field: FieldControls, audio: HTMLAudioElement): Promise<void> {
     this.stopPlayback(field);
     const src = audio.getAttribute("src") ?? "";
+    const media = mediaUrl(field.filename ?? "");
     const mediaError = audio.error?.code ?? 0;
     let missing = false;
     try {
-      missing = (await fetch(src, { method: "HEAD" })).status === 404;
+      missing = (await fetch(media, { method: "HEAD" })).status === 404;
     } catch {
       // unknown: treat it as the browser's
     }
@@ -1154,7 +1260,9 @@ function createTestApi(runtime: Runtime): TestApi {
       const field = fields.get(ord);
       if (!field) return null;
       const label = field.root.querySelector('[data-sae-command="play"]')?.textContent ?? "";
-      const src = field.audio?.getAttribute("src") ?? null;
+      // The file it plays, also when it plays the file's copy.
+      const own = field.audio?.getAttribute("src") ?? null;
+      const src = own?.startsWith("blob:") && field.filename !== null ? mediaUrl(field.filename) : own;
       return { state: field.state, repeat: field.repeat, pause: field.pause, label, src };
     },
     readiness: (ord) => {

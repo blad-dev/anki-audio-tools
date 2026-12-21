@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess  # nosec B404
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -34,23 +35,17 @@ def real_clip(anki_mw, fixture: Path = SPEECH, name: str | None = None) -> Path:
 def real_mp3(anki_mw, name: str = "editor_real_speech.mp3") -> Path:
     """The speech clip as an MP3 (a different decoder path in the webview than Ogg)."""
     target = Path(anki_mw.col.media.dir()) / name
+    ffmpeg_convert(SPEECH, target, "-b:a", "192k")
+    return target
+
+
+def ffmpeg_convert(source: Path, target: Path, *options: str) -> None:
+    ffmpeg = str(ffmpeg_tool("ffmpeg"))
     subprocess.run(  # nosec B603
-        [
-            str(ffmpeg_tool("ffmpeg")),
-            "-nostdin",
-            "-loglevel",
-            "error",
-            "-y",
-            "-i",
-            str(SPEECH),
-            "-b:a",
-            "192k",
-            str(target),
-        ],
+        [ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", str(source), *options, str(target)],
         check=True,
         capture_output=True,
     )
-    return target
 
 
 def open_real_graph_editor(anki_mw, source: Path, **config: object):
@@ -142,3 +137,45 @@ def is_range(value, start_ms: float, end_ms: float, tolerance: float = 2) -> boo
         and abs(value["startMs"] - start_ms) <= tolerance
         and abs(value["endMs"] - end_ms) <= tolerance
     )
+
+
+def trace_audio(editor, ord_: int = 0) -> None:
+    """Start sampling the field's audio: [currentTime ms, paused] every 20 ms, and at each media event.
+
+    The events are the sure source: a page whose timers are held back (a window not shown) still gets them.
+    """
+    run_js(
+        editor.web,
+        f"""(() => {{
+          clearInterval(window.__traceTimer);
+          for (const name of window.__traceEvents ?? []) document.removeEventListener(name, window.__traceSample, true);
+          const trace = (window.__trace = []);
+          const sample = () => {{
+            const audio = window.__snappyTest.audio({ord_});
+            if (audio) trace.push([Math.round(audio.currentTime * 1000), audio.paused]);
+          }};
+          window.__traceSample = sample;
+          window.__traceEvents = ["playing", "timeupdate", "seeked", "pause", "ended"];
+          for (const name of window.__traceEvents) document.addEventListener(name, sample, true);
+          window.__traceTimer = setInterval(sample, 20);
+        }})()""",
+    )
+
+
+def played(editor) -> list[int]:
+    """The positions the audio was heard at since ``trace_audio``: samples taken while it was not paused."""
+    samples = wait_for_js_condition(editor.web, "window.__trace.slice()", lambda value: value is not None)
+    heard = [ms for ms, paused in samples if not paused]
+    if not heard:
+        page = wait_for_js_condition(
+            editor.web,
+            "[document.visibilityState, document.hasFocus(), performance.now()]",
+            lambda value: value is not None,
+        )
+        raise AssertionError(f"nothing was heard; {len(samples)} samples, the last: {samples[-5:]}; page {page}")
+    return heard
+
+
+def wraps(positions: list[int], jump_ms: int = 300) -> list[int]:
+    """The positions the audio jumped back to (a repeat starting a pass again)."""
+    return [after for before, after in pairwise(positions) if after < before - jump_ms]

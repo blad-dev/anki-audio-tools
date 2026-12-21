@@ -131,12 +131,12 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
 - **`editor_multi_file_workflow`** (v2): C8, F-GRA
   - [x] `test_switching_file_keeps_each_file_graph_cursor_and_selection`: the graph shows the picked file; a cursor and selection set on a are back when a is picked again after b.
 - **`editor_cursor_selection_playback_workflow`**: F-GRA-05, F-GRA-06, F-PLY-04
-  - [ ] `test_full_cover_repeat_playback_starts_from_moved_cursor`
-  - [ ] `test_paused_selected_one_shot_reposition_restarts_and_completion_resets`
-  - [ ] `test_paused_full_playback_uses_new_selection_start_after_shift_drag`
-  - [ ] `test_clearing_selection_while_paused_replays_full_audio_from_cursor`
-  - [ ] `test_zoomed_selected_playback_pans_to_offscreen_selection_start`
-  - [ ] `test_zoomed_selected_repeat_stops_before_transformation_and_redraws_cleanly`
+  - [x] `test_full_cover_repeat_playback_starts_from_moved_cursor`
+  - [x] `test_paused_selected_one_shot_reposition_restarts_and_completion_resets`
+  - [x] `test_paused_full_playback_uses_new_selection_start_after_shift_drag`
+  - [x] `test_clearing_selection_while_paused_replays_full_audio_from_cursor`
+  - [x] `test_zoomed_selected_playback_pans_to_offscreen_selection_start`
+  - [x] `test_zoomed_selected_repeat_stops_before_transformation_and_redraws_cleanly`
 - **`editor_graph_area_controls_workflow`**: F-GRA-03
   - [x] `test_graph_area_settings_redraw_active_graph`
   - [x] `test_graph_area_action_rail_stays_play_only_with_recording_configured`
@@ -164,7 +164,7 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [x] `test_editor_graph_zoom_to_selection_fits_active_region`
   - [x] `test_editor_graph_zoom_scroll_hides_and_restores_stopped_cursor`
   - [x] `test_editor_graph_zoom_selection_handles_follow_true_visible_edges`
-  - [ ] `test_editor_graph_zoom_playback_follow_and_completion_restore_cursor`
+  - [x] `test_editor_graph_zoom_playback_follow_and_completion_restore_cursor`
 - **`editor_graph_zoom_basic_workflow`**: F-GRA-04
   - [x] `test_editor_graph_short_clip_initial_viewport_fits_whole_clip`
   - [x] `test_editor_graph_long_clip_initial_viewport_fits_whole_clip`
@@ -185,36 +185,36 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [ ] `test_delete_rest_button_keeps_selected_middle_region_and_redraws_graph`
 - **`editor_region_loop_graph_repeat_workflow`**: F-PLY-02, F-GRA-06
   - [ ] `test_graph_default_repeat_can_be_turned_off_for_selected_region_playback`
-  - [ ] `test_aac_full_repeat_stops_with_warning_when_browser_audio_rejects_after_graph`
-  - [ ] `test_two_audio_fields_keep_region_state_scoped_and_single_active_playback`
-  - [ ] `test_note_switching_stops_looping_playback_and_clears_stale_selection`
-  - [ ] `test_repeat_default_config_initializes_editor_controls_and_selected_loop`
+  - [x] `test_aac_full_repeat_stops_with_warning_when_browser_audio_rejects_after_graph`
+  - [x] `test_two_audio_fields_keep_region_state_scoped_and_single_active_playback`
+  - [x] `test_note_switching_stops_looping_playback_and_clears_stale_selection`
+  - [x] `test_repeat_default_config_initializes_editor_controls_and_selected_loop`
 - **`editor_region_loop_graph_selection_workflow`**: F-PLY-02, F-GRA-06
   - [x] `test_graph_render_selects_full_region_and_outside_click_expands_boundaries`
   - [ ] `test_graph_default_auto_analysis_supports_region_selection`
 - **`editor_region_loop_playback_one_shot_workflow`**: F-PLY-02
-  - [ ] `test_selected_one_shot_playback_respects_region_boundaries`
-  - [ ] `test_selected_one_shot_playback_warns_without_temporary_segment_when_browser_audio_rejects`
+  - [x] `test_selected_one_shot_playback_respects_region_boundaries`
+  - [x] `test_selected_one_shot_playback_warns_without_temporary_segment_when_browser_audio_rejects`
 - **`editor_region_loop_playback_repeat_interactions_workflow`**: F-PLY-02
-  - [ ] `test_selected_repeat_waits_configured_pause_between_html_loop_passes`
-  - [ ] `test_repeat_playback_interactions_replace_clear_and_clamp_region`
-  - [ ] `test_processing_during_selected_repeat_stops_playback_and_redraw_clears_selection`
+  - [x] `test_selected_repeat_waits_configured_pause_between_html_loop_passes`
+  - [x] `test_repeat_playback_interactions_replace_clear_and_clamp_region`
+  - [x] `test_processing_during_selected_repeat_stops_playback_and_redraw_clears_selection`
 - **`editor_region_loop_playback_repeat_workflow`**: F-PLY-02
-  - [ ] `test_selected_repeat_loops_pauses_restarts_and_can_finish_current_pass`
-  - [ ] `test_selected_repeat_restarts_from_segment_start_after_repositioned_paused_cursor`
+  - [x] `test_selected_repeat_loops_pauses_restarts_and_can_finish_current_pass`
+  - [x] `test_selected_repeat_restarts_from_segment_start_after_repositioned_paused_cursor`
 - **`editor_region_loop_resume_workflow`**: F-PLY-04
-  - [ ] `test_selected_repeat_play_after_pause_restarts_from_selection_start`
-  - [ ] `test_full_region_repeat_resume_loops_from_beginning`
-  - [ ] `test_hidden_full_repeat_resume_loops_from_beginning_without_graph`
-  - [ ] `test_hidden_default_repeat_ended_replays_browser_audio_with_stale_field_state`
-  - [ ] `test_selected_non_repeat_resume_completion_resets_to_selection_start`
+  - [x] `test_selected_repeat_play_after_pause_restarts_from_selection_start`
+  - [x] `test_full_region_repeat_resume_loops_from_beginning`
+  - [x] `test_hidden_full_repeat_resume_loops_from_beginning_without_graph`
+  - [x] `test_hidden_default_repeat_ended_replays_browser_audio_with_stale_field_state`
+  - [x] `test_selected_non_repeat_resume_completion_resets_to_selection_start`
 - **`editor_region_loop_workflow`**: F-PLY-02
   - [x] `test_region_selection_gestures_create_replace_clamp_and_preserve_normal_cursor`
   - [x] `test_timecode_flag_updates_while_dragging_left_selection_handle`
 - **`editor_region_resize_workflow`**: F-GRA-06
   - [x] `test_resize_handles_update_stopped_selection_and_preserve_graph_gestures`
-  - [ ] `test_resize_while_playing_restarts_progress_from_resized_region_start`
-  - [ ] `test_resize_paused_and_repeat_playback_use_updated_boundaries`
+  - [x] `test_resize_while_playing_restarts_progress_from_resized_region_start`
+  - [x] `test_resize_paused_and_repeat_playback_use_updated_boundaries`
   - [ ] `test_delete_region_after_resize_uses_resized_range`
 - **`editor_selection_marker_shift_workflow`**: F-GRA-07
   - [ ] `test_selection_marker_shift_buttons_track_marker_changes_and_hide_inner_pair`

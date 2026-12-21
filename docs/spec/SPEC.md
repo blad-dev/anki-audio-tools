@@ -270,7 +270,7 @@ Each module hides a lot behind a small interface.
 
 #### Other UI rules
 
-- **Playback.** HTML `<audio>` as in the original (F-PLY-01). The element and its source are prepared when the pointer enters the toolbar or the Play button gets focus, so the click only calls `play()` (P6).
+- **Playback.** HTML `<audio>` as in the original (F-PLY-01). The element and its source are prepared when the pointer enters the toolbar or the Play button gets focus, so the click only calls `play()` (P6). Chromium's Ogg demuxer fails on seeks in real recordings, so an Ogg or Opus clip whose graph is shown plays from a WAV copy the page decodes into memory (clips up to 5 minutes).
 - **Styling.** Class prefix `sae-`, Anki's CSS variables for light and dark mode, and an inline SVG icon sprite.
 - **Keyboard.** Every control can be reached with the keyboard, and popovers trap focus and close on Escape (§8.4 #12).
 - **Test API.** `window.__snappyTest` exists only when the e2e harness turns on test mode, and replaces the original's private `__aqe…ForTest` hooks.

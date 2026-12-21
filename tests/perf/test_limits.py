@@ -21,6 +21,7 @@ import pytest
 from aqt import gui_hooks
 
 from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, STARTUP
+from tests.e2e.cursor_helpers import open_real_graph_editor, real_clip
 from tests.e2e.dialog_helpers import tools_menu_action
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, sound_filename
 from tests.e2e.helpers import (
@@ -497,6 +498,31 @@ def test_p6_play_click_until_playing(anki_mw, load_probe) -> None:
         editor.set_note(None)
         parent.close()
     record("P6", "Play: click → audio playing (median)", statistics.median(times[2:]), 20)
+    check("P6")
+
+
+def test_p6_play_from_a_moved_cursor(anki_mw, load_probe) -> None:
+    """The real Ogg recording from a cursor inside it: Chromium can't seek there, so this has a way of its own."""
+    del load_probe
+    editor, parent, track = open_real_graph_editor(anki_mw, real_clip(anki_mw))
+    times = []
+    try:
+        play = button_selector("play")
+        _settle(0.3)
+        for index in range(REPS + 2):
+            _value(editor.web, f"__snappyTest.setCursor(0, {track['durationMs'] * (0.1 + 0.03 * index)})")
+            trusted_pointer_to_selector(editor.web, play, click=False)
+            _value(editor.web, "__perf.playingAt = null, 1")
+            trusted_pointer_to_selector(editor.web, play, click=True)
+            perf = wait_for_js_condition(editor.web, "window.__perf", lambda p: p["playingAt"] is not None, timeout=5)
+            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == "play")
+            times.append(perf["playingAt"] - click_at)
+            click_selector(editor.web, play, timeout=5)
+            _settle(0.05)
+    finally:
+        editor.set_note(None)
+        parent.close()
+    record("P6", "Play from a moved cursor, real Ogg: click → audio playing (median)", statistics.median(times[2:]), 20)
     check("P6")
 
 

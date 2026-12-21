@@ -15,6 +15,7 @@ import {
   SIZE_REDUCTION_LEVELS,
   SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
 } from "../shared/contracts";
+import { seekableCopy } from "./seekable";
 import { DROPOUTS, FieldGraph, GRAPH_CHOICES, GRAPH_STYLE, GRAPH_TEXT, clampDropouts } from "./graph";
 import { icon } from "./icons";
 import {
@@ -355,6 +356,14 @@ class SplitMenus implements Menus {
 
   progress(field: FieldControls, ms: number | null): void {
     this.graphs.get(field)?.progress(ms);
+  }
+
+  seekable(url: string): Promise<string | null> {
+    return seekableCopy(url);
+  }
+
+  countdown(field: FieldControls, seconds: number): void {
+    this.graphs.get(field)?.countdown(seconds);
   }
 
   setViewport(field: FieldControls, startMs: number, endMs: number): void {
@@ -792,7 +801,7 @@ class SplitMenus implements Menus {
     if (control.dataset.saeRepeatPause === undefined) return;
     const field = menu.field;
     const value = Number(control.value);
-    field.pause = Number.isFinite(value) ? Math.round(Math.min(MAX_REPEAT_PAUSE, Math.max(0, value)) * 10) / 10 : 0;
+    this.host.setPause(field, Number.isFinite(value) ? Math.round(Math.min(MAX_REPEAT_PAUSE, Math.max(0, value)) * 10) / 10 : 0);
     control.value = String(field.pause);
   }
 

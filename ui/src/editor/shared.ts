@@ -27,6 +27,13 @@ export interface Mark {
   selection?: Range | null;
 }
 
+// An Ogg clip's WAV copy to seek in: its blob URL (null: not there, or it could not be made) and the wait for it.
+export interface AudioCopy {
+  filename: string;
+  url: string | null;
+  made: Promise<void> | null;
+}
+
 export interface FieldControls {
   ord: number;
   // The field's audio files in field order, and the picked one the toolbar acts on (SPEC C8).
@@ -46,6 +53,8 @@ export interface FieldControls {
   ready: (() => void) | null; // cancels the wait for an edited file's metadata
   afterEdit: boolean;
   exhausted: boolean;
+  moved: boolean; // the cursor or selection moved while the audio was paused: the next Play starts from there
+  copy: AudioCopy | null;
   recover: HTMLButtonElement | null; // Convert to MP3 for a file the page cannot play (F-PLY-05)
   // The graph (F-TB-07, F-GRA-01): asked for on this note, the analysis drawn, and how many were drawn.
   graph: boolean;
@@ -62,6 +71,8 @@ export interface MenuHost {
   readonly note: string;
   quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K];
   setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void;
+  /** The pause between repeats, in seconds; the field position keeps it for later notes. */
+  setPause(field: FieldControls, seconds: number): void;
   syncTitles(field: FieldControls): void;
   send(command: BridgeCommand): void;
   startEdit(field: FieldControls, op: EditOp): void;
@@ -101,6 +112,10 @@ export interface Menus {
   setCursor(field: FieldControls, ms: number): void;
   /** The cursor line moves with the audio (``ms``), and goes back to the placed cursor on ``null``. */
   progress(field: FieldControls, ms: number | null): void;
+  /** A blob URL of the clip as WAV, which can always be seeked in; null when the page can't make one. */
+  seekable(url: string): Promise<string | null>;
+  /** Counts ``seconds`` down over the graph while playback waits to repeat (F-PLY-02); 0 takes it away. */
+  countdown(field: FieldControls, seconds: number): void;
   setViewport(field: FieldControls, startMs: number, endMs: number): void;
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null;
 }

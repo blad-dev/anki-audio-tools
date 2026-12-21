@@ -580,6 +580,76 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(seeks()).toBe(1);
   });
 
+  it.each([
+    ["a.ogg", true],
+    ["a.OPUS", true],
+    ["a.oga", true],
+    ["a.mp3", false],
+  ])("a rewind of %s loads it anew: %s (Qt WebEngine can't seek some Ogg clips once they played)", async (name, reloads) => {
+    const { calls, setTime } = fakeAudio();
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: [name] }], play: { repeat: false, pause: 0 }, test: true });
+    button(0, "play").click();
+    setTime(0.4);
+    button(0, "faster").click(); // an edit stops playback
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Audio processing failed." });
+    button(0, "play").click();
+    expect(calls).toEqual([`play ${name} at 0`, ...(reloads ? [`load ${name}`] : []), `play ${name} at 0`]);
+  });
+
+  it("an Ogg clip with a graph seeks in its WAV copy; the copy goes with the note", async () => {
+    const { calls } = fakeAudio();
+    const revoked: string[] = [];
+    vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    vi.stubGlobal("OfflineAudioContext", class {
+      async decodeAudioData() {
+        return { numberOfChannels: 1, sampleRate: 48000, getChannelData: () => new Float32Array(4) };
+      }
+    });
+    Object.assign(URL, { createObjectURL: () => "blob:copy", revokeObjectURL: (url: string) => revoked.push(url) });
+    try {
+      const runtime = await loadRuntime();
+      runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.ogg"] }], play: { repeat: false, pause: 0 }, test: true });
+      button(0, "graph").click();
+      runtime.receive({
+        type: "graph", note: "n1", ord: 0, file: 0, filename: "a.ogg", duration_ms: 2000, pitch_min_hz: 100, pitch_max_hz: 200,
+        times_ms: [0, 1000], pitch_hz: [100, 200], intensity: [0, 1], decoder: "ffmpeg",
+      });
+      const field = (runtime as unknown as { fields: Map<number, { marks: Map<string, { cursorMs: number }> }> }).fields.get(0)!;
+      field.marks.set("a.ogg", { cursorMs: 700 });
+      button(0, "play").click(); // before the copy is there: Play waits for it
+      expect(calls).toEqual([]);
+      await vi.waitFor(() => expect(calls).toEqual(["play blob:copy at 0.7"]));
+      expect(api().playback(0)).toMatchObject({ state: "playing", src: "a.ogg" });
+      runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.mp3"] }], test: true });
+      expect(revoked).toEqual(["blob:copy"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the pause between repeats stays with its field position on later notes, and is counted down over the graph", async () => {
+    fakeAudio();
+    const runtime = await mounted(true);
+    const input = playMenu(0).querySelector<HTMLInputElement>("[data-sae-repeat-pause]")!;
+    input.value = "2";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }], play: { repeat: true, pause: 0 }, test: true });
+    expect(api().playback(0).pause).toBe(2);
+    expect(api().playback(1).pause).toBe(0);
+  });
+
+  it("Play in one field stops the other field's audio, also while it waits to repeat", async () => {
+    fakeAudio();
+    await mounted(true, 1);
+    button(0, "play").click();
+    audio(0).dispatchEvent(new Event("ended"));
+    button(1, "play").click();
+    expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+    expect(audio(0).paused).toBe(true);
+    expect(api().playback(1)).toMatchObject({ state: "playing", label: "Pause" });
+  });
+
   it("Pause and Play resume where the audio was", async () => {
     const { calls, setTime } = fakeAudio();
     await mounted(false);
