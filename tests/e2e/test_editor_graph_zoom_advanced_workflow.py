@@ -1,7 +1,7 @@
 """The graph's zoom with the cursor (F-GRA-04).
 
-Ported from the original's e2e/test_editor_graph_zoom_advanced_workflow.py. Its other three scenarios need a
-selection made by Shift-drag or playback with a region; they come with the selection (M2 slice 5).
+Ported from the original's e2e/test_editor_graph_zoom_advanced_workflow.py. Its two selection scenarios are in
+test_editor_region_loop_workflow.py; the one that follows playback with a region comes with region playback (slice 5c).
 """
 
 from __future__ import annotations

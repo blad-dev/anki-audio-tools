@@ -11,7 +11,7 @@ import type {
 } from "../shared/contracts";
 import { GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE } from "../shared/contracts";
 import { icon } from "./icons";
-import { clampToRange } from "./region";
+import { clampToRange, expandRange, isClick, normalizeRange, resizeRange, type Range } from "./region";
 import type { FieldControls, GraphState, MenuHost } from "./shared";
 import {
   KEY_PAN,
@@ -245,6 +245,12 @@ export const GRAPH_STYLE =
   ".sae-time-scrollbar-spacer{height:1px}" +
   ".sae-graph-play{width:58px;height:58px;display:grid;place-items:center;border:0;border-radius:12px;background:#2563eb;color:#fff;cursor:pointer}" +
   ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:28px;height:28px}" +
+  ".sae-graph-selection,.sae-graph-shade,.sae-selection-handle{position:absolute;left:0;box-sizing:border-box}.sae-graph-selection[hidden],.sae-graph-shade[hidden],.sae-selection-handle[hidden]{display:none}" +
+  ".sae-graph-selection{border:1px solid currentColor;opacity:.65;pointer-events:none}.sae-graph-selection.draft{opacity:1;border-style:dashed}" +
+  ".sae-graph-shade{background:rgb(0 0 0/18%);pointer-events:none}" +
+  ".sae-selection-handle{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:ButtonFace;color:ButtonText;" +
+  "border:1.25px solid currentColor;border-radius:3px;cursor:col-resize;touch-action:none}.sae-selection-handle>span{display:block;width:6px;border-top:1px solid currentColor}" +
+  ".sae-selection-handle:hover,.sae-selection-handle.dragging{box-shadow:0 0 5px currentColor}" +
   ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;background:#7a1600;pointer-events:none;will-change:transform}" +
   "html.night-mode .sae-graph-cursor,body.nightMode .sae-graph-cursor,[data-bs-theme=dark] .sae-graph-cursor{background:#ff8a80}" +
   `.sae-graph-flag{position:absolute;left:0;top:0;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:11px;` +
@@ -379,10 +385,14 @@ export class FieldGraph {
   private paintedAt = 0;
   private drawMs = 0;
   private cursorFrameMs = 0;
+  private selectionFrameMs = 0;
   // F-GRA-04: the part of the clip the plot shows, and the zoom frame's cost; the wheel's events of one frame wait
   // here to be one paint.
   private view: Viewport = fullViewport(0);
-  private selection: { startMs: number; endMs: number } | null = null;
+  private draft: Range | null = null;
+  private readonly band: HTMLElement;
+  private readonly shades: HTMLElement[];
+  private readonly handles: { start: HTMLElement; end: HTMLElement };
   private zoomFrameMs = 0;
   private paints = 0;
   private wheel: { factor: number; ratio: number; pan: number; frame: number } | null = null;
@@ -434,7 +444,10 @@ export class FieldGraph {
     this.cursor.className = "sae-graph-cursor";
     this.flag = document.createElement("div");
     this.flag.className = "sae-graph-flag";
-    plot.append(canvas, this.cursor, this.flag);
+    this.band = this.overlay("sae-graph-selection", "selection");
+    this.shades = [this.overlay("sae-graph-shade", "shade-before"), this.overlay("sae-graph-shade", "shade-after")];
+    this.handles = { start: this.handle("start"), end: this.handle("end") };
+    plot.append(canvas, ...this.shades, this.band, this.handles.start, this.handles.end, this.cursor, this.flag);
     plot.tabIndex = 0; // the zoom keys
     plot.addEventListener("pointerdown", (event) => this.onPointerDown(event));
     plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
@@ -455,7 +468,27 @@ export class FieldGraph {
     scrollbar.append(scroller);
     node.append(actions, plot, zoom, scrollbar, this.settings(host));
     field.status.before(node);
-    this.setSelection(null);
+    this.syncSelection();
+  }
+
+  private overlay(className: string, name: string): HTMLElement {
+    const node = document.createElement("div");
+    node.className = className;
+    node.dataset.testid = `sae-graph-${name}-${this.field.ord}`;
+    node.hidden = true;
+    return node;
+  }
+
+  // A selection's edge handle (F-GRA-06): dragging it resizes the selection.
+  private handle(edge: "start" | "end"): HTMLElement {
+    const node = this.overlay("sae-selection-handle", `selection-resize-${edge}`);
+    node.dataset.testid = `sae-selection-resize-${edge}-${this.field.ord}`;
+    node.dataset.edge = edge;
+    node.innerHTML = "<span></span><span></span><span></span>";
+    node.addEventListener("pointerdown", (event) => {
+      if (event.button === 0) this.resizeGesture(event, edge);
+    });
+    return node;
   }
 
   // The zoom buttons (F-GRA-04), beside the plot; out of sight until there is a graph, but taking their place already.
@@ -494,12 +527,68 @@ export class FieldGraph {
     return group;
   }
 
-  /** The selection Zoom to selection fits (F-GRA-06 sets it); none disables the button, with its reason. */
-  setSelection(range: { startMs: number; endMs: number } | null): void {
-    this.selection = range;
+  /** The selection the user made, as the field's mark keeps it: the whole clip until it is changed. */
+  private get selection(): Range | null {
+    return this.host.mark(this.field).selection ?? null;
+  }
+
+  // Zoom to selection fits a selection that is a part of the clip; without one the button says why it can't.
+  private syncSelection(): void {
+    const range = this.selection;
+    const part = range !== null && this.track !== null && (range.startMs > 0 || range.endMs < this.track.duration_ms);
     const button = this.zoomSelection;
-    button.setAttribute("aria-disabled", String(range === null));
-    button.title = button.ariaLabel = range ? GRAPH_TEXT.zoomSelection : `${GRAPH_TEXT.zoomSelection}\n${GRAPH_TEXT.noSelection}`;
+    button.setAttribute("aria-disabled", String(!part));
+    button.title = button.ariaLabel = part ? GRAPH_TEXT.zoomSelection : `${GRAPH_TEXT.zoomSelection}\n${GRAPH_TEXT.noSelection}`;
+    this.placeSelection();
+  }
+
+  /** The band, the shade outside it and the two handles, for the draft of a gesture or else the selection. */
+  private placeSelection(): void {
+    const track = this.track;
+    const range = this.draft ?? this.selection;
+    const shown = track !== null && range !== null && this.view.endMs > this.view.startMs;
+    const hide = (node: HTMLElement) => {
+      if (!node.hidden) node.hidden = true;
+    };
+    if (!shown || !range) {
+      [this.band, ...this.shades, this.handles.start, this.handles.end].forEach(hide);
+      return;
+    }
+    const view = this.view;
+    const scale = this.scale;
+    const top = TOP * scale;
+    const height = (BASE - TOP) * scale;
+    const left = SIDE * scale;
+    const right = this.width - SIDE * scale;
+    const clamp = (ms: number): number => Math.max(left, Math.min(right, this.x(ms) * scale));
+    const start = clamp(range.startMs);
+    const end = clamp(range.endMs);
+    const whole = range.startMs <= 0 && range.endMs >= track.duration_ms;
+    const outside = range.endMs < view.startMs || range.startMs > view.endMs;
+    const place = (node: HTMLElement, x: number, width: number, show: boolean) => {
+      if (node.hidden === show) node.hidden = !show;
+      if (!show) return;
+      const style = node.style;
+      style.top = `${top}px`;
+      style.height = `${height}px`;
+      style.width = `${width}px`;
+      style.transform = `translate3d(${x}px,0,0)`;
+    };
+    place(this.band, start, Math.max(0, end - start), !outside);
+    this.band.classList.toggle("draft", this.draft !== null);
+    place(this.shades[0], left, start - left, !outside && !whole && start > left);
+    place(this.shades[1], end, right - end, !outside && !whole && end < right);
+    const edges = [
+      [this.handles.start, range.startMs, start],
+      [this.handles.end, range.endMs, end],
+    ] as const;
+    for (const [node, ms, x] of edges) {
+      const visible = this.selection !== null && ms >= view.startMs && ms <= view.endMs;
+      place(node, x - 5, 10, visible);
+      if (visible) node.style.top = `${top + height * 0.1}px`;
+      if (visible) node.style.height = `${height * 0.8}px`;
+      node.classList.toggle("dragging", this.draft !== null && this.selection !== null);
+    }
   }
 
   // The settings bar (F-GRA-03): Speaker's voice and Connect holes, the field's own values.
@@ -560,6 +649,8 @@ export class FieldGraph {
   clear(): void {
     this.track = this.model = null;
     this.cursorMs = this.anchorMs = 0;
+    this.draft = null;
+    this.endGesture();
     this.resetView(0);
     this.canvas
       .getContext("2d")
@@ -573,11 +664,15 @@ export class FieldGraph {
   show(track: GraphEvent): void {
     this.track = track;
     this.model = graphModel(track);
-    this.cursorMs = this.anchorMs = Math.min(track.duration_ms, this.host.mark(this.field).cursorMs);
+    const mark = this.host.mark(this.field);
+    if (mark.selection === undefined) mark.selection = { startMs: 0, endMs: track.duration_ms };
+    this.cursorMs = this.anchorMs = Math.min(track.duration_ms, mark.cursorMs);
+    this.draft = null;
     this.resetView(track.duration_ms);
     this.cursor.hidden = this.flag.hidden = false;
     this.width = -1;
     this.draw();
+    this.syncSelection();
     // P5's end: the first frame showing it, as the harness measures first frames (the frame, then a task).
     requestAnimationFrame(() =>
       setTimeout(() => {
@@ -610,6 +705,7 @@ export class FieldGraph {
     const context = this.canvas.getContext("2d");
     if (context && width > 0) this.paint(context, track, model, ratio);
     this.placeCursor();
+    this.placeSelection();
     this.paints++;
     this.redrawnAt = performance.now();
     this.drawMs = this.redrawnAt - started;
@@ -723,7 +819,7 @@ export class FieldGraph {
     const started = performance.now();
     this.cursorMs = this.anchorMs = Math.round(Math.min(duration, Math.max(0, ms)));
     this.placeCursor();
-    this.host.placed(this.field, this.anchorMs, false);
+    this.host.moved(this.field, { cursorMs: this.anchorMs }, false);
     this.cursorFrameMs = performance.now() - started;
   }
 
@@ -744,33 +840,168 @@ export class FieldGraph {
     return this.view.startMs + ratio * spanOf(this.view);
   }
 
-  /** A click or drag moves the cursor; playing audio pauses for it and goes on from where it ends (F-GRA-05). */
+  // One pointer gesture at a time, tracked on the window: a move, an end, and a cancel (Escape or the system's).
+  private drag(
+    handlers: { move(event: PointerEvent): void; end(event: PointerEvent): void; cancel(): void },
+    first: PointerEvent,
+  ): void {
+    const end = (event: PointerEvent): void => {
+      this.endGesture();
+      handlers.end(event);
+    };
+    const cancel = (): void => {
+      this.endGesture();
+      handlers.cancel();
+    };
+    const key = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("pointermove", handlers.move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key);
+    this.gesture = () => {
+      window.removeEventListener("pointermove", handlers.move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key);
+    };
+    handlers.move(first);
+  }
+
   private onPointerDown(event: PointerEvent): void {
     if (!this.track || event.button !== 0 || this.gesture) return;
     event.preventDefault();
     this.plot.focus({ preventScroll: true });
+    if (event.shiftKey) this.selectGesture(event);
+    else this.cursorGesture(event);
+  }
+
+  /** A click or drag moves the cursor, held inside the selection; playing audio pauses for it and goes on from there (F-GRA-05). */
+  private cursorGesture(first: PointerEvent): void {
+    const duration = this.track?.duration_ms ?? 0;
+    const startMs = this.msAt(first.clientX);
     const resume = this.host.suspend(this.field);
     const at = (moved: PointerEvent): number => Math.round(clampToRange(this.msAt(moved.clientX), this.selection));
-    const move = (moved: PointerEvent): void => {
-      this.cursorMs = at(moved);
-      this.placeCursor();
+    this.drag(
+      {
+        move: (moved) => {
+          this.cursorMs = at(moved);
+          this.placeCursor();
+        },
+        end: (released) => {
+          const rawMs = Math.round(Math.max(0, Math.min(duration, this.msAt(released.clientX))));
+          const selection = this.selection;
+          // A click outside the selection grows it to there (F-GRA-06); the cursor goes to the click itself.
+          const grown =
+            selection && isClick(first.clientX, released.clientX, startMs, rawMs) ? expandRange(selection, rawMs, duration) : null;
+          const ms = grown ? rawMs : at(released);
+          this.cursorMs = this.anchorMs = ms;
+          this.placeCursor();
+          this.host.moved(this.field, grown ? { cursorMs: ms, selection: grown } : { cursorMs: ms }, resume);
+          if (grown) this.syncSelection();
+        },
+        cancel: () => {
+          this.cursorMs = this.anchorMs;
+          this.placeCursor();
+          if (resume) this.host.resume(this.field);
+        },
+      },
+      first,
+    );
+  }
+
+  /** Shift and a drag make a selection (4 px and 50 ms at least); a Shift-click clears it. */
+  private selectGesture(first: PointerEvent): void {
+    const duration = this.track?.duration_ms ?? 0;
+    const startMs = this.msAt(first.clientX);
+    let resume: boolean | null = null; // set once the drag is real: only then does playback pause
+    const stop = (): void => {
+      resume ??= this.host.suspend(this.field);
     };
-    const end = (released: PointerEvent): void => {
-      this.endGesture();
-      const ms = at(released);
-      this.cursorMs = this.anchorMs = ms;
-      this.placeCursor();
-      this.host.placed(this.field, ms, resume);
+    const rangeAt = (moved: PointerEvent): Range | null => {
+      const ms = this.msAt(moved.clientX);
+      return isClick(first.clientX, moved.clientX, startMs, ms) ? null : normalizeRange(startMs, ms, duration);
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-    this.gesture = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-    };
-    move(event);
+    this.drag(
+      {
+        move: (moved) => {
+          const range = rangeAt(moved);
+          if (range) stop();
+          this.setDraft(range);
+        },
+        end: (released) => {
+          const range = rangeAt(released);
+          this.setDraft(null);
+          if (!range) {
+            const clicked = isClick(first.clientX, released.clientX, startMs, this.msAt(released.clientX));
+            if (clicked) this.host.moved(this.field, { selection: null }, false);
+            if (resume) this.host.resume(this.field);
+            this.syncSelection();
+            return;
+          }
+          stop();
+          this.commit(range, range.startMs, resume === true);
+        },
+        cancel: () => {
+          this.setDraft(null);
+          if (resume) this.host.resume(this.field);
+        },
+      },
+      first,
+    );
+  }
+
+  /** Dragging a handle moves that edge; a start edge takes the cursor along. */
+  private resizeGesture(first: PointerEvent, edge: "start" | "end"): void {
+    const selection = this.selection;
+    if (!this.track || !selection || this.gesture) return;
+    first.preventDefault();
+    first.stopPropagation();
+    const duration = this.track.duration_ms;
+    const resume = this.host.suspend(this.field);
+    const rangeAt = (moved: PointerEvent): Range | null => resizeRange(selection, edge, this.msAt(moved.clientX), duration);
+    this.drag(
+      {
+        move: (moved) => {
+          const range = rangeAt(moved);
+          this.setDraft(range);
+          if (range && edge === "start") {
+            this.cursorMs = range.startMs;
+            this.placeCursor();
+          }
+        },
+        end: (released) => {
+          const range = rangeAt(released);
+          this.setDraft(null);
+          if (!range) return;
+          const cursor = edge === "start" || resume ? range.startMs : clampToRange(this.anchorMs, range);
+          this.commit(range, cursor, resume);
+        },
+        cancel: () => {
+          this.setDraft(null);
+          this.cursorMs = this.anchorMs;
+          this.placeCursor();
+          if (resume) this.host.resume(this.field);
+        },
+      },
+      first,
+    );
+  }
+
+  private setDraft(range: Range | null): void {
+    const started = performance.now();
+    this.draft = range;
+    this.placeSelection();
+    this.selectionFrameMs = performance.now() - started;
+  }
+
+  /** The selection becomes ``range`` with the cursor at ``cursorMs``. */
+  private commit(range: Range, cursorMs: number, resume: boolean): void {
+    this.cursorMs = this.anchorMs = cursorMs;
+    this.placeCursor();
+    this.host.moved(this.field, { selection: range, cursorMs }, resume);
+    this.syncSelection();
   }
 
   private endGesture(): void {
@@ -996,6 +1227,10 @@ export class FieldGraph {
       viewportEndMs: this.view.endMs,
       xAxisLabels: track ? axisLabels(track.duration_ms, this.view.startMs, this.view.endMs) : [],
       yAxisLabels: track ? pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null) : [],
+      selection: track ? this.selection : null,
+      draft: this.draft,
+      startHandleVisible: !this.handles.start.hidden,
+      endHandleVisible: !this.handles.end.hidden,
       colors: {
         cursor: getComputedStyle(this.cursor).backgroundColor,
         pitch: this.color,
@@ -1006,6 +1241,7 @@ export class FieldGraph {
         paintedAt: this.paintedAt,
         drawMs: this.drawMs,
         cursorMs: this.cursorFrameMs,
+        selectionMs: this.selectionFrameMs,
         zoomMs: this.zoomFrameMs,
         paints: this.paints,
       },

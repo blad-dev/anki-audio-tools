@@ -672,7 +672,7 @@ class Runtime implements MenuHost {
   mark(field: FieldControls): Mark {
     const key = field.filename ?? "";
     let mark = field.marks.get(key);
-    if (!mark) field.marks.set(key, (mark = { cursorMs: 0, selection: null }));
+    if (!mark) field.marks.set(key, (mark = { cursorMs: 0 }));
     return mark;
   }
 
@@ -692,18 +692,28 @@ class Runtime implements MenuHost {
     return true;
   }
 
-  placed(field: FieldControls, ms: number, resume: boolean): void {
-    this.mark(field).cursorMs = ms;
+  moved(field: FieldControls, patch: { cursorMs?: number; selection?: Range | null }, resume: boolean): void {
+    const mark = this.mark(field);
+    if (patch.cursorMs !== undefined) mark.cursorMs = patch.cursorMs;
+    if (patch.selection !== undefined) mark.selection = patch.selection;
     const audio = field.audio;
     if (!audio) return;
+    const region = this.windowOf(field, false);
+    field.windowEnd = region && region.endMs < (field.track?.duration_ms ?? 0) ? region.endMs : Infinity;
+    const start = region?.startMs ?? mark.cursorMs;
     if (resume && field.state === "playing") {
       this.clearWait(field);
-      field.windowEnd = this.windowOf(field, false)?.endMs ?? Infinity;
-      this.playFrom(field, audio, ms, false);
+      this.playFrom(field, audio, start, false);
       this.tick(field);
     } else if (field.state === "paused" && audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
-      audio.currentTime = ms / 1000;
+      audio.currentTime = start / 1000;
     }
+  }
+
+  resume(field: FieldControls): void {
+    if (field.state !== "playing" || !field.audio) return;
+    this.playAudio(field, field.audio);
+    this.tick(field);
   }
 
   // The cursor line follows the audio, one frame at a time, while a graph is shown (F-GRA-01).
@@ -1116,11 +1126,15 @@ const NO_GRAPH: GraphState = {
   flag: "",
   xAxisLabels: [],
   yAxisLabels: [],
+  selection: null,
+  draft: null,
+  startHandleVisible: false,
+  endHandleVisible: false,
   viewportStartMs: 0,
   viewportEndMs: 0,
   colors: { cursor: "", pitch: "", intensity: "" },
   plot: { left: 0, width: 0, redrawnAt: 0 },
-  frames: { paintedAt: 0, drawMs: 0, cursorMs: 0, zoomMs: 0, paints: 0 },
+  frames: { paintedAt: 0, drawMs: 0, cursorMs: 0, selectionMs: 0, zoomMs: 0, paints: 0 },
 };
 
 function createTestApi(runtime: Runtime): TestApi {

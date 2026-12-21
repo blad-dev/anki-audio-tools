@@ -129,7 +129,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 Some M1 scenarios opened the graph only as setup; their ports leave that step out. M2 adds it back to: `test_audible_wav_playback_emits_the_requested_source_prefix`, `test_play_from_zero_uses_original_file_without_segment`, `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`, `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`, `test_real_repeat_speed_sequence_without_intermediate_playback_waits`, `test_real_m4a_reports_browser_audio_error_in_local_webview`, `test_undo_restores_previous_generated_reference`, `test_processing_undo_redo_and_new_edit_clears_redo`. The audible scenarios of M2 also need the addressable-timecode mp3/ogg/m4a fixtures (main: e2e/fixtures/audio) and a reference decode the test FFmpeg can do (tests/audible/support/audio-files.ts asks for f32le).
 
 - **`editor_multi_file_workflow`** (v2): C8, F-GRA
-  - [ ] `test_switching_file_keeps_each_file_graph_cursor_and_selection`: the graph shows the picked file; a cursor and selection set on a are back when a is picked again after b.
+  - [x] `test_switching_file_keeps_each_file_graph_cursor_and_selection`: the graph shows the picked file; a cursor and selection set on a are back when a is picked again after b.
 - **`editor_cursor_selection_playback_workflow`**: F-GRA-05, F-GRA-06, F-PLY-04
   - [ ] `test_full_cover_repeat_playback_starts_from_moved_cursor`
   - [ ] `test_paused_selected_one_shot_reposition_restarts_and_completion_resets`
@@ -161,9 +161,9 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [ ] `test_show_graph_default_setting_change_applies_to_later_editor_loads`
   - [ ] `test_editor_settings_save_refreshes_current_editor_repeat_default`
 - **`editor_graph_zoom_advanced_workflow`**: F-GRA-04
-  - [ ] `test_editor_graph_zoom_to_selection_fits_active_region`
+  - [x] `test_editor_graph_zoom_to_selection_fits_active_region`
   - [x] `test_editor_graph_zoom_scroll_hides_and_restores_stopped_cursor`
-  - [ ] `test_editor_graph_zoom_selection_handles_follow_true_visible_edges`
+  - [x] `test_editor_graph_zoom_selection_handles_follow_true_visible_edges`
   - [ ] `test_editor_graph_zoom_playback_follow_and_completion_restore_cursor`
 - **`editor_graph_zoom_basic_workflow`**: F-GRA-04
   - [x] `test_editor_graph_short_clip_initial_viewport_fits_whole_clip`
@@ -190,7 +190,7 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [ ] `test_note_switching_stops_looping_playback_and_clears_stale_selection`
   - [ ] `test_repeat_default_config_initializes_editor_controls_and_selected_loop`
 - **`editor_region_loop_graph_selection_workflow`**: F-PLY-02, F-GRA-06
-  - [ ] `test_graph_render_selects_full_region_and_outside_click_expands_boundaries`
+  - [x] `test_graph_render_selects_full_region_and_outside_click_expands_boundaries`
   - [ ] `test_graph_default_auto_analysis_supports_region_selection`
 - **`editor_region_loop_playback_one_shot_workflow`**: F-PLY-02
   - [ ] `test_selected_one_shot_playback_respects_region_boundaries`
@@ -209,10 +209,10 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [ ] `test_hidden_default_repeat_ended_replays_browser_audio_with_stale_field_state`
   - [ ] `test_selected_non_repeat_resume_completion_resets_to_selection_start`
 - **`editor_region_loop_workflow`**: F-PLY-02
-  - [ ] `test_region_selection_gestures_create_replace_clamp_and_preserve_normal_cursor`
-  - [ ] `test_timecode_flag_updates_while_dragging_left_selection_handle`
+  - [x] `test_region_selection_gestures_create_replace_clamp_and_preserve_normal_cursor`
+  - [x] `test_timecode_flag_updates_while_dragging_left_selection_handle`
 - **`editor_region_resize_workflow`**: F-GRA-06
-  - [ ] `test_resize_handles_update_stopped_selection_and_preserve_graph_gestures`
+  - [x] `test_resize_handles_update_stopped_selection_and_preserve_graph_gestures`
   - [ ] `test_resize_while_playing_restarts_progress_from_resized_region_start`
   - [ ] `test_resize_paused_and_repeat_playback_use_updated_boundaries`
   - [ ] `test_delete_region_after_resize_uses_resized_range`

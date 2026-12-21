@@ -103,3 +103,42 @@ def wait_for_graph(editor, predicate, ord_: int = 0, timeout: float = 5.0) -> di
 
 def audio_ms_js(ord_: int = 0) -> str:
     return f"Math.round((window.__snappyTest.audio({ord_})?.currentTime ?? -1) * 1000)"
+
+
+def selection_pointer(editor, kind: str, ratio: float, edge: str | None = None, ord_: int = 0, *, shift: bool = False):
+    """A pointer event on the plot, or on the selection's ``edge`` handle for a ``down``."""
+    target = f'[data-testid="sae-selection-resize-{edge}-{ord_}"]' if edge and kind == "down" else "plot"
+    pointer(editor, kind, ratio, shift=shift, target=target, ord_=ord_)
+
+
+def shift_drag(editor, start: float, end: float, ord_: int = 0) -> None:
+    """A Shift-drag along the plot from ``start`` to ``end`` (ratios of its drawn width)."""
+    pointer(editor, "down", start, shift=True, ord_=ord_)
+    pointer(editor, "move", end, shift=True, ord_=ord_)
+    pointer(editor, "up", end, shift=True, ord_=ord_)
+
+
+def shift_click(editor, ratio: float, ord_: int = 0) -> None:
+    pointer(editor, "down", ratio, shift=True, ord_=ord_)
+    pointer(editor, "up", ratio, shift=True, ord_=ord_)
+
+
+def plain_drag(editor, start: float, end: float, ord_: int = 0) -> None:
+    pointer(editor, "down", start, ord_=ord_)
+    pointer(editor, "move", end, ord_=ord_)
+    pointer(editor, "up", end, ord_=ord_)
+
+
+def drag_handle(editor, edge: str, start: float, end: float, ord_: int = 0) -> None:
+    selection_pointer(editor, "down", start, edge, ord_)
+    pointer(editor, "move", end, ord_=ord_)
+    pointer(editor, "up", end, ord_=ord_)
+
+
+def is_range(value, start_ms: float, end_ms: float, tolerance: float = 2) -> bool:
+    """``value`` is a {startMs, endMs} within ``tolerance`` ms of the two times."""
+    return (
+        value is not None
+        and abs(value["startMs"] - start_ms) <= tolerance
+        and abs(value["endMs"] - end_ms) <= tolerance
+    )

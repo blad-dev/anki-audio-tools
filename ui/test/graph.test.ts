@@ -563,6 +563,60 @@ describe("the graph's zoom", () => {
     expect(view()).toEqual([0, 4000]);
   });
 
+  describe("selection", () => {
+    type Sel = { selection: { startMs: number; endMs: number } | null; draft: { startMs: number; endMs: number } | null; cursorMs: number };
+    const state = () => api().graph(0) as unknown as Sel;
+    const at = (ratio: number) => 10 + 600 * ratio; // the plot is 600 px wide from x = 10
+    const pointer = (type: string, ratio: number, init: PointerEventInit = {}) => {
+      const target = type === "pointerdown" ? plot() : window;
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: at(ratio), ...init }));
+    };
+
+    it("starts as the whole clip, with a handle at each end", async () => {
+      await drawn();
+      expect(state().selection).toEqual({ startMs: 0, endMs: 4000 });
+    });
+
+    it("a Shift-drag shows a draft, then selects it and moves the cursor to its start", async () => {
+      await drawn();
+      pointer("pointerdown", 0.25, { shiftKey: true });
+      expect(state().draft).toBeNull(); // pressing alone changes nothing
+      pointer("pointermove", 0.75, { shiftKey: true });
+      expect(state().draft).toMatchObject({ startMs: 1000, endMs: 3000 });
+      expect(state().selection).toEqual({ startMs: 0, endMs: 4000 });
+      pointer("pointerup", 0.75, { shiftKey: true });
+      expect(state().draft).toBeNull();
+      expect(state()).toMatchObject({ selection: { startMs: 1000, endMs: 3000 }, cursorMs: 1000 });
+      expect(id("zoom-selection").getAttribute("aria-disabled")).toBe("false");
+    });
+
+    it("Escape drops a draft and a Shift-click clears the selection", async () => {
+      await drawn();
+      pointer("pointerdown", 0.25, { shiftKey: true });
+      pointer("pointermove", 0.5, { shiftKey: true });
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(state()).toMatchObject({ draft: null, selection: { startMs: 0, endMs: 4000 } });
+      pointer("pointerdown", 0.4, { shiftKey: true });
+      pointer("pointerup", 0.4, { shiftKey: true });
+      expect(state().selection).toBeNull();
+      expect(id("zoom-selection").getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("a click outside the selection grows it, and a drag inside holds the cursor to it", async () => {
+      await drawn();
+      pointer("pointerdown", 0.25, { shiftKey: true });
+      pointer("pointermove", 0.5, { shiftKey: true });
+      pointer("pointerup", 0.5, { shiftKey: true });
+      pointer("pointerdown", 0.75);
+      pointer("pointerup", 0.75);
+      expect(state()).toMatchObject({ selection: { startMs: 1000, endMs: 3000 }, cursorMs: 3000 });
+      pointer("pointerdown", 0.5);
+      pointer("pointermove", 0.1);
+      pointer("pointerup", 0.1);
+      expect(state()).toMatchObject({ selection: { startMs: 1000, endMs: 3000 }, cursorMs: 1000 });
+    });
+  });
+
   it("keeps the view inside the clip and at least 250 ms wide when asked for more", async () => {
     await drawn();
     api().setViewport(0, -500, 99999);

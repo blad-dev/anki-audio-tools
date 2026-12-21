@@ -440,3 +440,35 @@ def test_editor_file_chip_sits_on_the_toolbar_border_and_moves_no_button(anki_mw
     finally:
         editor.set_note(None)
         parent.close()
+
+
+def test_switching_file_keeps_each_file_graph_cursor_and_selection(anki_mw) -> None:
+    from tests.e2e.cursor_helpers import SPEECH, plain_drag, real_clip, shift_drag, wait_for_graph
+
+    first = real_clip(anki_mw, SPEECH)
+    second = real_clip(anki_mw, SPEECH.parent / "59ee74246d5fa0664820df3d6f5fc8bfb4bf79dd.m4a")
+    note = _two_file_note(anki_mw, first.name, second.name)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, first.name)
+        click_selector(editor.web, button_selector("graph"), timeout=5.0)
+        a = wait_for_graph(editor, lambda s: s["sourceFilename"] == first.name and s["hasTrack"])
+        d = a["durationMs"]
+        shift_drag(editor, 0.25, 0.75)
+        plain_drag(editor, 0.5, 0.5)
+        wait_for_graph(
+            editor, lambda s: abs(s["cursorMs"] - 0.5 * d) <= 2 and abs(s["selection"]["startMs"] - 0.25 * d) <= 2
+        )
+
+        _pick(editor, 1)  # the graph follows to the second file, whole clip selected, cursor at 0
+        b = wait_for_graph(editor, lambda s: s["sourceFilename"] == second.name and s["hasTrack"])
+        assert b["cursorMs"] == 0 and b["selection"]["startMs"] == 0 and b["selection"]["endMs"] == b["durationMs"]
+        shift_drag(editor, 0.4, 0.6)
+        wait_for_graph(editor, lambda s: abs(s["selection"]["startMs"] - 0.4 * b["durationMs"]) <= 2)
+
+        _pick(editor, 0)  # the first file's cursor and selection are back
+        back = wait_for_graph(editor, lambda s: s["sourceFilename"] == first.name and s["hasTrack"])
+        assert abs(back["cursorMs"] - 0.5 * d) <= 2
+        assert abs(back["selection"]["startMs"] - 0.25 * d) <= 2 and abs(back["selection"]["endMs"] - 0.75 * d) <= 2
+    finally:
+        _close(editor, parent)

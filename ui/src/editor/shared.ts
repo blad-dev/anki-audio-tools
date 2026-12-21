@@ -23,7 +23,8 @@ export type PlayState = "stopped" | "playing" | "paused";
 // What the user placed on a file's graph (F-GRA-05, F-GRA-06): kept by file name, so each file of a field has its own.
 export interface Mark {
   cursorMs: number;
-  selection: Range | null;
+  // undefined: the graph has not drawn this file yet, and will select the whole clip, as the original did.
+  selection?: Range | null;
 }
 
 export interface FieldControls {
@@ -71,8 +72,13 @@ export interface MenuHost {
   mark(field: FieldControls): Mark;
   /** A cursor gesture begins: playing audio pauses (its Pause button stays). True when it was playing. */
   suspend(field: FieldControls): boolean;
-  /** The gesture ended with the cursor at ``ms``; ``resume``: playback goes on from there. */
-  placed(field: FieldControls, ms: number, resume: boolean): void;
+  /**
+   * A gesture ended: the cursor and selection become what ``patch`` says. ``resume``: playback that ``suspend`` paused
+   * goes on from the cursor (or the selection's start); paused audio is moved there for the next Play.
+   */
+  moved(field: FieldControls, patch: { cursorMs?: number; selection?: Range | null }, resume: boolean): void;
+  /** A gesture ended without a change: the audio ``suspend`` paused plays on. */
+  resume(field: FieldControls): void;
   /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
   analyze(field: FieldControls, wait: boolean): void;
 }
@@ -117,6 +123,12 @@ export interface GraphState {
   flag: string;
   xAxisLabels: string[];
   yAxisLabels: string[];
+  // F-GRA-06: the selection (the whole clip until the user changes it; null once cleared), the draft of a gesture in
+  // progress, and whether each edge's handle is on the plot.
+  selection: Range | null;
+  draft: Range | null;
+  startHandleVisible: boolean;
+  endHandleVisible: boolean;
   // F-GRA-04: the part of the clip in view.
   viewportStartMs: number;
   viewportEndMs: number;
@@ -124,7 +136,7 @@ export interface GraphState {
   plot: { left: number; width: number; redrawnAt: number };
   // P5: the first frame after a new analysis was drawn, what the last draw, cursor move and zoom or pan cost, and how
   // often the graph was painted.
-  frames: { paintedAt: number; drawMs: number; cursorMs: number; zoomMs: number; paints: number };
+  frames: { paintedAt: number; drawMs: number; cursorMs: number; selectionMs: number; zoomMs: number; paints: number };
 }
 
 export type MenusFactory = (host: MenuHost) => Menus;

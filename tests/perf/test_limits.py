@@ -427,6 +427,20 @@ def test_p5_graph_click_until_drawn(anki_mw, load_probe, seconds: float, limit: 
             record(
                 "P5", "Graph, 60 s clip: a frame that moves the cursor (median)", statistics.median(cursor_moves[2:]), 1
             )
+            drags = []
+            for index in range(REPS + 2):
+                drag = (
+                    "(() => { const plot = document.querySelector('.sae-graph-plot'); "
+                    "const rect = plot.getBoundingClientRect(); "
+                    "const at = (type, ratio) => (type === 'pointerdown' ? plot : window).dispatchEvent("
+                    "new MouseEvent(type, { bubbles: true, shiftKey: true, "
+                    "clientX: rect.left + rect.width * ratio })); "
+                    f"at('pointerdown', 0.2); at('pointermove', {0.35 + 0.1 * (index % 3)}); return 1; }})()"
+                )
+                _value(editor.web, drag)
+                drags.append(_value(editor.web, GRAPH)["frames"]["selectionMs"])
+                _value(editor.web, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+            record("P5", "Graph, 60 s clip: a frame that drags a selection (median)", statistics.median(drags[2:]), 1)
             zooms, pans = [], []
             for index in range(REPS + 2):
                 for frames, init in ((zooms, "ctrlKey: true, deltaY: -150"), (pans, "shiftKey: true, deltaY: 150")):
