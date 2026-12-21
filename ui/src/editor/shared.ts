@@ -125,6 +125,8 @@ export interface Menus {
   refresh(): void;
   historyChanged(field: FieldControls): void;
   sourceInfo(field: FieldControls, event: SourceInfoEvent): void;
+  /** Builds the field's graph area out of the page, for ``graph`` to show. */
+  prepareGraph(field: FieldControls): void;
   /** Shows the field's graph area and draws ``field.track``. */
   graph(field: FieldControls): void;
   dropGraph(field: FieldControls): void;

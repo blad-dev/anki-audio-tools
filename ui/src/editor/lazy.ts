@@ -202,6 +202,7 @@ class SplitMenus implements Menus {
   private info = new WeakMap<FieldControls, SourceInfo>();
   // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
   private graphs = new Map<FieldControls, FieldGraph>();
+  private prepared: { field: FieldControls; graph: FieldGraph } | null = null;
   private resized =
     typeof ResizeObserver === "undefined"
       ? null
@@ -364,10 +365,16 @@ class SplitMenus implements Menus {
     for (const graph of this.graphs.values()) graph.syncSettings(this.host);
   }
 
+  prepareGraph(field: FieldControls): void {
+    if (!this.graphs.has(field)) this.prepared = { field, graph: new FieldGraph(field, this.host) };
+  }
+
   graph(field: FieldControls): void {
     let graph = this.graphs.get(field);
     if (!graph) {
-      graph = new FieldGraph(field, this.host);
+      graph = this.prepared?.field === field ? this.prepared.graph : new FieldGraph(field, this.host);
+      this.prepared = null;
+      graph.attach();
       this.graphs.set(field, graph);
       this.resized?.observe(graph.node);
     }
@@ -376,6 +383,7 @@ class SplitMenus implements Menus {
   }
 
   dropGraph(field: FieldControls): void {
+    if (this.prepared?.field === field) this.prepared = null;
     const graph = this.graphs.get(field);
     if (!graph) return;
     this.graphs.delete(field);

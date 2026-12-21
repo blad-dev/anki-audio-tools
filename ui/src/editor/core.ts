@@ -714,9 +714,10 @@ class Runtime implements MenuHost {
     }
     field.graph = true;
     this.send({ cmd: "analyze", note: this.note, ord: field.ord, file: field.file, settings: this.graphSettings(field.ord) });
-    this.loadMenus(); // the drawing code arrives while the engine works
+    const menus = this.loadMenus(); // the drawing code arrives while the engine works
     if (!wait) return;
     field.track = null;
+    menus?.prepareGraph(field); // while the engine answers, the page has nothing else to do (P5)
     // Then the toolbar locks, "Analyzing..." and Redraw show and the graph area is cleared, as the original cleared its
     // track, and laid out. A clip analyzed ahead of the click is drawn before that: locking and unlocking the
     // toolbar around it would only cost it layouts and a frame (P5).

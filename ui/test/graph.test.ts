@@ -153,6 +153,7 @@ describe("the Graph button", () => {
     await analyzingShown();
     const status = root().querySelector<HTMLElement>(".sae-status")!;
     expect(status.textContent).toBe("Analyzing...");
+    expect(root().querySelector<HTMLButtonElement>(".sae-graph-play")!.disabled).toBe(true);
     expect(status.classList.contains("sae-spin")).toBe(true);
     expect(api().graph(0)).toMatchObject({ active: true, allButtonsDisabled: true, graphButtonLabel: "Redraw", graphButtonState: "redraw" });
     expect(graphButton().title).toBe("Redraw the pitch graph");

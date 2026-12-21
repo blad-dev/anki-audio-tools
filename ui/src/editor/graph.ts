@@ -459,7 +459,6 @@ export class FieldGraph {
       );
       play.title = toolbarPlay.title;
       play.innerHTML = icon(field.state === "playing" ? "pause" : "play");
-      play.disabled = field.root.dataset.busy === "true";
       actions.append(play);
     }
     const plot = (this.plot = document.createElement("div"));
@@ -499,8 +498,14 @@ export class FieldGraph {
     scroller.append(this.spacer);
     scrollbar.append(scroller);
     node.append(actions, plot, zoom, scrollbar, this.settings(host));
-    field.status.before(node);
     this.syncSelection();
+  }
+
+  /** Puts the area into the page, locked if the toolbar is: it may have locked since the area was built. */
+  attach(): void {
+    const play = this.node.querySelector<HTMLButtonElement>(".sae-graph-play");
+    if (play) play.disabled = this.field.root.dataset.busy === "true";
+    this.field.status.before(this.node);
   }
 
   private overlay(className: string, name: string, tag: "div" | "button" = "div"): HTMLElement {
