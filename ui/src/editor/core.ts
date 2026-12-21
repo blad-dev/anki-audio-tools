@@ -471,9 +471,9 @@ class Runtime implements MenuHost {
     field.root.querySelector(".sae-graph")?.remove();
     this.setGraphButton(field);
     delete field.status.dataset.kind;
-    field.status.classList.remove("sae-spin");
-    field.status.textContent = "";
-    field.status.removeAttribute("title");
+    if (field.status.classList.contains("sae-spin")) field.status.classList.remove("sae-spin");
+    if (field.status.textContent) field.status.textContent = "";
+    if (field.status.hasAttribute("title")) field.status.removeAttribute("title");
   }
 
   private fieldFor(target: EventTarget | null): FieldControls | null {
@@ -795,8 +795,12 @@ class Runtime implements MenuHost {
     } else {
       delete field.root.dataset.busy;
     }
+    // Only real changes are written (P1): even a write of the same value dirties the toolbar's style. Undo and
+    // redo are set by updateHistoryButtons, so unlocking does not enable them just to disable them again.
     field.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select").forEach((node) => {
-      node.disabled = locked;
+      const command = (node as HTMLElement).dataset.saeCommand;
+      if (!locked && (command === "undo" || command === "redo")) return;
+      if (node.disabled !== locked) node.disabled = locked;
     });
     if (!locked) this.updateHistoryButtons(field);
   }
@@ -806,8 +810,10 @@ class Runtime implements MenuHost {
       const node = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${direction}"]`);
       if (!node) continue;
       const empty = field.history[direction].length === 0;
-      node.disabled = !!this.busy || empty;
-      node.title = HISTORY[direction][empty ? 2 : 1];
+      const disabled = !!this.busy || empty;
+      const title = HISTORY[direction][empty ? 2 : 1];
+      if (node.disabled !== disabled) node.disabled = disabled;
+      if (node.title !== title) node.title = title;
     }
   }
 

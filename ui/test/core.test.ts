@@ -136,6 +136,26 @@ describe("mounting", () => {
     expect(sent[sent.length - 1]).toContain('"note":"z"');
   });
 
+  // P1: every write to a kept toolbar dirties its style, even one that sets what is already there.
+  it("a kept toolbar is written only where the next note differs (P1)", async () => {
+    const painted = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["x.mp3"], redo: [] });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["b.mp3"] }] });
+    await painted();
+    const writes: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) writes.push(`${record.type}:${record.attributeName ?? ""}`);
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+    runtime.mount({ note: "n3", fields: [{ ord: 0, files: ["c.mp3"] }] });
+    await painted();
+    writes.push(...observer.takeRecords().map((record) => `${record.type}:${record.attributeName ?? ""}`));
+    observer.disconnect();
+    expect(writes).toEqual(["attributes:data-sae-source"]);
+  });
+
   it("builds a new toolbar when Anki rebuilt the fields, moved one, or the toolbar changed", async () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n0", fields: [{ ord: 0, files: ["a.mp3"] }] });
