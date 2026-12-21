@@ -54,7 +54,7 @@ These were settled in the design interview on 2026-12-17. Changing any of them n
 
 ## 3. Agreed changes to functionality
 
-Everything not listed here must behave as in FEATURES.md.
+Everything not listed here must behave as in FEATURES.md, and look as in the original (owner, 2026-12-21). Where the UI or UX could be better than the original's, propose the change to the owner first; what the owner agrees to is listed here.
 
 | # | Change | Feature |
 |---|---|---|
@@ -66,6 +66,7 @@ Everything not listed here must behave as in FEATURES.md.
 | C6 | The links of D13. The managed runtime (F-RUN-01) becomes the engine pack of §7. The fallback analyzer and its warning disappear (D7). | F-RUN, F-GRA-01 |
 | C7 | A Vorbis source in .oga or .webm keeps Vorbis (libvorbis, same sample rate and channels), as .ogg already did. The original asked libopus for the source's rate, which Opus can't encode at 44.1 kHz, so such files could not be edited. | F-OPS-04 |
 | C8 | **Several audio files in one field.** A field with two or more supported files gets one toolbar with a file picker: a chip with the position and name (`1/2 sentence.mp3 ▾`) picks the file that the toolbar, graph and history act on. It starts on the first file; fields with one file look as before. Each file has its own edit state, undo/redo and persistent undo, and an edit replaces only that file's reference. Persistent undo keeps the original's schema: a file's history is the chain of `old_filename` → `new_filename` rows in its note and field. Batch, triggers, reviewer and export keep the first file until their milestones decide. | F-FLD-02, F-HIS |
+| C9 | **Graph and playback (owner, 2026-12-21).** Play with a selection, from a stop, starts at the cursor (the original: at the selection's start). Zooming out stops at the clip's length. The graph shows Hz labels, which the original's latest version leaves out. | F-PLY-04, F-GRA-04, F-GRA-01 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
@@ -79,7 +80,7 @@ Everything not listed here must behave as in FEATURES.md.
 
 | # | Limit | How it is measured |
 |---|---|---|
-| P1 | The add-on's own code runs **≤ 1 ms** per Browser card switch. The page freeze is no longer than with Anki alone, within measurement noise. | `performance.now()` around the add-on's mount code; heartbeat gaps with and without the add-on, as in `baseline/measure_editor.py` |
+| P1 | The add-on's own code runs **≤ 1 ms** per Browser card switch. The page freeze is no longer than with Anki alone, within measurement noise. Switching between notes with one and with several audio files, which shows or hides the file chip (C8), may add **≤ 2.5 ms** (owner, 2026-12-21). | `performance.now()` around the add-on's mount code; heartbeat gaps with and without the add-on, as in `baseline/measure_editor.py` |
 | P2 | Controls are visible **≤ 16 ms** after Anki's fields exist; **≤ 30 ms** for the first editor of a session. | MutationObserver timestamps in the page |
 | P3 | A simple edit (speed, volume, delete region, keep region, convert, compress) on a 3 s clip takes **≤ 40 ms** from click until the field holds the new file. | Click timestamp to the field-change event |
 | P4 | A neural edit (denoise, voice only, Silero pauses) takes the model's own compute time **+ ≤ 20 ms**. Loading a model counts once per editing session. | Engine-reported compute time compared with end-to-end time |

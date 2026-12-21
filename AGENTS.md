@@ -23,7 +23,7 @@ The specification is the source of truth. Read the part you are working on befor
 
 Never do these on your own:
 - relax a speed limit;
-- change anything a user can see beyond SPEC §3;
+- change anything a user can see beyond SPEC §3: the UI looks like the original's, and an improvement on it is proposed to the owner first;
 - drop a test scenario;
 - change a decision in SPEC §2.
 

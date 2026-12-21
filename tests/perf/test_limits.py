@@ -264,10 +264,13 @@ HEARTBEAT = """(() => {
 })()"""
 
 
-def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
+@pytest.mark.parametrize("files", ["one file each", "file count changes"])
+def test_p1_p2_browser_card_switch(anki_mw, load_probe, files: str) -> None:
     del load_probe
-    notes = _audio_notes(anki_mw, "switch", 6, 2.0)
-    for index in range(1, len(notes), 2):  # every other note has two files: each switch adds or drops a chip (C8)
+    chips = files == "file count changes"
+    notes = _audio_notes(anki_mw, f"switch{int(chips)}", 6, 2.0)
+    # With chips, every other note has two files: each switch adds or drops the file chip (C8).
+    for index in range(1, len(notes), 2) if chips else ():
         notes[index]["Front"] += f" [sound:{sound_filename(notes[index - 1]['Front'])}]"
         anki_mw.col.update_note(notes[index])
     browser = _open_browser(anki_mw, notes)
@@ -313,11 +316,17 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe) -> None:
     blocked_without = statistics.median(row["blocked"] for row in without)
     blocked_with = statistics.median(row["blocked"] for row in with_addon)
     noise = statistics.median(abs(row["blocked"] - blocked_without) for row in without)
-    record("P1", "add-on code per switch, Python + JS (median)", statistics.median(r["own"] for r in with_addon), 1)
-    record("P1", "longest page freeze per switch, Anki alone (info)", blocked_without, float("inf"))
+    record("P1", f"add-on code per switch, {files} (median)", statistics.median(r["own"] for r in with_addon), 1)
+    record("P1", f"longest page freeze per switch, {files}, Anki alone (info)", blocked_without, float("inf"))
     extra = blocked_with - blocked_without
-    record("P1", "longest page freeze per switch, with add-on minus alone", extra, round(1 + noise, 2))
-    record("P2", "switch: fields set → controls (median)", statistics.median(r["controls"] for r in with_addon), 16)
+    limit = 2.5 if chips else round(1 + noise, 2)  # the owner's, 2026-12-21
+    record("P1", f"longest page freeze per switch, {files}, with add-on minus alone", extra, limit)
+    record(
+        "P2",
+        f"switch: fields set → controls, {files} (median)",
+        statistics.median(r["controls"] for r in with_addon),
+        16,
+    )
     check("P1", "P2")
 
 
