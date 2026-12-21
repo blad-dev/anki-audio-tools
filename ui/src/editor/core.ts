@@ -757,12 +757,13 @@ class Runtime implements MenuHost {
   // An analysis of the file the field shows now is drawn; one of a file it moved away from is dropped.
   // The toolbar unlocks first: the drawing's own layout is then the only one (P5).
   private applyGraph(field: FieldControls, event: GraphEvent): void {
-    if (this.analyzing === field) this.analyzing = null;
+    const asked = this.analyzing === field; // by a click on Graph; an edit's lock is not this event's to end
+    if (asked) this.analyzing = null;
     if (field.graph && event.file === field.file && event.filename === field.filename) {
       field.track = event;
       field.analyses += 1;
     }
-    if (this.busy === field) {
+    if (asked) {
       this.setStatus(field, "info", "");
       this.unlock(field);
     }
