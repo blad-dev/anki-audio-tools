@@ -69,7 +69,7 @@ def test_hand_removed_sound_tag_explains_play_and_edits(anki_mw) -> None:
     generate_tone(source, 1.0)
     note = basic_audio_note(anki_mw, source.name)
     configure(anki_mw, repeat_playback_by_default=False)
-    error = "AQE-MEDIA-001: The field no longer has audio."
+    error = "AQE-MEDIA-001: No [sound:...] reference found in the current field."
 
     editor, parent = open_editor(anki_mw, note)
     try:

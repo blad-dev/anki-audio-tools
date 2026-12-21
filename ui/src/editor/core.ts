@@ -75,7 +75,7 @@ const TEXT = {
   unsupported: "This audio format cannot be played in Snappy Audio Editor.",
   unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
   unavailable: "Browser audio is unavailable.",
-  noAudio: "The field no longer has audio.",
+  noAudio: "No [sound:...] reference found in the current field.",
   convertToMp3: "Convert to MP3",
   analyzing: "Analyzing...",
   graph: "Graph",

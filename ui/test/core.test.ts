@@ -927,7 +927,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
     controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
     button(0, "play").click();
-    expect(message(0)).toBe("AQE-MEDIA-001: The field no longer has audio.");
+    expect(message(0)).toBe("AQE-MEDIA-001: No [sound:...] reference found in the current field.");
     expect(status(0).dataset.kind).toBe("error");
     expect(api().playback(0)).toMatchObject({ state: "stopped", src: "a.mp3" });
     expect(calls).toEqual(["play a.mp3 at 0"]);
