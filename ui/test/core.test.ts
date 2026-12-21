@@ -1624,12 +1624,9 @@ describe("Several files in one field (SPEC C8)", () => {
     expect(chip()).toBeNull();
   });
 
-  it("a kept toolbar shows or hides the chip only after the new note is painted (P1)", async () => {
+  it("a kept toolbar shows or hides the chip with the new note, not a frame later", async () => {
     const runtime = await mounted();
     runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["c.mp3", "d.mp3"] }] });
-    expect(chip()).not.toBeNull();
-    expect(chip(1)).toBeNull();
-    await painted();
     expect(chip()).toBeNull();
     expect(chip(1)!.textContent).toBe("1/2 c.mp3 ▾");
   });

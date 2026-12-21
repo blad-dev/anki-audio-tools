@@ -144,11 +144,6 @@ function shortName(name: string): string {
   return name.length <= 28 ? name : `${name.slice(0, 13)}…${name.slice(-14)}`;
 }
 
-// After the browser paints the current frame.
-function afterPaint(run: () => void): void {
-  requestAnimationFrame(() => setTimeout(run, 0));
-}
-
 function emptyHistory(): Record<HistoryDirection, string[]> {
   return { undo: [], redo: [] };
 }
@@ -423,7 +418,7 @@ class Runtime implements MenuHost {
       };
       this.fields.set(field.ord, controls);
       if (kept) this.reset(controls);
-      this.syncPicker(controls, kept);
+      this.syncPicker(controls);
       this.syncTitles(controls);
       if (this.busy) this.setLocked(controls, true);
       for (let index = 0; index < files.length; index += 1) {
@@ -745,10 +740,9 @@ class Runtime implements MenuHost {
   }
 
   // A field with several files shows the picker chip first in its toolbar: the picked file's position and name.
-  // It is a button like the others, so the busy lock disables it too. In a kept toolbar, showing or hiding it
-  // re-wraps the toolbar, so that waits until the new note's fields are painted: one short frame each, not one
-  // long one (P1).
-  private syncPicker(field: FieldControls, later = false): void {
+  // It is a button like the others, so the busy lock disables it too. It sits out of the toolbar's flow, so showing
+  // or hiding it with the new note moves no button.
+  private syncPicker(field: FieldControls): void {
     const chip = field.root.querySelector<HTMLButtonElement>('[data-sae-menu="file"]') as HTMLButtonElement;
     const split = chip.parentElement as HTMLElement;
     const shown = field.files.length > 1;
@@ -758,14 +752,7 @@ class Runtime implements MenuHost {
       if (chip.textContent !== text) chip.textContent = text;
       if (chip.title !== name) chip.title = name;
     }
-    if (split.hidden !== shown) return;
-    if (later) {
-      afterPaint(() => {
-        if (this.fields.get(field.ord) === field) this.syncPicker(field);
-      });
-    } else {
-      split.hidden = !shown;
-    }
+    if (split.hidden === shown) split.hidden = !shown;
   }
 
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
