@@ -53,6 +53,11 @@ fn main() {
         "cargo:rustc-link-lib={}",
         if target_os == "macos" { "c++" } else { "stdc++" }
     );
+    if target_os == "macos" {
+        // onnxruntime logs with NSLog, its date library reads the time zone
+        println!("cargo:rustc-link-lib=framework=Foundation");
+        println!("cargo:rustc-link-lib=framework=CoreFoundation");
+    }
 
     let dir = build.join("rnnoise");
     let source = dir.join("src");
