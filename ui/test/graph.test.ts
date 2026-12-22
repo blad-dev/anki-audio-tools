@@ -915,8 +915,7 @@ describe("graphs that draw by themselves (F-GRA-09)", () => {
   it("shows that a long clip is being analyzed, but keeps the toolbar usable and the audio playing", async () => {
     const runtime = await mounted();
     root(1).querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
-    await wait(90);
-    expect(status(0)).toBe("Analyzing...");
+    await vi.waitFor(() => expect(status(0)).toBe("Analyzing..."));
     expect(root(0).querySelector(".sae-graph")).not.toBeNull();
     expect(api().graph(0)).toMatchObject({ allButtonsDisabled: false, hasTrack: false });
     expect((api() as unknown as { playback(ord: number): { state: string } }).playback(1).state).toBe("playing");
