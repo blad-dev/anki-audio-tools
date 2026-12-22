@@ -35,7 +35,6 @@ jobs:
         with:
           path: |
             engine/third_party/build/x86_64-windows
-            !engine/third_party/build/x86_64-windows/src
             !engine/third_party/build/x86_64-windows/cmake
           key: windows-${{ matrix.library }}-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/common.sh', 'engine/third_party/windows/common.sh', format('engine/third_party/windows/{0}.sh', matrix.library), format('engine/third_party/{0}/*', matrix.library)) }}
       - name: MSVC's environment
@@ -57,6 +56,12 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: bash engine/third_party/windows/${{ matrix.library }}.sh
+      - name: Of the sources, keep the license texts for the pack
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          find engine/third_party/build/x86_64-windows/src -type f ! -iname 'LICEN[SC]E*' ! -iname 'COPYING*' \
+            ! -iname 'NOTICE*' ! -iname 'UNLICENSE*' -delete
       - name: What failed
         if: failure()
         shell: msys2 {0}
@@ -66,7 +71,6 @@ jobs:
           name: windows-${{ matrix.library }}
           path: |
             engine/third_party/build/x86_64-windows
-            !engine/third_party/build/x86_64-windows/src
             !engine/third_party/build/x86_64-windows/cmake
 
   engine:

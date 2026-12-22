@@ -1,8 +1,8 @@
 name: ci
 
 # M0 CI (SPEC §8.1, §9): static checks and unit tests on Linux, Windows and macOS; the Linux
-# engine built in manylinux_2_28; e2e and perf (3x slack) in real Anki under xvfb; and
-# non-blocking canaries that try the static FFmpeg and Praat builds on Windows and macOS.
+# engine built in manylinux_2_28; e2e and perf (3x slack) in real Anki under xvfb. The engines of
+# Windows and macOS: windows.yml and macos.yml.
 
 on:
   push:
@@ -173,72 +173,3 @@ jobs:
           name: e2e-artifacts
           path: e2e-artifacts
           if-no-files-found: ignore
-
-  ffmpeg-canary-macos:
-    name: canary - static FFmpeg and engine on ${{ matrix.os }}
-    continue-on-error: true
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build static FFmpeg 8.1.1
-        run: bash engine/third_party/build_ffmpeg.sh
-      - name: Build static Praat 6.1.38
-        run: bash engine/third_party/build_praat.sh
-      - name: Unpack RNNoise 0.2
-        run: bash engine/third_party/build_rnnoise.sh
-      - name: Build static LiteRT 2.1.5
-        run: bash engine/third_party/build_litert.sh
-      - name: Unpack static sherpa-onnx 1.13.2, Silero VAD and Spleeter
-        run: bash engine/third_party/build_sherpa.sh
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      # Praat's results depend on the platform (fused multiply-adds on arm64), so the
-      # reference is parselmouth's wheel for this platform, as the original ran here.
-      - name: Praat goldens from this platform's parselmouth
-        run: |
-          python -m pip install -q praat-parselmouth==0.4.7
-          python engine/crates/praat/tests/make_goldens.py --out "$RUNNER_TEMP/praat-goldens"
-      - name: Engine tests
-        working-directory: engine
-        env:
-          SNAPPY_PRAAT_GOLDENS: ${{ runner.temp }}/praat-goldens
-        run: |
-          rustup toolchain install
-          cargo test --locked
-
-  ffmpeg-canary-windows:
-    name: canary - static FFmpeg on Windows (msys2 mingw64)
-    continue-on-error: true
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: false
-          install: >-
-            make diffutils tar xz curl
-            mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
-      - name: Build static FFmpeg 8.1.1
-        env:
-          TARGET: x86_64-windows
-        run: bash engine/third_party/build_ffmpeg.sh
-      - name: Smoke test
-        run: |
-          encoders="$(engine/third_party/build/x86_64-windows/prefix/bin/ffmpeg.exe -hide_banner -encoders)"
-          for name in libmp3lame aac libvorbis libopus; do grep -qw "$name" <<<"$encoders" || { echo "missing $name"; exit 1; }; done
-      # parselmouth builds Praat on Windows with MSVC only; this shows how far MinGW gets.
-      - name: Build static Praat 6.1.38
-        continue-on-error: true
-        env:
-          TARGET: x86_64-windows
-        run: bash engine/third_party/build_praat.sh

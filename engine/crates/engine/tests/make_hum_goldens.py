@@ -4,7 +4,10 @@ The original add-on's own code (branch main: audio_pitch_hum*.py) runs here with
 of crates/praat/tests/fixtures, up to the 16-bit WAV it gave to ffmpeg (F-OPS-19, F-OPS-20). Run from the repository
 root:
 
-    .venv/bin/python engine/crates/engine/tests/make_hum_goldens.py
+    .venv/bin/python engine/crates/engine/tests/make_hum_goldens.py [--out DIR]
+
+The committed goldens are of Linux x86_64. Praat's numbers, and so the hum, differ between platforms: CI writes them
+anew on Apple silicon (--out) and points the tests there with SNAPPY_PLATFORM_GOLDENS.
 """
 
 from __future__ import annotations
@@ -23,7 +26,8 @@ from parselmouth.praat import call
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 FIXTURES = ROOT / "engine/crates/praat/tests/fixtures"
-FFMPEG = ROOT / "engine/third_party/build/x86_64-linux/prefix/bin/ffmpeg"
+FFMPEG = next(ROOT.glob("engine/third_party/build/*/prefix/bin/ffmpeg"))
+OUT = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else HERE / "goldens"
 
 # tests/stdio.rs hums the same files with the same settings.
 CASES = {
@@ -54,6 +58,7 @@ def original(directory: Path) -> types.SimpleNamespace:
 
 
 def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory_name:
         directory = Path(directory_name)
         orig = original(directory)
@@ -72,7 +77,7 @@ def main() -> None:
                     orig.hum._write_pitch_hum_wav(wav, frames, duration_s)
                 else:
                     orig.hum._write_pitch_tier_hum_wav(wav, sine, frames, duration_s)
-                golden = HERE / "goldens" / f"hum_{case}_{mode}.flac"
+                golden = OUT / f"hum_{case}_{mode}.flac"
                 flac = ["-c:a", "flac", "-compression_level", "12", str(golden)]
                 subprocess.run([str(FFMPEG), "-v", "error", "-y", "-i", str(wav), "-bitexact", *flac], check=True)
                 voiced = sum(frame.pitch_hz is not None for frame in frames)

@@ -618,7 +618,10 @@ fn denoise_gives_what_the_originals_rnnoise_gave() {
     let output = dir.join("clean.wav");
     assert_eq!(reply["ok"]["output"], output.to_str().unwrap(), "{reply}");
     assert!(reply["ok"]["model_ms"].as_f64().unwrap() > 0.0);
-    let (got, want) = (wav_samples(&output), wav_samples(&goldens.join("rnnoise.wav")));
+    let (got, want) = (
+        wav_samples(&output),
+        wav_samples(&platform_golden("engine/crates/neural/tests/goldens", "rnnoise.wav")),
+    );
     assert_eq!(got.len(), want.len());
     let residual = residual_dbfs(&got, &want);
     assert!(residual <= -80.0, "{residual:.1} dBFS");
@@ -895,7 +898,7 @@ fn pitch_hum_gives_what_the_original_gave() {
             assert_eq!(ok["output"], output.to_str().unwrap());
             assert_eq!(ok["duration_ms"], ffprobe_duration_ms(&output));
             assert_eq!(ok["model_ms"], Value::Null);
-            let golden = repo_path("engine/crates/engine/tests/goldens").join(format!("hum_{stem}.flac"));
+            let golden = platform_golden("engine/crates/engine/tests/goldens", &format!("hum_{stem}.flac"));
             let (got, want) = (decoded(&output), decoded(&golden));
             assert_eq!(got.len(), want.len(), "{stem}");
             let off = got
@@ -1566,6 +1569,15 @@ fn graph_settings(overrides: Value) -> Value {
         settings[key] = value.clone();
     }
     settings
+}
+
+/// A golden that differs between platforms: SNAPPY_PLATFORM_GOLDENS names a folder with those made anew on another one
+/// (make_hum_goldens.py, make_rnnoise_goldens.sh).
+fn platform_golden(folder: &str, name: &str) -> PathBuf {
+    std::env::var_os("SNAPPY_PLATFORM_GOLDENS")
+        .map(|made| PathBuf::from(made).join(name))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| repo_path(folder).join(name))
 }
 
 fn repo_path(relative: &str) -> PathBuf {

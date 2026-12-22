@@ -2,9 +2,12 @@ use std::path::PathBuf;
 
 /// A 16-bit mono WAV's samples; the goldens have the plain 44-byte header or an extensible one.
 pub fn samples(name: &str) -> Vec<i16> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/goldens")
-        .join(name);
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    // SNAPPY_PLATFORM_GOLDENS names a folder with those made anew on another platform (make_rnnoise_goldens.sh).
+    let path = std::env::var_os("SNAPPY_PLATFORM_GOLDENS")
+        .map(|folder| PathBuf::from(folder).join(name))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| here.join("tests/goldens").join(name));
     let bytes = std::fs::read(path).unwrap();
     let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
     bytes[data..]
