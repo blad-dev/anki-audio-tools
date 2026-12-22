@@ -157,9 +157,7 @@ class SettingsController:
         dialog.accept()
 
     def _write(self, config: dict[str, Any]) -> None:
-        assert mw is not None
-        mw.addonManager.writeConfig(__name__, config)
-        runtime.diagnostics().set_debug(bool(config.get("debug_logging")))
+        runtime.save_config(config)
         self.saved = True
 
 

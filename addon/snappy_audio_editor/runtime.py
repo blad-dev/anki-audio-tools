@@ -70,6 +70,7 @@ ENGINE_STATUS = {
     "stopped": "Stopped",
 }
 DIALOG_HOST_DELAY_MS = 3000
+ORIGINAL_DELAY_MS = 1000
 CLEAN_UP_DELAY_MS = 10_000
 ADDON_DIR = Path(__file__).resolve().parent
 PACKAGE = __name__.split(".")[0]
@@ -121,6 +122,12 @@ def engine_path() -> Path:
 def config() -> dict[str, Any]:
     assert mw is not None
     return mw.addonManager.getConfig(__name__) or {}
+
+
+def save_config(config: dict[str, Any]) -> None:
+    assert mw is not None
+    mw.addonManager.writeConfig(__name__, config)
+    diagnostics().set_debug(bool(config.get("debug_logging")))
 
 
 def web_url(name: str) -> str:
@@ -265,6 +272,7 @@ def on_main_window_did_init() -> None:
     mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
     mw.progress.single_shot(EDITOR_IMPORT_DELAY_MS, _import_editor, False)
     mw.progress.single_shot(DIALOG_HOST_DELAY_MS, _prepare_dialog_host, False)
+    mw.progress.single_shot(ORIGINAL_DELAY_MS, _look_for_original, False)
     mw.progress.single_shot(CLEAN_UP_DELAY_MS, clean_up_artifacts, False)
 
 
@@ -281,6 +289,13 @@ def _import_editor() -> None:
     if name is not None:
         importlib.import_module(f".{name}", __package__)
         mw.progress.single_shot(EDITOR_IMPORT_STEP_MS, _import_editor, False)
+
+
+@main_thread_work("look_for_original")
+def _look_for_original() -> None:
+    from .first_start import look_for_original
+
+    look_for_original()
 
 
 def _add_tools_menu() -> None:

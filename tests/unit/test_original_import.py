@@ -1,0 +1,158 @@
+"""Importing from the original add-on (D14)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from snappy_audio_editor import original_import as imports
+from snappy_audio_editor.persistent_undo import Journal
+from snappy_audio_editor.triggers import read_rules
+
+OURS = json.loads((Path(imports.__file__).parent / "config.json").read_text(encoding="utf-8"))
+
+
+def addon(folder: Path, name: str, **manifest: str) -> Path:
+    made = folder / name
+    made.mkdir()
+    (made / "__init__.py").touch()
+    if manifest:
+        (made / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return made
+
+
+def test_the_original_is_found_by_its_package_or_folder(tmp_path: Path) -> None:
+    addon(tmp_path, "1", package="another")
+    addon(tmp_path, "2")
+    (tmp_path / "2" / "manifest.json").write_text("no json", encoding="utf-8")
+    (tmp_path / "files_backup").mkdir()
+    assert imports.find_original(tmp_path) is None
+    by_package = addon(tmp_path, "3", package="anki_audio_quick_editor")
+    assert imports.find_original(tmp_path) == by_package
+    (by_package / "__init__.py").unlink()  # what is left of one that was deleted
+    by_name = addon(tmp_path, "anki_audio_quick_editor")
+    assert imports.find_original(tmp_path) == by_name
+
+
+def test_settings_come_over_and_the_rest_keeps_its_defaults() -> None:
+    theirs = {
+        "_config_version": 2,
+        "enabled": True,
+        "ffmpeg_path": "/usr/bin/ffmpeg",
+        "speed_step": 1.2,
+        "visible_editor_buttons": ["aqe:play"],
+        "editor_button_modes": {"aqe:play": "text"},
+        "audio_processing_presets": [],
+    }
+    config = imports.merged_config(theirs, OURS)
+    assert config.keys() == OURS.keys()
+    assert config["_config_version"] == OURS["_config_version"]
+    assert config["speed_step"] == 1.2
+    assert config["visible_editor_buttons"] == ["aqe:play"]
+    assert config["editor_button_modes"] == {**OURS["editor_button_modes"], "aqe:play": "text"}
+    assert config["audio_processing_presets"] == []
+    assert config["volume_step_db"] == OURS["volume_step_db"]
+    assert OURS["editor_button_modes"]["aqe:play"] == "icon", "the defaults were changed"
+
+
+@pytest.mark.parametrize("version", [None, 1])
+def test_settings_older_than_the_delete_buttons_get_them(version: int | None) -> None:
+    config = imports.merged_config({"_config_version": version, "visible_editor_buttons": ["aqe:play"]}, OURS)
+    assert config["visible_editor_buttons"] == ["aqe:play", "aqe:delete-selection", "aqe:delete-rest"]
+    without = imports.merged_config({"_config_version": version}, OURS)
+    assert without["visible_editor_buttons"] == OURS["visible_editor_buttons"]
+
+
+def rule(name: str) -> dict[str, Any]:
+    return {
+        "id": name,
+        "name": name,
+        "enabled": True,
+        "event": "add",
+        "note_type": {"id": 1, "name": "Basic"},
+        "source_field": "Front",
+        "action_type": "operation",
+        "operation": "convert",
+        "parameters": {"target_format": "mp3"},
+    }
+
+
+def test_what_its_triggers_did_is_not_done_again(tmp_path: Path) -> None:
+    original, artifacts = addon(tmp_path, "original"), tmp_path / "ours"
+    config = {"audio_trigger_rules": [rule("mp3")]}
+    theirs = {
+        '[7,"mp3","Front"]': {
+            "status": "succeeded",
+            "last_handled_field_filename": "a.mp3",
+            "action_fingerprint": "theirs",
+            "generation_token": "x",
+        },
+        '[8,"mp3","Front"]': {"status": "failed", "action_fingerprint": "theirs"},
+        '[9,"gone","Front"]': {"status": "succeeded", "last_handled_field_filename": "b.mp3"},
+        "no key": {"status": "succeeded"},
+        '[10,"mp3","Front"]': "no entry",
+    }
+    source = original / "aqe_artifacts" / "trigger_state" / "0123456789abcdef.json"
+    source.parent.mkdir(parents=True)
+    source.write_text(json.dumps(theirs), encoding="utf-8")
+    imports.import_trigger_state(original, artifacts, config)
+    (found,) = (artifacts / "trigger_state").iterdir()
+    assert found.name == source.name
+    entries = json.loads(found.read_text(encoding="utf-8"))
+    assert list(entries) == ['[7,"mp3","Front"]']
+    assert entries['[7,"mp3","Front"]']["last_handled_field_filename"] == "a.mp3"
+    assert entries['[7,"mp3","Front"]']["action_fingerprint"] == read_rules(config)[0].fingerprint
+
+
+def test_nothing_to_import_makes_no_files(tmp_path: Path) -> None:
+    original = addon(tmp_path, "original")
+    imports.import_trigger_state(original, tmp_path / "ours", {})
+    assert not (tmp_path / "ours").exists()
+    assert imports.undo_history(original) is None
+
+
+def row(note: int, old: str, new: str) -> dict[str, Any]:
+    texts = ("collection_id", "operation_type", "old_field_html", "new_field_html", "old_state_json", "new_state_json")
+    more = ("old_media_sha256", "new_media_sha256", "status_summary")
+    numbers = ("field_index", "old_media_size", "new_media_size", "created_at_ms")
+    return {**dict.fromkeys((*texts, *more), "x"), **dict.fromkeys(numbers, 0), "note_id": note} | {
+        "old_filename": old,
+        "new_filename": new,
+    }
+
+
+def test_its_undo_history_is_older_than_ours(tmp_path: Path) -> None:
+    theirs, ours = Journal(tmp_path / "theirs.sqlite3"), Journal(tmp_path / "ours.sqlite3")
+    theirs.append(row(1, "a", "b"))
+    undone = theirs.append(row(1, "b", "c"))
+    theirs.mark_undone([undone], 5)
+    theirs.append(row(1, "b", "d"))
+    theirs.close()
+    for old, new in (("d", "e"), ("e", "f"), ("f", "g"), ("g", "h")):
+        ours.append(row(1, old, new))
+    ours.copy_from(tmp_path / "theirs.sqlite3")
+    found = ours.recent_undoable("x", 1, 0, limit=100)
+    assert [(r.old_filename, r.new_filename) for r in found] == [
+        ("g", "h"),
+        ("f", "g"),
+        ("e", "f"),
+        ("d", "e"),
+        ("b", "d"),
+        ("a", "b"),
+    ]
+    ours.append(row(1, "h", "i"))
+    assert ours.recent_undoable("x", 1, 0, limit=1)[0].new_filename == "i"
+    ours.close()
+
+
+def test_a_broken_undo_history_leaves_ours_alone(tmp_path: Path) -> None:
+    (tmp_path / "theirs.sqlite3").write_text("no database, but long enough to be looked at" * 40, encoding="utf-8")
+    ours = Journal(tmp_path / "ours.sqlite3")
+    ours.append(row(1, "a", "b"))
+    with pytest.raises(Exception, match="not a database"):
+        ours.copy_from(tmp_path / "theirs.sqlite3")
+    assert len(ours.recent_undoable("x", 1, 0, limit=9)) == 1
+    ours.append(row(1, "b", "c"))
+    ours.close()

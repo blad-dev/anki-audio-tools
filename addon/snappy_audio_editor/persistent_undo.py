@@ -238,6 +238,21 @@ class Journal:
                 "update persistent_undo_operations set undone_at_ms = ? where id = ?", [(at_ms, i) for i in ids]
             )
 
+    def copy_from(self, other: Path) -> None:
+        """Take over every row of ``other``, a journal of the original's (D14), as older than those here."""
+        connection = self._connect()
+        table, names = "persistent_undo_operations", ", ".join(_COLUMNS)
+        connection.execute("attach database ? as original", (str(other),))
+        try:
+            with connection:
+                newest = connection.execute(f"select coalesce(max(id), 0) from original.{table}").fetchone()[0]
+                # In two steps, for no two rows may have one id in between.
+                connection.execute(f"update main.{table} set id = -id - ?", (newest,))
+                connection.execute(f"update main.{table} set id = -id")
+                connection.execute(f"insert into main.{table} ({names}) select {names} from original.{table}")
+        finally:
+            connection.execute("detach database original")
+
     def close(self) -> None:
         if self._connection is not None:
             self._connection.close()
@@ -343,6 +358,9 @@ class PersistentUndo:
     def mark_undone(self, ids: list[int]) -> None:
         at_ms = int(time.time() * 1000)
         self._submit(lambda: self._journal.mark_undone(ids, at_ms))
+
+    def copy_from(self, other: Path) -> None:
+        self._submit(lambda: self._journal.copy_from(other))
 
     def wait(self) -> None:
         """Block until the work queued so far has run (tests and shutdown)."""

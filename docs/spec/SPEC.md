@@ -241,7 +241,7 @@ Each module hides a lot behind a small interface.
 | `card_templates` | The Card Templates window's hint and button (F-ENT-07). |
 | `dialog_host` | The pre-warmed hidden window (D12, P10). |
 | `settings`, `settings_dialog` | F-SET: every setting checked, only what was changed saved; pure. The window over it. |
-| `config` | Schema, defaults, migration and import from the original (§6). |
+| `original_import`, `first_start` | What comes over from the original (§6, D14); pure. The two questions about it. |
 | `recording` | Qt and macOS recorder (F-REC-02). |
 | `share`, `reveal` | F-TB-09 and F-TB-08. |
 | `diagnostics`, `support_report` | Logs, events, crash data and failed jobs, all from the package's loggers (F-RUN-02); pure. The report over them (F-RUN-03). A crash of the process is in Anki's own `crash.log`: Python can write to one file only, so the add-on does not take it over. |

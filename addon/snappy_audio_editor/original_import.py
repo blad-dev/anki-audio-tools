@@ -1,0 +1,90 @@
+"""What a user of the original add-on brings along (D14): settings, presets, triggers, undo history; pure.
+
+Only reads the original's folder: its settings are in Anki's `meta.json`, the rest in formats this add-on kept."""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from .persistent_undo import DB_FILENAME
+from .triggers import FOLDER as TRIGGER_STATE
+from .triggers import read_rules
+
+PACKAGE = "anki_audio_quick_editor"
+NAME = "Anki Audio Quick Editor"
+ARTIFACTS = "aqe_artifacts"
+BUTTONS = "visible_editor_buttons"
+# Its configs before version 2 did not know these two buttons, and showed them once they were updated.
+BUTTONS_OF_VERSION_2 = ("aqe:delete-selection", "aqe:delete-rest")
+logger = logging.getLogger(__name__)
+
+
+def find_original(addons: Path) -> Path | None:
+    """The original's folder; installed from AnkiWeb, a number is its name."""
+    for folder in sorted(addons.iterdir()):
+        if not (folder / "__init__.py").is_file():
+            continue
+        if folder.name == PACKAGE or _read(folder / "manifest.json").get("package") == PACKAGE:
+            return folder
+    return None
+
+
+def merged_config(theirs: dict[str, Any], ours: dict[str, Any]) -> dict[str, Any]:
+    """``ours`` with every setting the user changed in the original. What it no longer has is left out (C1, C5); what
+    is no value of its setting is passed over where the setting is read."""
+    config = copy.deepcopy(ours)
+    for key in ours.keys() & theirs.keys() - {"_config_version"}:
+        value = copy.deepcopy(theirs[key])
+        config[key] = {**config[key], **value} if isinstance(value, dict) and isinstance(config[key], dict) else value
+    buttons = config.get(BUTTONS)
+    version = theirs.get("_config_version")
+    if BUTTONS in theirs and isinstance(buttons, list) and not (isinstance(version, int) and version >= 2):
+        buttons += [button for button in BUTTONS_OF_VERSION_2 if button not in buttons]
+    return config
+
+
+def undo_history(original: Path) -> Path | None:
+    path = original / "user_files" / DB_FILENAME
+    return path if path.is_file() else None
+
+
+def import_trigger_state(original: Path, artifacts: Path, config: dict[str, Any]) -> None:
+    """What its rules have done is not done again: the entries are the same but for the fingerprint, which says what
+    the rule does. ``config`` has the imported rules."""
+    fingerprints = {rule.id: rule.fingerprint for rule in read_rules(config)}
+    for source in (original / ARTIFACTS / TRIGGER_STATE).glob("*.json"):
+        found = {}
+        for key, entry in _read(source).items():
+            fingerprint = fingerprints.get(_rule_of(key) or "")
+            if fingerprint is not None and isinstance(entry, dict) and entry.get("status") == "succeeded":
+                found[key] = {
+                    "status": "succeeded",
+                    "last_handled_field_filename": entry.get("last_handled_field_filename"),
+                    "action_fingerprint": fingerprint,
+                    "last_error": None,
+                    "updated_at": entry.get("updated_at"),
+                }
+        if found:
+            target = artifacts / TRIGGER_STATE / source.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps({**found, **_read(target)}, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def _rule_of(key: str) -> str | None:
+    try:
+        _note, rule, _field = json.loads(key)
+    except (TypeError, ValueError):
+        return None
+    return rule if isinstance(rule, str) else None
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}

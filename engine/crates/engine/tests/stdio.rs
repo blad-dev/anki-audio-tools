@@ -1365,7 +1365,7 @@ fn health_tests_every_codec_filter_and_model_and_leaves_nothing_behind() {
 fn health_says_what_does_not_work_and_goes_on() {
     // Without a folder to write to, every part that writes a file fails.
     let mut engine = Engine::start_with(&[
-        ("TMPDIR", "/no/such/folder"),
+        ("TMPDIR", "/dev/null/folder"), // not even root can make it
         ("TMP", "Z:\\no\\such"),
         ("TEMP", "Z:\\no\\such"),
     ]);
