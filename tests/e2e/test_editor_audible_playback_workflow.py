@@ -124,6 +124,9 @@ def test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history(a
             capture,
             [segment(0, 700, 120, 170, source=M4A)],
             source=M4A,
+            # The capture often begins some 10 ms before the sound. The oracle's first windows are part silence then,
+            # and it guesses where they come from: up to 30 ms, more than the 20 ms it takes for a transition by itself.
+            oracle={"transitionMaxMs": 40},
             durationToleranceMs=180,
             maxLeadingSilenceMs=250,
             sourcePositionToleranceMs=80,
