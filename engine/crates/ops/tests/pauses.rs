@@ -2,7 +2,10 @@
 //! tests/goldens/pauses.json comes from the original's own code: make_pause_goldens.py.
 
 use serde_json::Value;
-use snappy_ops::pauses::{cut_pauses, pause_filter_graph, silences_between_speech, silences_found, Interval};
+use snappy_ops::pauses::{
+    cut_pauses, filter_script, kept_so_far, pause_filter_graph, silencedetect_filter, silences_between_speech,
+    silences_found, silences_printed, Interval,
+};
 use snappy_ops::Edit;
 
 fn cases() -> Vec<Value> {
@@ -18,12 +21,6 @@ fn intervals(value: &Value) -> Vec<Interval> {
             end_ms: pair[1].as_u64().unwrap(),
         })
         .collect()
-}
-
-/// The original named FFmpeg's input and output pads in a script file; the engine's graph has one of each, unnamed.
-fn unnamed(script: &str) -> String {
-    let graph = script.trim_end().replace(";\n", ";");
-    graph.replacen("[0:a]", "", 1).trim_end_matches("[out]").to_owned()
 }
 
 #[test]
@@ -59,9 +56,95 @@ fn the_same_pauses_are_cut_in_the_same_way() {
             volume_db: case["volume_db"].as_f64().unwrap(),
         };
         assert_eq!(
-            pause_filter_graph(&plan.keep, &edit),
-            unnamed(case["script"].as_str().unwrap()),
+            filter_script(&pause_filter_graph(&plan.keep, &edit)),
+            case["script"].as_str().unwrap(),
             "{case}"
         );
     }
+}
+
+#[test]
+fn silences_are_read_as_the_original_read_them() {
+    let lines = [
+        "silence_start: 0.35",
+        "silence_end: 0.95 | silence_duration: 0.6",
+        "silence_start: 2.26757e-05", // its pattern knows no exponents
+        "silence_end: 3 | silence_duration: 3",
+        "silence_end: 5.5 | silence_duration: 0.5",
+        "silence_start: -0.01",
+    ]
+    .map(str::to_owned);
+    assert_eq!(
+        silences_printed(&lines),
+        [
+            (0.35, Some(0.95)),
+            (2.26757, Some(3.0)),
+            (5.0, Some(5.5)),
+            (-0.01, None)
+        ]
+    );
+}
+
+#[test]
+fn the_threshold_is_written_as_python_writes_it() {
+    let written = [-45.0, -42.5, 0.0, -0.1, -33.33333333, -100.0, -0.00001234].map(|db| silencedetect_filter(db, 300));
+    let want = ["-45", "-42.5", "0", "-0.1", "-33.3333", "-100", "-1.234e-05"];
+    assert_eq!(written, want.map(|db| format!("silencedetect=noise={db}dB:d=0.300")));
+}
+
+/// silencedetect names a silence once it has lasted `min_silence_ms`, and its end when it ends.
+#[test]
+fn what_is_kept_so_far_is_the_beginning_of_what_is_kept_in_the_end() {
+    let mut seed = 7_u64;
+    let mut random = |below: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    };
+    let (mut early, mut late) = (0, 0);
+    for _ in 0..2_000 {
+        let (min_silence, min_speech) = (20 + random(300), 10 + random(200));
+        let mut silences = Vec::new();
+        let mut at = random(2) * random(400);
+        while at < 3_000 {
+            let end = at + min_silence + random(500);
+            silences.push((at, end));
+            at = end + 1 + random(500);
+        }
+        let duration = 3_000 + random(400);
+        let seconds = |ms: u64| ms as f64 / 1000.0;
+        let all: Vec<_> = silences
+            .iter()
+            .filter(|(start, _)| start + min_silence <= duration)
+            .map(|&(start, end)| (seconds(start), (end < duration).then_some(seconds(end))))
+            .collect();
+        let plan = cut_pauses(&silences_found(&all, duration), duration, min_silence, min_speech);
+        for heard in (0..=duration).step_by(97) {
+            let found: Vec<_> = silences
+                .iter()
+                .filter(|(start, _)| start + min_silence <= heard)
+                .map(|&(start, end)| (seconds(start), (end <= heard).then_some(seconds(end))))
+                .collect();
+            let sure = kept_so_far(&found, heard, min_silence, min_speech);
+            for (index, part) in sure.iter().enumerate() {
+                let kept = plan.keep[index];
+                assert_eq!(
+                    part.start_ms, kept.start_ms,
+                    "{found:?} at {heard}: {sure:?} of {:?}",
+                    plan.keep
+                );
+                assert!(
+                    part.end_ms <= kept.end_ms,
+                    "{found:?} at {heard}: {sure:?} of {:?}",
+                    plan.keep
+                );
+                assert!(index + 1 == sure.len() || part.end_ms == kept.end_ms);
+            }
+            let length = |parts: &[Interval]| parts.iter().map(|i| i.end_ms - i.start_ms).sum::<u64>();
+            early += length(&sure);
+            late += length(&plan.keep) * heard / duration;
+        }
+    }
+    assert!(early * 2 > late, "too little is known early: {early} of {late}");
 }

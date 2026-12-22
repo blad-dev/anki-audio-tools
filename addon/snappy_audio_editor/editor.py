@@ -7,6 +7,7 @@ import json
 import logging
 import weakref
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -48,11 +49,14 @@ from .operations import (
     region_summary,
     render_params,
     share_status,
+    shorten_pauses_params,
+    shorten_pauses_summary,
     source_info_text,
 )
+from .pause_artifacts import new_run
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
-from .toolbar import LIMIT, graph_settings, quick_settings, quick_value, toolbar_buttons
+from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
     from .contracts import BridgeEvent, FieldEvent, GraphEvent, HistoryEvent, SourceEvent, StatusKind
@@ -90,6 +94,7 @@ COMMANDS = frozenset(
         "analyze",
         "region",
         "denoise",
+        "remove-pauses",
         "warm",
     }
 )
@@ -101,6 +106,13 @@ COMPRESS_FIELDS = {
     "bitrate_kbps": "size_reduction_bitrate_kbps",
     "sample_rate_hz": "size_reduction_sample_rate_hz",
     "channels": "size_reduction_channels",
+}
+# RemovePausesCommand's fields and the quick settings they come from (F-TB-13); "{}" is the detector.
+PAUSE_FIELDS = {
+    "threshold": "pause_{}_threshold_db",
+    "min_silence_seconds": "pause_{}_min_silence_seconds",
+    "min_speech_seconds": "pause_{}_min_speech_seconds",
+    "preprocess_denoise": "pause_{}_preprocess_denoise",
 }
 
 
@@ -334,6 +346,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _delete_region(editor, session, fs, command)
     elif command["cmd"] == "denoise":
         _denoise(editor, session, fs, command.get("algorithm"), command.get("limit_db"))
+    elif command["cmd"] == "remove-pauses":
+        _shorten_pauses(editor, session, fs, command)
     elif command["cmd"] == "history":
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
@@ -652,6 +666,41 @@ def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: o
     _model_keeper().used()
     summary, label = denoise_summary(chosen, limit_db), f"Denoising with {DENOISE_LABELS[chosen]}"
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
+
+
+def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
+    """Cut the pauses out of the current file with the field's level and numbers; the result is the new base
+    (F-TB-13, F-OPS-06, F-OPS-10). A value that is none falls back to the saved one."""
+    config = _config()
+    chosen = {
+        "pause_aggressiveness": command.get("aggressiveness"),
+        "pause_detection_algorithm": command.get("detector"),
+    }
+    detector = quick_value("pause_detection_algorithm", command.get("detector")) or "silencedetect"
+    chosen |= {key.format(detector): command.get(field) for field, key in PAUSE_FIELDS.items()}
+    pauses = {**pause_settings(config), **{k: v for k, v in chosen.items() if quick_value(k, v) is not None}}
+    pauses = pause_settings(pauses)
+    filename = fs.current_filename
+    try:
+        run = new_run(runtime.artifact_root(), filename)
+    except ValueError as error:
+        _send_error(editor, session.token, fs.ord, str(error), AQE_AUDIO_PROCESSING_FAILED)
+        return
+    params = shorten_pauses_params(
+        str(_media_dir() / filename),
+        str(runtime.output_dir()),
+        make_output_stem(filename, config.get("output_format", "source")),
+        pauses,
+        config,
+        str(run),
+        datetime.now(),
+        limit_db=int(quick_settings(config)["dpdfnet_attn_limit_db"]),
+    )
+    if params["steps"][0]["preprocess_denoise"]:
+        _model_keeper().used()
+    summary = shorten_pauses_summary(pauses["pause_aggressiveness"])
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
+    runtime.clean_up_artifacts()
 
 
 def _warm(algorithm: object) -> None:

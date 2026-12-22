@@ -740,6 +740,146 @@ fn denoise_with_dpdfnet_keeps_the_level_of_a_stereo_clip() {
     assert!(change.abs() < 0.3, "{change:.2} dB");
 }
 
+fn shorten_pauses(source: &Path, dir: &Path, stem: &str, preprocess: bool) -> Value {
+    json!({"source": source, "output_dir": dir, "output_stem": stem, "format": "source",
+           "steps": [{"op": "shorten_pauses", "detector": "silencedetect", "aggressiveness": "normal",
+                      "threshold": -45, "min_silence_seconds": 0.3, "min_speech_seconds": 0.1,
+                      "preprocess_denoise": preprocess, "limit_db": 12,
+                      "artifacts": {"dir": dir.join("artifacts").join(stem), "created_at": "now",
+                                    "config": {"output_format": "source"}}}]})
+}
+
+fn wav_44100(data: &[u8]) -> Vec<u8> {
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + data.len() as u32).to_le_bytes());
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend(44100u32.to_le_bytes());
+    bytes.extend(88200u32.to_le_bytes());
+    bytes.extend(b"\x02\0\x10\0data");
+    bytes.extend((data.len() as u32).to_le_bytes());
+    bytes.extend(data);
+    bytes
+}
+
+/// Two 440 Hz tones with 0.7 s of silence between them and 0.4 s after them, as 16-bit mono at 44.1 kHz.
+fn tone_silence_tone() -> Vec<u8> {
+    let sample = |index: u32| {
+        let t = f64::from(index) / 44100.0;
+        let loud = t < 0.6 || (1.3..2.0).contains(&t);
+        let value = (2.0 * std::f64::consts::PI * 440.0 * t).sin() * if loud { 13000.0 } else { 0.0 };
+        (value as i16).to_le_bytes()
+    };
+    (0..105_840).flat_map(sample).collect()
+}
+
+#[test]
+fn shorten_pauses_does_what_its_commands_say() {
+    // F-OPS-10, F-OPS-11, SPEC 8.2: every ffmpeg command of the manifest, given to ffmpeg itself, has the same result.
+    let dir = temp_dir("pauses");
+    let samples = dir.join("tones.wav");
+    std::fs::write(&samples, wav_44100(&tone_silence_tone())).unwrap();
+    let from = samples.to_str().unwrap();
+    let (mut engine, _, _) = Engine::start();
+    let codecs: [(&str, &[&str]); 4] = [
+        ("mp3", &["-b:a", "128k"]),
+        ("ogg", &["-codec:a", "libvorbis", "-ac", "2"]),
+        ("flac", &[]),
+        ("wav", &["-ar", "22050"]),
+    ];
+    for (id, (extension, codec)) in (1..).zip(codecs.into_iter().flat_map(|codec| [codec; 2])) {
+        let preprocess = id % 2 == 0;
+        let source = dir.join(format!("a clip.{extension}"));
+        ffmpeg(&[&["-i", from], codec, &["-y", source.to_str().unwrap()]].concat());
+        let stem = format!("short{id}");
+        let (progress, reply) =
+            engine.call_with_progress(id, "render", shorten_pauses(&source, &dir, &stem, preprocess));
+        let output = dir.join(format!("{stem}.{extension}"));
+        assert_eq!(reply["ok"]["output"], output.to_str().unwrap(), "{reply}");
+        assert_eq!(reply["ok"]["model_ms"].is_null(), !preprocess);
+        let duration = reply["ok"]["duration_ms"].as_u64().unwrap();
+        assert!((1250..1420).contains(&duration), "{duration} ms");
+
+        let run = dir.join("artifacts").join(&stem);
+        let manifest: Value = serde_json::from_slice(&std::fs::read(run.join("manifest.json")).unwrap()).unwrap();
+        let stages = manifest["stages"].as_array().unwrap();
+        let names: Vec<&str> = stages.iter().map(|stage| stage["name"].as_str().unwrap()).collect();
+        let mut want = vec!["render_working_original", "detect_silence", "render_final_output"];
+        let final_output = format!("07_final_output.{extension}");
+        let mut files = vec![
+            "01_working_original.wav",
+            "04_detected_pause_intervals.json",
+            "04_detection_stderr.txt",
+            "04_removed_intervals.json",
+            "05_timeline.json",
+            "06_filter_complex.ffscript",
+            final_output.as_str(),
+            "manifest.json",
+        ];
+        if preprocess {
+            want.insert(1, "preprocess_pause_analysis_denoise");
+            files.insert(1, "02_denoised_analysis.wav");
+        }
+        assert_eq!(names, want);
+        assert_eq!(file_names(&run), files);
+        assert_eq!(manifest["errors"], json!([]));
+        assert_eq!(
+            manifest["silence_intervals"].as_array().unwrap().len(),
+            2,
+            "{}",
+            manifest["silence_intervals"]
+        );
+        assert_eq!(manifest["config"]["output_format"], "source");
+        let shown: Vec<&Value> = progress.iter().map(|event| &event["ffmpeg_equivalent"]).collect();
+        assert_eq!(shown, stages.iter().map(|stage| &stage["argv"]).collect::<Vec<_>>());
+
+        for stage in stages.iter().filter(|stage| stage["argv"][0] == "ffmpeg") {
+            let mut args: Vec<&str> = stage["argv"].as_array().unwrap()[1..]
+                .iter()
+                .map(|arg| arg.as_str().unwrap())
+                .collect();
+            let written = args.pop().unwrap();
+            let again = dir.join(format!(
+                "again{}",
+                Path::new(written)
+                    .extension()
+                    .map_or(String::new(), |e| format!(".{}", e.display()))
+            ));
+            args.push(if written == "-" { "-" } else { again.to_str().unwrap() });
+            let ran = Command::new(tools().join("ffmpeg")).args(&args).output().unwrap();
+            let stderr = String::from_utf8_lossy(&ran.stderr);
+            assert!(ran.status.success(), "{stderr}");
+            if written == "-" {
+                let silences = |text: &str| -> Vec<String> {
+                    let lines = text
+                        .lines()
+                        .filter_map(|line| line.find("silence_").map(|at| line[at..].to_owned()));
+                    lines.collect()
+                };
+                assert_eq!(silences(stage["stderr"].as_str().unwrap()), silences(&stderr));
+                assert!(!silences(&stderr).is_empty());
+            } else {
+                assert_eq!(
+                    comparable_bytes(Path::new(written)),
+                    comparable_bytes(&again),
+                    "{}",
+                    stage["name"]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn shorten_pauses_keeps_no_folder_of_a_source_that_is_no_audio() {
+    let dir = temp_dir("pauses_invalid");
+    let source = dir.join("bad.wav");
+    std::fs::write(&source, "not an audio file").unwrap();
+    let (mut engine, _, _) = Engine::start();
+    let reply = engine.call(1, "render", shorten_pauses(&source, &dir, "short", true));
+    assert_eq!(reply["error"]["code"], "AQE-AUDIO-001", "{reply}");
+    assert_eq!(file_names(&dir), ["bad.wav"]);
+}
+
 #[test]
 fn denoise_keeps_the_sources_format() {
     // As the original encoded the program's WAV. It could not denoise Ogg files at all: Vorbis and Opus refuse the

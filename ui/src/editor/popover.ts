@@ -116,4 +116,5 @@ export const POPOVER_STYLE =
   ".sae-advanced summary{cursor:pointer;font-size:11px;font-weight:700;color:var(--fg-subtle,GrayText)}.sae-advanced[open]{display:grid;gap:8px}" +
   ".sae-caps{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:8px}.sae-cap{display:grid;align-content:start;gap:4px;font-size:11px}" +
   ".sae-cap>span{display:flex;align-items:center;gap:5px}.sae-cap .sae-cap-help{display:inline-flex;color:var(--fg-subtle,GrayText)}" +
-  ".sae-cap .sae-pop-number>input{flex:1 1 auto;width:auto;min-width:0}.sae-cap select{width:100%}";
+  ".sae-cap .sae-pop-number>input{flex:1 1 auto;width:auto;min-width:0}.sae-cap select{width:100%}" +
+  ".sae-cap-check{display:flex;align-items:center;gap:8px}";

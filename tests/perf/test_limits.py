@@ -421,6 +421,39 @@ def test_p4_denoise_takes_the_models_own_time_and_little_more(
     check("P4")
 
 
+@pytest.mark.parametrize("cleaned", [True, False], ids=["cleaned", "as-is"])
+def test_p4_shorten_pauses_takes_the_models_own_time_and_little_more(
+    anki_mw, load_probe, monkeypatch, cleaned: bool
+) -> None:
+    """Click → field holds the new file. With the pauses looked for in a clip DPDFNet cleaned that is a neural edit
+    (P4); without, a simple one (P3)."""
+    del load_probe
+    module = _addon(".editor")
+    add_to_media, model_ms = module._add_to_media, []
+
+    def add(reply, *args):
+        model_ms.append(reply["ok"]["model_ms"] or 0)
+        return add_to_media(reply, *args)
+
+    monkeypatch.setattr(module, "_add_to_media", add)
+    manager = anki_mw.addonManager
+    saved = manager.getConfig(ADDON_NUMERIC_ID) or {}
+    manager.writeConfig(ADDON_NUMERIC_ID, {**saved, "pause_silencedetect_preprocess_denoise": cleaned})
+    notes = _audio_notes(anki_mw, f"pauses_{cleaned}", REPS + 2, 3.0)
+    editor, parent = open_editor(anki_mw, notes[0])
+    try:
+        times = [_edit_ms(editor, note, "remove-pauses") for note in notes]
+    finally:
+        editor.set_note(None)
+        parent.close()
+        manager.writeConfig(ADDON_NUMERIC_ID, saved)
+    beyond = [total - model for total, model in zip(times, model_ms, strict=True)][2:]
+    limit_id, limit, what = ("P4", 20, ", beyond the model") if cleaned else ("P3", 40, "")
+    label = f"Shorten Pauses on a 3 s clip: click → field holds new file{what} (median)"
+    record(limit_id, label, statistics.median(beyond), limit)
+    check(limit_id)
+
+
 # --- P5: graph ---------------------------------------------------------------------------------------
 
 GRAPH = "__snappyTest.graph(0)"

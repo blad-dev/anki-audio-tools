@@ -17,6 +17,11 @@ from .contracts import (
     GRAPH_SMOOTHNESS_VALUES,
     GRAPH_VOICE_LOCK_VALUES,
     GRAPH_VOICE_RANGE_VALUES,
+    PAUSE_AGGRESSIVENESS_LEVELS,
+    PAUSE_AGGRESSIVENESS_VALUES,
+    PAUSE_DETECTOR_VALUES,
+    PAUSE_SECONDS_RANGE,
+    PAUSE_THRESHOLD_DB_RANGE,
     SHARE_TARGET_VALUES,
     SIZE_REDUCTION_BITRATE_KBPS_RANGE,
     SIZE_REDUCTION_CHANNELS_RANGE,
@@ -121,12 +126,15 @@ _CHOICES = {
     "share_target": SHARE_TARGET_VALUES,
     "size_reduction_mode": SIZE_REDUCTION_MODE_VALUES,
     "denoise_algorithm": DENOISE_ALGORITHM_VALUES,
+    "pause_aggressiveness": PAUSE_AGGRESSIVENESS_VALUES,
+    "pause_detection_algorithm": PAUSE_DETECTOR_VALUES,
     "graph_voice_range": GRAPH_VOICE_RANGE_VALUES,
     "graph_recording_condition": GRAPH_RECORDING_CONDITION_VALUES,
     "graph_smoothness": GRAPH_SMOOTHNESS_VALUES,
     "graph_voice_lock": GRAPH_VOICE_LOCK_VALUES,
 }
 LIMIT = "dpdfnet_attn_limit_db"
+PREPROCESS = "pause_silencedetect_preprocess_denoise"
 DROPOUTS = "graph_connect_short_dropouts_ms"
 # The original's graph defaults (config.json, F-GRA-11), by quick-setting key.
 GRAPH_DEFAULTS: dict[str, str | int] = {
@@ -135,6 +143,14 @@ GRAPH_DEFAULTS: dict[str, str | int] = {
     "graph_smoothness": "very_smooth",
     "graph_voice_lock": "balanced",
     DROPOUTS: 240,
+}
+
+
+# The range of each Shorten Pauses number, and the digits it is rounded to.
+_PAUSE_RANGES: dict[str, tuple[tuple[float, float], int | None]] = {
+    "pause_silencedetect_threshold_db": (PAUSE_THRESHOLD_DB_RANGE, None),
+    "pause_silencedetect_min_silence_seconds": (PAUSE_SECONDS_RANGE, 3),
+    "pause_silencedetect_min_speech_seconds": (PAUSE_SECONDS_RANGE, 3),
 }
 
 
@@ -150,7 +166,7 @@ def _cap(key: str, value: object) -> int | None:
     return max(low, min(high, number))
 
 
-def quick_value(key: str, value: object) -> float | str | None:
+def quick_value(key: str, value: object) -> float | str | bool | None:
     """A field's quick setting checked for its key: a step clamped to its range (F-SPL-03), or a choice from
     its list; None when it is no value of that setting."""
     choices = _CHOICES.get(key)
@@ -163,6 +179,14 @@ def quick_value(key: str, value: object) -> float | str | None:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
         return min(DPDFNET_ATTN_LIMIT_DB_VALUES, key=lambda limit: (abs(limit - value), -limit))
+    if key == PREPROCESS:
+        return value if isinstance(value, bool) else None
+    if key in _PAUSE_RANGES:
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            return None
+        (low, high), digits = _PAUSE_RANGES[key]
+        clamped = float(max(low, min(high, value)))
+        return clamped if digits is None else round(clamped, digits)
     if key == DROPOUTS:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
@@ -185,9 +209,23 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         **compress_settings(config),
         "denoise_algorithm": quick_value("denoise_algorithm", config.get("denoise_algorithm")) or "standard",
         LIMIT: quick_value(LIMIT, config.get(LIMIT)) or 12,
+        **pause_settings(config),
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)
+
+
+def pause_settings(config: dict[str, Any]) -> dict[str, Any]:
+    """Shorten Pauses' settings; a number without a saved value is its level's own (F-OPS-10)."""
+    aggressiveness = str(quick_value("pause_aggressiveness", config.get("pause_aggressiveness")) or "normal")
+    detector = quick_value("pause_detection_algorithm", config.get("pause_detection_algorithm")) or "silencedetect"
+    settings: dict[str, Any] = {"pause_aggressiveness": aggressiveness, "pause_detection_algorithm": detector}
+    for name, default in PAUSE_AGGRESSIVENESS_LEVELS[aggressiveness].items():
+        value = quick_value(f"pause_{name}", config.get(f"pause_{name}"))
+        settings[f"pause_{name}"] = default if value is None else value
+    preprocess = quick_value(PREPROCESS, config.get(PREPROCESS))
+    settings[PREPROCESS] = True if preprocess is None else preprocess
+    return settings
 
 
 def _saved_graph(config: dict[str, Any]) -> dict[str, Any]:

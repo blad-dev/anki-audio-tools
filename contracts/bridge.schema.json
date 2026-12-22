@@ -23,7 +23,8 @@
         { "$ref": "#/$defs/AnalyzeCommand" },
         { "$ref": "#/$defs/RegionCommand" },
         { "$ref": "#/$defs/DenoiseCommand" },
-        { "$ref": "#/$defs/WarmCommand" }
+        { "$ref": "#/$defs/WarmCommand" },
+        { "$ref": "#/$defs/RemovePausesCommand" }
       ]
     },
     "DenoiseCommand": {
@@ -40,9 +41,29 @@
         "limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb" }
       }
     },
+    "PauseThresholdDb": { "type": "number", "minimum": -100, "maximum": 0 },
+    "PauseSeconds": { "type": "number", "minimum": 0.01, "maximum": 10 },
+    "RemovePausesCommand": {
+      "type": "object",
+      "description": "Cut the pauses out of the field's current file (Shorten Pauses, F-TB-13, F-OPS-10); the result is the new base. Python checks it.",
+      "required": ["cmd", "note", "ord", "file", "aggressiveness", "detector", "threshold", "min_silence_seconds", "min_speech_seconds", "preprocess_denoise"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "remove-pauses" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "aggressiveness": { "$ref": "common.schema.json#/$defs/PauseAggressiveness" },
+        "detector": { "$ref": "common.schema.json#/$defs/PauseDetector" },
+        "threshold": { "type": "number" },
+        "min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "preprocess_denoise": { "type": "boolean" }
+      }
+    },
     "WarmCommand": {
       "type": "object",
-      "description": "The Denoise popover shows this algorithm: the engine loads its model meanwhile (P4).",
+      "description": "The Denoise popover shows this algorithm, or Shorten Pauses listens to a clip cleaned with it: the engine loads its model meanwhile (P4).",
       "required": ["cmd", "note", "ord", "algorithm"],
       "additionalProperties": false,
       "properties": {
@@ -174,6 +195,8 @@
       "enum": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
         "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db",
+        "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db",
+        "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
@@ -357,6 +380,8 @@
       "required": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
         "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db",
+        "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db",
+        "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
@@ -372,6 +397,12 @@
         "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" },
         "denoise_algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
         "dpdfnet_attn_limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb" },
+        "pause_aggressiveness": { "$ref": "common.schema.json#/$defs/PauseAggressiveness" },
+        "pause_detection_algorithm": { "$ref": "common.schema.json#/$defs/PauseDetector" },
+        "pause_silencedetect_threshold_db": { "$ref": "#/$defs/PauseThresholdDb" },
+        "pause_silencedetect_min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silencedetect_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silencedetect_preprocess_denoise": { "type": "boolean" },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -382,7 +413,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",

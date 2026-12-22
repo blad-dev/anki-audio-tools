@@ -32,6 +32,8 @@ struct SaeRenderSpec {
     cancel: *const AtomicI32,
     read: Option<unsafe extern "C" fn(*mut c_void, *mut u8, c_int) -> c_int>,
     opaque: *mut c_void,
+    log: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
+    log_opaque: *mut c_void,
 }
 
 #[repr(C)]
@@ -197,7 +199,7 @@ pub fn decode(path: &Path, cancel: &AtomicI32) -> Result<Pcm, MediaError> {
 
 /// Renders; returns the number of output samples and their rate. Polls `cancel`.
 pub fn render(spec: &RenderSpec<'_>, cancel: &AtomicI32) -> Result<(i64, i32), MediaError> {
-    render_input(spec, None, cancel)
+    render_input(spec, None, None, cancel)
 }
 
 /// Renders the WAV that `reader` gives, while it is still being made; `spec.input` is only its name.
@@ -206,12 +208,44 @@ pub fn render_from(
     mut reader: &mut Reader<'_>,
     cancel: &AtomicI32,
 ) -> Result<(i64, i32), MediaError> {
-    render_input(spec, Some(&mut reader), cancel)
+    render_input(spec, Some(&mut reader), None, cancel)
+}
+
+/// What `ffmpeg -i IN -af silencedetect=noise=<noise>:d=<seconds> -f null -` prints about silences goes to `print`, line
+/// by line and as soon as the filter says it. With a `reader` the clip comes from there; `input` only names it.
+pub fn detect_silence(
+    input: &Path,
+    mut reader: Option<&mut Reader<'_>>,
+    filter: &str,
+    print: &mut dyn FnMut(String),
+    cancel: &AtomicI32,
+) -> Result<(), MediaError> {
+    let spec = RenderSpec {
+        input,
+        output: Path::new("-"),
+        filters: filter,
+        encoder: "pcm_s16le",
+        muxer: Some("null"),
+        bit_rate: None,
+        q: None,
+        sample_rate: None,
+        channels: None,
+        compression_level: None,
+    };
+    let mut print = print;
+    render_input(&spec, reader.as_mut(), Some(&mut print), cancel).map(drop)
+}
+
+unsafe extern "C" fn print_line(print: *mut c_void, text: *const c_char) {
+    // SAFETY: print is the `&mut dyn FnMut` that detect_silence() holds for the whole call, and text ends with NUL.
+    let (print, text) = unsafe { (&mut *print.cast::<&mut dyn FnMut(String)>(), CStr::from_ptr(text)) };
+    print(text.to_string_lossy().trim_end().to_owned());
 }
 
 fn render_input(
     spec: &RenderSpec<'_>,
     reader: Option<&mut &mut Reader<'_>>,
+    log: Option<&mut &mut dyn FnMut(String)>,
     cancel: &AtomicI32,
 ) -> Result<(i64, i32), MediaError> {
     let input = c_path(spec.input)?;
@@ -233,6 +267,8 @@ fn render_input(
         cancel: cancel as *const AtomicI32,
         read: reader.is_some().then_some(read_from as _),
         opaque: reader.map_or(std::ptr::null_mut(), |r| std::ptr::from_mut(r).cast()),
+        log: log.is_some().then_some(print_line as _),
+        log_opaque: log.map_or(std::ptr::null_mut(), |print| std::ptr::from_mut(print).cast()),
     };
     let mut out = SaeRenderOut::default();
     let mut err = [0 as c_char; 512];

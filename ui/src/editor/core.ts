@@ -51,6 +51,7 @@ import {
   convertTitle,
   DENOISE_NAMES,
   denoiseTitle,
+  PAUSES_TITLE,
   formatLabel,
   isChoice,
   isEdit,
@@ -98,6 +99,7 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
   share: ["Share", SHARE_TITLE, "share"],
   denoise: ["Denoise", denoiseTitle("standard"), "sparkles"],
+  "remove-pauses": ["Shorten Pauses", PAUSES_TITLE, "timer-reset"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
@@ -128,6 +130,12 @@ const DEFAULT_QUICK: QuickSettings = {
   size_reduction_channels: 1,
   denoise_algorithm: "standard",
   dpdfnet_attn_limit_db: 12,
+  pause_aggressiveness: "normal",
+  pause_detection_algorithm: "silencedetect",
+  pause_silencedetect_threshold_db: -45,
+  pause_silencedetect_min_silence_seconds: 0.3,
+  pause_silencedetect_min_speech_seconds: 0.1,
+  pause_silencedetect_preprocess_denoise: true,
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -937,6 +945,23 @@ class Runtime implements MenuHost {
       this.setStatus(field, "processing", `Denoising with ${DENOISE_NAMES[algorithm]}...`);
       const limit_db = this.quickValue(field.ord, "dpdfnet_attn_limit_db");
       this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm, limit_db });
+      return;
+    }
+    if (kind === "remove-pauses") {
+      this.lock(field);
+      this.setStatus(field, "processing", TEXT.processing);
+      this.send({
+        cmd: "remove-pauses",
+        note: this.note,
+        ord: field.ord,
+        file: field.file,
+        aggressiveness: this.quickValue(field.ord, "pause_aggressiveness"),
+        detector: this.quickValue(field.ord, "pause_detection_algorithm"),
+        threshold: this.quickValue(field.ord, "pause_silencedetect_threshold_db"),
+        min_silence_seconds: this.quickValue(field.ord, "pause_silencedetect_min_silence_seconds"),
+        min_speech_seconds: this.quickValue(field.ord, "pause_silencedetect_min_speech_seconds"),
+        preprocess_denoise: this.quickValue(field.ord, "pause_silencedetect_preprocess_denoise"),
+      });
       return;
     }
     const target = this.quickValue(field.ord, "share_target");

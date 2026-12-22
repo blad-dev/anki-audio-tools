@@ -8,6 +8,7 @@ import os
 import platform
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +34,7 @@ EDITOR_MODULES = (
     "field_session",
     "toolbar",
     "models",
+    "pause_artifacts",
     "editor_mount",
     "graph_prefetch",
     "file_reveal",
@@ -41,6 +43,7 @@ EDITOR_MODULES = (
     "editor",
 )
 DIALOG_HOST_DELAY_MS = 3000
+CLEAN_UP_DELAY_MS = 10_000
 ADDON_DIR = Path(__file__).resolve().parent
 PACKAGE = __name__.split(".")[0]
 
@@ -117,6 +120,21 @@ def persistent_undo() -> PersistentUndo:
     return _persistent_undo
 
 
+def artifact_root() -> Path:
+    """Where Shorten Pauses keeps its runs (F-OPS-11)."""
+    from .pause_artifacts import FOLDER
+
+    return ADDON_DIR / FOLDER
+
+
+@main_thread_work("clean_up_artifacts")
+def clean_up_artifacts() -> None:
+    """Delete old Shorten Pauses runs, off the main thread; at most once a day (SPEC C3)."""
+    from .pause_artifacts import clean_up
+
+    threading.Thread(target=clean_up, args=(artifact_root(),), name="snappy-clean-up", daemon=True).start()
+
+
 def client() -> EngineClient:
     """The engine client, started now if Anki has not gone idle yet."""
     global _client
@@ -132,6 +150,7 @@ def on_main_window_did_init() -> None:
     mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
     mw.progress.single_shot(EDITOR_IMPORT_DELAY_MS, _import_editor, False)
     mw.progress.single_shot(DIALOG_HOST_DELAY_MS, _prepare_dialog_host, False)
+    mw.progress.single_shot(CLEAN_UP_DELAY_MS, clean_up_artifacts, False)
 
 
 @main_thread_work("engine_start")

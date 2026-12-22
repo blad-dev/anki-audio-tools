@@ -160,6 +160,42 @@ pub enum Step {
         post_filter: bool,
         limit_db: f64,
     },
+    /// Shorten Pauses (F-OPS-10): alone in its render.
+    ShortenPauses(PausesStep),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PausesStep {
+    pub detector: PauseDetector,
+    pub aggressiveness: PauseAggressiveness,
+    pub threshold: f64,
+    pub min_silence_seconds: f64,
+    pub min_speech_seconds: f64,
+    pub preprocess_denoise: bool,
+    pub limit_db: f64,
+    pub artifacts: PauseArtifacts,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PauseArtifacts {
+    pub dir: String,
+    pub created_at: String,
+    pub config: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PauseDetector {
+    Silencedetect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PauseAggressiveness {
+    Gentle,
+    Normal,
+    Aggressive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

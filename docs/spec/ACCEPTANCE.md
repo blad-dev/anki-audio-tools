@@ -91,7 +91,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_still_processing_status_is_replaced_after_mid_render_undo_request`
 - **`editor_processing_split_buttons_parameter_workflow`**: F-SPL
   - [x] `test_grouped_volume_and_speed_split_buttons_apply_local_values_without_changing_settings`
-  - [ ] `test_pause_split_button_applies_local_aggressiveness_without_changing_settings`
+  - [x] `test_pause_split_button_applies_local_aggressiveness_without_changing_settings`
 - **`editor_processing_split_buttons_workflow`**: F-SPL
   - [x] `test_volume_split_button_uses_settings_default_and_local_value`
   - [x] `test_split_tooltip_save_icon_promotes_local_volume_value_to_settings`
@@ -179,7 +179,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_visualizer_shows_vietnamese_hoi_dip`
   - [x] `test_visualizer_shows_vietnamese_nga_broken_rise`
 - **`editor_processing_graph_default_workflow`**: F-GRA-09
-  - [ ] `test_multi_field_processing_undo_redo_survives_graph_default_auto_analysis`
+  - [x] `test_multi_field_processing_undo_redo_survives_graph_default_auto_analysis`
 - **`editor_region_delete_workflow`**: F-OPS-21
   - [x] `test_delete_region_button_cuts_middle_region_and_redraws_graph`
   - [x] `test_delete_rest_button_keeps_selected_middle_region_and_redraws_graph`
@@ -235,8 +235,8 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_standard_denoise_menu_matches_direct_deep_filter_output`
   - [x] `test_standard_denoise_failure_leaves_note_unchanged`
 - **`editor_deep_filter_pause_workflow`**: F-OPS-10
-  - [ ] `test_shorten_pauses_uses_dpdfnet_analysis_and_retains_artifacts`
-  - [ ] `test_shorten_pauses_invalid_source_leaves_note_unchanged`
+  - [x] `test_shorten_pauses_uses_dpdfnet_analysis_and_retains_artifacts`
+  - [x] `test_shorten_pauses_invalid_source_leaves_note_unchanged`
 - **`editor_deep_filter_workflow`**: F-OPS-12
   - [x] `test_standard_denoise_menu_runs_deep_filter_and_is_undoable`
   - [x] `test_standard_denoise_menu_click_then_undo_and_redo_restores_reference`

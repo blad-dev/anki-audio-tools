@@ -17,7 +17,7 @@ from tests.e2e.editor_helpers import (
     open_editor,
     wait_for_single_controls,
 )
-from tests.e2e.helpers import generate_tone, run_js, wait_for_js, wait_for_js_condition
+from tests.e2e.helpers import generate_tone, generate_tone_silence_tone, run_js, wait_for_js, wait_for_js_condition
 from tests.media_oracles import db_ratio, decode_mono_f32, probe_audio, rms
 
 STATUS = "document.querySelector('.sae-controls[data-sae-ord=\"0\"] .sae-status')"
@@ -26,6 +26,7 @@ FINAL_STATUS = {
     "faster": "Increased speed to x1.5.",
     "volume-down": "Decreased volume by 15 dB.",
     "volume-up": "Increased volume by 15 dB.",
+    "remove-pauses": "Shortened pauses with Normal level.",
 }
 
 
@@ -37,7 +38,7 @@ SHIPPED_TOOLBAR_LABELS = [
     "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options", "Compress Audio", "Options",
     "Undo", "Options", "Redo", "Options", "Settings",
 ]  # fmt: skip
-NOT_YET_BUILT = {"Shorten Pauses", "Back", "Forward", "Pitch Hum", "Settings"}
+NOT_YET_BUILT = {"Back", "Forward", "Pitch Hum", "Settings"}
 
 
 def _built_labels(labels: list[str]) -> list[str]:
@@ -89,11 +90,14 @@ def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> N
         parent.close()
 
 
-@pytest.mark.parametrize("command", ["slower", "faster", "volume-down", "volume-up"])
+@pytest.mark.parametrize("command", ["slower", "faster", "volume-down", "volume-up", "remove-pauses"])
 def test_processing_button_changes_decoded_audio_semantics(anki_mw, command: str) -> None:
     media_dir = Path(anki_mw.col.media.dir())
     source = media_dir / f"editor_semantic_{command}.wav"
-    generate_tone(source, 2.0)
+    if command == "remove-pauses":
+        generate_tone_silence_tone(source)
+    else:
+        generate_tone(source, 2.0)
     original_bytes = source.read_bytes()
     note = basic_audio_note(anki_mw, source.name)
     editor, parent = open_editor(anki_mw, note)
@@ -113,6 +117,9 @@ def test_processing_button_changes_decoded_audio_semantics(anki_mw, command: str
             assert output_probe.duration_s / source_probe.duration_s == pytest.approx(2 / 3, abs=0.08)
         elif command == "volume-down":
             assert db_ratio(rms(source_pcm), rms(output_pcm)) == pytest.approx(-15.0, abs=0.8)
+        elif command == "remove-pauses":
+            assert output_probe.duration_s < source_probe.duration_s - 0.18
+            assert rms(output_pcm) > 0.01
         else:
             assert db_ratio(rms(source_pcm), rms(output_pcm)) == pytest.approx(15.0, abs=0.8)
         assert source.read_bytes() == original_bytes

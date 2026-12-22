@@ -25,6 +25,16 @@ GRAPH_DEFAULTS = {
 }
 
 
+PAUSE_DEFAULTS = {
+    "pause_aggressiveness": "normal",
+    "pause_detection_algorithm": "silencedetect",
+    "pause_silencedetect_threshold_db": -45.0,
+    "pause_silencedetect_min_silence_seconds": 0.3,
+    "pause_silencedetect_min_speech_seconds": 0.1,
+    "pause_silencedetect_preprocess_denoise": True,
+}
+
+
 def test_defaults_are_the_originals_17_visible_commands_and_per_command_modes() -> None:
     assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 17
     assert "aqe:volume-up" not in DEFAULT_VISIBLE_EDITOR_BUTTONS
@@ -40,6 +50,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "show-file", "mode": "icon"},
         {"command": "share", "mode": "icon"},
         {"command": "denoise", "mode": "text"},
+        {"command": "remove-pauses", "mode": "text"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
         {"command": "reduce-size", "mode": "text"},
@@ -96,6 +107,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_channels": 1,
         "denoise_algorithm": "standard",
         "dpdfnet_attn_limit_db": 12,
+        **PAUSE_DEFAULTS,
         **GRAPH_DEFAULTS,
     }
     config = {"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac", "share_target": "catbox"}
@@ -110,6 +122,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_channels": 1,
         "denoise_algorithm": "standard",
         "dpdfnet_attn_limit_db": 12,
+        **PAUSE_DEFAULTS,
         **GRAPH_DEFAULTS,
     }
 
@@ -166,6 +179,7 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         "size_reduction_channels": 1,
         "denoise_algorithm": "standard",
         "dpdfnet_attn_limit_db": 12,
+        **PAUSE_DEFAULTS,
         **GRAPH_DEFAULTS,
     }
 
@@ -271,3 +285,36 @@ def test_dpdfnets_aggressiveness_snaps_to_its_levels_as_the_originals() -> None:
     assert limits == [6, 12, 18, 6, 12, 12, 18]
     assert [quick_value("dpdfnet_attn_limit_db", value) for value in (True, "x", None, float("nan"))] == [None] * 4
     assert quick_settings({"dpdfnet_attn_limit_db": "x"})["dpdfnet_attn_limit_db"] == 12
+
+
+def test_pause_numbers_without_a_saved_value_follow_the_saved_level() -> None:
+    aggressive = quick_settings({"pause_aggressiveness": " Aggressive ", "pause_silencedetect_min_silence_seconds": 2})
+    assert aggressive["pause_aggressiveness"] == "aggressive"
+    assert aggressive["pause_silencedetect_threshold_db"] == -52.0
+    assert aggressive["pause_silencedetect_min_silence_seconds"] == 2.0
+    assert aggressive["pause_silencedetect_min_speech_seconds"] == 0.04
+    assert (
+        quick_settings({"pause_silencedetect_preprocess_denoise": False})["pause_silencedetect_preprocess_denoise"]
+        is False
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "expected"),
+    [
+        ("threshold_db", -120, -100.0),
+        ("threshold_db", 5, 0.0),
+        ("threshold_db", -35.5, -35.5),
+        ("threshold_db", True, None),
+        ("threshold_db", "-35", None),
+        ("min_silence_seconds", 0, 0.01),
+        ("min_silence_seconds", 0.12345, 0.123),
+        ("min_speech_seconds", 99, 10.0),
+        ("min_speech_seconds", float("nan"), None),
+        ("preprocess_denoise", False, False),
+        ("preprocess_denoise", 0, None),
+    ],
+)
+def test_pause_numbers_are_clamped_as_the_originals(key: str, value: object, expected: object) -> None:
+    result = quick_value(f"pause_silencedetect_{key}", value)
+    assert result == expected and type(result) is type(expected)

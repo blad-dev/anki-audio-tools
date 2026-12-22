@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from snappy_audio_editor.field_session import FieldSession
@@ -25,8 +25,11 @@ from snappy_audio_editor.operations import (
     region_summary,
     render_params,
     share_status,
+    shorten_pauses_params,
+    shorten_pauses_summary,
     source_info_text,
 )
+from snappy_audio_editor.toolbar import pause_settings
 
 NOW = datetime(2026, 12, 17, 20, 1, 2, 345678)
 
@@ -260,6 +263,35 @@ def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
     assert denoise_summary("standard", 12) == "Cleaned audio with Standard."
     assert denoise_summary("rnnoise", 6) == "Cleaned audio with RNNoise."
     assert denoise_summary("dpdfnet", 18) == "Cleaned audio with DPDFNet at Aggressive aggressiveness."
+
+
+def test_shorten_pauses_tells_the_engine_its_numbers_and_notes_the_settings_it_ran_with() -> None:
+    pauses = pause_settings({"pause_aggressiveness": "gentle", "pause_silencedetect_threshold_db": -35})
+    config = {"output_format": "mp3", "min_speed": 0.5, "max_speed": 3.0}
+    params = shorten_pauses_params("/m/clip.ogg", "/out", "x", pauses, config, "/a/run", NOW, limit_db=6)
+    (step,) = params["steps"]
+    artifacts = step.pop("artifacts")
+    assert step == {
+        "op": "shorten_pauses",
+        "detector": "silencedetect",
+        "aggressiveness": "gentle",
+        "threshold": -35.0,
+        "min_silence_seconds": 0.45,
+        "min_speech_seconds": 0.12,
+        "preprocess_denoise": True,
+        "limit_db": 6,
+    }
+    assert params["format"] == "mp3"
+    assert artifacts["dir"] == "/a/run"
+    assert artifacts["created_at"] == NOW.astimezone(UTC).isoformat()
+    assert artifacts["config"] == {
+        "ffmpeg_path": "",
+        "deep_filter_post_filter": True,
+        **pauses,
+        "speed": {"min": 0.5, "max": 3.0},
+        "output_format": "mp3",
+    }
+    assert shorten_pauses_summary("aggressive") == "Shortened pauses with Aggressive level."
 
 
 def test_region_edits_render_the_current_file_in_its_own_format() -> None:

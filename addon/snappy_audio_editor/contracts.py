@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+PAUSE_DETECTOR_VALUES = ("silencedetect",)
+PAUSE_AGGRESSIVENESS_VALUES = ("gentle", "normal", "aggressive")
+PAUSE_AGGRESSIVENESS_LEVELS = {
+    "gentle": {"silencedetect_threshold_db": -42.0, "silencedetect_min_silence_seconds": 0.45, "silencedetect_min_speech_seconds": 0.12},
+    "normal": {"silencedetect_threshold_db": -45.0, "silencedetect_min_silence_seconds": 0.3, "silencedetect_min_speech_seconds": 0.1},
+    "aggressive": {"silencedetect_threshold_db": -52.0, "silencedetect_min_silence_seconds": 0.14, "silencedetect_min_speech_seconds": 0.04},
+}
 DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise", "dpdfnet")
 DPDFNET_ATTN_LIMIT_DB_VALUES = (6, 12, 18)
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
@@ -53,15 +60,23 @@ METHOD_VALUES = ("probe", "render", "analyze", "warm", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
+PAUSE_THRESHOLD_DB_RANGE = (-100, 0)
+PAUSE_SECONDS_RANGE = (0.01, 10)
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
+
+    PauseDetector: TypeAlias = 'Literal["silencedetect"]'
+
+
+    PauseAggressiveness: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
+
 
     DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet"]'
 
@@ -179,7 +194,29 @@ if TYPE_CHECKING:
         sample_fmt: str | None
 
 
-    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep'
+    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep'
+
+
+    class ShortenPausesStep(TypedDict):
+        """Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render."""
+
+        op: Literal["shorten_pauses"]
+        detector: PauseDetector
+        aggressiveness: PauseAggressiveness
+        threshold: float
+        min_silence_seconds: float
+        min_speech_seconds: float
+        preprocess_denoise: bool
+        limit_db: DpdfnetAttnLimitDb
+        artifacts: PauseArtifacts
+
+
+    class PauseArtifacts(TypedDict):
+        """The folder that keeps every stage of the run, with manifest.json (F-OPS-11)."""
+
+        dir: str
+        created_at: str
+        config: dict[str, Any]
 
 
     class DenoiseStep(TypedDict):
@@ -275,7 +312,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand'
 
 
     class DenoiseCommand(TypedDict):
@@ -289,8 +326,29 @@ if TYPE_CHECKING:
         limit_db: DpdfnetAttnLimitDb
 
 
+    PauseThresholdDb: TypeAlias = 'float'
+
+
+    PauseSeconds: TypeAlias = 'float'
+
+
+    class RemovePausesCommand(TypedDict):
+        """Cut the pauses out of the field's current file (Shorten Pauses, F-TB-13, F-OPS-10); the result is the new base. Python checks it."""
+
+        cmd: Literal["remove-pauses"]
+        note: str
+        ord: int
+        file: int
+        aggressiveness: PauseAggressiveness
+        detector: PauseDetector
+        threshold: float
+        min_silence_seconds: PauseSeconds
+        min_speech_seconds: PauseSeconds
+        preprocess_denoise: bool
+
+
     class WarmCommand(TypedDict):
-        """The Denoise popover shows this algorithm: the engine loads its model meanwhile (P4)."""
+        """The Denoise popover shows this algorithm, or Shorten Pauses listens to a clip cleaned with it: the engine loads its model meanwhile (P4)."""
 
         cmd: Literal["warm"]
         note: str
@@ -388,7 +446,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -523,6 +581,12 @@ if TYPE_CHECKING:
         size_reduction_channels: SizeReductionChannels
         denoise_algorithm: DenoiseAlgorithm
         dpdfnet_attn_limit_db: DpdfnetAttnLimitDb
+        pause_aggressiveness: PauseAggressiveness
+        pause_detection_algorithm: PauseDetector
+        pause_silencedetect_threshold_db: PauseThresholdDb
+        pause_silencedetect_min_silence_seconds: PauseSeconds
+        pause_silencedetect_min_speech_seconds: PauseSeconds
+        pause_silencedetect_preprocess_denoise: bool
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
@@ -530,7 +594,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):

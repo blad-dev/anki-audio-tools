@@ -187,7 +187,7 @@ struct Stages {
     policy: OutputPolicy,
 }
 
-fn argv(args: &[&str]) -> Vec<String> {
+pub(crate) fn argv(args: &[&str]) -> Vec<String> {
     args.iter().map(|&arg| arg.to_owned()).collect()
 }
 
@@ -272,7 +272,7 @@ impl Stages {
     }
 }
 
-type Sink<'a> = &'a mut dyn FnMut(&[i16]);
+pub(crate) type Sink<'a> = &'a mut dyn FnMut(&[i16]);
 
 pub(crate) fn denoise(
     p: &RenderParams,
@@ -327,6 +327,27 @@ pub(crate) fn denoise(
     })
 }
 
+/// Gives `sink` the sound a pause detector hears, cleaned with DPDFNet as its program did, at `DpdfNet::SAMPLE_RATE`;
+/// returns the model's time. `scratch` is a file it may use.
+pub(crate) fn clean_for_detection(
+    source: &Path,
+    scratch: &Path,
+    limit_db: f64,
+    models: &Models,
+    cancel: &AtomicI32,
+    sink: Sink<'_>,
+) -> Result<f64, Failure> {
+    let noisy = prepare(source, scratch, DpdfNet::SAMPLE_RATE, DenoiseAlgorithm::Dpdfnet, cancel)?;
+    let noisy: Vec<f32> = noisy.iter().map(|&s| s as f32).collect();
+    let (model, releases) = models.take_dpdfnet()?;
+    let started = Instant::now();
+    let result = model.clean(&noisy, limit_db, cancel, sink);
+    let model_ms = started.elapsed().as_secs_f64() * 1000.0;
+    models.renew_dpdfnet(releases);
+    result?;
+    Ok(model_ms)
+}
+
 /// The source as the models want it: one channel at `rate`. It passes through a WAV at `file`, with 16 bits as in the
 /// original.
 ///
@@ -370,7 +391,7 @@ fn run(
     encoding: &dyn Fn(),
 ) -> Result<f64, Failure> {
     let (pieces, queue) = mpsc::channel::<Vec<u8>>();
-    let _ = pieces.send(wav_header(rate));
+    let _ = pieces.send(wav_header(rate, None));
     let failed = AtomicBool::new(false);
     let mut read = pieces_reader(queue, &failed);
     let (cleaned, model_ms, encoded) = std::thread::scope(|scope| {
@@ -391,7 +412,10 @@ fn run(
 }
 
 /// Reads the pieces one after the other, waiting for each; stops the encoder when the model `failed`.
-fn pieces_reader(queue: Receiver<Vec<u8>>, failed: &AtomicBool) -> impl FnMut(&mut [u8]) -> Option<usize> + Send + '_ {
+pub(crate) fn pieces_reader(
+    queue: Receiver<Vec<u8>>,
+    failed: &AtomicBool,
+) -> impl FnMut(&mut [u8]) -> Option<usize> + Send + '_ {
     let (mut piece, mut read) = (Vec::new(), 0);
     move |buf| {
         while read == piece.len() {
@@ -408,15 +432,22 @@ fn pieces_reader(queue: Receiver<Vec<u8>>, failed: &AtomicBool) -> impl FnMut(&m
     }
 }
 
-fn text(path: &Path) -> String {
+pub(crate) fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// The header of a 16-bit mono WAV whose length is not known yet, as ffmpeg writes it to a pipe.
-fn wav_header(sample_rate: u32) -> Vec<u8> {
+/// A 16-bit mono WAV.
+pub(crate) fn wav(sample_rate: u32, samples: &[i16]) -> Vec<u8> {
+    let mut bytes = wav_header(sample_rate, Some(samples.len() as u32 * 2));
+    bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    bytes
+}
+
+/// The header of a 16-bit mono WAV; without the length of its samples, as ffmpeg writes it to a pipe.
+pub(crate) fn wav_header(sample_rate: u32, data_bytes: Option<u32>) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(44);
     bytes.extend(b"RIFF");
-    bytes.extend(u32::MAX.to_le_bytes());
+    bytes.extend(data_bytes.map_or(u32::MAX, |data| 36 + data).to_le_bytes());
     bytes.extend(b"WAVEfmt ");
     bytes.extend(16u32.to_le_bytes());
     bytes.extend(1u16.to_le_bytes()); // PCM
@@ -426,6 +457,6 @@ fn wav_header(sample_rate: u32) -> Vec<u8> {
     bytes.extend(2u16.to_le_bytes());
     bytes.extend(16u16.to_le_bytes());
     bytes.extend(b"data");
-    bytes.extend(u32::MAX.to_le_bytes());
+    bytes.extend(data_bytes.unwrap_or(u32::MAX).to_le_bytes());
     bytes
 }

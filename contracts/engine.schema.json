@@ -129,14 +129,43 @@
       }
     },
     "Step": {
-      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region or denoise step stands alone.",
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region, denoise or shorten_pauses step stands alone.",
       "oneOf": [
         { "$ref": "#/$defs/SpeedStep" },
         { "$ref": "#/$defs/VolumeStep" },
         { "$ref": "#/$defs/CompressStep" },
         { "$ref": "#/$defs/RegionStep" },
-        { "$ref": "#/$defs/DenoiseStep" }
+        { "$ref": "#/$defs/DenoiseStep" },
+        { "$ref": "#/$defs/ShortenPausesStep" }
       ]
+    },
+    "ShortenPausesStep": {
+      "type": "object",
+      "description": "Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render.",
+      "required": ["op", "detector", "aggressiveness", "threshold", "min_silence_seconds", "min_speech_seconds", "preprocess_denoise", "limit_db", "artifacts"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "shorten_pauses" },
+        "detector": { "$ref": "common.schema.json#/$defs/PauseDetector" },
+        "aggressiveness": { "$ref": "common.schema.json#/$defs/PauseAggressiveness", "description": "The preset the numbers started from; only noted in the manifest." },
+        "threshold": { "type": "number", "description": "silencedetect: dB." },
+        "min_silence_seconds": { "type": "number", "minimum": 0 },
+        "min_speech_seconds": { "type": "number", "minimum": 0 },
+        "preprocess_denoise": { "type": "boolean", "description": "Whether the detector hears the clip cleaned with DPDFNet. The kept sound is never cleaned." },
+        "limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb" },
+        "artifacts": { "$ref": "#/$defs/PauseArtifacts" }
+      }
+    },
+    "PauseArtifacts": {
+      "type": "object",
+      "description": "The folder that keeps every stage of the run, with manifest.json (F-OPS-11).",
+      "required": ["dir", "created_at", "config"],
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string", "description": "Must not exist yet; the engine makes it. Its name is the run id." },
+        "created_at": { "type": "string" },
+        "config": { "type": "object", "description": "The add-on's settings, copied into the manifest." }
+      }
     },
     "DenoiseStep": {
       "type": "object",

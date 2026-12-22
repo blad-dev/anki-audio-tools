@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import os
 import shlex
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -215,6 +215,56 @@ def denoise_params(
 def denoise_summary(algorithm: str, limit_db: int) -> str:
     level = f" at {DPDFNET_LEVELS[limit_db]} aggressiveness" if algorithm == "dpdfnet" else ""
     return f"Cleaned audio with {DENOISE_LABELS[algorithm]}{level}."
+
+
+def shorten_pauses_params(
+    source_path: str,
+    output_dir: str,
+    output_stem: str,
+    pauses: Mapping[str, Any],
+    config: Mapping[str, Any],
+    artifact_dir: str,
+    created_at: datetime,
+    *,
+    limit_db: int,
+) -> dict[str, Any]:
+    """The engine `render` params that cut the pauses out of the current file (F-OPS-10); ``artifact_dir`` keeps
+    every stage and the settings it ran with (F-OPS-11)."""
+    output_format = config.get("output_format", "source")
+    snapshot = {
+        "ffmpeg_path": "",  # the engine links FFmpeg in
+        "deep_filter_post_filter": bool(config.get("deep_filter_post_filter", True)),
+        **pauses,
+        "speed": {"min": config.get("min_speed", 0.2), "max": config.get("max_speed", 5.0)},
+        "output_format": output_format,
+    }
+    detector = pauses["pause_detection_algorithm"]
+    step = {
+        "op": "shorten_pauses",
+        "detector": detector,
+        "aggressiveness": pauses["pause_aggressiveness"],
+        "threshold": pauses[f"pause_{detector}_threshold_db"],
+        "min_silence_seconds": pauses[f"pause_{detector}_min_silence_seconds"],
+        "min_speech_seconds": pauses[f"pause_{detector}_min_speech_seconds"],
+        "preprocess_denoise": pauses[f"pause_{detector}_preprocess_denoise"],
+        "limit_db": limit_db,
+        "artifacts": {
+            "dir": artifact_dir,
+            "created_at": created_at.astimezone(UTC).isoformat(),
+            "config": snapshot,
+        },
+    }
+    return {
+        "source": source_path,
+        "output_dir": output_dir,
+        "output_stem": output_stem,
+        "steps": [step],
+        "format": output_format if output_format in OUTPUT_FORMAT_VALUES else "source",
+    }
+
+
+def shorten_pauses_summary(level: str) -> str:
+    return f"Shortened pauses with {level.capitalize()} level."
 
 
 def source_info_text(bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int) -> str:

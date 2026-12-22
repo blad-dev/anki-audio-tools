@@ -65,6 +65,74 @@ fn gaps(intervals: &[Interval], duration_ms: u64) -> Vec<Interval> {
     out
 }
 
+/// Python's `max(1, round(seconds * 1000))`: the original's limits for a pause and for speech.
+pub fn limit_ms(seconds: f64) -> u64 {
+    ms(seconds).max(1)
+}
+
+/// The original's silencedetect filter.
+pub fn silencedetect_filter(threshold_db: f64, min_silence_ms: u64) -> String {
+    let seconds = min_silence_ms.max(1) as f64 / 1000.0;
+    format!("silencedetect=noise={}dB:d={seconds:.3}", general(threshold_db))
+}
+
+/// Python's `f"{value:g}"`: six significant digits, without zeros at the end.
+fn general(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_owned();
+    }
+    let scientific = format!("{value:.5e}");
+    let (digits, exponent) = scientific.split_once('e').unwrap();
+    let exponent: i32 = exponent.parse().unwrap();
+    let short = |text: &str| text.trim_end_matches('0').trim_end_matches('.').to_owned();
+    if (-4..6).contains(&exponent) {
+        let text = format!("{value:.*}", (5 - exponent) as usize);
+        if text.contains('.') {
+            short(&text)
+        } else {
+            text
+        }
+    } else {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        format!("{}e{sign}{:02}", short(digits), exponent.abs())
+    }
+}
+
+/// The number after `name` as the original read it: digits with an optional fraction. An exponent is not read, so
+/// FFmpeg's "2.26757e-05" (a silence from the second sample on) counts as 2.26757 s.
+fn number_after(line: &str, name: &str) -> Option<f64> {
+    let text = line[line.find(name)? + name.len()..].trim_start();
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, text),
+    };
+    let whole = digits.bytes().take_while(u8::is_ascii_digit).count();
+    let fraction = match digits[whole..].strip_prefix('.') {
+        Some(rest) => rest.bytes().take_while(u8::is_ascii_digit).count(),
+        None => 0,
+    };
+    let len = if fraction > 0 { whole + 1 + fraction } else { whole };
+    digits[..len].parse::<f64>().ok().map(|value| sign * value)
+}
+
+/// The silences in what silencedetect printed, for `silences_found`.
+pub fn silences_printed(lines: &[String]) -> Vec<(f64, Option<f64>)> {
+    let mut found = Vec::new();
+    let mut open = None;
+    for line in lines {
+        if let Some(start) = number_after(line, "silence_start:") {
+            open = Some(start);
+        } else if let Some(end) = number_after(line, "silence_end:") {
+            let start = open
+                .take()
+                .unwrap_or_else(|| end - number_after(line, "silence_duration:").unwrap_or(0.0));
+            found.push((start, Some(end)));
+        }
+    }
+    found.extend(open.map(|start| (start, None)));
+    found
+}
+
 /// silencedetect's silences in seconds; one the clip ends in has no end.
 pub fn silences_found(found: &[(f64, Option<f64>)], duration_ms: u64) -> Vec<Interval> {
     let interval =
@@ -94,6 +162,35 @@ pub fn cut_pauses(silences: &[Interval], duration_ms: u64, min_silence_ms: u64, 
         keep.push(Interval::new(0, 1, duration_ms));
     }
     PausePlan { cut, keep }
+}
+
+/// What of the clip is sure to stay when the detector has heard only its first `heard_ms` and has `found` these silences
+/// there: the beginning of `cut_pauses`'s `keep`, whatever comes after. For an encoder that starts early.
+pub fn kept_so_far(
+    found: &[(f64, Option<f64>)],
+    heard_ms: u64,
+    min_silence_ms: u64,
+    min_speech_ms: u64,
+) -> Vec<Interval> {
+    const OPEN: u64 = u64::MAX; // a silence without an end yet: whatever follows it is not decided
+    let silences = silences_found(found, OPEN);
+    // A silence shows only once it has lasted long enough; sound after one stays only if it lasts long enough itself.
+    let mut sure = heard_ms.saturating_sub(min_silence_ms);
+    if let Some(last) = silences.last() {
+        if last.end_ms == OPEN || sure < last.end_ms + min_speech_ms {
+            sure = last.end_ms;
+        }
+    }
+    let cut = cut_pauses(&silences, OPEN, min_silence_ms, min_speech_ms).cut;
+    let mut keep = gaps(&cut, OPEN);
+    keep.iter_mut().for_each(|part| part.end_ms = part.end_ms.min(sure));
+    keep.retain(|part| part.start_ms < part.end_ms);
+    keep
+}
+
+/// `graph` as the script the original gave ffmpeg: one chain a line, FFmpeg's input and output named.
+pub fn filter_script(graph: &str) -> String {
+    format!("[0:a]{}[out]\n", graph.replace(';', ";\n"))
 }
 
 /// The filter graph that plays the kept parts one after another, then applies the field's volume and speed (F-OPS-07).

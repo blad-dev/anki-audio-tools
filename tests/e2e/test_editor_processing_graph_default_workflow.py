@@ -1,7 +1,6 @@
 """Edits, undo and redo while the fields' graphs draw themselves (F-GRA-09).
 
-Ported from the original's e2e/test_editor_processing_graph_default_workflow.py. Its third operation, Shorten Pauses,
-comes with M3.
+Ported from the original's e2e/test_editor_processing_graph_default_workflow.py.
 """
 
 from __future__ import annotations
@@ -26,7 +25,11 @@ from tests.e2e.playback_helpers import configure
 
 @pytest.mark.parametrize(
     ("command", "summary"),
-    [("faster", "Increased speed to x1.5."), ("volume-up", "Increased volume by 15 dB.")],
+    [
+        ("faster", "Increased speed to x1.5."),
+        ("volume-up", "Increased volume by 15 dB."),
+        ("remove-pauses", "Shortened pauses with Normal level."),
+    ],
 )
 def test_multi_field_processing_undo_redo_survives_graph_default_auto_analysis(
     anki_mw, command: str, summary: str

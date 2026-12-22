@@ -10,6 +10,7 @@ export const VIDEOS = {
   share: video("share"),
   convert: video("convert"),
   denoise: video("denoise"),
+  pauses: video("shorten-pauses"),
   speed: video("speed"),
   volume: video("volume"),
 } as const;

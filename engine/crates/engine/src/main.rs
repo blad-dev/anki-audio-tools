@@ -7,7 +7,9 @@
 
 mod analysis;
 mod denoise;
+mod early_cut;
 mod jobs;
+mod pauses;
 
 use std::io::{BufRead, Write};
 use std::sync::Mutex;

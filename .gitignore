@@ -6,6 +6,7 @@ ui/node_modules/
 ui/dist/
 addon/snappy_audio_editor/web/
 addon/snappy_audio_editor/user_files/
+addon/snappy_audio_editor/aqe_artifacts/
 dist/
 
 # Python

@@ -17,6 +17,7 @@ const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["file-audio", "Convert", "Creates a new file in a different format.", VIDEOS.convert],
   ["minimize-2", "Compress Audio", "Creates a compressed MP3 by lowering safe audio parameters."],
   ["sparkles", "Denoise", "Creates a new file with noise or music reduced.", VIDEOS.denoise],
+  ["timer-reset", "Shorten Pauses", "Creates a new file with shorter pauses between sentences.", VIDEOS.pauses],
   ["snail", "Slower", "Creates a new file with slower audio.", VIDEOS.speed],
   ["hare", "Faster", "Creates a new file with faster audio.", VIDEOS.speed],
   ["volume-1", "Volume -", "Creates a new file with quieter audio.", VIDEOS.volume],

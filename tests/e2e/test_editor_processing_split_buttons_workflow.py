@@ -29,7 +29,8 @@ from tests.e2e.playback_helpers import configure
 
 
 def split_slug(command: str) -> str:
-    return "volume" if command in {"volume-up", "volume-down"} else "speed"
+    groups = {"volume-up": "volume", "volume-down": "volume", "faster": "speed", "slower": "speed"}
+    return groups.get(command, command)
 
 
 def split_menu_selector(command: str, ord_: int = 0) -> str:

@@ -51,6 +51,20 @@ static int interrupt_cb(void *opaque) {
 
 void sae_quiet_logs(void) { av_log_set_level(AV_LOG_QUIET); }
 
+// The render that wants silencedetect's messages. Per thread, as the filter speaks on the thread that feeds the graph or
+// frees it (a silence at the end); by then it does not know its graph any more.
+static _Thread_local const SaeRenderSpec *listening;
+
+static void log_callback(void *owner, int level, const char *format, va_list args) {
+    if (listening && owner && level <= AV_LOG_INFO && *(const AVClass **)owner == avfilter_get_class() &&
+        !strcmp(((const AVFilterContext *)owner)->filter->name, "silencedetect")) {
+        char text[256];
+        vsnprintf(text, sizeof(text), format, args);
+        listening->log(listening->log_opaque, text);
+    }
+    av_log_default_callback(owner, level, format, args);
+}
+
 // `io`: where the bytes come from, or NULL for the file at `path`. It stays the caller's.
 static int open_input(const char *path, AVIOContext *io, const volatile int32_t *cancel, AVFormatContext **out,
                       char *err, int errlen) {
@@ -325,6 +339,9 @@ static int open_decoder(Render *r, char *err, int errlen) {
         set_err(err, errlen, "No decoder for the audio stream", 0);
         return AVERROR_DECODER_NOT_FOUND;
     }
+    // The usual layout for a source that names none, as ffmpeg's guess_input_channel_layout().
+    AVChannelLayout *layout = &st->codecpar->ch_layout;
+    if (layout->order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(layout, layout->nb_channels);
     r->dec = avcodec_alloc_context3(codec);
     if (!r->dec) return AVERROR(ENOMEM);
     int ret = avcodec_parameters_to_context(r->dec, st->codecpar);
@@ -634,6 +651,10 @@ int sae_render(const SaeRenderSpec *spec, SaeRenderOut *out, char *err, int errl
         set_err(err, errlen, "Unknown encoder", 0);
         return AVERROR_ENCODER_NOT_FOUND;
     }
+    if (spec->log) {
+        listening = spec;
+        av_log_set_callback(log_callback);
+    }
     if (spec->read) {
         uint8_t *buf = av_malloc(READ_BUFFER);
         if (buf) r.io = avio_alloc_context(buf, READ_BUFFER, 0, spec->opaque, spec->read, NULL, NULL);
@@ -702,6 +723,7 @@ done:
         avformat_free_context(r.oc);
     }
     avfilter_graph_free(&r.graph);
+    listening = NULL;
     avcodec_free_context(&r.enc);
     avcodec_free_context(&r.dec);
     av_frame_free(&r.frame);

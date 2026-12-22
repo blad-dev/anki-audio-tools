@@ -87,6 +87,7 @@ describe("mounting", () => {
       ["show-file", "Folder"],
       ["share", "Share"],
       ["denoise", "Denoise"],
+      ["remove-pauses", "Shorten Pauses"],
       ["slower", "Slower"],
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
@@ -1029,7 +1030,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });
@@ -1273,6 +1274,104 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
     part("save-default").click();
     expect(commands()[1]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values: { denoise_algorithm: "standard", dpdfnet_attn_limit_db: 12 } });
+  });
+});
+
+describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
+  const TOOLBAR = ["play", "remove-pauses", "undo"].map((command) => ({ command, mode: "text" }));
+  const PAUSES = {
+    pause_aggressiveness: "normal",
+    pause_detection_algorithm: "silencedetect",
+    pause_silencedetect_threshold_db: -45,
+    pause_silencedetect_min_silence_seconds: 0.3,
+    pause_silencedetect_min_speech_seconds: 0.1,
+    pause_silencedetect_preprocess_denoise: true,
+  };
+  const COMMAND = { cmd: "remove-pauses", note: "n1", ord: 0, file: 0, detector: "silencedetect" };
+  const NORMAL = { aggressiveness: "normal", threshold: -45, min_silence_seconds: 0.3, min_speech_seconds: 0.1, preprocess_denoise: true };
+  const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  const part = <T extends HTMLElement = HTMLElement>(name: string) => document.querySelector<T>(`[data-testid="sae-split-0-remove-pauses-${name}"]`)!;
+  const open = (ord: number) => document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="remove-pauses"]`)!.click();
+  const set = (name: string, value: string) => {
+    const input = part<HTMLInputElement>(name);
+    input.value = value;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  async function mounted(): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 2, files: ["c.wav"] }], toolbar: TOOLBAR, quick: PAUSES } as unknown as MountData);
+    return runtime;
+  }
+
+  it("shortens the field's file with the saved level and locks the toolbar", async () => {
+    await mounted();
+    expect(button(0, "remove-pauses").title).toBe("Create a new file with shorter pauses");
+    button(0, "remove-pauses").click();
+    expect(commands()).toEqual([{ ...COMMAND, ...NORMAL }]);
+    expect(status(0).textContent).toBe("Processing...");
+    expect(button(0, "play").disabled).toBe(true);
+  });
+
+  it("a level sets every number, for this field only (F-SPL-01)", async () => {
+    await mounted();
+    open(0);
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, algorithm: "dpdfnet" }]);
+    expect(part("preset-normal").getAttribute("aria-checked")).toBe("true");
+    part<HTMLInputElement>("pause-preprocess-denoise").click();
+    part("preset-aggressive").click();
+    expect(part<HTMLInputElement>("pause-threshold").value).toBe("-52");
+    expect(part<HTMLInputElement>("pause-min-silence-seconds").value).toBe("0.14");
+    expect(part<HTMLInputElement>("pause-min-speech-seconds").value).toBe("0.04");
+    expect(part<HTMLInputElement>("pause-preprocess-denoise").checked).toBe(true);
+    part("run-remove-pauses").click();
+    expect(commands().slice(-1)[0]).toEqual({ ...COMMAND, aggressiveness: "aggressive", threshold: -52, min_silence_seconds: 0.14, min_speech_seconds: 0.04, preprocess_denoise: true });
+  });
+
+  it("each number can be set; it is brought into its range and an empty one keeps its value", async () => {
+    await mounted();
+    open(0);
+    expect(part<HTMLDetailsElement>("pause-advanced-params").open).toBe(false);
+    set("pause-threshold", "-200");
+    expect(part<HTMLInputElement>("pause-threshold").value).toBe("-100");
+    set("pause-threshold", "-35.5");
+    set("pause-min-silence-seconds", "0.12345");
+    set("pause-min-speech-seconds", "");
+    expect(part<HTMLInputElement>("pause-min-speech-seconds").value).toBe("0.1");
+    part<HTMLInputElement>("pause-preprocess-denoise").click();
+    sent.length = 0;
+    part("run-remove-pauses").click();
+    expect(commands()).toEqual([{ ...COMMAND, ...NORMAL, threshold: -35.5, min_silence_seconds: 0.123, preprocess_denoise: false }]);
+  });
+
+  it("a number set in one field leaves the other field's alone (F-SPL-01)", async () => {
+    await mounted();
+    open(0);
+    set("pause-threshold", "-35");
+    open(2);
+    expect(document.querySelector<HTMLInputElement>('[data-testid="sae-split-2-remove-pauses-pause-threshold"]')!.value).toBe("-45");
+    open(0);
+    expect(part<HTMLInputElement>("pause-threshold").value).toBe("-35");
+  });
+
+  it("the model is loaded ahead only when a cleaned copy is searched (P4)", async () => {
+    await mounted();
+    open(0);
+    const box = part<HTMLInputElement>("pause-preprocess-denoise");
+    sent.length = 0;
+    box.click();
+    expect(commands()).toEqual([]);
+    box.click();
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, algorithm: "dpdfnet" }]);
+  });
+
+  it("Promote saves the level and every number (F-SPL-04)", async () => {
+    await mounted();
+    open(0);
+    part("preset-gentle").click();
+    part("save-default").click();
+    const values = { ...PAUSES, pause_aggressiveness: "gentle", pause_silencedetect_threshold_db: -42, pause_silencedetect_min_silence_seconds: 0.45, pause_silencedetect_min_speech_seconds: 0.12 };
+    expect(commands().slice(-1)[0]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values });
   });
 });
 
@@ -1743,7 +1842,7 @@ describe("Tooltips and Help (F-STA-02, F-STA-03)", () => {
     expect(help().getAttribute("aria-expanded")).toBe("true");
     expect(Array.from(body.querySelectorAll("h4"), (node) => node.textContent)).toEqual(["Graph and regions", "Buttons", "Resources"]);
     expect(Array.from(body.querySelectorAll(".sae-help-item > .sae-help-command"), (node) => node.textContent)).toEqual([
-      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Denoise", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
+      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
     ]);
     expect(body.querySelector("a")!.href).toBe("https://ganqqwerty.github.io/anki-audio-tools/go/video-play/");
     help().click();

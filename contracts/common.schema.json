@@ -4,6 +4,21 @@
   "title": "Shared definitions",
   "description": "Definitions both the engine protocol and the bridge use, kept once. codegen.py turns them into types and constants for Python, TypeScript and Rust.",
   "$defs": {
+    "PauseDetector": {
+      "type": "string",
+      "enum": ["silencedetect"],
+      "description": "What finds the pauses (F-OPS-10)."
+    },
+    "PauseAggressiveness": {
+      "type": "string",
+      "enum": ["gentle", "normal", "aggressive"],
+      "description": "Shorten Pauses' level (F-OPS-10). x-levels: where its numbers start with silencedetect, which hears a cleaned clip at every level.",
+      "x-levels": {
+        "gentle": { "silencedetect_threshold_db": -42.0, "silencedetect_min_silence_seconds": 0.45, "silencedetect_min_speech_seconds": 0.12 },
+        "normal": { "silencedetect_threshold_db": -45.0, "silencedetect_min_silence_seconds": 0.3, "silencedetect_min_speech_seconds": 0.1 },
+        "aggressive": { "silencedetect_threshold_db": -52.0, "silencedetect_min_silence_seconds": 0.14, "silencedetect_min_speech_seconds": 0.04 }
+      }
+    },
     "DenoiseAlgorithm": {
       "type": "string",
       "enum": ["standard", "rnnoise", "dpdfnet"],

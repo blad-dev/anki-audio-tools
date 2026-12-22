@@ -6,12 +6,16 @@ import type {
   ConvertFormat,
   DenoiseAlgorithm,
   EditOp,
+  PauseAggressiveness,
   QuickKey,
   QuickSettings,
   SizeReductionMode,
   SourceInfoEvent,
 } from "../shared/contracts";
 import {
+  PAUSE_AGGRESSIVENESS_LEVELS,
+  PAUSE_SECONDS_RANGE,
+  PAUSE_THRESHOLD_DB_RANGE,
   SIZE_REDUCTION_BITRATE_KBPS_RANGE,
   SIZE_REDUCTION_CHANNELS_RANGE,
   SIZE_REDUCTION_LEVELS,
@@ -36,6 +40,7 @@ import {
   type Menus,
   type MenusFactory,
   type QuickKind,
+  PAUSES_TITLE,
   QUICK_KEY,
   SHARE_TITLE,
   TITLES,
@@ -86,6 +91,60 @@ const LEVELS: ReadonlyArray<readonly [SizeReductionMode, string]> = [
 const CAPS = ["size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
 type CapKey = (typeof CAPS)[number];
 const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
+
+// Shorten Pauses (F-TB-13, F-OPS-10): the levels with the original's descriptions, and the numbers each one starts from.
+const PAUSE_LEVELS: ReadonlyArray<readonly [PauseAggressiveness, string]> = [
+  ["gentle", "Removes only longer silences, usually above about 700 ms. Lowest risk of clipping natural rhythm."],
+  ["normal", "Shortens common sentence gaps, usually above about 450 ms. Good default for review clips."],
+  ["aggressive", "Cuts shorter pauses too, often above about 150 ms. Can make speech feel rushed."],
+];
+const PREPROCESS = "pause_silencedetect_preprocess_denoise";
+type PauseNumberKey = "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds";
+interface PauseNumber {
+  key: PauseNumberKey;
+  slug: string;
+  label: string;
+  help: string;
+  range: readonly [number, number];
+  step: number;
+  unit: string;
+}
+const PAUSE_NUMBERS: readonly PauseNumber[] = [
+  {
+    key: "pause_silencedetect_threshold_db",
+    slug: "threshold",
+    label: "Threshold (dB)",
+    help: "How quiet audio must be before ffmpeg treats it as silence. Use a less negative value, for example -35 dB, when background music or room noise should not be cut as a pause.",
+    range: PAUSE_THRESHOLD_DB_RANGE,
+    step: 0.5,
+    unit: "dB",
+  },
+  {
+    key: "pause_silencedetect_min_silence_seconds",
+    slug: "min-silence-seconds",
+    label: "Min silence (s)",
+    help: "The shortest detected pause that can be removed. Increase it to keep small natural gaps; decrease it to cut quick hesitations.",
+    range: PAUSE_SECONDS_RANGE,
+    step: 0.01,
+    unit: "s",
+  },
+  {
+    key: "pause_silencedetect_min_speech_seconds",
+    slug: "min-speech-seconds",
+    label: "Min speech (s)",
+    help: "The shortest speech or sound island that protects a gap from being merged into one pause. Increase it to preserve short words or breaths between pauses.",
+    range: PAUSE_SECONDS_RANGE,
+    step: 0.01,
+    unit: "s",
+  },
+];
+const PAUSE_KEYS = ["pause_aggressiveness", "pause_detection_algorithm", ...PAUSE_NUMBERS.map((number) => number.key), PREPROCESS] as const;
+
+function pauseNumber(key: string, raw: number): number {
+  const { range, unit } = PAUSE_NUMBERS.find((number) => number.key === key)!;
+  const value = Math.min(range[1], Math.max(range[0], raw));
+  return unit === "s" ? Number(value.toFixed(3)) : value;
+}
 const GRAPH_KEYS: readonly QuickKey[] = [...GRAPH_CHOICES.map((choice) => choice.key), DROPOUTS.key];
 
 // A cap brought into its setting (F-OPS-18): 16–320 kbps, the nearest MP3 sample rate, 1–2 channels.
@@ -101,7 +160,7 @@ function clampCap(key: CapKey, raw: number): number {
 // The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
 // does what the split's primary button does.
 interface ChoiceSpec {
-  key: "output_format" | "share_target" | "size_reduction_mode" | "denoise_algorithm";
+  key: "output_format" | "share_target" | "size_reduction_mode" | "denoise_algorithm" | "pause_aggressiveness";
   description: string;
   video?: string;
   options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
@@ -140,6 +199,13 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
       ["rnnoise", DENOISE_NAMES.rnnoise, "Light, fast speech denoise.\nUse it for hiss, fan noise, or low-power machines."],
       ["dpdfnet", DENOISE_NAMES.dpdfnet, "Stronger modern denoise with an aggressiveness control.\nUse it when Standard leaves too much noise."],
     ],
+    run: "Run",
+  },
+  "remove-pauses": {
+    key: "pause_aggressiveness",
+    description: "Attempts to remove pauses between sentences.",
+    video: VIDEOS.pauses,
+    options: PAUSE_LEVELS.map(([level, tooltip]) => [level, levelLabel(level), tooltip] as const),
     run: "Run",
   },
 };
@@ -307,9 +373,12 @@ class SplitMenus implements Menus {
 
   // The engine loads the shown algorithm's model while the user reads (P4).
   private warm(menu: OpenMenu): void {
-    if (menu.kind !== "denoise") return;
     const ord = menu.field.ord;
-    this.host.send({ cmd: "warm", note: this.host.note, ord, algorithm: this.host.quickValue(ord, "denoise_algorithm") });
+    let algorithm: DenoiseAlgorithm;
+    if (menu.kind === "denoise") algorithm = this.host.quickValue(ord, "denoise_algorithm");
+    else if (menu.kind === "remove-pauses" && this.host.quickValue(ord, PREPROCESS)) algorithm = "dpdfnet";
+    else return;
+    this.host.send({ cmd: "warm", note: this.host.note, ord, algorithm });
   }
 
   close(refocus: boolean): void {
@@ -358,6 +427,17 @@ class SplitMenus implements Menus {
           size_reduction_sample_rate_hz: level.sample_rate_hz,
           size_reduction_channels: level.channels,
         });
+      } else if (menu.kind === "remove-pauses") {
+        const cleaned = this.host.quickValue(field.ord, PREPROCESS);
+        const level = PAUSE_AGGRESSIVENESS_LEVELS[choice as PauseAggressiveness];
+        this.setPauses(field.ord, {
+          pause_aggressiveness: choice as PauseAggressiveness,
+          pause_silencedetect_threshold_db: level.silencedetect_threshold_db,
+          pause_silencedetect_min_silence_seconds: level.silencedetect_min_silence_seconds,
+          pause_silencedetect_min_speech_seconds: level.silencedetect_min_speech_seconds,
+          [PREPROCESS]: true,
+        });
+        if (!cleaned) this.warm(menu);
       } else {
         host.setLocal(field.ord, CHOICES[menu.kind].key, choice as never);
         this.warm(menu);
@@ -585,7 +665,13 @@ class SplitMenus implements Menus {
       this.head(TITLES[kind], id("save-default")),
       this.description(spec.description, spec.video),
       this.options(TITLES[kind], "data-sae-choice", options),
-      ...(kind === "reduce-size" ? [this.advanced(menu)] : kind === "denoise" ? [this.limits(menu)] : []),
+      ...(kind === "reduce-size"
+        ? [this.advanced(menu)]
+        : kind === "denoise"
+          ? [this.limits(menu)]
+          : kind === "remove-pauses"
+            ? [this.pauseNumbers(menu)]
+            : []),
       h("div", { class: "sae-pop-runs" }, this.run(menu, kind, spec.run)),
     );
     this.syncChoice(menu);
@@ -670,13 +756,8 @@ class SplitMenus implements Menus {
   // the original's; opening it asks Python for the source once per file.
   private advanced(menu: OpenMenu): HTMLDetailsElement {
     const id = (name: string): string => `sae-split-${menu.field.ord}-reduce-size-size-reduction-${name}`;
-    const cap = (key: CapKey, name: string, text: string, help: string, control: HTMLElement, body: HTMLElement = control) => {
-      control.dataset.saeCap = key;
-      control.dataset.testid = id(name);
-      const mark = h("span", { class: "sae-cap-help", title: help });
-      mark.innerHTML = icon("circle-help");
-      return h("label", { class: "sae-cap" }, h("span", {}, text, mark), body);
-    };
+    const cap = (key: CapKey, name: string, text: string, help: string, control: HTMLElement, body: HTMLElement = control) =>
+      h("label", { class: "sae-cap" }, this.capLabel(key, id(name), text, help, control), body);
     const [low, high] = SIZE_REDUCTION_BITRATE_KBPS_RANGE;
     const bitrate = h("input", { type: "number", min: String(low), max: String(high), step: "1" });
     const select = (options: ReadonlyArray<readonly [number, string]>) => h("select", {}, ...options.map(([value, text]) => new Option(text, String(value))));
@@ -700,6 +781,37 @@ class SplitMenus implements Menus {
     // `toggle` does not bubble, so it gets its own listener.
     details.addEventListener("toggle", () => {
       if (details.open) this.requestSourceInfo(menu.field);
+      if (this.menu === menu) this.place(); // it grew or shrank
+    });
+    return details;
+  }
+
+  // An advanced setting's name with its help, and what its control sets.
+  private capLabel(key: CapKey | PauseNumberKey | typeof PREPROCESS, testId: string, text: string, help: string, control: HTMLElement): HTMLElement {
+    control.dataset.saeCap = key;
+    control.dataset.testid = testId;
+    const mark = h("span", { class: "sae-cap-help", title: help });
+    mark.innerHTML = icon("circle-help");
+    return h("span", {}, text, mark);
+  }
+
+  // Shorten Pauses' Advanced Params (F-TB-13): what counts as a pause, and whether a cleaned copy is searched for them.
+  private pauseNumbers(menu: OpenMenu): HTMLDetailsElement {
+    const id = (name: string): string => `sae-split-${menu.field.ord}-remove-pauses-pause-${name}`;
+    const numbers = PAUSE_NUMBERS.map(({ key, slug, label, help, range, step, unit }) => {
+      const input = h("input", { type: "number", min: String(range[0]), max: String(range[1]), step: String(step) });
+      return h("label", { class: "sae-cap" }, this.capLabel(key, id(slug), label, help, input), h("span", { class: "sae-pop-number" }, input, unit));
+    });
+    const box = h("input", { type: "checkbox" });
+    const help = "Runs denoise before detection only. Pause cuts are still rendered from the original audio, so this helps analysis without changing the kept sound.";
+    const cleaned = h("label", { class: "sae-cap sae-cap-check" }, box, this.capLabel(PREPROCESS, id("preprocess-denoise"), "Preprocess with denoise", help, box));
+    const details = h(
+      "details",
+      { class: "sae-advanced", "data-testid": id("advanced-params") },
+      h("summary", {}, "Advanced Params"),
+      h("div", { class: "sae-caps" }, ...numbers, cleaned),
+    );
+    details.addEventListener("toggle", () => {
       if (this.menu === menu) this.place(); // it grew or shrank
     });
     return details;
@@ -731,7 +843,7 @@ class SplitMenus implements Menus {
     const { field, kind } = menu;
     if (kind === "play") return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause };
     const keys: readonly QuickKey[] =
-      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
+      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? PAUSE_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
     return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
   }
 
@@ -747,7 +859,12 @@ class SplitMenus implements Menus {
     for (const key of COMPRESS_KEYS) this.host.setLocal(ord, key, (values[key] ?? this.host.quickValue(ord, key)) as never);
   }
 
-  // The checked value, Compress's caps, and the run button's tooltip: the primary button's (F-TB-11).
+  // The same for Shorten Pauses' level and numbers (the original's pauseEdited).
+  private setPauses(ord: number, values: Partial<Pick<QuickSettings, (typeof PAUSE_KEYS)[number]>>): void {
+    for (const key of PAUSE_KEYS) this.host.setLocal(ord, key, (values[key] ?? this.host.quickValue(ord, key)) as never);
+  }
+
+  // The checked value, the advanced settings, and the run button's tooltip: the primary button's (F-TB-11).
   private syncChoice(menu: OpenMenu): void {
     const kind = menu.kind as ChoiceKind;
     const value = this.host.quickValue(menu.field.ord, CHOICES[kind].key);
@@ -755,7 +872,9 @@ class SplitMenus implements Menus {
       node.setAttribute("aria-checked", String(node.dataset.saeChoice === value));
     });
     menu.node.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-sae-cap]").forEach((node) => {
-      node.value = String(this.host.quickValue(menu.field.ord, node.dataset.saeCap as CapKey));
+      const setting = this.host.quickValue(menu.field.ord, node.dataset.saeCap as QuickKey);
+      if (typeof setting === "boolean") (node as HTMLInputElement).checked = setting;
+      else node.value = String(setting);
     });
     const extra = menu.node.querySelector<HTMLElement>(".sae-pop-extra");
     if (extra) {
@@ -771,7 +890,7 @@ class SplitMenus implements Menus {
     if (kind === "convert") run.title = convertTitle(value as ConvertFormat);
     else if (kind === "reduce-size") run.title = compressTitle(value as SizeReductionMode);
     else if (kind === "denoise") run.title = denoiseTitle(value as DenoiseAlgorithm);
-    else run.title = SHARE_TITLE;
+    else run.title = kind === "remove-pauses" ? PAUSES_TITLE : SHARE_TITLE;
   }
 
   private numberOf(menu: OpenMenu): number {
@@ -820,7 +939,14 @@ class SplitMenus implements Menus {
     const key = control.dataset.saeCap as CapKey | undefined;
     if (key) {
       const raw = Number(control.value);
-      if (Number.isFinite(raw) && control.value.trim() !== "") this.setCompress(menu.field.ord, { [key]: clampCap(key, raw) });
+      const ord = menu.field.ord;
+      if (control.dataset.saeCap === PREPROCESS) {
+        this.setPauses(ord, { [PREPROCESS]: (control as HTMLInputElement).checked });
+        this.warm(menu);
+      } else if (Number.isFinite(raw) && control.value.trim() !== "") {
+        if (menu.kind === "remove-pauses") this.setPauses(ord, { [key]: pauseNumber(key, raw) });
+        else this.setCompress(ord, { [key]: clampCap(key, raw) });
+      }
       this.syncChoice(menu);
       return;
     }

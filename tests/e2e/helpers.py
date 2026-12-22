@@ -298,3 +298,23 @@ def generate_tone(path: Path, duration_s: float, *extra: str) -> None:
         check=True,
         capture_output=True,
     )
+
+
+def generate_tone_silence_tone(path: Path) -> None:
+    """0.4 s of a 220 Hz tone, 0.45 s of silence and 0.4 s of 330 Hz: the original's clip for Shorten Pauses. Its
+    ffmpeg command needs a silence source the engine's FFmpeg is built without."""
+    import math
+    import wave
+    from array import array
+
+    rate = 44_100
+
+    def tone(frequency: int) -> list[int]:
+        return [round(4096 * math.sin(2 * math.pi * frequency * i / rate)) for i in range(int(0.4 * rate))]
+
+    samples = array("h", [*tone(220), *[0] * int(0.45 * rate), *tone(330)])
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(samples.tobytes())

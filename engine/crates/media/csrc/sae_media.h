@@ -30,6 +30,9 @@ typedef struct SaeRenderSpec {
     // an AVERROR (AVERROR_EOF at the end). It may wait for more.
     int (*read)(void *opaque, uint8_t *buf, int size);
     void *opaque;
+    // Not NULL: gets every message of the chain's silencedetect filters, as ffmpeg prints them.
+    void (*log)(void *log_opaque, const char *text);
+    void *log_opaque;
 } SaeRenderSpec;
 
 typedef struct SaeRenderOut {

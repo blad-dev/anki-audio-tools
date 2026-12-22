@@ -20,6 +20,7 @@ use snappy_protocol::{
 
 use crate::analysis::{analyze, Analyses};
 use crate::denoise::{denoise, Models, Tool};
+use crate::pauses::shorten_pauses;
 use crate::{emit_error, emit_ok, emit_progress};
 
 type Cancel = Arc<AtomicI32>;
@@ -35,6 +36,10 @@ impl Failure {
             code,
             message: message.into(),
         }
+    }
+
+    pub(crate) fn audio(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::AudioProcessingFailed, message)
     }
 }
 
@@ -198,10 +203,10 @@ fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Va
 #[derive(Clone)]
 pub(crate) struct Probed {
     pub(crate) result: ProbeResult,
-    meta: SourceMeta,
+    pub(crate) meta: SourceMeta,
 }
 
-fn probe(path: &Path) -> Result<Probed, Failure> {
+pub(crate) fn probe(path: &Path) -> Result<Probed, Failure> {
     if !path.is_file() {
         return Err(Failure::new(
             ErrorCode::MediaMissing,
@@ -297,10 +302,10 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
                 edit.volume_db = *db;
                 std::mem::replace(&mut volume_seen, true)
             }
-            Step::Compress { .. } | Step::Region { .. } | Step::Denoise { .. } => {
+            Step::Compress { .. } | Step::Region { .. } | Step::Denoise { .. } | Step::ShortenPauses(_) => {
                 return Err(Failure::new(
                     ErrorCode::Protocol,
-                    "compress, region and denoise stand alone",
+                    "compress, region, denoise and shorten_pauses stand alone",
                 ))
             }
         };
@@ -372,6 +377,19 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Res
             ffmpeg_equivalent: denoised.command,
             compute_ms,
             model_ms: Some(denoised.model_ms),
+        });
+    }
+    if let [Step::ShortenPauses(step)] = p.steps.as_slice() {
+        let started = Instant::now();
+        let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
+        let shortened = shorten_pauses(p, step, &probed, &shared.models, cancel, &announce)?;
+        return Ok(RenderResult {
+            output: shortened.output.to_string_lossy().into_owned(),
+            duration_ms: shortened.duration_ms,
+            format: shortened.format,
+            ffmpeg_equivalent: shortened.command,
+            compute_ms: started.elapsed().as_secs_f64() * 1000.0,
+            model_ms: shortened.model_ms,
         });
     }
     let compress = match p.steps.as_slice() {
