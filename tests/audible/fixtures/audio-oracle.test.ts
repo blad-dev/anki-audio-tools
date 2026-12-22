@@ -321,6 +321,16 @@ describe("the first windows of a sound after silence", () => {
     expect(kinds(heard(null, 430, "?", 900, 160, 170, 180, 190, 200, 210), 40).slice(1, 4)).toEqual(Array(3).fill("transition"));
   });
 
+  it("are a transition too when the capture begins within them", () => {
+    const begun = (confidence: number) => {
+      const trace = heard(430, 440, 160, 170, 180, 190, 200, 210);
+      trace.slice(0, 2).forEach((sample) => (sample.confidence = confidence));
+      return kinds(trace, 40);
+    };
+    expect(begun(0.31)).toEqual(["transition", "content"]);
+    expect(begun(0.95)).toEqual(["content", "content"]); // heard clearly: a jump
+  });
+
   it("stay content when they last longer", () => {
     expect(kinds(heard(...start), 10)).toEqual(["content", "silence", "content", "transition", "content"]);
   });

@@ -6,6 +6,8 @@ import type {
 import type { ResolvedOracleOptions } from "./audio-match-engine.js";
 import { percentile } from "./audio-signal.js";
 
+const SURE = 0.8; // the confidence from which a match is taken as heard
+
 interface SegmentAccumulator {
   endIndex: number;
   startIndex: number;
@@ -53,22 +55,28 @@ export function segmentSourcePositionTrace(
 }
 
 /** The windows at a sound's start are part silence, so the matcher may guess several places before it hears the right
- *  one: together they are the transition, as long as they last no longer than one may. */
+ *  one: together they are the transition, as long as they last no longer than one may. A capture can also begin within
+ *  them; without silence before, only what the matcher was unsure of is a guess. */
 function markSoundStarts(segments: AudioSegment[], maxMs: number): void {
-  segments.forEach((silence, index) => {
-    if (silence.kind !== "silence") return;
-    let end = index + 1;
-    let lasted = 0;
-    for (let next = segments[end]; next && next.kind !== "silence"; next = segments[end]) {
-      if (next.kind === "content" && next.durationMs > maxMs) {
-        for (const segment of segments.slice(index + 1, end)) segment.kind = "transition";
-        return;
-      }
-      lasted += next.durationMs;
-      if (lasted > maxMs) return;
-      end += 1;
-    }
+  const guessed = segments[0]?.kind === "content" ? segments[0].meanConfidence < SURE : true;
+  if (guessed) markSoundStart(segments, 0, maxMs);
+  segments.forEach((segment, index) => {
+    if (segment.kind === "silence") markSoundStart(segments, index + 1, maxMs);
   });
+}
+
+function markSoundStart(segments: AudioSegment[], from: number, maxMs: number): void {
+  let lasted = 0;
+  for (let end = from; end < segments.length; end += 1) {
+    const next = segments[end];
+    if (!next || next.kind === "silence") return;
+    if (next.kind === "content" && next.durationMs > maxMs) {
+      for (const segment of segments.slice(from, end)) segment.kind = "transition";
+      return;
+    }
+    lasted += next.durationMs;
+    if (lasted > maxMs) return;
+  }
 }
 
 export function calculateOracleMetrics(input: {
