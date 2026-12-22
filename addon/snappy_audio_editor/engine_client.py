@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import subprocess  # nosec B404
+import sys
 import threading
 import time
 from collections import deque
@@ -314,6 +315,10 @@ class EngineClient:
             with self._lock:
                 self._fail_pending_locked(_error(AQE_RUNTIME_ASSET_MISSING, tr("The audio engine is not installed.")))
             return "missing"
+        if sys.platform == "win32":
+            from .windows_job import end_with_this_process
+
+            end_with_this_process(process)
         with self._lock:
             self.process = process
         assert process.stdout is not None and process.stderr is not None

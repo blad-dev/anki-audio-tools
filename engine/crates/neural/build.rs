@@ -46,7 +46,7 @@ fn main() {
     ];
     for (name, library, models) in libraries {
         let folder = build.join(name).join("lib");
-        // On Windows they are DLLs beside the engine (third_party/windows/build.sh).
+        // On Windows they are DLLs beside the engine (third_party/windows/).
         let windows = target_os == "windows";
         let archive = folder.join(if windows {
             format!("{library}.lib")

@@ -94,7 +94,7 @@ def build_folder(target: str) -> Path:
 
 
 def libraries(target: str) -> list[Path]:
-    """What is not inside the program: on Windows, two DLLs (third_party/windows/build.sh)."""
+    """What is not inside the program: on Windows, two DLLs (third_party/windows/)."""
     return sorted(build_folder(target).glob("*/lib/*.dll")) if target.endswith("win32") else []
 
 
