@@ -82,7 +82,7 @@
       "properties": {
         "code": { "$ref": "#/$defs/ErrorCode" },
         "message": { "type": "string" },
-        "detail": { "type": "object" }
+        "detail": { "type": "object", "description": "{unchanged: true}: the job would not have improved the file (Compress on a compact one)." }
       }
     },
     "ErrorCode": {

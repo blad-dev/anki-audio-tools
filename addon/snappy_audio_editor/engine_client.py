@@ -114,6 +114,26 @@ class EngineClient:
             self._send_locked(json.dumps(message))
             return request_id
 
+    def call(self, method: str, params: dict[str, Any], *, lane: Lane = "background") -> Reply:
+        """Send a request and wait for its reply; for worker threads only, as the main thread delivers failures."""
+        arrived = threading.Event()
+        replies: list[Reply] = []
+
+        def take(reply: Reply) -> Reply:
+            replies.append(reply)
+            arrived.set()
+            return reply
+
+        def failed(reply: Reply) -> None:
+            if not replies:
+                take(reply)
+
+        self.request(method, params, callback=failed, lane=lane, on_reply=take)
+        while not arrived.wait(0.2):
+            if self._stopping.is_set():  # Anki is closing: no reply will come, and no main thread to say so
+                return _error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine is stopped.")
+        return replies[0]
+
     def cancel(self, request_id: int) -> None:
         """Cancel a request; its reply, if any, is dropped."""
         with self._lock:

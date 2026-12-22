@@ -71,6 +71,7 @@ QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_targ
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+BATCH_OPERATION_VALUES = ("graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -719,6 +720,80 @@ if TYPE_CHECKING:
     class ToolbarButton(TypedDict):
         command: ToolbarCommand
         mode: Literal["text", "icon"]
+
+
+    class FieldGroup(TypedDict):
+        """A note type of the selected notes, and its fields (F-BAT-02)."""
+
+        name: str
+        fields: list[str]
+
+
+    BatchOperation: TypeAlias = 'Literal["graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset"]'
+
+
+    class BatchPreset(TypedDict):
+        id: str
+        name: str
+        transforms: bool
+        graph: bool
+
+
+    class BatchView(TypedDict):
+        """What the Batch dialog opens with (F-BAT-01..03); the controls start from the saved settings."""
+
+        view: Literal["batch"]
+        notes: int
+        groups: list[FieldGroup]
+        presets: list[BatchPreset]
+        quick: QuickSettings
+        output_format: OutputFormat
+
+
+    DialogView: TypeAlias = 'BatchView'
+
+
+    class BatchStartCommand(TypedDict):
+        """Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses."""
+
+        cmd: Literal["batch-start"]
+        operation: BatchOperation
+        source_field: str
+        target_field: NotRequired[str]
+        preset_id: NotRequired[str]
+        audio_target_field: NotRequired[str]
+        graph_target_field: NotRequired[str]
+        parameters: dict[str, Any]
+
+
+    class DialogActionCommand(TypedDict):
+        cmd: Literal["cancel", "close", "copy-log"]
+
+
+    DialogCommand: TypeAlias = 'BatchStartCommand | DialogActionCommand'
+
+
+    class RunProgressEvent(TypedDict):
+        """How far a run is, and the log lines since the last such event (F-BAT-06)."""
+
+        type: Literal["progress"]
+        processed: int
+        total: int
+        failures: int
+        text: str
+        lines: list[str]
+
+
+    class RunEndEvent(TypedDict):
+        """The run is over: its summary, or with a code why it failed; again: it can be started again."""
+
+        type: Literal["end"]
+        text: str
+        code: NotRequired[str]
+        again: bool
+
+
+    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent'
 
 
     class MountData(TypedDict):

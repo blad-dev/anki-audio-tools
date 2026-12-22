@@ -436,6 +436,7 @@ fn compress_refuses_audio_that_is_already_compact_and_writes_nothing() {
         reply["error"]["message"],
         "Audio is already compact for aggressive size reduction."
     );
+    assert_eq!(reply["error"]["detail"], json!({"unchanged": true}));
     assert!(!dir.join("small.mp3").exists());
 }
 

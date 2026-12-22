@@ -255,3 +255,20 @@ def test_stop_ends_the_engine_and_the_reader_thread(main_thread) -> None:
     assert process is not None and process.wait(timeout=5) is not None
     assert engine.state == "stopped"
     wait_for(lambda: not engine.reader_alive())
+
+
+def test_call_waits_for_the_reply_and_returns_failures_and_a_stop_too(main_thread, tmp_path) -> None:
+    engine = client(main_thread, "echo")
+    assert engine.call("probe", {"path": "/a.mp3"})["ok"]
+    answers: list = []
+    silent = client(main_thread, "silent")
+    waiting = threading.Thread(target=lambda: answers.append(silent.call("probe", {})))
+    waiting.start()
+    silent.stop()
+    waiting.join(5)
+    assert answers[0]["error"]["code"] == "AQE-RUNTIME-004"
+    engine.stop()
+    missing = EngineClient([str(tmp_path / "none")], run_on_main=lambda fn: fn())
+    missing.start()
+    assert missing.call("probe", {})["error"]["code"] == "AQE-RUNTIME-003"
+    missing.stop()

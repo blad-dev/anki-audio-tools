@@ -29,6 +29,8 @@ type Cancel = Arc<AtomicI32>;
 pub(crate) struct Failure {
     pub(crate) code: ErrorCode,
     pub(crate) message: String,
+    /// Not an error: the job would not have improved the file. Batch counts it as skipped.
+    pub(crate) unchanged: bool,
 }
 
 impl Failure {
@@ -36,6 +38,14 @@ impl Failure {
         Self {
             code,
             message: message.into(),
+            unchanged: false,
+        }
+    }
+
+    pub(crate) fn unchanged(message: impl Into<String>) -> Self {
+        Self {
+            unchanged: true,
+            ..Self::audio(message)
         }
     }
 
@@ -173,7 +183,10 @@ fn run(state: &Mutex<State>, shared: &Shared, request: Request, cancel: Cancel) 
     shared.running.fetch_sub(1, Ordering::SeqCst);
     match result {
         Ok(ok) => emit_ok(id, ok),
-        Err(failure) => emit_error(id, failure.code, failure.message),
+        Err(failure) => {
+            let detail = failure.unchanged.then(|| json!({"unchanged": true}));
+            emit_error(id, failure.code, failure.message, detail)
+        }
     }
 }
 
@@ -430,7 +443,7 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Res
             channels,
         }] => Some(
             size_reduction_policy(&probed.meta, *mode, *bitrate_kbps, *sample_rate_hz, *channels)
-                .map_err(|message| Failure::new(ErrorCode::AudioProcessingFailed, message))?,
+                .map_err(Failure::unchanged)?,
         ),
         _ => None,
     };
@@ -461,8 +474,7 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Res
     // The original kept the note unchanged when compressing did not save space (F-OPS-18).
     if compressing && file_len(&output) >= file_len(source) {
         let _ = std::fs::remove_file(&output);
-        return Err(Failure::new(
-            ErrorCode::AudioProcessingFailed,
+        return Err(Failure::unchanged(
             "Size reduction did not make a smaller file; note was left unchanged.",
         ));
     }

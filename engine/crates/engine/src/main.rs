@@ -44,13 +44,13 @@ pub fn emit_progress(id: u64, progress: serde_json::Value) {
     emit(&serde_json::json!({ "id": id, "progress": progress }));
 }
 
-pub fn emit_error(id: u64, code: ErrorCode, message: impl Into<String>) {
+pub fn emit_error(id: u64, code: ErrorCode, message: impl Into<String>, detail: Option<serde_json::Value>) {
     emit(&ErrorResponse {
         id,
         error: EngineError {
             code,
             message: message.into(),
-            detail: None,
+            detail,
         },
     });
 }
@@ -87,7 +87,7 @@ fn main() {
                     break;
                 }
             }
-            Err(error) => emit_error(0, ErrorCode::Protocol, format!("invalid message: {error}")),
+            Err(error) => emit_error(0, ErrorCode::Protocol, format!("invalid message: {error}"), None),
         }
     }
     std::process::exit(0);

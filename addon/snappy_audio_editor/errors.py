@@ -15,6 +15,15 @@ AQE_SHARE_FAILED = "AQE-SHARE-001"
 AQE_RECORDING_FAILED = "AQE-RECORDING-001"
 AQE_PERSISTENT_UNDO_UNAVAILABLE = "AQE-UNDO-001"
 AQE_SETTINGS_INVALID_PAYLOAD = "AQE-SETTINGS-001"
+AQE_BATCH_INVALID_REQUEST = "AQE-BATCH-001"
+
+_HELP = "https://ganqqwerty.github.io/anki-audio-tools/errors/"
+
+
+def coded(code: str, message: str) -> str:
+    """An error as a line of text: its code, the message and where the original's site explains it."""
+    message = message.strip()
+    return message if message.startswith("AQE-") else f"{code}: {message} Help: {_HELP}{code}/"
 
 
 class AudioEditorError(Exception):

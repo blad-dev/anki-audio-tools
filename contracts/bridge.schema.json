@@ -6,7 +6,10 @@
   "oneOf": [
     { "$ref": "#/$defs/BridgeCommand" },
     { "$ref": "#/$defs/BridgeEvent" },
-    { "$ref": "#/$defs/MountData" }
+    { "$ref": "#/$defs/MountData" },
+    { "$ref": "#/$defs/DialogView" },
+    { "$ref": "#/$defs/DialogCommand" },
+    { "$ref": "#/$defs/DialogEvent" }
   ],
   "$defs": {
     "EditOp": { "type": "string", "enum": ["slower", "faster", "volume-down", "volume-up"] },
@@ -545,6 +548,93 @@
         "mode": { "type": "string", "enum": ["text", "icon"] }
       }
     },
+    "FieldGroup": {
+      "type": "object",
+      "description": "A note type of the selected notes, and its fields (F-BAT-02).",
+      "required": ["name", "fields"],
+      "additionalProperties": false,
+      "properties": { "name": { "type": "string" }, "fields": { "type": "array", "items": { "type": "string" } } }
+    },
+    "BatchOperation": {
+      "type": "string",
+      "enum": ["graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset"]
+    },
+    "BatchPreset": {
+      "type": "object",
+      "required": ["id", "name", "transforms", "graph"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "transforms": { "type": "boolean", "description": "It makes a new file, which needs an audio target field." },
+        "graph": { "type": "boolean", "description": "It draws a graph, which needs a graph target field." }
+      }
+    },
+    "BatchView": {
+      "type": "object",
+      "description": "What the Batch dialog opens with (F-BAT-01..03); the controls start from the saved settings.",
+      "required": ["view", "notes", "groups", "presets", "quick", "output_format"],
+      "additionalProperties": false,
+      "properties": {
+        "view": { "const": "batch" },
+        "notes": { "type": "integer", "minimum": 0 },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/FieldGroup" } },
+        "presets": { "type": "array", "items": { "$ref": "#/$defs/BatchPreset" } },
+        "quick": { "$ref": "#/$defs/QuickSettings" },
+        "output_format": { "$ref": "engine.schema.json#/$defs/OutputFormat" }
+      }
+    },
+    "DialogView": { "oneOf": [{ "$ref": "#/$defs/BatchView" }] },
+    "BatchStartCommand": {
+      "type": "object",
+      "description": "Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses.",
+      "required": ["cmd", "operation", "source_field", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "batch-start" },
+        "operation": { "$ref": "#/$defs/BatchOperation" },
+        "source_field": { "type": "string" },
+        "target_field": { "type": "string", "description": "Where graph puts the image." },
+        "preset_id": { "type": "string" },
+        "audio_target_field": { "type": "string" },
+        "graph_target_field": { "type": "string" },
+        "parameters": { "type": "object" }
+      }
+    },
+    "DialogActionCommand": {
+      "type": "object",
+      "required": ["cmd"],
+      "additionalProperties": false,
+      "properties": { "cmd": { "enum": ["cancel", "close", "copy-log"] } }
+    },
+    "DialogCommand": { "oneOf": [{ "$ref": "#/$defs/BatchStartCommand" }, { "$ref": "#/$defs/DialogActionCommand" }] },
+    "RunProgressEvent": {
+      "type": "object",
+      "description": "How far a run is, and the log lines since the last such event (F-BAT-06).",
+      "required": ["type", "processed", "total", "failures", "text", "lines"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "progress" },
+        "processed": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "failures": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "RunEndEvent": {
+      "type": "object",
+      "description": "The run is over: its summary, or with a code why it failed; again: it can be started again.",
+      "required": ["type", "text", "again"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "end" },
+        "text": { "type": "string" },
+        "code": { "type": "string" },
+        "again": { "type": "boolean" }
+      }
+    },
+    "DialogEvent": { "oneOf": [{ "$ref": "#/$defs/RunProgressEvent" }, { "$ref": "#/$defs/RunEndEvent" }] },
     "MountData": {
       "type": "object",
       "required": ["note", "fields"],

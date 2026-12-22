@@ -370,6 +370,13 @@ def make_output_stem(
     return f"{safe_stem[:max_stem]}{suffix}"
 
 
+def make_visualization_stem(source_filename: str, now: datetime) -> str:
+    """The graph image's name, without its .svg (F-BAT-04)."""
+    suffix = f"__aqe_viz_{now:%Y%m%d_%H%M%S_%f}"
+    stem = _safe_filename_stem(Path(source_filename).stem or "audio")
+    return f"{stem[: max(1, _MAX_NAME - len(suffix) - len('.svg'))]}{suffix}"
+
+
 def _speed_text(step: float) -> str:
     multiplier = round(float(step), 2)
     return f"x{multiplier:.0f}" if multiplier.is_integer() else f"x{multiplier:g}"

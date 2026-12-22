@@ -671,6 +671,73 @@ export interface ToolbarButton {
   mode: "text" | "icon";
 }
 
+/** A note type of the selected notes, and its fields (F-BAT-02). */
+export interface FieldGroup {
+  name: string;
+  fields: Array<string>;
+}
+
+export type BatchOperation = "graph" | "convert" | "reduce_size" | "denoise" | "remove_pauses" | "slower" | "faster" | "volume_down" | "volume_up" | "preset";
+
+export const BATCH_OPERATION_VALUES = ["graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset"] as const;
+
+export interface BatchPreset {
+  id: string;
+  name: string;
+  transforms: boolean;
+  graph: boolean;
+}
+
+/** What the Batch dialog opens with (F-BAT-01..03); the controls start from the saved settings. */
+export interface BatchView {
+  view: "batch";
+  notes: number;
+  groups: Array<FieldGroup>;
+  presets: Array<BatchPreset>;
+  quick: QuickSettings;
+  output_format: OutputFormat;
+}
+
+export type DialogView = BatchView;
+
+/** Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses. */
+export interface BatchStartCommand {
+  cmd: "batch-start";
+  operation: BatchOperation;
+  source_field: string;
+  target_field?: string;
+  preset_id?: string;
+  audio_target_field?: string;
+  graph_target_field?: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface DialogActionCommand {
+  cmd: "cancel" | "close" | "copy-log";
+}
+
+export type DialogCommand = BatchStartCommand | DialogActionCommand;
+
+/** How far a run is, and the log lines since the last such event (F-BAT-06). */
+export interface RunProgressEvent {
+  type: "progress";
+  processed: number;
+  total: number;
+  failures: number;
+  text: string;
+  lines: Array<string>;
+}
+
+/** The run is over: its summary, or with a code why it failed; again: it can be started again. */
+export interface RunEndEvent {
+  type: "end";
+  text: string;
+  code?: string;
+  again: boolean;
+}
+
+export type DialogEvent = RunProgressEvent | RunEndEvent;
+
 export interface MountData {
   note: string;
   fields: Array<MountField>;
