@@ -20,12 +20,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from aqt import mw
 
 from . import _GC_MS, TEST_MODE, record_work
-from .engine_client import EngineClient
 from .l10n import ENGLISH, language, tr
 
 if TYPE_CHECKING:
     from .batch import Tools
     from .diagnostics import Diagnostics
+    from .engine_client import EngineClient
     from .engine_setup import EngineSetup
     from .persistent_undo import PersistentUndo
 
@@ -277,6 +277,8 @@ def client() -> EngineClient:
     """The engine client, started now if Anki has not gone idle yet."""
     global _client
     if _client is None:
+        from .engine_client import EngineClient  # not at Anki's start (P8)
+
         _client = EngineClient(
             [str(engine_path())],
             run_on_main=run_on_main,
@@ -304,11 +306,20 @@ def on_main_window_did_init() -> None:
     assert mw is not None
     _add_tools_menu()
     mw.progress.single_shot(DIAGNOSTICS_DELAY_MS, _start_diagnostics, False)
-    mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
+    mw.progress.single_shot(ENGINE_START_DELAY_MS, _import_engine, False)
     mw.progress.single_shot(EDITOR_IMPORT_DELAY_MS, _import_editor, False)
     mw.progress.single_shot(DIALOG_HOST_DELAY_MS, _prepare_dialog_host, False)
     mw.progress.single_shot(ORIGINAL_DELAY_MS, _look_for_original, False)
     mw.progress.single_shot(CLEAN_UP_DELAY_MS, clean_up_artifacts, False)
+
+
+@main_thread_work("engine_import")
+def _import_engine() -> None:
+    """What the engine client needs, as a step of its own (P7)."""
+    assert mw is not None
+    from . import contracts, errors  # noqa: F401
+
+    mw.progress.single_shot(0, _start_engine, False)
 
 
 @main_thread_work("engine_start")
