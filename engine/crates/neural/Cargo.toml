@@ -11,3 +11,6 @@ publish.workspace = true
 # crates.io stops at 0.2.5. Its dependencies stay at the versions of the tag's own Cargo.lock: see Cargo.lock.
 deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6", default-features = false, features = ["tract", "default-model", "transforms"] }
 ndarray = "0.15"
+
+[build-dependencies]
+cc = "1"

@@ -258,6 +258,7 @@ def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
     params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "nonsense", post_filter=False)
     assert (params["format"], params["steps"][0]["post_filter"]) == ("source", False)
     assert denoise_summary("standard") == "Cleaned audio with Standard."
+    assert denoise_summary("rnnoise") == "Cleaned audio with RNNoise."
 
 
 def test_region_edits_render_the_current_file_in_its_own_format() -> None:

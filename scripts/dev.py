@@ -6,7 +6,8 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   setup              make .venv with the pinned dev tools and install ui/node_modules
   build-ffmpeg       build static FFmpeg 8.1.1 + LAME from pinned sources (Linux, macOS)
   build-praat        build static Praat 6.1.38 from parselmouth 0.4.7's sources (needs cmake)
-  build              build-ffmpeg, build-praat, the release engine and the UI bundles
+  build-rnnoise      unpack the RNNoise 0.2 sources that the engine compiles
+  build              build-ffmpeg, build-praat, build-rnnoise, the release engine and the UI bundles
   codegen            regenerate the contract types
   check              ruff, pyright, tsc, eslint, clippy, rustfmt, codegen freshness
   test               Python unit tests, cargo tests, vitest
@@ -81,9 +82,14 @@ def build_praat(_: argparse.Namespace) -> None:
     run("bash", ENGINE / "third_party" / "build_praat.sh")
 
 
+def build_rnnoise(_: argparse.Namespace) -> None:
+    run("bash", ENGINE / "third_party" / "build_rnnoise.sh")
+
+
 def build(args: argparse.Namespace) -> None:
     build_ffmpeg(args)
     build_praat(args)
+    build_rnnoise(args)
     run("cargo", "build", "--release", "--locked", "-p", "snappy-engine", cwd=ENGINE)
     node_tool("esbuild", "package.json")
     run("node", "build.mjs", cwd=UI)
@@ -185,6 +191,7 @@ def main() -> None:
         ("setup", setup),
         ("build-ffmpeg", build_ffmpeg),
         ("build-praat", build_praat),
+        ("build-rnnoise", build_rnnoise),
         ("build", build),
         ("codegen", codegen),
         ("acceptance-status", acceptance_status),

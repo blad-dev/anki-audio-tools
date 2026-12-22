@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-DENOISE_ALGORITHM_VALUES = ("standard",)
+DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise")
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 SIZE_REDUCTION_LEVELS = {
     "gentle": {"bitrate_kbps": 96, "min_bitrate_kbps": 48, "bitrate_multiplier": 0.8, "sample_rate_hz": 44100, "channels": 2},
@@ -62,7 +62,7 @@ TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "slo
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-    DenoiseAlgorithm: TypeAlias = 'Literal["standard"]'
+    DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise"]'
 
 
     SizeReductionMode: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
@@ -179,7 +179,7 @@ if TYPE_CHECKING:
 
 
     class DenoiseStep(TypedDict):
-        """Denoise (F-OPS-12): the source as the model wants it, the model, then the output format's encoder. Alone in its render."""
+        """Denoise (F-OPS-12, F-OPS-13): the source as the model wants it, the model, then the output format's encoder. Alone in its render."""
 
         op: Literal["denoise"]
         algorithm: DenoiseAlgorithm
@@ -236,7 +236,7 @@ if TYPE_CHECKING:
 
 
     class WarmParams(TypedDict):
-        """Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4)."""
+        """Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4). rnnoise has nothing to load."""
 
         algorithm: DenoiseAlgorithm
         post_filter: bool

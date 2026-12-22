@@ -537,6 +537,11 @@ fn denoise(source: &Path, dir: &Path, stem: &str, post_filter: bool) -> Value {
            "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": post_filter}]})
 }
 
+fn residual_dbfs(got: &[f64], want: &[f64]) -> f64 {
+    let square: f64 = got.iter().zip(want).map(|(a, b)| (a - b).powi(2)).sum();
+    20.0 * ((square / want.len() as f64).sqrt() / 32768.0).max(1e-12).log10()
+}
+
 fn file_names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -564,8 +569,7 @@ fn denoise_gives_what_the_originals_deep_filter_gave() {
 
         let (got, want) = (wav_samples(&output), wav_samples(&goldens.join(golden)));
         assert_eq!(got.len(), want.len(), "{golden}");
-        let square: f64 = got.iter().zip(&want).map(|(a, b)| (a - b).powi(2)).sum();
-        let residual = 20.0 * ((square / want.len() as f64).sqrt() / 32768.0).max(1e-12).log10();
+        let residual = residual_dbfs(&got, &want);
         assert!(residual <= -80.0, "{golden}: {residual:.1} dBFS");
 
         // The original's three programs, as its status line showed them.
@@ -582,6 +586,85 @@ fn denoise_gives_what_the_originals_deep_filter_gave() {
         file_names(&dir),
         ["clean1.wav", "clean2.wav"],
         "files between the stages stay"
+    );
+}
+
+#[test]
+fn denoise_gives_what_the_originals_rnnoise_gave() {
+    // F-OPS-13, SPEC 8.3. The golden is the program's own output: neural/tests/make_rnnoise_goldens.sh.
+    let dir = temp_dir("rnnoise");
+    let goldens = repo_path("engine/crates/neural/tests/goldens");
+    let (mut engine, _, _) = Engine::start();
+    let rnnoise = |source: &Path, stem: &str| {
+        let mut params = denoise(source, &dir, stem, true);
+        params["steps"][0]["algorithm"] = json!("rnnoise");
+        params
+    };
+    let source = goldens.join("deep_filter_in.wav");
+    let (progress, reply) = engine.call_with_progress(1, "render", rnnoise(&source, "clean"));
+    let output = dir.join("clean.wav");
+    assert_eq!(reply["ok"]["output"], output.to_str().unwrap(), "{reply}");
+    assert!(reply["ok"]["model_ms"].as_f64().unwrap() > 0.0);
+    let (got, want) = (wav_samples(&output), wav_samples(&goldens.join("rnnoise.wav")));
+    assert_eq!(got.len(), want.len());
+    let residual = residual_dbfs(&got, &want);
+    assert!(residual <= -80.0, "{residual:.1} dBFS");
+    let argv = |index: usize| progress[index]["ffmpeg_equivalent"].clone();
+    let (raw_in, raw_out) = (dir.join("clean_input_48k_mono.s16le"), dir.join("clean_denoised.s16le"));
+    assert_eq!(
+        argv(0),
+        json!([
+            "ffmpeg",
+            "-y",
+            "-i",
+            source,
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-f",
+            "s16le",
+            "-codec:a",
+            "pcm_s16le",
+            raw_in
+        ])
+    );
+    assert_eq!(
+        argv(1),
+        json!(["rnnoise-cli", "denoise", "--input", raw_in, "--output", raw_out])
+    );
+    assert_eq!(reply["ok"]["ffmpeg_equivalent"], argv(1));
+    assert_eq!(file_names(&dir), ["clean.wav"], "files between the stages stay");
+
+    // Unlike with DeepFilterNet, the original kept the source's rate, channels and bitrate.
+    let stereo = tone(&dir, "stereo.mp3", 1.0, &["-ar", "22050", "-ac", "2", "-b:a", "96k"]);
+    let (progress, reply) = engine.call_with_progress(2, "render", rnnoise(&stereo, "kept"));
+    assert_eq!(
+        progress[2]["ffmpeg_equivalent"],
+        json!([
+            "ffmpeg",
+            "-y",
+            "-f",
+            "s16le",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "-i",
+            dir.join("kept_denoised.s16le"),
+            "-vn",
+            "-codec:a",
+            "libmp3lame",
+            "-b:a",
+            "96k",
+            "-ar",
+            "22050",
+            "-ac",
+            "2",
+            dir.join("kept.mp3")
+        ]),
+        "{reply}"
     );
 }
 

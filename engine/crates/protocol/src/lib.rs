@@ -165,6 +165,7 @@ pub enum Step {
 #[serde(rename_all = "lowercase")]
 pub enum DenoiseAlgorithm {
     Standard,
+    Rnnoise,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

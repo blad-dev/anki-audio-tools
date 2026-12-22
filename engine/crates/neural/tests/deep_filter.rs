@@ -1,34 +1,12 @@
 //! Noise removal equals the original's `deep-filter -D [--pf]` (F-OPS-12, SPEC 8.3: residual at most -80 dBFS).
 //! tests/goldens/deep_filter_*.wav come from that program, built from the same tag: make_deep_filter_goldens.sh.
 
-use std::path::PathBuf;
+mod common;
+
 use std::sync::atomic::AtomicI32;
 
+use common::{residual_dbfs, samples};
 use snappy_neural::{DeepFilter, NeuralError};
-
-/// A 16-bit mono WAV's samples; the goldens have the plain 44-byte header or an extensible one.
-fn samples(name: &str) -> Vec<i16> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/goldens")
-        .join(name);
-    let bytes = std::fs::read(path).unwrap();
-    let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
-    bytes[data..]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| i16::from_le_bytes(*b))
-        .collect()
-}
-
-fn residual_dbfs(a: &[i16], b: &[i16]) -> f64 {
-    let sum: f64 = a
-        .iter()
-        .zip(b)
-        .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
-        .sum();
-    20.0 * ((sum / a.len() as f64).sqrt() / 32768.0).max(1e-12).log10()
-}
 
 fn clean(model: &DeepFilter, samples: &[i16], cancel: i32) -> Result<Vec<i16>, NeuralError> {
     let mut clean = Vec::new();

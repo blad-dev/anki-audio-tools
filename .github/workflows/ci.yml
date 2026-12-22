@@ -71,10 +71,11 @@ jobs:
             ffmpeg-x86_64-linux-manylinux_2_28-
       - name: Build static FFmpeg 8.1.1
         run: bash engine/third_party/build_ffmpeg.sh
-      - name: Build static Praat 6.1.38
+      - name: Build static Praat 6.1.38, unpack RNNoise 0.2
         run: |
           command -v cmake >/dev/null || pipx install cmake
           bash engine/third_party/build_praat.sh
+          bash engine/third_party/build_rnnoise.sh
       - name: Install Rust
         run: |
           curl -sSf https://sh.rustup.rs | sh -s -- -y -q --default-toolchain none --profile minimal
@@ -169,6 +170,8 @@ jobs:
         run: bash engine/third_party/build_ffmpeg.sh
       - name: Build static Praat 6.1.38
         run: bash engine/third_party/build_praat.sh
+      - name: Unpack RNNoise 0.2
+        run: bash engine/third_party/build_rnnoise.sh
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

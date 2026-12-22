@@ -1,7 +1,7 @@
-"""Denoise with Standard, DeepFilterNet (F-TB-14, F-OPS-12), with the real engine.
+"""Denoise with Standard, DeepFilterNet (F-TB-14, F-OPS-12), and with RNNoise (F-OPS-13), with the real engine.
 
 Ported from the original's e2e/test_editor_deep_filter_workflow.py; its `aqe-split-0-denoise-standard-*` test ids are
-`sae-split-0-denoise-*` here.
+`sae-split-0-denoise-*` here. The RNNoise test is new: the original had none.
 """
 
 from __future__ import annotations
@@ -153,6 +153,33 @@ def test_standard_denoise_menu_undo_with_user_meta_settings_and_multiple_audio_f
         wait_for_track(editor, lambda state: state["sourceFilename"] == generated_name and state["cursorMs"] == 0)
         wait_for_track(editor, lambda state: state["sourceFilename"] == sources[2].name, ord_=2)
         undo_to(editor, note, sources[0].name)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_rnnoise_from_the_menu_keeps_the_sources_format_and_is_undoable(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_rnnoise_source.mp3"
+    generate_tone(source, 1.2)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw)
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        click_selector(editor.web, '.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]', timeout=10.0)
+        click_selector(editor.web, '[data-testid="sae-split-0-denoise-preset-rnnoise"]', timeout=5.0)
+        click_selector(editor.web, '[data-testid="sae-split-0-denoise-run-denoise"]', timeout=5.0)
+        generated_name = wait_for_generated_file(note, media_dir, source.name)
+        wait_for_status(editor, "Cleaned audio with RNNoise.")
+
+        before, after = (
+            probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)
+        )
+        assert generated_name.endswith(".mp3")
+        assert (after.sample_rate, after.channels) == (before.sample_rate, before.channels)
+        assert abs(after.duration_s - before.duration_s) < 0.1
+        undo_to(editor, note, source.name)
     finally:
         editor.set_note(None)
         parent.close()

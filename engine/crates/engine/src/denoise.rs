@@ -1,4 +1,4 @@
-//! Denoise (F-OPS-12): the source as the model wants it, the model, then the output format's encoder, in the stages the
+//! Denoise (F-OPS-12, F-OPS-13): the source as the model wants it, the model, then the output format's encoder, in the stages the
 //! original ran as separate programs.
 
 use std::path::{Path, PathBuf};
@@ -7,13 +7,14 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use snappy_neural::{DeepFilter, NeuralError};
+use snappy_media::Reader;
+use snappy_neural::{rnnoise, DeepFilter, NeuralError};
 use snappy_ops::{resolve_output_policy, OutputPolicy, SourceMeta};
 use snappy_protocol::{DenoiseAlgorithm, ErrorCode, OutputFormat, RenderParams, WarmParams};
 
 use crate::jobs::{encode, Failure};
 
-/// The loaded models. Each loads on first use, or ahead of it with `warm`, and stays until `release`.
+/// The loaded models (RNNoise has nothing to load). Each loads on first use, or ahead of it with `warm`, and stays until `release`.
 #[derive(Default)]
 pub(crate) struct Models {
     deep_filter: Mutex<Pool>,
@@ -53,6 +54,7 @@ impl Models {
                     pool.idle.push((p.post_filter, DeepFilter::load(p.post_filter)?));
                 }
             }
+            DenoiseAlgorithm::Rnnoise => {}
         }
         Ok(())
     }
@@ -97,10 +99,10 @@ pub(crate) struct Denoised {
     pub(crate) model_ms: f64,
 }
 
-/// The output format of a model's 16-bit mono result: the original probed that WAV, so it asked lossy encoders for the
+/// The output format of DeepFilterNet's 16-bit mono result: the original probed that WAV, so it asked lossy encoders for the
 /// WAV's own 768 kbit/s. MP3 and AAC take their highest rate then. Vorbis and Opus refuse it, so the original could not
 /// denoise Ogg files; they get the codec the source has, at the 128 kbit/s the original used for an unknown rate.
-fn policy(p: &RenderParams, source: &SourceMeta, sample_rate: u32) -> OutputPolicy {
+fn deep_filter_policy(p: &RenderParams, source: &SourceMeta, sample_rate: u32) -> OutputPolicy {
     let result = SourceMeta {
         visible_format: source.visible_format.clone(),
         codec: source.codec.clone(),
@@ -121,66 +123,155 @@ fn policy(p: &RenderParams, source: &SourceMeta, sample_rate: u32) -> OutputPoli
     policy
 }
 
+/// The original's command line for the model, the names of the files around it, and how the result is encoded.
+struct Stages {
+    noisy: PathBuf,
+    clean: PathBuf,
+    raw: bool, // the files are headerless samples
+    command: Vec<String>,
+    policy: OutputPolicy,
+}
+
+impl Stages {
+    fn new(p: &RenderParams, source: &SourceMeta, algorithm: DenoiseAlgorithm, post_filter: bool) -> Self {
+        let named = |name: &str| Path::new(&p.output_dir).join(format!("{}_{name}", p.output_stem));
+        match algorithm {
+            DenoiseAlgorithm::Standard => {
+                let noisy = named("input_48k_mono.wav");
+                let mut command = vec!["deep-filter".to_owned(), "-D".to_owned()];
+                if post_filter {
+                    command.push("--pf".to_owned());
+                }
+                command.extend(["-o".to_owned(), p.output_dir.clone(), text(&noisy)]);
+                Stages {
+                    noisy,
+                    clean: named("cleaned.wav"),
+                    raw: false,
+                    command,
+                    policy: deep_filter_policy(p, source, RATE),
+                }
+            }
+            DenoiseAlgorithm::Rnnoise => {
+                let (noisy, clean) = (named("input_48k_mono.s16le"), named("denoised.s16le"));
+                let (input, output) = (text(&noisy), text(&clean));
+                let command = ["rnnoise-cli", "denoise", "--input", &input, "--output", &output];
+                Stages {
+                    command: command.iter().map(|&s| s.to_owned()).collect(),
+                    noisy,
+                    clean,
+                    raw: true,
+                    policy: resolve_output_policy(p.format, source), // the source's own rate, channels and bitrate
+                }
+            }
+        }
+    }
+
+    fn prepare_command(&self, source: &str) -> Vec<String> {
+        let rate = RATE.to_string();
+        let mut argv = vec!["ffmpeg", "-y", "-i", source, "-vn"];
+        if self.raw {
+            argv.extend(["-ac", "1", "-ar", &rate, "-f", "s16le", "-codec:a", "pcm_s16le"]);
+        } else {
+            argv.extend(["-codec:a", "pcm_s16le", "-ar", &rate, "-ac", "1"]);
+        }
+        let mut argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        argv.push(text(&self.noisy));
+        argv
+    }
+
+    fn encode_command(&self, output: &Path) -> Vec<String> {
+        let rate = RATE.to_string();
+        let mut argv = vec!["ffmpeg", "-y"];
+        if self.raw {
+            argv.extend(["-f", "s16le", "-ar", &rate, "-ac", "1"]);
+        }
+        let mut argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        argv.extend(["-i".to_owned(), text(&self.clean), "-vn".to_owned()]);
+        argv.extend(self.policy.codec_args.iter().cloned());
+        argv.push(text(output));
+        argv
+    }
+}
+
+const RATE: u32 = DeepFilter::SAMPLE_RATE; // RNNoise's too
+
+type Sink<'a> = &'a mut dyn FnMut(&[i16]);
+
 pub(crate) fn denoise(
     p: &RenderParams,
     source: &SourceMeta,
-    post_filter: bool,
+    (algorithm, post_filter): (DenoiseAlgorithm, bool),
     models: &Models,
     cancel: &AtomicI32,
     announce: &dyn Fn(&[String]),
 ) -> Result<Denoised, Failure> {
-    let rate = DeepFilter::SAMPLE_RATE;
-    let dir = Path::new(&p.output_dir);
-    let prepared = Prepared(dir.join(format!("{}_input_48k_mono.wav", p.output_stem)));
+    let stages = Stages::new(p, source, algorithm, post_filter);
+    announce(&stages.prepare_command(&p.source));
+    let noisy = prepare(Path::new(&p.source), &stages.noisy.with_extension("wav"), cancel)?;
+
+    announce(&stages.command);
+    let policy = &stages.policy;
+    let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
+    let encoding = || announce(&stages.encode_command(&output));
+    let encoder = |reader: &mut Reader<'_>| encode(&stages.clean, Some(reader), &output, "anull", policy, cancel);
+    let model_ms = match algorithm {
+        DenoiseAlgorithm::Standard => {
+            let (model, releases) = models.take(post_filter)?;
+            let result = run(&|sink| model.clean(&noisy, cancel, sink), encoder, &encoding);
+            models.put_back(post_filter, model, releases);
+            result?
+        }
+        DenoiseAlgorithm::Rnnoise => run(&|sink| rnnoise(&noisy, cancel, sink), encoder, &encoding)?,
+    };
+    Ok(Denoised {
+        output,
+        format: stages.policy.format,
+        command: stages.command,
+        model_ms,
+    })
+}
+
+/// The source as the models want it: 48 kHz mono, 16 bits. It passes through a WAV at `file`.
+fn prepare(source: &Path, file: &Path, cancel: &AtomicI32) -> Result<Vec<i16>, Failure> {
     let wav = SourceMeta {
         visible_format: Some("wav".to_owned()),
-        sample_rate: Some(rate),
+        sample_rate: Some(RATE),
         channels: Some(1),
         ..SourceMeta::default()
     };
-    let prepare = resolve_output_policy(OutputFormat::Wav, &wav);
-    announce(&stage_command(Path::new(&p.source), &prepared.0, &prepare));
-    encode(Path::new(&p.source), None, &prepared.0, "anull", &prepare, cancel)?;
-    let noisy = snappy_media::decode(&prepared.0, cancel)?;
-    let noisy: Vec<i16> = noisy.channels[0].iter().map(|s| (s * 32768.0) as i16).collect();
+    let file = Prepared(file.to_owned());
+    let policy = resolve_output_policy(OutputFormat::Wav, &wav);
+    encode(source, None, &file.0, "anull", &policy, cancel)?;
+    let noisy = snappy_media::decode(&file.0, cancel)?;
+    Ok(noisy.channels[0].iter().map(|s| (s * 32768.0) as i16).collect())
+}
 
-    let mut command = vec!["deep-filter".to_owned(), "-D".to_owned()];
-    if post_filter {
-        command.push("--pf".to_owned());
-    }
-    command.extend(["-o".to_owned(), p.output_dir.clone(), text(&prepared.0)]);
-    announce(&command);
-    let policy = policy(p, source, rate);
-    let output = dir.join(format!("{}{}", p.output_stem, policy.extension));
-    let cleaned = dir.join(format!("{}_cleaned.wav", p.output_stem)); // only a name: the encoder reads it from here
-    let (model, releases) = models.take(post_filter)?;
-
-    // The encoder works while the model does, so its time is not added to the model's (P4).
+/// Encodes the model's sound while the model makes it, so that the encoder's time is not added to the model's (P4).
+/// Calls `encoding` when only the encoder is left; returns the model's time.
+fn run(
+    model: &dyn Fn(Sink<'_>) -> Result<(), NeuralError>,
+    encoder: impl FnOnce(&mut Reader<'_>) -> Result<(), Failure> + Send,
+    encoding: &dyn Fn(),
+) -> Result<f64, Failure> {
     let (pieces, queue) = mpsc::channel::<Vec<u8>>();
-    let _ = pieces.send(wav_header(rate));
+    let _ = pieces.send(wav_header(RATE));
     let failed = AtomicBool::new(false);
     let mut read = pieces_reader(queue, &failed);
-    let (cleaned_ok, model_ms, encoded) = std::thread::scope(|scope| {
-        let encoder = scope.spawn(|| encode(&cleaned, Some(&mut read), &output, "anull", &policy, cancel));
+    let (cleaned, model_ms, encoded) = std::thread::scope(|scope| {
+        let encoder = scope.spawn(move || encoder(&mut read));
         let started = Instant::now();
-        let result = model.clean(&noisy, cancel, &mut |piece| {
+        let result = model(&mut |piece| {
             let _ = pieces.send(piece.iter().flat_map(|s| s.to_le_bytes()).collect());
         });
         let model_ms = started.elapsed().as_secs_f64() * 1000.0;
         failed.store(result.is_err(), Ordering::SeqCst);
         drop(pieces);
-        announce(&stage_command(&cleaned, &output, &policy));
+        encoding();
         (result, model_ms, encoder.join().expect("encoder thread"))
     });
-    models.put_back(post_filter, model, releases);
-    cleaned_ok?;
+    cleaned?;
     encoded?;
-    Ok(Denoised {
-        output,
-        format: policy.format,
-        command,
-        model_ms,
-    })
+    Ok(model_ms)
 }
 
 /// Reads the pieces one after the other, waiting for each; stops the encoder when the model `failed`.
@@ -203,14 +294,6 @@ fn pieces_reader(queue: Receiver<Vec<u8>>, failed: &AtomicBool) -> impl FnMut(&m
 
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-fn stage_command(input: &Path, output: &Path, policy: &OutputPolicy) -> Vec<String> {
-    let mut argv = vec!["ffmpeg".to_owned(), "-y".to_owned(), "-i".to_owned(), text(input)];
-    argv.push("-vn".to_owned());
-    argv.extend(policy.codec_args.iter().cloned());
-    argv.push(text(output));
-    argv
 }
 
 /// The header of a 16-bit mono WAV whose length is not known yet, as ffmpeg writes it to a pipe.

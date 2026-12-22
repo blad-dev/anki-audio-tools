@@ -34,6 +34,8 @@ encodes while the model works (`engine/src/denoise.rs`). Built and checked again
 - 480-sample frames at 48 kHz, i16 values unscaled as float. No frame is dropped; the last partial frame is padded with
   zeros and only its own samples are written. Clamp, then truncate.
 - The output is ~960 samples late, uncompensated **(inferred)**.
+- The final encoder gets the source's own rate, channels and bitrate, unlike after DeepFilterNet.
+- Compiled into the engine with the original's settings (`build.rs`); checked against the program: `tests/make_rnnoise_goldens.sh`.
 
 ## DPDFNet (`main:scripts/dpdfnet_cli/lite_src/`)
 
@@ -54,4 +56,4 @@ encodes while the model works (`engine/src/denoise.rs`). Built and checked again
 ## To verify
 
 - The Windows, macOS and aarch64 archives' contents.
-- The flags of the original's Windows RNNoise binary; the preset thresholds the add-on passes to Silero (F-OPS-10).
+- The flags of the original's Windows RNNoise binary. The preset thresholds the add-on passes to Silero (F-OPS-10).

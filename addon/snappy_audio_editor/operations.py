@@ -188,13 +188,13 @@ def region_summary(start_ms: int, end_ms: int, *, keep: bool) -> str:
     return f"{'Kept only' if keep else 'Deleted'} selection {start_ms}-{end_ms} ms."
 
 
-DENOISE_LABELS = {"standard": "Standard"}
+DENOISE_LABELS = {"standard": "Standard", "rnnoise": "RNNoise"}
 
 
 def denoise_params(
     source_path: str, output_dir: str, output_stem: str, algorithm: str, output_format: object, *, post_filter: bool
 ) -> dict[str, Any]:
-    """The engine `render` params that remove noise from the current file (F-OPS-12)."""
+    """The engine `render` params that remove noise from the current file (F-OPS-12, F-OPS-13)."""
     return {
         "source": source_path,
         "output_dir": output_dir,

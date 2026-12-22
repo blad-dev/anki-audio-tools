@@ -1,8 +1,10 @@
 //! The neural models, each with exactly the processing the original's tool had around it: see NOTES.md.
 
 mod deep_filter;
+mod rnnoise;
 
 pub use deep_filter::DeepFilter;
+pub use rnnoise::rnnoise;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeuralError {

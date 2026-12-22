@@ -1238,6 +1238,19 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(commands()[1]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard" });
   });
 
+  it("RNNoise is a choice of the field's own (F-OPS-13)", async () => {
+    await mounted();
+    document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
+    expect(part("preset-rnnoise").textContent).toContain("RNNoise");
+    part("preset-rnnoise").click();
+    expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, algorithm: "rnnoise" });
+    expect(button(0, "denoise").title).toBe("Create a new file cleaned with RNNoise");
+    expect(button(2, "denoise").title).toBe("Create a new file cleaned with Standard");
+    part("run-denoise").click();
+    expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "rnnoise" });
+    expect(status(0).textContent).toBe("Denoising with RNNoise...");
+  });
+
   it("Promote saves the field's algorithm (F-SPL-04)", async () => {
     await mounted();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();

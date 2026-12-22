@@ -1478,6 +1478,7 @@ dependencies = [
 name = "snappy-neural"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "deep_filter",
  "ndarray",
 ]

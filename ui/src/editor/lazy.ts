@@ -135,7 +135,10 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     key: "denoise_algorithm",
     description: "Removes noise and sometimes music from the audio. Different algorithms work better for different kinds of noise.",
     video: VIDEOS.denoise,
-    options: [["standard", DENOISE_NAMES.standard, "General cleanup for everyday background noise.\nStart here for most recordings."]],
+    options: [
+      ["standard", DENOISE_NAMES.standard, "General cleanup for everyday background noise.\nStart here for most recordings."],
+      ["rnnoise", DENOISE_NAMES.rnnoise, "Light, fast speech denoise.\nUse it for hiss, fan noise, or low-power machines."],
+    ],
     run: "Run",
   },
 };

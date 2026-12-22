@@ -140,7 +140,7 @@
     },
     "DenoiseStep": {
       "type": "object",
-      "description": "Denoise (F-OPS-12): the source as the model wants it, the model, then the output format's encoder. Alone in its render.",
+      "description": "Denoise (F-OPS-12, F-OPS-13): the source as the model wants it, the model, then the output format's encoder. Alone in its render.",
       "required": ["op", "algorithm", "post_filter"],
       "additionalProperties": false,
       "properties": {
@@ -223,7 +223,7 @@
     },
     "WarmParams": {
       "type": "object",
-      "description": "Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4).",
+      "description": "Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4). rnnoise has nothing to load.",
       "required": ["algorithm", "post_filter"],
       "additionalProperties": false,
       "properties": {

@@ -6,8 +6,8 @@
   "$defs": {
     "DenoiseAlgorithm": {
       "type": "string",
-      "enum": ["standard"],
-      "description": "Denoise's algorithms (F-TB-14); standard is DeepFilterNet (F-OPS-12)."
+      "enum": ["standard", "rnnoise"],
+      "description": "Denoise's algorithms (F-TB-14), in the menu's order; standard is DeepFilterNet (F-OPS-12)."
     },
     "SizeReductionMode": {
       "type": "string",
