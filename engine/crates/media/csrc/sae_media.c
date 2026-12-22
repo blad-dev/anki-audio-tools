@@ -363,8 +363,9 @@ static int build_graph(Render *r, const AVFrame *first, const AVCodec *enc_codec
 
     r->graph = avfilter_graph_alloc();
     if (!r->graph) return AVERROR(ENOMEM);
-    // fftools: simple filtergraphs use "threads" = auto (0) unless -filter_threads is given.
-    av_opt_set_int(r->graph, "threads", 0, 0);
+    // fftools leaves "threads" at auto (0): one per core, started for every graph (~2 ms). None of the filters we use
+    // can share its work between them, so one thread gives the same sound.
+    av_opt_set_int(r->graph, "threads", 1, 0);
     // fftools: 24-bit encoders (pcm_s24le) get output_sample_bits=24 in the swr options.
     if (av_get_exact_bits_per_sample(enc_codec->id) == 24)
         av_opt_set(r->graph, "aresample_swr_opts", "output_sample_bits=24", 0);
