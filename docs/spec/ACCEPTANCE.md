@@ -265,10 +265,10 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 ## M5
 
 - **`browser_audio_export_workflow`**: F-EXP
-  - [ ] `test_browser_audio_export_zip_leaves_note_fields_unchanged`
-  - [ ] `test_browser_audio_export_combined_mp3_leaves_note_fields_unchanged`
-  - [ ] `test_browser_audio_export_normalized_zip_writes_mp3_entries_and_leaves_note_fields_unchanged`
-  - [ ] `test_browser_audio_export_normalized_combined_mp3_leaves_note_fields_unchanged`
+  - [x] `test_browser_audio_export_zip_leaves_note_fields_unchanged`
+  - [x] `test_browser_audio_export_combined_mp3_leaves_note_fields_unchanged`
+  - [x] `test_browser_audio_export_normalized_zip_writes_mp3_entries_and_leaves_note_fields_unchanged`
+  - [x] `test_browser_audio_export_normalized_combined_mp3_leaves_note_fields_unchanged`
 - **`browser_batch_modal_smoke`**: F-BAT-06
   - [x] `test_browser_batch_dialog_runs_and_finishes_real_modal_loop`
 - **`browser_batch_operations_workflow`**: F-BAT-01..04

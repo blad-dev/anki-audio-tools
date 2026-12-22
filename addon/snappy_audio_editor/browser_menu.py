@@ -9,14 +9,16 @@ from typing import Any
 from . import runtime
 
 BATCH = "Run Audio Batch Operation..."
+EXPORT = "Export Audio..."
 READY_RETRY_MS = 50
 READY_RETRIES = 100
 logger = logging.getLogger(__name__)
 
 
 def add_actions(browser: Any) -> None:
-    action = browser.form.menu_Cards.addAction(BATCH)
-    action.triggered.connect(lambda _checked=False: _after_saving(browser, _open_batch))
+    for text, opened in ((BATCH, _open_batch), (EXPORT, _open_export)):
+        action = browser.form.menu_Cards.addAction(text)
+        action.triggered.connect(lambda _checked=False, opened=opened: _after_saving(browser, opened))
 
 
 def _after_saving(browser: Any, opened: Callable[[Any], None], retries: int = READY_RETRIES) -> None:
@@ -47,6 +49,27 @@ def _open_batch(browser: Any) -> None:
     chosen = _chosen(browser, field_groups)
     if chosen is not None:
         open_batch(browser, *chosen)
+
+
+def _open_export(browser: Any) -> None:
+    from .batch_dialog import field_groups
+    from .export import fields_with_audio, read_notes
+    from .export_dialog import open_export
+
+    chosen = _chosen(browser, field_groups)
+    if chosen is None:
+        return
+    note_ids, groups = chosen
+    col = browser.mw.col
+
+    def opened(future: Any) -> None:
+        if browser.isVisible():
+            open_export(browser, note_ids, groups, future.result())
+
+    # Which fields have audio is in the notes' texts: read off the main thread, for there may be thousands (P7).
+    browser.mw.taskman.run_in_background(
+        lambda: fields_with_audio(read_notes(col, note_ids)), runtime.main_thread_work("browser_dialog")(opened)
+    )
 
 
 def _chosen(browser: Any, field_groups: Callable[[Any, list[int]], list[Any]]) -> tuple[list[int], list[Any]] | None:

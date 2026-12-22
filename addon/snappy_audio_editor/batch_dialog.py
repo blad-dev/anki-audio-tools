@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from aqt import mw
 
 from . import runtime
-from .batch import Report, Tools, read_request, run
+from .batch import Report, read_request, run
 from .editor import model_keeper
-from .pause_artifacts import new_run
 from .presets import read_presets
 from .run_dialog import RunController
 from .toolbar import quick_settings
@@ -64,21 +62,14 @@ class BatchController(RunController):
         config = runtime.config()
         request = read_request(command, config)
         assert mw is not None and mw.col is not None
-        col, artifacts = mw.col, runtime.artifact_root()
-        tools = Tools(
-            config=config,
-            media_dir=Path(col.media.dir()),
-            output_dir=runtime.output_dir(),
-            artifact_dir=lambda name: new_run(artifacts, name),
-            call=runtime.client().call,
-            add_media=lambda path: col.media.add_file(str(path)),
-        )
+        col, tools = mw.col, runtime.batch_tools(config)
         model_keeper().used()
 
         def log(line: str, report: Report) -> None:
             self.log(line, report.processed, report.total, report.failures, report.progress if report.processed else "")
 
-        return lambda: run(col, self.note_ids, request, tools, self.canceled, log)
+        workers = runtime.background_workers()
+        return lambda: run(col, self.note_ids, request, tools, self.canceled, log, workers=workers)
 
     def end(self, result: Report) -> str:
         self.report = result

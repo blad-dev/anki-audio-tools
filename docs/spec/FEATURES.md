@@ -324,7 +324,7 @@ These apply to every operation (`audio_operations.py`, `audio_rendering.py`, `au
   - "Silence between clips": default 1.0 s, max 10.
   - "Normalize volume": `loudnorm=I=-16:TP=-1.5:LRA=11`. In zip mode this converts the entries to mp3.
 - **F-EXP-04: Every reference.** Export takes every supported reference in each field, not only the first.
-- **F-EXP-05: Progress.** Progress, Cancel and a summary. The description warns that more than 50 files is "very slow".
+- **F-EXP-05: Progress.** Progress, Cancel and a summary. A file that cannot be read counts as a failure, with a warning in the summary, and the rest is exported (owner, 2026-12-22; the original stopped). The description warns that more than 50 files is "very slow".
 
 ## F-REV: Reviewer
 

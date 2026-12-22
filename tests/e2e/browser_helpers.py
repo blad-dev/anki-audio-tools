@@ -18,6 +18,7 @@ from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
 
 BATCH = "Run Audio Batch Operation..."
+EXPORT = "Export Audio..."
 
 
 def test_id(name: str) -> str:

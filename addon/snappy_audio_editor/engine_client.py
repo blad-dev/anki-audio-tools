@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess  # nosec B404
 import threading
 import time
@@ -52,8 +53,10 @@ class EngineClient:
         backoff: Sequence[float] = DEFAULT_BACKOFF,
         max_restarts: int = 5,
         restart_window: float = 60.0,
+        background_workers: int = 1,
     ) -> None:
         self._command = list(command)
+        self._env = {**os.environ, "SNAPPY_BACKGROUND_WORKERS": str(background_workers)}
         self._run_on_main = run_on_main
         self._on_state = on_state
         self._backoff = tuple(backoff)
@@ -114,8 +117,16 @@ class EngineClient:
             self._send_locked(json.dumps(message))
             return request_id
 
-    def call(self, method: str, params: dict[str, Any], *, lane: Lane = "background") -> Reply:
-        """Send a request and wait for its reply; for worker threads only, as the main thread delivers failures."""
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        lane: Lane = "background",
+        canceled: Callable[[], bool] = lambda: False,
+    ) -> Reply:
+        """Send a request and wait for its reply; for worker threads only, as the main thread delivers failures.
+        Once ``canceled`` says so, the engine stops the job and the reply is an error."""
         arrived = threading.Event()
         replies: list[Reply] = []
 
@@ -128,10 +139,13 @@ class EngineClient:
             if not replies:
                 take(reply)
 
-        self.request(method, params, callback=failed, lane=lane, on_reply=take)
+        request_id = self.request(method, params, callback=failed, lane=lane, on_reply=take)
         while not arrived.wait(0.2):
             if self._stopping.is_set():  # Anki is closing: no reply will come, and no main thread to say so
                 return _error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine is stopped.")
+            if canceled():
+                self.cancel(request_id)
+                return _error("AQE-ENGINE-CANCELLED", "cancelled")
         return replies[0]
 
     def cancel(self, request_id: int) -> None:
@@ -234,6 +248,7 @@ class EngineClient:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 bufsize=0,
+                env=self._env,
             )
         except OSError:
             with self._lock:

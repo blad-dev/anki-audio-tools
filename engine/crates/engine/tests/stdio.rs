@@ -161,7 +161,10 @@ fn engine_announces_protocol_one_and_its_methods() {
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect();
-    assert_eq!(capabilities, ["probe", "render", "analyze", "svg", "warm", "stats"]);
+    assert_eq!(
+        capabilities,
+        ["probe", "render", "analyze", "svg", "export", "warm", "stats"]
+    );
 }
 
 #[test]
@@ -1670,6 +1673,72 @@ fn svg_draws_the_analysis_into_a_file_titled_after_the_clip() {
     assert_eq!(engine.call(3, "svg", gone)["error"]["code"], "AQE-MEDIA-001");
     let nowhere = json!({"path": wav, "settings": settings, "output_dir": dir.join("no"), "output_stem": "x"});
     assert_eq!(engine.call(4, "svg", nowhere)["error"]["code"], "AQE-GRAPH-001");
+}
+
+/// F-EXP: each step writes what the original's command line did.
+#[test]
+fn export_steps_write_what_the_originals_commands_write() {
+    let dir = temp_dir("export");
+    let voice = repo_path("engine/crates/praat/tests/fixtures/vertrag_16k_mono.wav");
+    let voice = voice.to_str().unwrap();
+    let stereo = tone(&dir, "tone.mp3", 0.4, &["-ac", "2", "-ar", "48000"]);
+    let stereo = stereo.to_str().unwrap();
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let same = |ours: &str, theirs: &str| {
+        assert!(
+            std::fs::read(path(ours)).unwrap() == std::fs::read(path(theirs)).unwrap(),
+            "{ours} differs from {theirs}"
+        );
+    };
+    let (mut engine, _, _) = Engine::start();
+    let mut id = 0;
+    let mut export = |params: Value| {
+        id += 1;
+        engine.call(id, "export", params)
+    };
+
+    let loudnorm = "loudnorm=I=-16:TP=-1.5:LRA=11";
+    let mp3 = ["-codec:a", "libmp3lame", "-q:a", "4"];
+    let stage = ["-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le"];
+    for (index, source) in [voice, stereo].into_iter().enumerate() {
+        let name = |kind: &str| path(&format!("{kind}{index}"));
+        let entry = export(json!({"make": "entry", "source": source, "output": name("entry") + ".mp3"}));
+        assert_eq!(entry["ok"], json!({}), "{entry}");
+        let reference = name("ref-entry") + ".mp3";
+        ffmpeg(&[&["-i", source, "-vn", "-filter:a", loudnorm][..], &mp3, &[&reference]].concat());
+        same(&format!("entry{index}.mp3"), &format!("ref-entry{index}.mp3"));
+
+        for (kind, filter) in [("plain", None), ("loud", Some(loudnorm))] {
+            let output = name(kind) + ".wav";
+            let made =
+                export(json!({"make": "clip", "source": source, "output": output, "normalize": filter.is_some()}));
+            assert_eq!(made["ok"], json!({}), "{made}");
+            let reference = name(&format!("ref-{kind}")) + ".wav";
+            let filter: Vec<&str> = filter.iter().flat_map(|f| ["-filter:a", *f]).collect();
+            ffmpeg(&[&["-i", source, "-vn"][..], &filter, &stage, &[&reference]].concat());
+            same(&format!("{kind}{index}.wav"), &format!("ref-{kind}{index}.wav"));
+        }
+    }
+
+    // 0.255 s is 11245.5 samples: the silence is rounded as ffmpeg's -t does.
+    let quiet = ["-af", "volume=0", "-t", "0.255", "-ac", "2", "-c:a", "pcm_s16le"];
+    tone(&dir, "silence.wav", 1.0, &quiet);
+    let parts = ["plain0.wav", "silence.wav", "plain1.wav"].map(path);
+    let inputs: Vec<&str> = parts.iter().flat_map(|part| ["-i", part]).collect();
+    let concat = ["-filter_complex", "concat=n=3:v=0:a=1"];
+    ffmpeg(&[&inputs[..], &concat, &mp3, &[&path("ref-joined.mp3")]].concat());
+    let clips = [path("plain0.wav"), path("plain1.wav")];
+    let joined =
+        export(json!({"make": "join", "clips": clips, "output": path("joined.mp3"), "silence_seconds": 0.255}));
+    assert_eq!(joined["ok"], json!({}), "{joined}");
+    same("joined.mp3", "ref-joined.mp3");
+
+    let missing = export(json!({"make": "entry", "source": path("gone.ogg"), "output": path("x.mp3")}));
+    assert_eq!(missing["error"]["code"], "AQE-MEDIA-001", "{missing}");
+    let gone =
+        export(json!({"make": "join", "clips": [path("gone.wav")], "output": path("y.mp3"), "silence_seconds": 0}));
+    assert_eq!(gone["error"]["code"], "AQE-AUDIO-001", "{gone}");
+    assert!(!dir.join("y.mp3").exists());
 }
 
 #[test]

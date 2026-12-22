@@ -19,6 +19,7 @@ from . import _GC_MS, TEST_MODE, record_work
 from .engine_client import EngineClient
 
 if TYPE_CHECKING:
+    from .batch import Tools
     from .persistent_undo import PersistentUndo
 
 ENGINE_VERSION = "0.1.0"
@@ -46,6 +47,8 @@ EDITOR_MODULES = (
     "batch",
     "run_dialog",
     "batch_dialog",
+    "export",
+    "export_dialog",
 )
 DIALOG_HOST_DELAY_MS = 3000
 CLEAN_UP_DELAY_MS = 10_000
@@ -137,6 +140,29 @@ def artifact_root() -> Path:
     return ADDON_DIR / FOLDER
 
 
+def background_workers() -> int:
+    """How many files Batch, Export and the engine's background lane work on at once: half the cores, at most 4
+    (owner, 2026-12-22, after measuring 1, 4 and 8)."""
+    return min(4, max(1, (os.cpu_count() or 1) // 2))
+
+
+def batch_tools(config: dict[str, Any]) -> Tools:
+    """What Batch and the triggers work with, for a thread of theirs."""
+    from .batch import Tools
+    from .pause_artifacts import new_run
+
+    assert mw is not None and mw.col is not None
+    media, artifacts = mw.col.media, artifact_root()
+    return Tools(
+        config=config,
+        media_dir=Path(media.dir()),
+        output_dir=output_dir(),
+        artifact_dir=lambda name: new_run(artifacts, name),
+        call=client().call,
+        add_media=lambda path: media.add_file(str(path)),
+    )
+
+
 @main_thread_work("clean_up_artifacts")
 def clean_up_artifacts() -> None:
     """Delete old Shorten Pauses runs, off the main thread; at most once a day (SPEC C3)."""
@@ -149,7 +175,7 @@ def client() -> EngineClient:
     """The engine client, started now if Anki has not gone idle yet."""
     global _client
     if _client is None:
-        _client = EngineClient([str(engine_path())], run_on_main=run_on_main)
+        _client = EngineClient([str(engine_path())], run_on_main=run_on_main, background_workers=background_workers())
         _client.start()
     return _client
 

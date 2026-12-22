@@ -12,11 +12,11 @@ from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.helpers import click_selector, trusted_pointer_to_selector, wait_for_condition, wait_for_js_condition
 
 
-def basic_audio_note(anki_mw, audio_filename: str):
+def basic_audio_note(anki_mw, *audio_filenames: str):
     notetype = anki_mw.col.models.by_name("Basic")
     assert notetype is not None
     note = anki_mw.col.new_note(notetype)
-    note["Front"] = f"Prompt [sound:{audio_filename}]"
+    note["Front"] = "Prompt " + " ".join(f"[sound:{name}]" for name in audio_filenames)
     note["Back"] = "Back"
     anki_mw.col.add_note(note, anki_mw.col.decks.id("Default"))
     return note

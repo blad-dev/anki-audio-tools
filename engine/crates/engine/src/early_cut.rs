@@ -129,7 +129,7 @@ pub(crate) fn clean_detect_and_cut(
     };
     let clean = || {
         if quiet {
-            let _ = pieces.send(wav_header(DpdfNet::SAMPLE_RATE, None));
+            let _ = pieces.send(wav_header(DpdfNet::SAMPLE_RATE, 1, None));
         }
         let mut samples = Vec::new();
         let result = clean_for_detection(files.0, files.1, limit_db, models, cancel, &mut |piece| {
@@ -325,14 +325,14 @@ mod tests {
 
     /// 100 ms at 48 kHz, each sample its own number.
     fn cut() -> (Cut, mpsc::Receiver<Vec<u8>>) {
-        let mut wav = wav_header(48_000, Some(9_600));
+        let mut wav = wav_header(48_000, 1, Some(9_600));
         wav.extend((0..4_800_u16).flat_map(u16::to_le_bytes));
         let (to, given) = mpsc::channel();
         (Cut::new(wav, to), given)
     }
 
     fn samples(given: &mpsc::Receiver<Vec<u8>>) -> Vec<u16> {
-        assert_eq!(given.recv().unwrap(), wav_header(48_000, None));
+        assert_eq!(given.recv().unwrap(), wav_header(48_000, 1, None));
         let bytes: Vec<u8> = given.try_iter().flatten().collect();
         bytes
             .as_chunks::<2>()

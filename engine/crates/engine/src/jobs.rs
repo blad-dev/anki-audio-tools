@@ -20,6 +20,7 @@ use snappy_protocol::{
 
 use crate::analysis::{analyze, svg, Analyses};
 use crate::denoise::{denoise, Models, Tool};
+use crate::export::export;
 use crate::hum::pitch_hum;
 use crate::pauses::shorten_pauses;
 use crate::{emit_error, emit_ok, emit_progress};
@@ -157,7 +158,7 @@ impl Scheduler {
     }
 }
 
-/// One background job at a time (SPEC §5.1). SNAPPY_BACKGROUND_WORKERS is for measuring more at once (M5, owner).
+/// How many background jobs run at once (SPEC §5.1): the add-on says it.
 fn background_workers() -> usize {
     let asked = std::env::var("SNAPPY_BACKGROUND_WORKERS").ok();
     asked.and_then(|n| n.parse().ok()).unwrap_or(1).max(1)
@@ -211,6 +212,10 @@ fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Va
         Method::Svg => {
             let p: SvgParams = params(&request.params)?;
             Ok(json!(svg(&p, cancel, &shared.probes, &shared.analyses)?))
+        }
+        Method::Export => {
+            export(&params(&request.params)?, cancel)?;
+            Ok(json!({}))
         }
         Method::Warm => {
             let p: WarmParams = params(&request.params)?;

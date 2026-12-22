@@ -438,7 +438,7 @@ fn run(
     encoding: &dyn Fn(),
 ) -> Result<f64, Failure> {
     let (pieces, queue) = mpsc::channel::<Vec<u8>>();
-    let _ = pieces.send(wav_header(rate, None));
+    let _ = pieces.send(wav_header(rate, 1, None));
     let failed = AtomicBool::new(false);
     let mut read = pieces_reader(queue, &failed);
     let (cleaned, model_ms, encoded) = std::thread::scope(|scope| {
@@ -485,23 +485,23 @@ pub(crate) fn text(path: &Path) -> String {
 
 /// A 16-bit mono WAV.
 pub(crate) fn wav(sample_rate: u32, samples: &[i16]) -> Vec<u8> {
-    let mut bytes = wav_header(sample_rate, Some(samples.len() as u32 * 2));
+    let mut bytes = wav_header(sample_rate, 1, Some(samples.len() as u32 * 2));
     bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
     bytes
 }
 
-/// The header of a 16-bit mono WAV; without the length of its samples, as ffmpeg writes it to a pipe.
-pub(crate) fn wav_header(sample_rate: u32, data_bytes: Option<u32>) -> Vec<u8> {
+/// The header of a 16-bit WAV; without the length of its samples, as ffmpeg writes it to a pipe.
+pub(crate) fn wav_header(sample_rate: u32, channels: u16, data_bytes: Option<u32>) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(44);
     bytes.extend(b"RIFF");
     bytes.extend(data_bytes.map_or(u32::MAX, |data| 36 + data).to_le_bytes());
     bytes.extend(b"WAVEfmt ");
     bytes.extend(16u32.to_le_bytes());
     bytes.extend(1u16.to_le_bytes()); // PCM
-    bytes.extend(1u16.to_le_bytes()); // mono
+    bytes.extend(channels.to_le_bytes());
     bytes.extend(sample_rate.to_le_bytes());
-    bytes.extend((sample_rate * 2).to_le_bytes());
-    bytes.extend(2u16.to_le_bytes());
+    bytes.extend((sample_rate * u32::from(channels) * 2).to_le_bytes());
+    bytes.extend((channels * 2).to_le_bytes());
     bytes.extend(16u16.to_le_bytes());
     bytes.extend(b"data");
     bytes.extend(data_bytes.unwrap_or(u32::MAX).to_le_bytes());

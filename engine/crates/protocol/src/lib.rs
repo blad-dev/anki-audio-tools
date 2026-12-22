@@ -32,6 +32,7 @@ pub enum Method {
     Render,
     Analyze,
     Svg,
+    Export,
     Warm,
     Stats,
 }
@@ -357,6 +358,26 @@ pub struct SvgParams {
     pub settings: GraphSettings,
     pub output_dir: String,
     pub output_stem: String,
+}
+
+/// One step of an audio export (F-EXP), written to `output`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "make", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExportParams {
+    Entry {
+        source: String,
+        output: String,
+    },
+    Clip {
+        source: String,
+        output: String,
+        normalize: bool,
+    },
+    Join {
+        clips: Vec<String>,
+        output: String,
+        silence_seconds: f64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

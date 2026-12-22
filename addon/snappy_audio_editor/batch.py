@@ -27,9 +27,11 @@ from .sound_refs import SoundReference, replace_sound_reference, safe_media_base
 from .toolbar import graph_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from .contracts import GraphSettings
+
+    PutImage = Callable[[str, str], str]  # a field's content and an image file: its content with the image
 
 UNDO_LABEL = "Snappy Audio Editor batch operation"
 CANCELED = "Canceled before starting the next note."
@@ -121,7 +123,9 @@ def append_image(html: str, name: str) -> str:
     return f"{html}<br>{image}" if html else image
 
 
-def process_note(note_id: int, fields: Mapping[str, str], request: Request, tools: Tools) -> Result:
+def process_note(
+    note_id: int, fields: Mapping[str, str], request: Request, tools: Tools, put_image: PutImage = append_image
+) -> Result:
     """Make the note's new files and say what its fields become; the note itself is not touched."""
     if request.source_field not in fields:
         return Result(note_id, "skipped", f"missing source field {request.source_field!r}")
@@ -146,7 +150,7 @@ def process_note(note_id: int, fields: Mapping[str, str], request: Request, tool
     else:
         run, code = _transform, AQE_AUDIO_PROCESSING_FAILED
     try:
-        status, message, changed = run(fields, reference, source, request, tools)
+        status, message, changed = run(fields, reference, source, request, tools, put_image)
     except Exception as error:
         if isinstance(error, EngineError) and error.unchanged and request.preset is None:
             return Result(note_id, "skipped", str(error), audio)
@@ -157,15 +161,17 @@ def process_note(note_id: int, fields: Mapping[str, str], request: Request, tool
 Outcome = tuple[str, str, dict[str, tuple[str, str]]]
 
 
-def _graph(fields: Mapping[str, str], _: SoundReference, source: Path, request: Request, tools: Tools) -> Outcome:
+def _graph(
+    fields: Mapping[str, str], _: SoundReference, source: Path, request: Request, tools: Tools, put_image: PutImage
+) -> Outcome:
     assert request.target_field is not None
     name = _take(_image(source, source.name, graph_settings(tools.config, None), tools), tools)
     old = fields[request.target_field]
-    return "written", f"appended {name}", {request.target_field: (old, append_image(old, name))}
+    return "written", f"appended {name}", {request.target_field: (old, put_image(old, name))}
 
 
 def _transform(
-    fields: Mapping[str, str], reference: SoundReference, source: Path, request: Request, tools: Tools
+    fields: Mapping[str, str], reference: SoundReference, source: Path, request: Request, tools: Tools, _: PutImage
 ) -> Outcome:
     config = with_parameters(request.operation, tools.config, request.parameters)
     params = job(request.operation, config, source, tools.output_dir, tools.artifact_dir)
@@ -179,7 +185,12 @@ def _transform(
 
 
 def _preset(
-    fields: Mapping[str, str], reference: SoundReference, source: Path, request: Request, tools: Tools
+    fields: Mapping[str, str],
+    reference: SoundReference,
+    source: Path,
+    request: Request,
+    tools: Tools,
+    put_image: PutImage,
 ) -> Outcome:
     preset = request.preset
     assert preset is not None
@@ -207,7 +218,7 @@ def _preset(
         if image is not None and request.graph_target_field is not None:
             old = fields[request.graph_target_field]
             before = changed.get(request.graph_target_field, (old, old))[1]
-            changed[request.graph_target_field] = (old, append_image(before, tools.add_media(image)))
+            changed[request.graph_target_field] = (old, put_image(before, tools.add_media(image)))
     finally:
         steps.close()
         for path in (made, image):
@@ -264,6 +275,23 @@ class Report:
         )
 
 
+def in_order[T, R](
+    items: Iterable[T], work: Callable[[T], R], workers: int, canceled: Callable[[], bool]
+) -> Iterator[tuple[T, R]]:
+    """Each item with what ``work`` made of it, in order; ``workers`` of them are worked on at once, in threads.
+    ``canceled`` is asked before each one is started."""
+    waiting = deque(items)
+    underway: deque[tuple[T, Future[R]]] = deque()
+    with ThreadPoolExecutor(workers, thread_name_prefix="snappy-batch") as pool:
+        while True:
+            while waiting and len(underway) < workers and not canceled():
+                underway.append((waiting[0], pool.submit(work, waiting.popleft())))
+            if not underway:
+                return
+            item, made = underway.popleft()
+            yield item, made.result()
+
+
 def run(
     col: Any,
     note_ids: Sequence[int],
@@ -274,8 +302,8 @@ def run(
     *,
     workers: int = 1,
 ) -> Report:
-    """Work through the notes and write each one as it is done, in order; ``workers`` of them are worked on at once.
-    The run is one undo entry. ``canceled`` is asked before each note is started."""
+    """Work through the notes and write each one as it is done, in order (``in_order``).
+    The run is one undo entry."""
     report = Report(len(note_ids))
     on_log(_start_line(len(note_ids), request), report)
     undo: list[int] = []
@@ -284,26 +312,18 @@ def run(
         if not undo:
             undo.append(col.add_custom_undo_entry(UNDO_LABEL))
 
-    waiting = deque(note_ids)
-    underway: deque[Future[Result]] = deque()
-    with ThreadPoolExecutor(workers, thread_name_prefix="snappy-batch") as pool:
-        while True:
-            while waiting and len(underway) < workers and not canceled():
-                underway.append(pool.submit(_process, col, waiting.popleft(), request, tools))
-            if not underway:
-                break
-            result = underway.popleft().result()
-            if result.status == "written":
-                result = _write(col, result, writing)
-                if undo:  # after every note: Anki keeps 30 undo steps, and the entry must still be one of them
-                    report.changes = col.merge_undo_entries(undo[0])
-            report.processed += 1
-            report.written += result.status == "written"
-            report.skipped += result.status == "skipped"
-            report.failures += result.status == "failed"
-            report.audio = result.audio or report.audio
-            on_log(_result_line(result), report)
-    if waiting:
+    for _, result in in_order(note_ids, lambda note_id: _process(col, note_id, request, tools), workers, canceled):
+        if result.status == "written":
+            result = _write(col, result, writing)
+            if undo:  # after every note: Anki keeps 30 undo steps, and the entry must still be one of them
+                report.changes = col.merge_undo_entries(undo[0])
+        report.processed += 1
+        report.written += result.status == "written"
+        report.skipped += result.status == "skipped"
+        report.failures += result.status == "failed"
+        report.audio = result.audio or report.audio
+        on_log(_result_line(result), report)
+    if report.processed < report.total:
         report.canceled = True
         on_log(CANCELED, report)
     return report

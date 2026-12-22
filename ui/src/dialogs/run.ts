@@ -22,6 +22,7 @@ export interface RunForm {
   missing(): string;
   request(): DialogCommand;
   starting(): string;
+  destination?(path: string): void;
 }
 
 const RUNNING = "Disabled while the batch is running.";
@@ -89,6 +90,10 @@ export class RunDialog {
   }
 
   receive(event: DialogEvent): void {
+    if (event.type === "destination") {
+      this.form.destination?.(event.path);
+      return this.update();
+    }
     if (event.type === "progress") {
       this.write(...event.lines);
       this.progress(event.processed, event.total, event.failures);

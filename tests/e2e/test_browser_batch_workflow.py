@@ -113,7 +113,8 @@ def test_browser_batch_multi_field_note_changes_only_selected_source_field(anki_
 
 @pytest.fixture
 def held(monkeypatch):
-    """Each run waits at its first note until ``held.release`` is set; ``held.notes`` lists the notes begun."""
+    """Each run works on one note at a time, and waits at its first until ``held.release`` is set; ``held.notes`` lists
+    the notes begun."""
     batch = import_runtime_addon_module(".batch")
     process = batch.process_note
 
@@ -128,6 +129,7 @@ def held(monkeypatch):
         return process(note_id, *args)
 
     monkeypatch.setattr(batch, "process_note", process_note)
+    monkeypatch.setattr(import_runtime_addon_module(".runtime"), "background_workers", lambda: 1)
     yield Held
     Held.release.set()
 

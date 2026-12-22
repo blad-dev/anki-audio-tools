@@ -58,7 +58,7 @@ GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = (0, 500)
 ANALYSIS_DECODER_VALUES = ("praat", "ffmpeg")
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
-METHOD_VALUES = ("probe", "render", "analyze", "svg", "warm", "stats")
+METHOD_VALUES = ("probe", "render", "analyze", "svg", "export", "warm", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
@@ -72,6 +72,7 @@ HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 BATCH_OPERATION_VALUES = ("graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset")
+EXPORT_MODE_VALUES = ("zip", "combined_mp3")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -143,7 +144,7 @@ if TYPE_CHECKING:
     Lane: TypeAlias = 'Literal["interactive", "background"]'
 
 
-    Method: TypeAlias = 'Literal["probe", "render", "analyze", "svg", "warm", "stats"]'
+    Method: TypeAlias = 'Literal["probe", "render", "analyze", "svg", "export", "warm", "stats"]'
 
 
     class Request(TypedDict):
@@ -314,6 +315,9 @@ if TYPE_CHECKING:
         settings: GraphSettings
         output_dir: str
         output_stem: str
+
+
+    ExportParams: TypeAlias = 'dict[str, Any] | dict[str, Any] | dict[str, Any]'
 
 
     class SvgResult(TypedDict):
@@ -749,7 +753,18 @@ if TYPE_CHECKING:
         quick: QuickSettings
 
 
-    DialogView: TypeAlias = 'BatchView'
+    ExportMode: TypeAlias = 'Literal["zip", "combined_mp3"]'
+
+
+    class ExportView(TypedDict):
+        """What the Export dialog opens with (F-EXP-03); chosen: the fields that have audio."""
+
+        view: Literal["export"]
+        groups: list[FieldGroup]
+        chosen: list[FieldGroup]
+
+
+    DialogView: TypeAlias = 'BatchView | ExportView'
 
 
     class BatchStartCommand(TypedDict):
@@ -765,11 +780,34 @@ if TYPE_CHECKING:
         parameters: dict[str, Any]
 
 
+    class ExportStartCommand(TypedDict):
+        """Export the chosen fields' audio (F-EXP)."""
+
+        cmd: Literal["export-start"]
+        mode: ExportMode
+        destination: str
+        fields: list[FieldGroup]
+        silence_seconds: float
+        normalize: bool
+
+
+    class ChooseDestinationCommand(TypedDict):
+        """Ask the user where to export to; a DestinationEvent answers unless they cancel."""
+
+        cmd: Literal["choose-destination"]
+        mode: ExportMode
+
+
+    class DestinationEvent(TypedDict):
+        type: Literal["destination"]
+        path: str
+
+
     class DialogActionCommand(TypedDict):
         cmd: Literal["cancel", "close", "copy-log"]
 
 
-    DialogCommand: TypeAlias = 'BatchStartCommand | DialogActionCommand'
+    DialogCommand: TypeAlias = 'BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand'
 
 
     class RunProgressEvent(TypedDict):
@@ -792,7 +830,7 @@ if TYPE_CHECKING:
         again: bool
 
 
-    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent'
+    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent'
 
 
     class MountData(TypedDict):

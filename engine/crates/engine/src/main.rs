@@ -8,6 +8,7 @@
 mod analysis;
 mod denoise;
 mod early_cut;
+mod export;
 mod hum;
 mod jobs;
 mod pauses;
@@ -19,7 +20,7 @@ use serde::Serialize;
 use snappy_protocol::{EngineError, ErrorCode, ErrorResponse, Incoming, OkResponse, ReadyEvent};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const CAPABILITIES: [&str; 6] = ["probe", "render", "analyze", "svg", "warm", "stats"];
+pub const CAPABILITIES: [&str; 7] = ["probe", "render", "analyze", "svg", "export", "warm", "stats"];
 
 static STDOUT: Mutex<()> = Mutex::new(());
 

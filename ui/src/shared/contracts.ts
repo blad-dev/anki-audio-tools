@@ -117,9 +117,9 @@ export type Lane = "interactive" | "background";
 
 export const LANE_VALUES = ["interactive", "background"] as const;
 
-export type Method = "probe" | "render" | "analyze" | "svg" | "warm" | "stats";
+export type Method = "probe" | "render" | "analyze" | "svg" | "export" | "warm" | "stats";
 
-export const METHOD_VALUES = ["probe", "render", "analyze", "svg", "warm", "stats"] as const;
+export const METHOD_VALUES = ["probe", "render", "analyze", "svg", "export", "warm", "stats"] as const;
 
 export interface Request {
   id: number;
@@ -283,6 +283,8 @@ export interface SvgParams {
   output_dir: string;
   output_stem: string;
 }
+
+export type ExportParams = Record<string, unknown> | Record<string, unknown> | Record<string, unknown>;
 
 export interface SvgResult {
   output: string;
@@ -697,7 +699,18 @@ export interface BatchView {
   quick: QuickSettings;
 }
 
-export type DialogView = BatchView;
+export type ExportMode = "zip" | "combined_mp3";
+
+export const EXPORT_MODE_VALUES = ["zip", "combined_mp3"] as const;
+
+/** What the Export dialog opens with (F-EXP-03); chosen: the fields that have audio. */
+export interface ExportView {
+  view: "export";
+  groups: Array<FieldGroup>;
+  chosen: Array<FieldGroup>;
+}
+
+export type DialogView = BatchView | ExportView;
 
 /** Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses. */
 export interface BatchStartCommand {
@@ -711,11 +724,32 @@ export interface BatchStartCommand {
   parameters: Record<string, unknown>;
 }
 
+/** Export the chosen fields' audio (F-EXP). */
+export interface ExportStartCommand {
+  cmd: "export-start";
+  mode: ExportMode;
+  destination: string;
+  fields: Array<FieldGroup>;
+  silence_seconds: number;
+  normalize: boolean;
+}
+
+/** Ask the user where to export to; a DestinationEvent answers unless they cancel. */
+export interface ChooseDestinationCommand {
+  cmd: "choose-destination";
+  mode: ExportMode;
+}
+
+export interface DestinationEvent {
+  type: "destination";
+  path: string;
+}
+
 export interface DialogActionCommand {
   cmd: "cancel" | "close" | "copy-log";
 }
 
-export type DialogCommand = BatchStartCommand | DialogActionCommand;
+export type DialogCommand = BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand;
 
 /** How far a run is, and the log lines since the last such event (F-BAT-06). */
 export interface RunProgressEvent {
@@ -735,7 +769,7 @@ export interface RunEndEvent {
   again: boolean;
 }
 
-export type DialogEvent = RunProgressEvent | RunEndEvent;
+export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent;
 
 export interface MountData {
   note: string;

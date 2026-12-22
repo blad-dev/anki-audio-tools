@@ -4,6 +4,7 @@
 import type { DialogCommand, DialogEvent, DialogView } from "../shared/contracts";
 import { TOOLTIP_STYLE, Tooltips } from "../editor/tooltip";
 import { BATCH_TEXTS, BatchForm } from "./batch";
+import { EXPORT_STYLE, EXPORT_TEXTS, ExportForm } from "./export";
 import { RUN_STYLE, RunDialog } from "./run";
 
 const host = window as Window & {
@@ -19,7 +20,11 @@ const send = (command: DialogCommand): void => host.pycmd?.(JSON.stringify(comma
 
 host.__snappyDialog = (message) => {
   if (!("view" in message)) return dialog?.receive(message);
-  dialog = new RunDialog(document.getElementById("sae-dialog")!, BATCH_TEXTS, new BatchForm(message), send);
+  const root = document.getElementById("sae-dialog")!;
+  dialog =
+    message.view === "batch"
+      ? new RunDialog(root, BATCH_TEXTS, new BatchForm(message), send)
+      : new RunDialog(root, EXPORT_TEXTS, new ExportForm(message, send), send);
 };
 
 function frame(): void {
@@ -32,7 +37,7 @@ function frame(): void {
 
 function ready(): void {
   const style = document.createElement("style");
-  style.textContent = RUN_STYLE + TOOLTIP_STYLE;
+  style.textContent = RUN_STYLE + EXPORT_STYLE + TOOLTIP_STYLE;
   document.head.append(style);
   tooltips = new Tooltips((node, title) => [title, dialog?.reason(node) ?? ""]);
   host.__snappyDialogReady = performance.now();

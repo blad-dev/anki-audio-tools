@@ -583,7 +583,19 @@
         "quick": { "$ref": "#/$defs/QuickSettings" }
       }
     },
-    "DialogView": { "oneOf": [{ "$ref": "#/$defs/BatchView" }] },
+    "ExportMode": { "type": "string", "enum": ["zip", "combined_mp3"] },
+    "ExportView": {
+      "type": "object",
+      "description": "What the Export dialog opens with (F-EXP-03); chosen: the fields that have audio.",
+      "required": ["view", "groups", "chosen"],
+      "additionalProperties": false,
+      "properties": {
+        "view": { "const": "export" },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/FieldGroup" } },
+        "chosen": { "type": "array", "items": { "$ref": "#/$defs/FieldGroup" } }
+      }
+    },
+    "DialogView": { "oneOf": [{ "$ref": "#/$defs/BatchView" }, { "$ref": "#/$defs/ExportView" }] },
     "BatchStartCommand": {
       "type": "object",
       "description": "Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses.",
@@ -600,13 +612,47 @@
         "parameters": { "type": "object" }
       }
     },
+    "ExportStartCommand": {
+      "type": "object",
+      "description": "Export the chosen fields' audio (F-EXP).",
+      "required": ["cmd", "mode", "destination", "fields", "silence_seconds", "normalize"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "export-start" },
+        "mode": { "$ref": "#/$defs/ExportMode" },
+        "destination": { "type": "string" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/FieldGroup" } },
+        "silence_seconds": { "type": "number", "minimum": 0, "maximum": 10 },
+        "normalize": { "type": "boolean" }
+      }
+    },
+    "ChooseDestinationCommand": {
+      "type": "object",
+      "description": "Ask the user where to export to; a DestinationEvent answers unless they cancel.",
+      "required": ["cmd", "mode"],
+      "additionalProperties": false,
+      "properties": { "cmd": { "const": "choose-destination" }, "mode": { "$ref": "#/$defs/ExportMode" } }
+    },
+    "DestinationEvent": {
+      "type": "object",
+      "required": ["type", "path"],
+      "additionalProperties": false,
+      "properties": { "type": { "const": "destination" }, "path": { "type": "string" } }
+    },
     "DialogActionCommand": {
       "type": "object",
       "required": ["cmd"],
       "additionalProperties": false,
       "properties": { "cmd": { "enum": ["cancel", "close", "copy-log"] } }
     },
-    "DialogCommand": { "oneOf": [{ "$ref": "#/$defs/BatchStartCommand" }, { "$ref": "#/$defs/DialogActionCommand" }] },
+    "DialogCommand": {
+      "oneOf": [
+        { "$ref": "#/$defs/BatchStartCommand" },
+        { "$ref": "#/$defs/ExportStartCommand" },
+        { "$ref": "#/$defs/ChooseDestinationCommand" },
+        { "$ref": "#/$defs/DialogActionCommand" }
+      ]
+    },
     "RunProgressEvent": {
       "type": "object",
       "description": "How far a run is, and the log lines since the last such event (F-BAT-06).",
@@ -633,7 +679,13 @@
         "again": { "type": "boolean" }
       }
     },
-    "DialogEvent": { "oneOf": [{ "$ref": "#/$defs/RunProgressEvent" }, { "$ref": "#/$defs/RunEndEvent" }] },
+    "DialogEvent": {
+      "oneOf": [
+        { "$ref": "#/$defs/RunProgressEvent" },
+        { "$ref": "#/$defs/RunEndEvent" },
+        { "$ref": "#/$defs/DestinationEvent" }
+      ]
+    },
     "MountData": {
       "type": "object",
       "required": ["note", "fields"],

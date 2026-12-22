@@ -164,6 +164,15 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
     assert_valid("SvgParams", &svg);
     let parsed: SvgParams = serde_json::from_value(svg.clone()).unwrap();
     assert_eq!(serde_json::to_value(parsed).unwrap(), svg);
+    for step in [
+        json!({"make": "entry", "source": "/a.ogg", "output": "/tmp/x/1.mp3"}),
+        json!({"make": "clip", "source": "/a.ogg", "output": "/tmp/x/1.wav", "normalize": true}),
+        json!({"make": "join", "clips": ["/tmp/x/1.wav"], "output": "/tmp/x.mp3", "silence_seconds": 0.5}),
+    ] {
+        assert_valid("ExportParams", &step);
+        let parsed: ExportParams = serde_json::from_value(step.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), step);
+    }
     let made = SvgResult {
         output: "/tmp/x/a.svg".into(),
         compute_ms: 1.5,

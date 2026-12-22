@@ -175,7 +175,7 @@ The output codec rules of F-OPS-03 and F-OPS-04 live in the engine, so the edito
 #### Scheduling
 
 - **Interactive lane.** One job per field key. A newer job for the same key cancels the queued or running older one, so only the latest result arrives (F-OPS-22, F-PLY-03).
-- **Background lane.** Batch, triggers, export and the graph analysis ahead of the click, one job at a time, on lower-priority threads.
+- **Background lane.** Batch, triggers, export and the graph analysis ahead of the click, on lower-priority threads: as many jobs at once as half the cores, at most 4 (owner, 2026-12-22, after measuring 1, 4 and 8).
 - **Analysis** jobs never wait behind a background job.
 
 #### Caches and memory
