@@ -135,6 +135,7 @@ def _start_anki_runtime() -> None:
     def _skip_lang_dialog(self, idx: int) -> None:
         del idx
         self.meta["defaultLang"] = "en_US"
+        self.meta["check_for_updates"] = False  # an older Anki would tell of its newer version
 
     startup_argv = ["anki"]
     with (

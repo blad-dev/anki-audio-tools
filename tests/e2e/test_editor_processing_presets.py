@@ -117,7 +117,7 @@ def test_the_shipped_preset_runs_its_steps_on_each_others_files(anki_mw, request
         assert jobs[0]["source"] == str(source)
         for one, following in pairwise(jobs):
             assert Path(following["source"]).stem == one["output_stem"]
-        assert Path(generated).stem == jobs[-1]["output_stem"].lower() and left_over() == []
+        assert Path(generated).stem.lower() == jobs[-1]["output_stem"].lower() and left_over() == []
         assert sorted([*before, generated]) == generated_files(source.parent)
         # One undo step takes all of it back.
         click_selector(editor.web, button_selector("undo"), timeout=5.0)

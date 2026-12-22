@@ -5,6 +5,7 @@ Ported from the original's e2e/test_editor_processing_workflow.py.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,14 @@ from tests.e2e.editor_helpers import (
     open_editor,
     wait_for_single_controls,
 )
-from tests.e2e.helpers import generate_tone, generate_tone_silence_tone, run_js, wait_for_js, wait_for_js_condition
+from tests.e2e.helpers import (
+    generate_tone,
+    generate_tone_silence_tone,
+    run_js,
+    wait_for_condition,
+    wait_for_js,
+    wait_for_js_condition,
+)
 from tests.e2e.playback_helpers import configure
 from tests.media_oracles import db_ratio, decode_mono_f32, difference_rms, probe_audio, rms, window_rms
 
@@ -71,6 +79,30 @@ def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> N
         assert state["iconsPerButton"] == [1 if label == "Options" else 0 for label in state["labels"]]
         assert state["strokes"] and all(stroke == "currentColor" for stroke in state["strokes"])
         assert source.read_bytes() == original_bytes
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_an_edit_leaves_the_other_fields_as_they_were(anki_mw) -> None:
+    # Anki's setFields took pairs up to 25.09 and takes two lists since: the wrong one made "Back" an "a".
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_other_fields.wav"
+    generate_tone(source, 1.0)
+    note = basic_audio_note(anki_mw, source.name)
+    note["Back"] = "Back <b>side</b> &amp; more"
+    anki_mw.col.update_note(note)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        name = click_and_wait_for_new_file(editor, note, media_dir, "faster", source.name)
+        wait_for_condition(  # Anki saves what the page holds a moment later
+            lambda: name in anki_mw.col.get_note(note.id)["Front"], timeout=5.0, message="the edit was not saved"
+        )
+        end = time.monotonic() + 1.0
+        wait_for_condition(lambda: time.monotonic() > end, timeout=5.0)
+        saved = anki_mw.col.get_note(note.id)
+        assert saved["Back"] == "Back <b>side</b> &amp; more"
+        assert saved["Front"] == f"Prompt [sound:{name}]"
     finally:
         editor.set_note(None)
         parent.close()
