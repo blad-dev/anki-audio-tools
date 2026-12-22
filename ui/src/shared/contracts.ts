@@ -541,7 +541,13 @@ export type StatusKind = "idle" | "processing" | "info" | "error";
 
 export const STATUS_KIND_VALUES = ["idle", "processing", "info", "error"] as const;
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent | DrawEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent | DrawEvent | EngineEvent;
+
+/** Why the audio engine cannot work yet, e.g. how far its download is (SPEC §7): the page disables what needs it. Empty once it can. For every field of the page. */
+export interface EngineEvent {
+  type: "engine";
+  text: string;
+}
 
 /** The recording the page asked for runs, or was stopped and is being analyzed (F-REC-01). A failure arrives as a status event with its code (AQE-RECORDING-001). */
 export interface RecordingEvent {
@@ -884,7 +890,7 @@ export interface SettingsSaveCommand {
 
 /** note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons. */
 export interface SettingsActionCommand {
-  cmd: "note-types" | "settings-reset" | "check-media" | "health-check" | "repair-engine" | "support-report" | "show-log";
+  cmd: "note-types" | "settings-reset" | "check-media" | "health-check" | "repair-engine" | "install-engine" | "support-report" | "show-log";
 }
 
 /** An error of our page's own that nothing caught, for the log (F-RUN-02). */
@@ -942,7 +948,7 @@ export interface EngineStatusEvent {
 /** How a Diagnostics button's job stands: with percent it still runs, with code it failed; report comes from the health check. */
 export interface DiagnosticsEvent {
   type: "diagnostics";
-  job: "health-check" | "support-report" | "show-log";
+  job: "health-check" | "repair-engine" | "install-engine" | "support-report" | "show-log";
   text: string;
   code?: string;
   percent?: number;

@@ -2204,3 +2204,64 @@ describe("Several files in one field (SPEC C8)", () => {
     expect(document.head.querySelector("script")).not.toBeNull();
   });
 });
+
+describe("while the audio engine is still being downloaded (SPEC §7)", () => {
+  const NOTE = "Downloading audio engine… 42%";
+  const mounted = async (files = ["a.mp3"]) => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files }] });
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Faster"], redo: [] });
+    return runtime;
+  };
+  const menu = (kind: string) => document.querySelector<HTMLButtonElement>(`[data-sae-menu="${kind}"]`)!;
+
+  it("each field says so, and only what works without the engine can be pressed", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "engine", text: NOTE });
+    expect(message(0)).toBe(NOTE);
+    for (const command of ["faster", "denoise", "graph", "preset", "convert", "record-voice"]) expect(button(0, command).disabled, command).toBe(true);
+    expect(menu("denoise").disabled).toBe(true);
+    for (const command of ["play", "undo", "share", "show-file", "settings"]) expect(button(0, command).disabled, command).toBe(false);
+    expect(menu("play").disabled).toBe(false);
+  });
+
+  it("a disabled button's tooltip says it", async () => {
+    document.querySelectorAll(".sae-tooltip").forEach((node) => node.remove());
+    const runtime = await mounted();
+    runtime.receive({ type: "engine", text: NOTE });
+    for (const node of [controls()[0], button(0, "faster")]) node.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(document.querySelector(".sae-tooltip:not([hidden])")?.textContent).toBe(`Faster\nCreate a new file with faster audio\n\n${NOTE}`);
+  });
+
+  it("the next note says it too, and all comes back once the engine is there", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "engine", text: NOTE });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["b.mp3"] }, { ord: 1, files: ["c.mp3"] }] });
+    expect([message(0), message(1), button(1, "faster").disabled]).toEqual([NOTE, NOTE, true]);
+    runtime.mount({ note: "n3", fields: [{ ord: 0, files: ["b.mp3"] }] });
+    runtime.receive({ type: "engine", text: "" });
+    runtime.mount({ note: "n4", fields: [{ ord: 0, files: ["b.mp3"] }, { ord: 1, files: ["c.mp3"] }] });
+    for (const ord of [0, 1]) expect([message(ord), button(ord, "faster").disabled, button(ord, "undo").disabled]).toEqual(["", false, true]);
+  });
+
+  it("an undo meanwhile unlocks no more than it should, and keeps its own message", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "engine", text: NOTE });
+    button(0, "undo").click();
+    runtime.receive({ type: "status", note: "n1", ord: 0, file: 0, kind: "success", text: "Undid: Faster" });
+    expect(button(0, "faster").disabled).toBe(true);
+    runtime.receive({ type: "engine", text: "Downloading audio engine… 43%" });
+    expect(message(0)).toBe("Undid: Faster");
+  });
+
+  it("graphs that show by themselves are drawn once the engine is there", async () => {
+    const runtime = await loadRuntime();
+    runtime.receive({ type: "engine", text: NOTE });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }], graph: true } as MountData);
+    const asked = () => sent.filter((each) => each.includes('"analyze"')).length;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(asked()).toBe(0);
+    runtime.receive({ type: "engine", text: "" });
+    expect(asked()).toBe(1);
+  });
+});

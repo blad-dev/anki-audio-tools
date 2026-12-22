@@ -339,8 +339,19 @@
         { "$ref": "#/$defs/GraphEvent" },
         { "$ref": "#/$defs/RecordingEvent" },
         { "$ref": "#/$defs/TakeEvent" },
-        { "$ref": "#/$defs/DrawEvent" }
+        { "$ref": "#/$defs/DrawEvent" },
+        { "$ref": "#/$defs/EngineEvent" }
       ]
+    },
+    "EngineEvent": {
+      "type": "object",
+      "description": "Why the audio engine cannot work yet, e.g. how far its download is (SPEC §7): the page disables what needs it. Empty once it can. For every field of the page.",
+      "required": ["type", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "engine" },
+        "text": { "type": "string" }
+      }
     },
     "RecordingEvent": {
       "type": "object",
@@ -816,7 +827,7 @@
       "required": ["cmd"],
       "additionalProperties": false,
       "properties": {
-        "cmd": { "enum": ["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "support-report", "show-log"] }
+        "cmd": { "enum": ["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "install-engine", "support-report", "show-log"] }
       }
     },
     "PageErrorCommand": {
@@ -915,7 +926,7 @@
       "additionalProperties": false,
       "properties": {
         "type": { "const": "diagnostics" },
-        "job": { "enum": ["health-check", "support-report", "show-log"] },
+        "job": { "enum": ["health-check", "repair-engine", "install-engine", "support-report", "show-log"] },
         "text": { "type": "string" },
         "code": { "type": "string" },
         "percent": { "type": "integer", "minimum": 0, "maximum": 100 },

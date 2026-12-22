@@ -228,8 +228,8 @@ Each module hides a lot behind a small interface.
 
 | Module | Responsibility |
 |---|---|
-| `engine_client` | Starting, the protocol, futures, cancel and restart. |
-| `engine_install` | Downloading, verifying, installing from a file, repairing and cleanup. |
+| `engine_client` | Starting, the protocol, futures, cancel, restart, and halting while its files are replaced. |
+| `engine_install`, `engine_setup` | F-RUN-01, §7. The first downloads, verifies and unpacks a pack; the second decides when, retries, and says what the user reads meanwhile. |
 | `editor` | Hooks, bridge commands and field sessions for the editor. The reviewer reuses it through an editor-like adapter (F-REV-03). |
 | `field_session` | Edit state, base file, history and stale checks; pure. |
 | `operations` | Turns an operation, its parameters and the config into an engine job, with the original's validation and clamping; pure. |

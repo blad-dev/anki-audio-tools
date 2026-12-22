@@ -97,6 +97,8 @@ export interface MenuHost {
   readonly note: string;
   /** The field whose command runs: every toolbar is locked until it ends (F-OPS-22). */
   readonly busy: FieldControls | null;
+  /** Why the audio engine cannot work yet (SPEC §7), "" once it can. */
+  readonly engine: string;
   /** What the Preset menu lists (F-TB-10). */
   readonly presets: readonly PresetOption[];
   runPreset(field: FieldControls): void;
@@ -267,6 +269,13 @@ export const HUM_TITLE = t`Create a new file that turns speech into a pitch-pres
 export const SHARE_TITLE = t`Share this file online and copy the link to the clipboard`;
 export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };
 export const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
+
+// What works while the audio engine is still being downloaded.
+const WITHOUT_ENGINE = ["play", "undo", "redo", "share", "show-file", "settings", "file"];
+export function needsEngine({ dataset }: HTMLElement): boolean {
+  const command = dataset.saeCommand ?? dataset.saeMenu;
+  return command !== undefined && !WITHOUT_ENGINE.includes(command);
+}
 
 export function isEdit(command: string | undefined): command is EditOp {
   return command !== undefined && Object.prototype.hasOwnProperty.call(QUICK_OF, command);

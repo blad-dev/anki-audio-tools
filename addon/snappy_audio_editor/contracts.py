@@ -587,7 +587,14 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent | DrawEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent | DrawEvent | EngineEvent'
+
+
+    class EngineEvent(TypedDict):
+        """Why the audio engine cannot work yet, e.g. how far its download is (SPEC §7): the page disables what needs it. Empty once it can. For every field of the page."""
+
+        type: Literal["engine"]
+        text: str
 
 
     class RecordingEvent(TypedDict):
@@ -950,7 +957,7 @@ if TYPE_CHECKING:
     class SettingsActionCommand(TypedDict):
         """note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons."""
 
-        cmd: Literal["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "support-report", "show-log"]
+        cmd: Literal["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "install-engine", "support-report", "show-log"]
 
 
     class PageErrorCommand(TypedDict):
@@ -1016,7 +1023,7 @@ if TYPE_CHECKING:
         """How a Diagnostics button's job stands: with percent it still runs, with code it failed; report comes from the health check."""
 
         type: Literal["diagnostics"]
-        job: Literal["health-check", "support-report", "show-log"]
+        job: Literal["health-check", "repair-engine", "install-engine", "support-report", "show-log"]
         text: str
         code: NotRequired[str]
         percent: NotRequired[int]

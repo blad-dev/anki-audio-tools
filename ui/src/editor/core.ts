@@ -51,6 +51,7 @@ import {
   isEdit,
   isMenuKind,
   mediaUrl,
+  needsEngine,
 } from "./shared";
 import { BUTTONS, type RowCommand } from "./buttons";
 import { t } from "../shared/t";
@@ -292,6 +293,7 @@ class Runtime implements MenuHost {
   private pending: { field: FieldControls; run: (menus: Menus) => void } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   busy: FieldControls | null = null;
+  engine = "";
   presets: readonly PresetOption[] = [];
   // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
   private analyzing: FieldControls | null = null;
@@ -354,6 +356,10 @@ class Runtime implements MenuHost {
   }
 
   receive(event: BridgeEvent): void {
+    if (event.type === "engine") {
+      this.applyEngine(event.text);
+      return;
+    }
     if (event.note !== this.note) return;
     if (event.type === "defaults") {
       this.applyDefaults(event.quick, event.play);
@@ -381,6 +387,26 @@ class Runtime implements MenuHost {
     } else {
       this.applyStatus(field, event);
     }
+  }
+
+  // The engine's download goes on or has ended (SPEC §7). Playback and history work without it.
+  private applyEngine(text: string): void {
+    const before = this.engine;
+    this.engine = text;
+    if (!text) this.dropSpare(); // their buttons are still disabled
+    for (const field of this.fields.values()) this.showEngine(field, before);
+    if (!text && before) this.drawNext();
+  }
+
+  private showEngine(field: FieldControls, before = ""): void {
+    if (field !== this.busy) this.setLocked(field, this.busy !== null);
+    const { textContent } = field.status;
+    if (!textContent || textContent === before) this.setStatus(field, "info", this.engine);
+  }
+
+  private dropSpare(): void {
+    for (const spare of this.spare.values()) spare.root.remove();
+    this.spare.clear();
   }
 
   private templateFor(toolbar: readonly RowButton[]): HTMLTemplateElement {
@@ -502,6 +528,7 @@ class Runtime implements MenuHost {
       this.syncPicker(controls);
       this.syncTitles(controls);
       if (this.busy) this.setLocked(controls, true);
+      if (this.engine) this.showEngine(controls);
       for (let index = 0; index < files.length; index += 1) {
         const early = this.early.get(`${field.ord}:${index}`);
         if (early) this.applyHistory(controls, early);
@@ -509,8 +536,7 @@ class Runtime implements MenuHost {
     }
     this.waiting = still;
     if (!still.length) {
-      for (const spare of this.spare.values()) spare.root.remove();
-      this.spare.clear();
+      this.dropSpare();
       this.observer?.disconnect();
       this.observer = null;
     }
@@ -789,7 +815,7 @@ class Runtime implements MenuHost {
   // F-GRA-09: one field's graph after another. The user did not ask for them, so they lock and stop nothing; an
   // operation of the user's goes first, and its end goes on here.
   private drawNext(): void {
-    if (this.drawing || this.busy) return;
+    if (this.drawing || this.busy || this.engine) return;
     const field = this.undrawn.find((each) => !each.graph && each.filename !== null);
     this.undrawn = field ? this.undrawn.slice(this.undrawn.indexOf(field) + 1) : [];
     if (!field) return;
@@ -1072,9 +1098,9 @@ class Runtime implements MenuHost {
     // Only real changes are written (P1): even a write of the same value dirties the toolbar's style. Undo and
     // redo are set by updateHistoryButtons, so unlocking does not enable them just to disable them again.
     field.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button:not(.sae-help),input,select").forEach((node) => {
-      const command = (node as HTMLElement).dataset.saeCommand;
-      if (!locked && isOwn(command)) return;
-      if (node.disabled !== locked) node.disabled = locked;
+      const off = locked || (this.engine !== "" && needsEngine(node));
+      if (!off && isOwn(node.dataset.saeCommand)) return;
+      if (node.disabled !== off) node.disabled = off;
     });
     if (locked) return;
     this.updateHistoryButtons(field);

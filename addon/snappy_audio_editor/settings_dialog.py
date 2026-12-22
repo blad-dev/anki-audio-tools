@@ -7,13 +7,14 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from aqt import mw
 from aqt.utils import supportText
 
 from . import runtime
-from .errors import AQE_FILE_REVEAL_FAILED, AQE_SETTINGS_INVALID_PAYLOAD
+from .engine_install import InstallError, StoppedError
+from .errors import AQE_FILE_REVEAL_FAILED, AQE_RUNTIME_ASSET_MISSING, AQE_SETTINGS_INVALID_PAYLOAD
 from .l10n import tr
 from .settings import changes, checked, settings_config
 
@@ -30,7 +31,7 @@ RESET_QUESTION = tr("Reset all Snappy Audio Editor settings to their defaults?")
 logger = logging.getLogger(__name__)
 
 HEALTH_TIMEOUT_SECONDS = 120
-DiagnosticsJob = Literal["health-check", "support-report", "show-log"]
+DiagnosticsJob = Literal["health-check", "repair-engine", "install-engine", "support-report", "show-log"]
 SHOWN = {
     "support-report": (tr("The support report file was not found."), tr("Support report revealed: {0}")),
     "show-log": (tr("The Snappy Audio Editor log file was not found."), tr("Log file opened: {0}")),
@@ -82,18 +83,25 @@ class SettingsController:
             self._save(dialog, command.get("config"))
         elif name == "note-types":
             self._note_types(dialog)
-        elif name in ("health-check", "support-report", "show-log"):
+        elif name in ("health-check", "repair-engine", "support-report", "show-log"):
             self._run(dialog, name)
         elif name == "close":
             dialog.reject()
-        elif name in ("settings-reset", "check-media"):
+        elif name in ("settings-reset", "check-media", "install-engine"):
             from aqt.qt import QTimer
 
             # Both open a window with an event loop of its own: not inside the page's call.
-            act = self._reset if name == "settings-reset" else check_media
+            act = {"settings-reset": self._reset, "check-media": check_media}.get(name, self._choose_engine)
             QTimer.singleShot(0, lambda: act(dialog))
 
-    def _run(self, dialog: HostDialog, job: DiagnosticsJob) -> None:
+    def _choose_engine(self, dialog: HostDialog) -> None:
+        from aqt.qt import QFileDialog
+
+        path, _filter = QFileDialog.getOpenFileName(dialog, tr("Install engine from file"), "", "ZIP (*.zip)")
+        if path and dialog.controller is self:
+            self._run(dialog, "install-engine", Path(path))
+
+    def _run(self, dialog: HostDialog, job: DiagnosticsJob, file: Path | None = None) -> None:
         """Do what a Diagnostics button says, off the main thread; each one once at a time."""
         assert mw is not None
         if job in self._running:
@@ -113,14 +121,22 @@ class SettingsController:
                 result = future.result()
                 if job == "health-check":
                     send({"type": "diagnostics", "job": job, "text": tr("Health check completed"), "report": result})
+                elif isinstance(result, str):
+                    send({"type": "diagnostics", "job": job, "text": result})
                 elif dialog.controller is self:
                     send({"type": "diagnostics", "job": job, "text": show(job, result)})
             except Exception as error:  # shown to the user, who is looking for an error already
-                logger.exception("%s failed", job)
-                send({"type": "diagnostics", "job": job, "text": str(error), "code": AQE_FILE_REVEAL_FAILED})
+                if isinstance(error, InstallError | StoppedError):
+                    logger.warning("%s: %s", job, error)
+                else:
+                    logger.exception("%s failed", job)
+                code = AQE_RUNTIME_ASSET_MISSING if job.endswith("engine") else AQE_FILE_REVEAL_FAILED
+                send({"type": "diagnostics", "job": job, "text": str(error), "code": code})
 
         work: dict[DiagnosticsJob, Callable[[], Any]] = {
             "health-check": lambda: health_report(tell),
+            "repair-engine": lambda: runtime.engine_setup().repair(tell),
+            "install-engine": lambda: runtime.engine_setup().from_file(cast("Path", file), tell),
             "support-report": lambda: support_report(tell),
             "show-log": runtime.log_path,
         }

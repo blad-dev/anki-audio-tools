@@ -84,6 +84,7 @@ class EngineClient:
         self._unsent: list[str] = []
         self._next_id = 1
         self._stopping = threading.Event()
+        self._halting = False
         self._thread: threading.Thread | None = None
         self._restarts: deque[float] = deque()
         self.process: subprocess.Popen[bytes] | None = None
@@ -95,10 +96,12 @@ class EngineClient:
     # Public API -----------------------------------------------------------------------
 
     def start(self) -> None:
-        """Start the engine in the background; returns at once."""
+        """Start the engine in the background; returns at once. Also after it was missing, halted or gave up."""
         with self._lock:
             if self._thread is not None:
                 return
+            self._halting = False
+            self._restarts.clear()
             self._set_state("starting")
             self._thread = threading.Thread(target=self._run, name="snappy-engine-reader", daemon=True)
             self._thread.start()
@@ -195,6 +198,16 @@ class EngineClient:
             except (OSError, subprocess.TimeoutExpired, AssertionError):
                 process.kill()
 
+    def halt(self) -> None:
+        """Stop the engine until ``start``, so that its files can be replaced; waits for its end."""
+        with self._lock:
+            thread, process = self._thread, self.process
+            self._halting = True
+        if process is not None:
+            process.kill()
+        if thread is not None:
+            thread.join(10)
+
     def reader_alive(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
@@ -253,8 +266,14 @@ class EngineClient:
     def _run(self) -> None:
         while not self._stopping.is_set():
             outcome = self._run_once()
-            if self._stopping.is_set() or outcome == "mismatch":
+            if self._stopping.is_set():
                 return
+            with self._lock:
+                if self._halting or outcome != "exited":  # nothing to restart
+                    self._set_state("missing" if self._halting else outcome)
+                    self._fail_pending_locked(cast("Reply", self._failure_for_state()))
+                    self._thread = None
+                    return
             now = time.monotonic()
             while self._restarts and now - self._restarts[0] > self._restart_window:
                 self._restarts.popleft()
@@ -264,13 +283,18 @@ class EngineClient:
                     self._fail_pending_locked(
                         _error(AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly."))
                     )
+                    self._thread = None
                     return
-                self._set_state("missing" if outcome == "missing" else "restarting")
+                self._set_state("restarting")
             delay = self._backoff[min(len(self._restarts), len(self._backoff) - 1)]
             self._restarts.append(now)
             if self._stopping.wait(delay):
                 return
             with self._lock:
+                if self._halting:
+                    self._set_state("missing")
+                    self._thread = None
+                    return
                 self._set_state("starting")
 
     def _run_once(self) -> str:

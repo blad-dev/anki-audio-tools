@@ -11,6 +11,8 @@ type Job = DiagnosticsEvent["job"];
 
 const STARTED: Record<Job, string> = {
   "health-check": t`Running health check...`,
+  "repair-engine": t`Checking the audio engine`,
+  "install-engine": "", // the file dialog comes first
   "support-report": t`Preparing support report...`,
   "show-log": t`Opening log file...`,
 };
@@ -70,6 +72,8 @@ export class DiagnosticsTab {
           "div",
           { class: "sae-actions" },
           this.action(t`Run Health Check`, "run-health-check", () => this.start("health-check"), " sae-primary"),
+          this.action(t`Repair engine`, "repair-engine", () => this.start("repair-engine")),
+          this.action(t`Install engine from file…`, "install-engine", () => this.start("install-engine")),
           this.action(t`Clear unused audios`, "check-media", () => this.send({ cmd: "check-media" })),
           this.action(t`Reveal Support Report`, "reveal-support-report", () => this.start("support-report")),
         ),

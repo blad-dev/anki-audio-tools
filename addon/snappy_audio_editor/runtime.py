@@ -26,6 +26,7 @@ from .l10n import ENGLISH, language, tr
 if TYPE_CHECKING:
     from .batch import Tools
     from .diagnostics import Diagnostics
+    from .engine_setup import EngineSetup
     from .persistent_undo import PersistentUndo
 
 ENGINE_VERSION = "0.1.0"
@@ -79,6 +80,7 @@ PACKAGE = __name__.split(".")[0]
 F = TypeVar("F", bound=Callable[..., Any])
 
 _client: EngineClient | None = None
+_engine_setup: EngineSetup | None = None
 _output_dir: Path | None = None
 _persistent_undo: PersistentUndo | None = None
 _diagnostics: Diagnostics | None = None
@@ -118,6 +120,36 @@ def engine_path() -> Path:
         return Path(override)
     name = "snappy-engine.exe" if sys.platform == "win32" else "snappy-engine"
     return ADDON_DIR / "user_files" / "engine" / f"{ENGINE_VERSION}-{target()}" / name
+
+
+def engine_setup() -> EngineSetup:
+    global _engine_setup
+    if _engine_setup is None:
+        from .engine_setup import EngineSetup
+
+        _engine_setup = EngineSetup(
+            engine_path(),
+            ADDON_DIR / "engine.lock.json",
+            target(),
+            engine=client,
+            on_note=lambda note: run_on_main(lambda: _on_engine_note(note)),
+        )
+    return _engine_setup
+
+
+def engine_note() -> str:
+    """Why the engine cannot work yet, for the user; "" when nothing is known against it."""
+    return "" if _engine_setup is None else _engine_setup.note
+
+
+@main_thread_work("engine_note")
+def _on_engine_note(note: str) -> None:
+    editor = sys.modules.get(f"{__package__}.editor")
+    if editor is not None:
+        editor.on_engine_note(note)
+    settings = sys.modules.get(f"{__package__}.settings_dialog")
+    if settings is not None:
+        settings.on_engine_status(engine_status())
 
 
 def config() -> dict[str, Any]:
@@ -258,7 +290,7 @@ def client() -> EngineClient:
 
 def engine_status() -> str:
     """How the engine is, in a few words."""
-    return ENGINE_STATUS.get(client().state, tr("Starting"))
+    return engine_note() or ENGINE_STATUS.get(client().state, tr("Starting"))
 
 
 def _on_engine_state(state: str) -> None:
@@ -281,7 +313,8 @@ def on_main_window_did_init() -> None:
 
 @main_thread_work("engine_start")
 def _start_engine() -> None:
-    client()
+    if engine_path().is_file() or engine_setup().ensure():  # its modules are loaded only when they are needed
+        client()
 
 
 @main_thread_work("editor_import")
@@ -346,7 +379,10 @@ def release_files() -> None:
 
 
 def shutdown() -> None:
-    global _client, _persistent_undo
+    global _client, _engine_setup, _persistent_undo
+    if _engine_setup is not None:
+        _engine_setup.close()
+        _engine_setup = None
     dialogs = sys.modules.get(f"{__package__}.dialog_host")
     if dialogs is not None:
         dialogs.host().shutdown()

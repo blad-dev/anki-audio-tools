@@ -175,6 +175,8 @@ SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDiction
 # The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
+# The editors whose page knows that the engine cannot work yet.
+_TOLD: weakref.WeakSet[Any] = weakref.WeakSet()
 _keeper: ModelKeeper | None = None
 _PREFETCHES: weakref.WeakKeyDictionary[Any, GraphPrefetch] = weakref.WeakKeyDictionary()
 
@@ -265,6 +267,9 @@ def open_note(
         _prefetch(editor, config, [fs for files in fields.values() for fs in files])
     data = {"note": token, "fields": found}
     mount = bootstrap_js(data, runtime.web_url("editor-core.js"), page_config)
+    if (note := runtime.engine_note()) and found:
+        mount += "\n" + _events_script([{"type": "engine", "text": note}])
+        _TOLD.add(editor)
     if page_config is not None and runtime.TEST_MODE:
         mount = (Path(__file__).parent / "web" / "editor-test.js").read_text(encoding="utf-8") + "\n" + mount
     return token, mount
@@ -357,6 +362,17 @@ def _watch_page(editor: Any) -> None:
 def _send(editor: Any, *events: BridgeEvent) -> None:
     """Deliver ``events`` to the page; before editor-core.js has loaded they wait in __snappyE."""
     editor.web.eval(_events_script(events))
+
+
+def on_engine_note(note: str) -> None:
+    """The engine's download goes on, or it can work now (``note`` is empty)."""
+    for editor in list(_TOLD) if not note else list(SESSIONS):
+        if editor.web is not None:
+            _send(editor, {"type": "engine", "text": note})
+        if note:
+            _TOLD.add(editor)
+    if not note:
+        _TOLD.clear()
 
 
 def _events_script(events: tuple[BridgeEvent, ...] | list[BridgeEvent]) -> str:

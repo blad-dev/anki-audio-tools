@@ -80,6 +80,7 @@ import {
   isChoice,
   isEdit,
   levelLabel,
+  needsEngine,
 } from "./shared";
 import { t } from "../shared/t";
 
@@ -283,6 +284,7 @@ class SplitMenus implements Menus {
     if (!(node as HTMLButtonElement).disabled) return [title, ""];
     const why = this.voices.reason(command);
     if (why) return [title, why];
+    if (this.host.engine && needsEngine(node)) return [title, this.host.engine];
     if (field?.root.dataset.busy === "true") return [title, TEXT.busy];
     if (command === "chorusing-back") return [title, TEXT.noBack];
     if (command === "chorusing-forward") return [title, TEXT.noForward];
