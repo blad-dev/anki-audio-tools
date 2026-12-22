@@ -5,23 +5,24 @@ import { labelled } from "./form";
 import { OPERATIONS } from "./operations";
 import { ListTab, chooser, copyOf, newId, tipped, type ListTexts } from "./settings-list";
 import { withOwn } from "./settings-presets";
+import { t } from "../shared/t";
 
 type NoteType = NoteTypesEvent["note_types"][number];
 
 const TEXTS: ListTexts = {
   slug: "trigger",
-  title: "Triggers",
-  heading: "Trigger rules",
-  summary: "Create rules that run audio operations automatically when you add or edit notes.",
-  list: "Trigger rules",
-  editor: "Trigger rule editor",
-  choose: "Click a rule here to edit when it runs and what it does.",
-  add: ["Add trigger", "Create a new automatic rule."],
-  none: "No trigger rules yet.",
-  unnamed: "Unnamed trigger",
-  nameTip: "Name this rule so you can recognize it later.",
-  copyTip: "Make a copy of this rule so you can change it safely.",
-  deleteTip: "Delete this automatic rule.",
+  title: t`Triggers`,
+  heading: t`Trigger rules`,
+  summary: t`Create rules that run audio operations automatically when you add or edit notes.`,
+  list: t`Trigger rules`,
+  editor: t`Trigger rule editor`,
+  choose: t`Click a rule here to edit when it runs and what it does.`,
+  add: [t`Add trigger`, t`Create a new automatic rule.`],
+  none: t`No trigger rules yet.`,
+  unnamed: t`Unnamed trigger`,
+  nameTip: t`Name this rule so you can recognize it later.`,
+  copyTip: t`Make a copy of this rule so you can change it safely.`,
+  deleteTip: t`Delete this automatic rule.`,
 };
 const SINGLE = OPERATIONS.filter(([operation]) => operation !== "preset");
 
@@ -53,29 +54,29 @@ export class TriggersTab extends ListTab<TriggerConfig> {
   }
 
   protected copy(rule: TriggerConfig): TriggerConfig {
-    return { ...copyOf(rule), id: newId("trigger"), name: `${rule.name} Copy` };
+    return { ...copyOf(rule), id: newId("trigger"), name: t`${rule.name} Copy` };
   }
 
   protected about(rule: TriggerConfig): string {
-    const does = rule.action_type === "preset" ? (presetOf(rule, this.config.audio_processing_presets)?.name ?? "Missing preset") : (rule.operation ?? "operation");
+    const does = rule.action_type === "preset" ? (presetOf(rule, this.config.audio_processing_presets)?.name ?? t`Missing preset`) : (rule.operation ?? "operation");
     return `${rule.event} / ${does}`;
   }
 
   protected wrong(): string[] {
     const presets = this.config.audio_processing_presets;
     return this.items.flatMap((rule) => {
-      const label = rule.name || "Trigger";
+      const label = rule.name || t`Trigger`;
       const { source_field: source, target_field: target } = rule;
       const fields = this.fieldsOf(rule);
       const gone = (field: string): boolean => !!fields && !fields.includes(field);
       return [
-        !rule.name.trim() && "Trigger names cannot be empty.",
-        this.noteTypes && !fields && `${label} has an unavailable note type.`,
-        !source && `${label} needs a source field.`,
-        source && gone(source) && `${label} source field is unavailable.`,
-        rule.action_type === "preset" && !presetOf(rule, presets) && `${label} needs a preset.`,
-        draws(rule, presets) && !target && `${label} needs a graph target field.`,
-        draws(rule, presets) && target && gone(target) && `${label} graph target field is unavailable.`,
+        !rule.name.trim() && t`Trigger names cannot be empty.`,
+        this.noteTypes && !fields && t`${label} has an unavailable note type.`,
+        !source && t`${label} needs a source field.`,
+        source && gone(source) && t`${label} source field is unavailable.`,
+        rule.action_type === "preset" && !presetOf(rule, presets) && t`${label} needs a preset.`,
+        draws(rule, presets) && !target && t`${label} needs a graph target field.`,
+        draws(rule, presets) && target && gone(target) && t`${label} graph target field is unavailable.`,
       ].filter((text): text is string => !!text);
     });
   }
@@ -84,7 +85,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
     const box = h("input", { type: "checkbox", "data-testid": "trigger-enabled" });
     box.checked = rule.enabled;
     box.addEventListener("change", () => (rule.enabled = box.checked));
-    return tipped(labelled("Enabled", box), "Turn this rule on or off without deleting it.");
+    return tipped(labelled(t`Enabled`, box), t`Turn this rule on or off without deleting it.`);
   }
 
   protected parts(rule: TriggerConfig): HTMLElement[] {
@@ -103,43 +104,43 @@ export class TriggersTab extends ListTab<TriggerConfig> {
         "div",
         { class: "sae-cells" },
         chooser(
-          "Event",
+          t`Event`,
           "trigger-event",
-          [["add", "Add"], ["edit", "Edit"]],
+          [["add", t`Add`], ["edit", t`Edit`]],
           rule.event,
-          "Choose when this rule should run: when you add a note or when you edit one.",
+          t`Choose when this rule should run: when you add a note or when you edit one.`,
           (event) => change({ event: event as TriggerConfig["event"] }),
         ),
         chooser(
-          "Note type",
+          t`Note type`,
           "trigger-note-type",
           known.map((type) => [key(type), type.name] as const),
           key(known.find((type) => sameType(type, rule)) ?? rule.note_type),
-          "Choose the note type this rule applies to.",
+          t`Choose the note type this rule applies to.`,
           (value) => {
             const { id, name, fields } = known.find((type) => key(type) === value)!;
             const { source_field: source, target_field: target } = rule;
             change({ note_type: { id, name }, source_field: fields.includes(source) ? source : (fields[0] ?? ""), target_field: target && fields.includes(target) ? target : null });
           },
         ),
-        chooser("Source field", "trigger-source-field", fields, rule.source_field, "Choose the field that contains the audio you want to process.", (field) => change({ source_field: field })),
+        chooser(t`Source field`, "trigger-source-field", fields, rule.source_field, t`Choose the field that contains the audio you want to process.`, (field) => change({ source_field: field })),
       ),
       h(
         "div",
         { class: "sae-cells" },
         chooser(
-          "Action",
+          t`Action`,
           "trigger-action-type",
-          [["operation", "Single operation"], ["preset", "Preset"]],
+          [["operation", t`Single operation`], ["preset", t`Preset`]],
           rule.action_type,
-          "Choose what should happen automatically: one quick operation or a saved preset.",
+          t`Choose what should happen automatically: one quick operation or a saved preset.`,
           (type) => change(type === "operation" ? { action_type: type, operation: "convert", preset_id: null } : { action_type: "preset", operation: null, preset_id: presets[0]?.id ?? null }),
         ),
         single
-          ? chooser("Operation", "trigger-operation", SINGLE, rule.operation ?? "convert", "Choose the one audio operation this rule should run.", (operation) => change({ operation, parameters: {} }))
-          : chooser("Preset", "trigger-preset", presets.map(({ id, name }) => [id, name] as const), rule.preset_id ?? "", "Choose the saved preset this trigger should run.", (id) => change({ preset_id: id || null })),
+          ? chooser(t`Operation`, "trigger-operation", SINGLE, rule.operation ?? "convert", t`Choose the one audio operation this rule should run.`, (operation) => change({ operation, parameters: {} }))
+          : chooser(t`Preset`, "trigger-preset", presets.map(({ id, name }) => [id, name] as const), rule.preset_id ?? "", t`Choose the saved preset this trigger should run.`, (id) => change({ preset_id: id || null })),
         draws(rule, presets)
-          ? chooser("Target field", "trigger-target-field", [["", "Choose field"], ...fields], rule.target_field ?? "", "Choose where to put the graph if this action creates one.", (field) => change({ target_field: field || null }))
+          ? chooser(t`Target field`, "trigger-target-field", [["", t`Choose field`], ...fields], rule.target_field ?? "", t`Choose where to put the graph if this action creates one.`, (field) => change({ target_field: field || null }))
           : null,
       ),
     ];
@@ -148,7 +149,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
   private newRule(type: NoteType | undefined): TriggerConfig {
     const rule: TriggerConfig = {
       id: newId("trigger"),
-      name: this.unique("New trigger"),
+      name: this.unique(t`New trigger`),
       enabled: true,
       event: "add",
       note_type: { id: type?.id ?? null, name: type?.name ?? "" },

@@ -11,6 +11,7 @@ import { coded } from "./form";
 import { RUN_STYLE, RunDialog } from "./run";
 import { SettingsDialog } from "./settings";
 import { SETTINGS_STYLE } from "./settings-style";
+import { t } from "../shared/t";
 
 const host = window as Window & {
   __snappyDialogReady?: number;
@@ -28,7 +29,7 @@ function failed(error: unknown, text = String(error)): void {
   send({ cmd: "page-error", text, stack: (error instanceof Error && error.stack) || "" });
   const root = document.getElementById("sae-dialog")!;
   if (!dialog || root.querySelector("[data-testid=frontend-runtime-error]")) return;
-  const line = h("p", { class: "sae-error", "data-testid": "frontend-runtime-error" }, ...coded("AQE-FRONTEND-999", "The interface hit an unexpected error."));
+  const line = h("p", { class: "sae-error", "data-testid": "frontend-runtime-error" }, ...coded("AQE-FRONTEND-999", t`The interface hit an unexpected error.`));
   (root.querySelector("header") ?? root).after(line);
 }
 window.addEventListener("error", (event) => failed(event.error, event.message));

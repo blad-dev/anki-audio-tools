@@ -9,8 +9,6 @@ import type {
   BridgeCommand,
   BridgeEvent,
   EditOp,
-  ConvertFormat,
-  ShareTarget,
   FieldEvent,
   GraphEvent,
   GraphSettings,
@@ -32,7 +30,6 @@ import { errorPage } from "./links";
 import { playbackWindow, type Range } from "./region";
 import {
   type AudioCopy,
-  type ChoiceKind,
   type FieldControls,
   type Mark,
   type MenuHost,
@@ -43,24 +40,20 @@ import {
   QUICK_KEY,
   QUICK_OF,
   type RegionButton,
-  type RegionOp,
   type TakeCommand,
   TITLES,
   compressTitle,
   convertTitle,
-  DENOISE_NAMES,
   denoiseTitle,
   presetTitle,
-  PAUSE_KEYS,
-  formatLabel,
   addStyle,
   isChoice,
   isEdit,
   isMenuKind,
   mediaUrl,
-  levelLabel,
 } from "./shared";
 import { BUTTONS, type RowCommand } from "./buttons";
+import { t } from "../shared/t";
 
 const loadStarted = performance.now();
 // editor-lazy.js sits beside this file (/_addons/<package>/web/).
@@ -71,22 +64,17 @@ const LAZY_URL = ((document.currentScript as HTMLScriptElement | null)?.src || "
 
 const TEXT = {
   play: BUTTONS.play[0],
-  pause: "Pause",
+  pause: t`Pause`,
   playTitle: BUTTONS.play[1],
-  help: "Help",
-  helpTitle: "Show editor help",
-  processing: "Processing...",
-  missing: "The referenced audio file was not found in Anki's media folder.",
-  unsupported: "This audio format cannot be played in Snappy Audio Editor.",
-  unsupportedAfterEdit: "The edited audio format cannot be played in Snappy Audio Editor.",
-  unavailable: "Browser audio is unavailable.",
-  noAudio: "No [sound:...] reference found in the current field.",
-  convertToMp3: "Convert to MP3",
-  analyzing: "Analyzing...",
+  help: t`Help`,
+  helpTitle: t`Show editor help`,
+  processing: t`Processing...`,
+  noAudio: t`No [sound:...] reference found in the current field.`,
+  analyzing: t`Analyzing...`,
   graph: BUTTONS.graph[0],
   graphTitle: BUTTONS.graph[1],
-  redraw: "Redraw",
-  redrawTitle: "Redraw the pitch graph",
+  redraw: t`Redraw`,
+  redrawTitle: t`Redraw the pitch graph`,
 };
 
 type RowButton = ToolbarButton & { command: RowCommand };
@@ -100,7 +88,6 @@ const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "d
   (command) => ({ command, mode: "text" }),
 );
 
-const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
 // How long Graph waits for an analysis the engine already has before it shows that it is analyzing.
 const SHOW_ANALYZING_MS = 20;
 // Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
@@ -216,22 +203,23 @@ function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
         index += 1;
         group += commandButton(toolbar[index]);
       }
-      html += split(kind, group, toggleButton(kind, "dialog", `${TITLES[kind]} quick settings`));
+      html += split(kind, group, toggleButton(kind, "dialog", t`${TITLES[kind]} quick settings`));
     } else if (command === BACK && toolbar[index + 1]?.command === FORWARD) {
       // The Markers panel (F-CHO-03): both buttons or, as single buttons, one.
       const both = commandButton(item) + commandButton(toolbar[(index += 1)]);
-      html += panel("Markers", "Move the selected region between practice markers.", both);
+      html += panel(t`Markers`, t`Move the selected region between practice markers.`, both);
     } else if (command === RECORD) {
       // Python shows the recording panel's four buttons or none (F-TB-21..24).
       const four = toolbar.slice(index, index + 4).map(commandButton).join("");
       index += 3;
-      const about = "Record your voice for the current graph, then play, share, or show your latest recording.";
-      html += panel("Record / Play yours", about, split(RECORD, four, toggleButton(RECORD, "dialog", "Record quick settings")));
+      const about = t`Record your voice for the current graph, then play, share, or show your latest recording.`;
+      html += panel(t`Record / Play yours`, about, split(RECORD, four, toggleButton(RECORD, "dialog", t`Record quick settings`)));
     } else if (command === "show-file" || command === "settings" || isStep(command)) {
       html += commandButton(item);
     } else {
       const history = command === "undo" || command === "redo";
-      const label = `${BUTTONS[command][0]} ${history ? "history" : "quick settings"}`;
+      const name = BUTTONS[command][0];
+      const label = history ? t`${name} history` : t`${name} quick settings`;
       html += split(command, commandButton(item), toggleButton(command as MenuKind, history ? "menu" : "dialog", label));
     }
   }
@@ -298,10 +286,10 @@ class Runtime implements MenuHost {
   // The previous note's toolbars, kept in the page until the new note claims them by field position.
   private spare = new Map<number, { root: HTMLElement; template: HTMLTemplateElement }>();
   // The split buttons' menus, once editor-lazy.js has arrived; ``lazy`` is its script while it loads, and
-  // ``pending`` the menu the user asked for meanwhile.
+  // ``pending`` what the user asked of them meanwhile.
   private menus: Menus | null = null;
   private lazy: HTMLScriptElement | null = null;
-  private pending: { field: FieldControls; kind: MenuKind | "help" } | null = null;
+  private pending: { field: FieldControls; run: (menus: Menus) => void } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   busy: FieldControls | null = null;
   presets: readonly PresetOption[] = [];
@@ -623,22 +611,22 @@ class Runtime implements MenuHost {
           }
         }
         if (!menus) failed();
-        else if (wanted && this.fields.get(wanted.field.ord) === wanted.field) {
-          if (wanted.kind === "help") this.toggleHelp(wanted.field);
-          else if (!this.busy) menus.open(wanted.field, wanted.kind);
-        }
+        else if (wanted && this.shows(wanted.field)) wanted.run(menus);
       };
       document.head.appendChild(script);
     }
     return null;
   }
 
-  // Help opens at any time, also while an edit runs.
-  private toggleHelp(field: FieldControls): void {
-    const toggle = field.root.querySelector<HTMLElement>(".sae-help");
+  // At once, or when editor-lazy.js has arrived; the last wish counts.
+  private withMenus(field: FieldControls, run: (menus: Menus) => void): void {
     const menus = this.loadMenus();
-    if (menus && toggle) menus.help(field, toggle);
-    else this.pending = { field, kind: "help" };
+    if (menus) run(menus);
+    else this.pending = { field, run };
+  }
+
+  shows(field: FieldControls): boolean {
+    return this.fields.get(field.ord) === field;
   }
 
   private closeMenus(): void {
@@ -657,7 +645,7 @@ class Runtime implements MenuHost {
       audio.addEventListener("ended", () => this.onEnded(field, audio));
       audio.addEventListener("timeupdate", () => this.atWindowEnd(field, audio)); // frames stop in a hidden window
       audio.addEventListener("error", () => {
-        if (field.state === "playing") void this.explainError(field, audio);
+        if (field.state === "playing") this.explainError(field, audio);
       });
       field.root.appendChild(audio);
     }
@@ -711,7 +699,7 @@ class Runtime implements MenuHost {
     if (!button) return;
     const field = this.fieldFor(button);
     if (field && button.classList.contains("sae-help")) {
-      this.toggleHelp(field);
+      this.withMenus(field, (menus) => menus.help(field, button)); // at any time, also while an edit runs
       return;
     }
     const command = button.dataset.saeCommand;
@@ -724,13 +712,12 @@ class Runtime implements MenuHost {
         this.menus.close(false);
         return;
       }
-      const menus = this.loadMenus();
-      if (menus) menus.open(field, menuKind);
-      else this.pending = { field, kind: menuKind };
+      this.withMenus(field, (menus) => this.busy || menus.open(field, menuKind));
       return;
     }
-    if (button.dataset.saeRecover !== undefined) {
-      this.startConvert(field, "mp3", button.dataset.saeRecover);
+    const unplayable = button.dataset.saeRecover;
+    if (unplayable !== undefined) {
+      this.withMenus(field, (menus) => menus.commands.convert(field, "mp3", unplayable));
       return;
     }
     if (command === "undo" || command === "redo") {
@@ -740,7 +727,7 @@ class Runtime implements MenuHost {
     } else if (isEdit(command)) {
       this.startEdit(field, command);
     } else if (isChoice(command)) {
-      this.runChoice(field, command);
+      this.withMenus(field, (menus) => menus.commands.run(field, command));
     } else if (command === "preset") {
       this.runPreset(field);
     } else if (command === "show-file") {
@@ -754,7 +741,7 @@ class Runtime implements MenuHost {
     } else if (command === "settings") {
       this.send({ cmd: "settings", note: this.note, ord: field.ord });
     } else if (command === "delete-selection" || command === "delete-rest") {
-      this.deleteRegion(field, command);
+      this.withMenus(field, (menus) => menus.commands.cut(field, command));
     }
   }
 
@@ -969,63 +956,6 @@ class Runtime implements MenuHost {
     this.send({ cmd: "edit", note: this.note, ord: field.ord, file: field.file, op, value });
   }
 
-  runChoice(field: FieldControls, kind: ChoiceKind): void {
-    if (kind === "convert") {
-      this.startConvert(field, this.quickValue(field.ord, "output_format"));
-      return;
-    }
-    if (kind === "reduce-size") {
-      const mode = this.quickValue(field.ord, "size_reduction_mode");
-      this.lock(field);
-      this.setStatus(field, "processing", `Compressing audio with ${levelLabel(mode)} compression...`);
-      this.send({
-        cmd: "compress",
-        note: this.note,
-        ord: field.ord,
-        file: field.file,
-        mode,
-        bitrate_kbps: this.quickValue(field.ord, "size_reduction_bitrate_kbps"),
-        sample_rate_hz: this.quickValue(field.ord, "size_reduction_sample_rate_hz"),
-        channels: this.quickValue(field.ord, "size_reduction_channels"),
-      });
-      return;
-    }
-    if (kind === "denoise") {
-      const algorithm = this.quickValue(field.ord, "denoise_algorithm");
-      this.lock(field);
-      this.setStatus(field, "processing", `${algorithm === "voice_only" ? "Separating vocals" : "Denoising"} with ${DENOISE_NAMES[algorithm]}...`);
-      const limit_db = this.quickValue(field.ord, "dpdfnet_attn_limit_db");
-      this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm, limit_db });
-      return;
-    }
-    if (kind === "pitch-hum") {
-      this.lock(field);
-      this.setStatus(field, "processing", "Rendering pitch hum...");
-      this.send({ cmd: "pitch-hum", note: this.note, ord: field.ord, file: field.file, mode: this.quickValue(field.ord, "pitch_hum_mode") });
-      return;
-    }
-    if (kind === "remove-pauses") {
-      const detector = this.quickValue(field.ord, "pause_detection_algorithm");
-      const keys = PAUSE_KEYS[detector];
-      this.lock(field);
-      this.setStatus(field, "processing", TEXT.processing);
-      this.send({
-        cmd: "remove-pauses",
-        note: this.note,
-        ord: field.ord,
-        file: field.file,
-        aggressiveness: this.quickValue(field.ord, "pause_aggressiveness"),
-        detector,
-        threshold: this.quickValue(field.ord, keys[0]),
-        min_silence_seconds: this.quickValue(field.ord, keys[1]),
-        min_speech_seconds: this.quickValue(field.ord, keys[2]),
-        preprocess_denoise: this.quickValue(field.ord, keys[3]),
-      });
-      return;
-    }
-    this.share(field);
-  }
-
   runPreset(field: FieldControls): void {
     const preset = this.presets[field.preset];
     if (this.busy || !preset) return;
@@ -1047,40 +977,6 @@ class Runtime implements MenuHost {
     this.analyze(field, false, settings);
     this.setGraphButton(field);
     this.loadMenus()?.graph(field);
-  }
-
-  share(field: FieldControls, take = false): void {
-    const target = this.quickValue(field.ord, "share_target");
-    this.lock(field);
-    this.setStatus(field, "processing", `Sharing to ${SHARE_NAMES[target]}...`);
-    this.send({ cmd: "share", note: this.note, ord: field.ord, file: field.file, target, ...(take && { take }) });
-  }
-
-  // Python cuts nothing if the field's file is no longer the one the selection was made on (F-OPS-21).
-  deleteRegion(field: FieldControls, op: RegionOp): void {
-    const part = this.partial(field);
-    if (this.busy || !part || field.filename === null) return;
-    const keep = op === "delete-rest";
-    this.lock(field);
-    this.setStatus(field, "processing", keep ? "Deleting rest..." : "Deleting region...");
-    this.send({
-      cmd: "region",
-      note: this.note,
-      ord: field.ord,
-      file: field.file,
-      source: field.filename,
-      start_ms: Math.round(part.startMs),
-      end_ms: Math.round(part.endMs),
-      keep,
-    });
-  }
-
-  // ``source``: the file the page could not play, so Python converts nothing if the field moved on (F-PLY-05).
-  private startConvert(field: FieldControls, format: ConvertFormat, source?: string): void {
-    this.lock(field);
-    this.setStatus(field, "processing", `Converting to ${formatLabel(format)}...`);
-    const command = { cmd: "convert", note: this.note, ord: field.ord, file: field.file, format } as const;
-    this.send(source === undefined ? command : { ...command, source });
   }
 
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void {
@@ -1139,7 +1035,7 @@ class Runtime implements MenuHost {
   }
 
   // Dispatching stops playback, closes the menu and disables every field's controls (F-OPS-22).
-  private lock(field: FieldControls): void {
+  lock(field: FieldControls): void {
     this.hold(field);
     this.showLock();
   }
@@ -1234,7 +1130,7 @@ class Runtime implements MenuHost {
     field.afterEdit = afterEdit;
     field.moved = false;
     if (audio.error) {
-      void this.explainError(field, audio);
+      this.explainError(field, audio);
       return;
     }
     const region = this.windowOf(field, atRegionStart);
@@ -1356,38 +1252,10 @@ class Runtime implements MenuHost {
     }, field.pause * 1000);
   }
 
-  // A missing file answers 404 from Anki's media server; anything else is the format or the browser.
-  private async explainError(field: FieldControls, audio: HTMLAudioElement): Promise<void> {
+  // Why the clip does not play takes asking Anki's media server.
+  private explainError(field: FieldControls, audio: HTMLAudioElement): void {
     this.stopPlayback(field);
-    const src = audio.getAttribute("src") ?? "";
-    const media = mediaUrl(field.filename ?? "");
-    const mediaError = audio.error?.code ?? 0;
-    let missing = false;
-    try {
-      missing = (await fetch(media, { method: "HEAD" })).status === 404;
-    } catch {
-      // unknown: treat it as the browser's
-    }
-    if (this.fields.get(field.ord) !== field || audio.getAttribute("src") !== src) return;
-    const unsupported = mediaError === 3 || mediaError === 4;
-    if (missing) {
-      this.setStatus(field, "error", TEXT.missing, { code: "AQE-MEDIA-002" });
-    } else if (unsupported) {
-      this.setStatus(field, "error", field.afterEdit ? TEXT.unsupportedAfterEdit : TEXT.unsupported, { code: "AQE-PLAYBACK-002" });
-      if (field.filename !== null) this.offerMp3(field, field.filename);
-    } else {
-      this.setStatus(field, "error", TEXT.unavailable);
-    }
-  }
-
-  private offerMp3(field: FieldControls, filename: string): void {
-    const action = document.createElement("button");
-    action.type = "button";
-    action.textContent = TEXT.convertToMp3;
-    action.dataset.saeRecover = filename;
-    action.dataset.testid = `sae-convert-to-mp3-${field.ord}`;
-    action.disabled = this.busy !== null;
-    field.status.append(action);
+    this.withMenus(field, (menus) => void menus.commands.explain(field, audio));
   }
 
   // The status line (F-STA-01): a coded error links to its help page; ``spin`` is the spinner the original showed while

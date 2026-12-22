@@ -15,7 +15,6 @@ from .triggers import FOLDER as TRIGGER_STATE
 from .triggers import read_rules
 
 PACKAGE = "anki_audio_quick_editor"
-NAME = "Anki Audio Quick Editor"
 ARTIFACTS = "aqe_artifacts"
 BUTTONS = "visible_editor_buttons"
 # Its configs before version 2 did not know these two buttons, and showed them once they were updated.

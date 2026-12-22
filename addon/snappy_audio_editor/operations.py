@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .contracts import EDIT_OP_VALUES, OUTPUT_FORMAT_VALUES
+from .l10n import tr
 from .records import Record
 
 if TYPE_CHECKING:
@@ -122,7 +123,7 @@ def convert_params(source_path: str, output_dir: str, output_stem: str, target: 
 
 
 def format_label(target: str) -> str:
-    return "Same as source" if target == "source" else target.upper()
+    return tr("Same as source") if target == "source" else target.upper()
 
 
 def already_in_format(current_filename: str, target: str) -> str | None:
@@ -134,7 +135,7 @@ def already_in_format(current_filename: str, target: str) -> str | None:
 
 
 def convert_summary(target: str) -> str:
-    return f"Converted audio to {format_label(target)}."
+    return tr("Converted audio to {0}.", format_label(target))
 
 
 # Compress Audio (F-TB-12, F-OPS-18): the caps' config keys; each level's own caps (where its popover starts),
@@ -161,7 +162,7 @@ def compress_params(source_path: str, output_dir: str, output_stem: str, caps: M
 
 
 def compress_summary(mode: str) -> str:
-    return f"Compressed audio with {mode.capitalize()} level."
+    return tr("Compressed audio with {0} level.", LEVELS[mode])
 
 
 def region_params(
@@ -185,11 +186,18 @@ def region_params(
 
 
 def region_summary(start_ms: int, end_ms: int, *, keep: bool) -> str:
-    return f"{'Kept only' if keep else 'Deleted'} selection {start_ms}-{end_ms} ms."
+    part = f"{start_ms}-{end_ms} ms"
+    return tr("Kept only selection {0}.", part) if keep else tr("Deleted selection {0}.", part)
 
 
-DENOISE_LABELS = {"standard": "Standard", "rnnoise": "RNNoise", "dpdfnet": "DPDFNet", "voice_only": "Spleeter"}
-DPDFNET_LEVELS = {6: "Gentle", 12: "Normal", 18: "Aggressive"}
+DENOISE_LABELS = {
+    "standard": tr("Standard"),
+    "rnnoise": tr("RNNoise"),
+    "dpdfnet": tr("DPDFNet"),
+    "voice_only": tr("Spleeter"),
+}
+LEVELS = {"gentle": tr("Gentle"), "normal": tr("Normal"), "aggressive": tr("Aggressive")}
+DPDFNET_LEVELS = {6: LEVELS["gentle"], 12: LEVELS["normal"], 18: LEVELS["aggressive"]}
 
 
 def denoise_params(
@@ -214,15 +222,19 @@ def denoise_params(
 
 def denoise_label(algorithm: str) -> str:
     """What the status says while it runs."""
-    return f"{'Separating vocals' if algorithm == 'voice_only' else 'Denoising'} with {DENOISE_LABELS[algorithm]}"
+    if algorithm == "voice_only":
+        return tr("Separating vocals with Spleeter")
+    return tr("Denoising with {0}", DENOISE_LABELS[algorithm])
 
 
 def denoise_summary(algorithm: str, limit_db: int) -> str:
-    level = f" at {DPDFNET_LEVELS[limit_db]} aggressiveness" if algorithm == "dpdfnet" else ""
-    return f"Cleaned audio with {DENOISE_LABELS[algorithm]}{level}."
+    label = DENOISE_LABELS[algorithm]
+    if algorithm == "dpdfnet":
+        return tr("Cleaned audio with {0} at {1} aggressiveness.", label, DPDFNET_LEVELS[limit_db])
+    return tr("Cleaned audio with {0}.", label)
 
 
-PITCH_HUM_LABELS = {"direct": "Pitch-to-hum", "pitch_tier": "PitchTier"}
+PITCH_HUM_LABELS = {"direct": tr("Pitch-to-hum"), "pitch_tier": tr("PitchTier")}
 
 
 def pitch_hum_params(
@@ -239,7 +251,7 @@ def pitch_hum_params(
 
 
 def pitch_hum_summary(mode: str) -> str:
-    return f"Rendered pitch hum with {PITCH_HUM_LABELS[mode]} mode."
+    return tr("Rendered pitch hum with {0} mode.", PITCH_HUM_LABELS[mode])
 
 
 # Each detector's settings, by RemovePausesCommand's fields (F-TB-13).
@@ -303,16 +315,17 @@ def shorten_pauses_params(
 
 
 def shorten_pauses_summary(level: str) -> str:
-    return f"Shortened pauses with {level.capitalize()} level."
+    return tr("Shortened pauses with {0} level.", LEVELS[level])
 
 
 def source_info_text(bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int) -> str:
     """The Compress popover's line about the current file, as the original's formatSourceMetadata wrote it."""
 
     def known(value: int | None, text: Callable[[int], str]) -> str:
-        return text(value) if value is not None and value > 0 else "unknown"
+        return text(value) if value is not None and value > 0 else tr("unknown")
 
-    return "Current: {}, {}, channels {}, size {}".format(
+    return tr(
+        "Current: {0}, {1}, channels {2}, size {3}",
         known(bit_rate, lambda rate: f"{max(1, _js_round(rate / 1000))} kbps"),
         known(sample_rate, lambda rate: f"{rate} Hz"),
         known(channels, str),
@@ -340,8 +353,8 @@ _SHARE_NAME = {"catbox": "Catbox", "litterbox": "Litterbox"}
 def share_status(target: str, filename: str, url: str, *, copied: bool) -> str:
     """The status after an upload (F-TB-09): where the link went, or the link itself without a clipboard."""
     if not copied:
-        return f"Uploaded {filename}: {url}"
-    return f"Copied {_SHARE_NAME[target]} link for {filename}: {url}"
+        return tr("Uploaded {0}: {1}", filename, url)
+    return tr("Copied {0} link for {1}: {2}", _SHARE_NAME[target], filename, url)
 
 
 def _visible_extension(filename: str) -> str | None:
@@ -395,10 +408,10 @@ def _db_text(step: float) -> str:
 def operation_summary(op: str, config: EditConfig) -> str:
     """The status line after an edit, naming the configured step like the original (F-STA-01)."""
     return {
-        "faster": f"Increased speed to {_speed_text(config.speed_step)}.",
-        "slower": f"Decreased speed to {_speed_text(config.speed_step)}.",
-        "volume-up": f"Increased volume by {_db_text(config.volume_step_db)}.",
-        "volume-down": f"Decreased volume by {_db_text(config.volume_step_db)}.",
+        "faster": tr("Increased speed to {0}.", _speed_text(config.speed_step)),
+        "slower": tr("Decreased speed to {0}.", _speed_text(config.speed_step)),
+        "volume-up": tr("Increased volume by {0}.", _db_text(config.volume_step_db)),
+        "volume-down": tr("Decreased volume by {0}.", _db_text(config.volume_step_db)),
     }[op]
 
 

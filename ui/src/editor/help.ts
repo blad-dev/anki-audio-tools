@@ -3,32 +3,33 @@ import { VIDEOS } from "./links";
 import { icon, svgIcon, type IconName } from "./icons";
 import { h, link } from "./popover";
 import { RESOURCES } from "./resources";
+import { t } from "../shared/t";
 
 const LISTS = [
-  "Shift-drag on the graph to select a region.",
-  "Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.",
-  "Delete Region removes the selected region; Delete the rest keeps only the selected region. Backspace deletes the selected region when the graph is focused.",
-  "In the graph, grey is loudness and lines are pitch of the voice.",
+  t`Shift-drag on the graph to select a region.`,
+  t`Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.`,
+  t`Delete Region removes the selected region; Delete the rest keeps only the selected region. Backspace deletes the selected region when the graph is focused.`,
+  t`In the graph, grey is loudness and lines are pitch of the voice.`,
 ];
 const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
-  ["play", "Play", "Start or pause audio.", VIDEOS.play],
-  ["chart-line", "Graph", "Show pitch and loudness.", VIDEOS.graph],
-  ["folder-open", "Folder", "Open the current audio file."],
-  ["share", "Share", "Share this file online. The link will be copied to the clipboard.", VIDEOS.share],
-  ["file-audio", "Convert", "Creates a new file in a different format.", VIDEOS.convert],
-  ["minimize-2", "Compress Audio", "Creates a compressed MP3 by lowering safe audio parameters."],
-  ["timer-reset", "Shorten Pauses", "Creates a new file with shorter pauses between sentences.", VIDEOS.pauses],
-  ["waves", "Pitch Hum", "Creates a new pitch-preserving hum file for intonation practice.", VIDEOS.hum],
-  ["sparkles", "Denoise", "Creates a new file with noise or music reduced.", VIDEOS.denoise],
-  ["snail", "Slower", "Creates a new file with slower audio.", VIDEOS.speed],
-  ["hare", "Faster", "Creates a new file with faster audio.", VIDEOS.speed],
-  ["volume-1", "Volume -", "Creates a new file with quieter audio.", VIDEOS.volume],
-  ["volume-2", "Volume +", "Creates a new file with louder audio.", VIDEOS.volume],
-  ["undo-2", "Undo", "Restore the previous edit."],
-  ["redo-2", "Redo", "Restore the undone edit."],
+  ["play", t`Play`, t`Start or pause audio.`, VIDEOS.play],
+  ["chart-line", t`Graph`, t`Show pitch and loudness.`, VIDEOS.graph],
+  ["folder-open", t`Folder`, t`Open the current audio file.`],
+  ["share", t`Share`, t`Share this file online. The link will be copied to the clipboard.`, VIDEOS.share],
+  ["file-audio", t`Convert`, t`Creates a new file in a different format.`, VIDEOS.convert],
+  ["minimize-2", t`Compress Audio`, t`Creates a compressed MP3 by lowering safe audio parameters.`],
+  ["timer-reset", t`Shorten Pauses`, t`Creates a new file with shorter pauses between sentences.`, VIDEOS.pauses],
+  ["waves", t`Pitch Hum`, t`Creates a new pitch-preserving hum file for intonation practice.`, VIDEOS.hum],
+  ["sparkles", t`Denoise`, t`Creates a new file with noise or music reduced.`, VIDEOS.denoise],
+  ["snail", t`Slower`, t`Creates a new file with slower audio.`, VIDEOS.speed],
+  ["hare", t`Faster`, t`Creates a new file with faster audio.`, VIDEOS.speed],
+  ["volume-1", t`Volume -`, t`Creates a new file with quieter audio.`, VIDEOS.volume],
+  ["volume-2", t`Volume +`, t`Creates a new file with louder audio.`, VIDEOS.volume],
+  ["undo-2", t`Undo`, t`Restore the previous edit.`],
+  ["redo-2", t`Redo`, t`Restore the undone edit.`],
 ];
 const TRASH = '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>';
-const NOTE = "Every edit creates a new media file and updates the field to point at it. The original file remains in your media collection.";
+const NOTE = t`Every edit creates a new media file and updates the field to point at it. The original file remains in your media collection.`;
 
 function drawn(markup: string): HTMLElement {
   const node = h("span", { class: "sae-help-icon" });
@@ -43,10 +44,10 @@ export function helpBody(ord: number): HTMLElement {
       "div",
       { class: "sae-help-item" },
       h("span", { class: "sae-help-command" }, drawn(drawing), h("span", {}, label)),
-      h("span", {}, text, ...(video ? [" ", link(video, "See video", "sae-help-video")] : [])),
+      h("span", {}, text, ...(video ? [" ", link(video, t`See video`, "sae-help-video")] : [])),
     );
   const items = BUTTONS.map(([name, ...rest]) => item(icon(name), ...rest));
-  items.push(item(svgIcon("trash-2", TRASH), "Delete Region / Delete the rest", "Creates a new file that removes the selected region or keeps only that region."));
+  items.push(item(svgIcon("trash-2", TRASH), t`Delete Region / Delete the rest`, t`Creates a new file that removes the selected region or keeps only that region.`));
   const resources = RESOURCES.map(([label, url, shapes]) => {
     const node = link(url, "", "sae-help-command");
     node.append(drawn(svgIcon(label, shapes)), label);
@@ -55,9 +56,9 @@ export function helpBody(ord: number): HTMLElement {
   return h(
     "div",
     { class: "sae-help-body", "data-testid": `sae-help-body-${ord}` },
-    section("Graph and regions", h("ul", {}, ...LISTS.map((text) => h("li", {}, text)))),
-    section("Buttons", h("div", { class: "sae-help-grid" }, ...items)),
-    section("Resources", h("div", { class: "sae-help-links" }, ...resources)),
+    section(t`Graph and regions`, h("ul", {}, ...LISTS.map((text) => h("li", {}, text)))),
+    section(t`Buttons`, h("div", { class: "sae-help-grid" }, ...items)),
+    section(t`Resources`, h("div", { class: "sae-help-links" }, ...resources)),
     h("p", { class: "sae-help-note" }, NOTE),
   );
 }

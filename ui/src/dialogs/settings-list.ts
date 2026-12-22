@@ -2,6 +2,7 @@
 // what is wrong with any of them. An item is changed where it is; the look and the texts are the original's.
 import { button, h } from "../editor/popover";
 import { labelled, select, type Option } from "./form";
+import { t } from "../shared/t";
 
 export interface ListTexts {
   slug: string; // the test ids start with it
@@ -146,9 +147,9 @@ export abstract class ListTab<T extends Item> {
     const row = h(
       "div",
       { class: "sae-cells" },
-      tipped(labelled("Name", name), nameTip),
+      tipped(labelled(t`Name`, name), nameTip),
       this.beside(item),
-      h("div", { class: "sae-preset-actions" }, action("Duplicate", `${slug}-duplicate`, copyTip, () => this.insert(this.copy(item))), action("Delete", `${slug}-delete`, deleteTip, remove)),
+      h("div", { class: "sae-preset-actions" }, action(t`Duplicate`, `${slug}-duplicate`, copyTip, () => this.insert(this.copy(item))), action(t`Delete`, `${slug}-delete`, deleteTip, remove)),
     );
     return [row, ...this.parts(item)];
   }

@@ -1,0 +1,37 @@
+"""The user's language (F-UX-01)."""
+
+from __future__ import annotations
+
+import pytest
+from snappy_audio_editor import l10n
+
+
+@pytest.mark.parametrize(
+    ("anki", "ours"),
+    [
+        ("en_US", "en"),
+        ("en-GB", "en"),
+        ("de", "de"),
+        ("de-DE", "de"),
+        ("ja", "ja"),
+        ("ru_RU", "ru"),
+        ("vi_VN", "vi"),
+        ("zh-CN", "zh_CN"),
+        ("zh", "zh_CN"),
+        ("zh_TW", "zh_TW"),
+        ("zh-HK", "zh_TW"),
+        ("fr", "en"),
+        ("ar_SA", "en"),
+        ("", "en"),
+    ],
+)
+def test_ankis_language_picks_the_catalog(anki: str, ours: str) -> None:
+    assert l10n.supported(anki) == ours
+
+
+def test_a_text_is_shown_in_the_users_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert l10n.tr("Undid: {0}", "Faster") == "Undid: Faster"
+    monkeypatch.setattr(l10n, "language", lambda: "de")
+    assert l10n.tr("Previous edit") == "Vorherige Bearbeitung"
+    assert l10n.tr("Undid: {0}", "x{1}") == "Rückgängig gemacht: x{1}"
+    assert l10n.tr("Not in the catalog¦here") == "Not in the catalog"

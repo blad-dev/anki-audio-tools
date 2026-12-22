@@ -31,6 +31,7 @@ from .errors import (
 from .field_session import FieldSession, follow_files, normalize_history_size
 from .graph_prefetch import GraphPrefetch
 from .jobs import uses_model, with_parameters
+from .l10n import tr
 from .models import HOLDERS, ModelKeeper
 from .operations import (
     EDIT_OPS,
@@ -84,26 +85,28 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 _tokens = itertools.count(1)
 
-STILL_PROCESSING = "Still processing. Please wait."
-NOTHING_TO = {"undo": "Nothing to undo.", "redo": "Nothing to redo."}
-HISTORY_ITEM_UNAVAILABLE = "That history item is no longer available."
-PERSISTENT_UNDO_UNAVAILABLE = "Persistent undo is unavailable because this Anki build does not provide SQLite support."
-EMPTY_UNDO_LABEL = "Previous edit"
-NO_AUDIO = "No [sound:...] reference found in the current field."
-SPLIT_DEFAULTS_SAVED = "Saved quick settings as defaults."
-OPENED, CLOSED = "Opened settings.", "Closed settings."
-SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
-GRAPH_STALE = "The selected graph no longer matches the current audio."
-RECOVERY_STALE = "The audio changed before conversion. Try playing it again, then convert the current file."
-REFERENCED_AUDIO_MISSING = "The referenced audio file was not found in Anki's media folder."
-SHARE_INVALID_TARGET = "Unsupported share target."
-SOURCE_INFO_FAILED = "Could not inspect source info."
-COMMAND_FAILED = "Audio processing failed."
-GRAPH_FAILED = "Audio visualization failed."
-PRESET_NO_CHANGES = "Preset made no changes."
-NO_RECORDING = "No voice recording is active."
+STILL_PROCESSING = tr("Still processing. Please wait.")
+NOTHING_TO = {"undo": tr("Nothing to undo."), "redo": tr("Nothing to redo.")}
+HISTORY_ITEM_UNAVAILABLE = tr("That history item is no longer available.")
+PERSISTENT_UNDO_UNAVAILABLE = tr(
+    "Persistent undo is unavailable because this Anki build does not provide SQLite support."
+)
+EMPTY_UNDO_LABEL = tr("Previous edit")
+NO_AUDIO = tr("No [sound:...] reference found in the current field.")
+SPLIT_DEFAULTS_SAVED = tr("Saved quick settings as defaults.")
+OPENED, CLOSED = tr("Opened settings."), tr("Closed settings.")
+SPLIT_DEFAULTS_INVALID = tr("Could not save those quick settings.")
+GRAPH_STALE = tr("The selected graph no longer matches the current audio.")
+RECOVERY_STALE = tr("The audio changed before conversion. Try playing it again, then convert the current file.")
+REFERENCED_AUDIO_MISSING = tr("The referenced audio file was not found in Anki's media folder.")
+SHARE_INVALID_TARGET = tr("Unsupported share target.")
+SOURCE_INFO_FAILED = tr("Could not inspect source info.")
+COMMAND_FAILED = tr("Audio processing failed.")
+GRAPH_FAILED = tr("Audio visualization failed.")
+PRESET_NO_CHANGES = tr("Preset made no changes.")
+NO_RECORDING = tr("No voice recording is active.")
 CANCELLED = "AQE-ENGINE-CANCELLED"
-PROCESSING_LABEL = "Processing with ffmpeg"
+PROCESSING_LABEL = tr("Processing with ffmpeg")
 COMMANDS = frozenset(
     {
         "edit",
@@ -701,13 +704,13 @@ def _convert(editor: Any, session: EditorSession, fs: FieldSession, target: obje
         return
     label = already_in_format(fs.current_filename, target)
     if label is not None:
-        _send_status(editor, session.token, fs.ord, "info", f"Already in {label} format.")
+        _send_status(editor, session.token, fs.ord, "info", tr("Already in {0} format.", label))
         return
     current = Path(mw.col.media.dir()) / fs.current_filename
     params = convert_params(
         str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, target), target
     )
-    label = f"Converting to {format_label(target)}"
+    label = tr("Converting to {0}", format_label(target))
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, convert_summary(target), label)
 
 
@@ -723,7 +726,7 @@ def _compress(editor: Any, session: EditorSession, fs: FieldSession, command: di
         str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, "mp3"), caps
     )
     summary = compress_summary(str(caps["size_reduction_mode"]))
-    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, "Compressing audio")
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, tr("Compressing audio"))
 
 
 def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
@@ -742,7 +745,7 @@ def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, comman
     stem = make_output_stem(fs.current_filename, output_format)
     params = region_params(str(current), str(runtime.output_dir()), stem, start_ms, end_ms, output_format, keep=keep)
     summary = region_summary(start_ms, end_ms, keep=keep)
-    label = f"Deleting {'rest' if keep else 'region'} with ffmpeg"
+    label = tr("Deleting rest with ffmpeg") if keep else tr("Deleting region with ffmpeg")
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
 
 
@@ -818,7 +821,7 @@ def _pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: obje
         output_format,
     )
     pending = fs.begin_edit(EditState(), new_base=True)
-    _render(editor, session, fs, pending, params, pitch_hum_summary(chosen), "Rendering pitch hum")
+    _render(editor, session, fs, pending, params, pitch_hum_summary(chosen), tr("Rendering pitch hum"))
 
 
 def _run_preset(editor: Any, session: EditorSession, fs: FieldSession, preset_id: object) -> None:
@@ -851,7 +854,7 @@ def _run_preset(editor: Any, session: EditorSession, fs: FieldSession, preset_id
     settings = [(step.operation, with_parameters(step.operation, config, step.parameters)) for step in preset.steps]
     if any(uses_model(*each) for each in settings):
         model_keeper().used()
-    label = f"Running {preset.name}..."
+    label = tr("Running {0}...", preset.name)
     pending = fs.begin_edit(EditState(), new_base=True)
     _render(editor, session, fs, pending, params, preset.name, label, steps=steps, draw=draw)
     runtime.clean_up_artifacts()
@@ -1058,7 +1061,7 @@ def _reveal(editor: Any, session: EditorSession, fs: FieldSession, path: Path) -
     except file_reveal.RevealError as exc:
         _send_error(editor, session.token, fs.ord, str(exc), AQE_FILE_REVEAL_FAILED)
     else:
-        _send_status(editor, session.token, fs.ord, "info", f"Showing {name} in folder")
+        _send_status(editor, session.token, fs.ord, "info", tr("Showing {0} in folder", name))
 
 
 def _share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, target: object) -> None:
@@ -1082,7 +1085,7 @@ def _share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, ta
         except Exception as exc:  # the upload's failure is the user's status, whatever it was
             log.info("share failed: %s", exc)
             if current:
-                _send_error(editor, session.token, fs.ord, f"Share failed: {exc}", AQE_SHARE_FAILED)
+                _send_error(editor, session.token, fs.ord, tr("Share failed: {0}", exc), AQE_SHARE_FAILED)
             return
         from aqt.qt import QApplication
 
@@ -1115,7 +1118,7 @@ def _render(
         fs.abandon(generation)
         name = Path(params["source"]).name
         _send_error(
-            editor, session.token, fs.ord, f"Audio file not found: {name}", AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
+            editor, session.token, fs.ord, tr("Audio file not found: {0}", name), AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
         )
         return
     _drop_prefetch(editor, fs)

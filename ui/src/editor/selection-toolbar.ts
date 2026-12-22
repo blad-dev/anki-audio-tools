@@ -3,6 +3,7 @@
 import { icon } from "./icons";
 import { REGION_BUTTONS } from "./region-buttons";
 import type { FieldControls, MenuHost } from "./shared";
+import { t } from "../shared/t";
 
 // Room the original kept between the toolbar's right edge and the selection's end.
 const RIGHT = 6;
@@ -33,11 +34,11 @@ export class SelectionToolbar {
     node.className = "sae-selection-toolbar";
     node.dataset.testid = `sae-selection-toolbar-${field.ord}`;
     node.setAttribute("role", "toolbar");
-    node.setAttribute("aria-label", "Selection actions");
+    node.setAttribute("aria-label", t`Selection actions`);
     node.hidden = true;
     node.addEventListener("pointerdown", (event) => event.stopPropagation()); // no drag on the plot below
     const playing = field.state === "playing";
-    const play = this.button("play", playing ? "Pause" : "Play", "Play selection", icon(playing ? "pause" : "play"));
+    const play = this.button("play", playing ? t`Pause` : t`Play`, t`Play selection`, icon(playing ? "pause" : "play"));
     this.cuts = host.regionButtons.map(({ command, mode }) => {
       const [label, title, drawing] = REGION_BUTTONS[command];
       const button = this.button(command, label, title, drawing);

@@ -6,6 +6,7 @@ import { ADVANCED, CAP_TEXT, CHANNELS, DETECTORS, LEVELS, LIMIT, LIMITS, PAUSE_L
 import { h } from "../editor/popover";
 import { PAUSE_KEYS, levelLabel } from "../editor/shared";
 import { advanced, advancedCheck, choices, number, select, type Option } from "./form";
+import { t } from "../shared/t";
 
 /** What the test ids start with: the choices', and the advanced settings'. */
 export interface Ids {
@@ -20,7 +21,7 @@ export function denoiseFields(quick: QuickSettings, ids: Ids, name: string, chos
       quick.denoise_algorithm = value;
       chosen?.();
     }),
-    limit: choices("DPDFNet Aggressiveness", `${ids.choice}dpdfnet-attn-limit-db`, limits, quick[LIMIT], (value) => (quick[LIMIT] = value)),
+    limit: choices(t`DPDFNet Aggressiveness`, `${ids.choice}dpdfnet-attn-limit-db`, limits, quick[LIMIT], (value) => (quick[LIMIT] = value)),
   };
 }
 
@@ -52,7 +53,7 @@ export function compressFields(quick: QuickSettings, ids: Ids, plain = false): {
     Object.assign(quick, { size_reduction_mode: mode, size_reduction_bitrate_kbps: bitrate_kbps, size_reduction_sample_rate_hz: sample_rate_hz, size_reduction_channels: channels });
     details.lastElementChild!.replaceWith(caps());
   };
-  return { level: choices("Default compression level", `${ids.choice}size-reduction-mode`, levels, quick.size_reduction_mode, choose, plain), details };
+  return { level: choices(t`Default compression level`, `${ids.choice}size-reduction-mode`, levels, quick.size_reduction_mode, choose, plain), details };
 }
 
 export function pauseFields(quick: QuickSettings, ids: Ids): { level: HTMLElement; detector: HTMLElement; details: HTMLDetailsElement } {
@@ -78,8 +79,8 @@ export function pauseFields(quick: QuickSettings, ids: Ids): { level: HTMLElemen
     details.lastElementChild!.replaceWith(numbers());
   };
   return {
-    level: choices("Shorten pauses level", `${ids.choice}pause-aggressiveness`, levels, quick.pause_aggressiveness, choose),
-    detector: choices("Pause detection", `${ids.choice}pause-detection-algorithm`, DETECTORS, quick.pause_detection_algorithm, (detector) => {
+    level: choices(t`Shorten pauses level`, `${ids.choice}pause-aggressiveness`, levels, quick.pause_aggressiveness, choose),
+    detector: choices(t`Pause detection`, `${ids.choice}pause-detection-algorithm`, DETECTORS, quick.pause_detection_algorithm, (detector) => {
       quick.pause_detection_algorithm = detector;
       details.open = false;
       details.lastElementChild!.replaceWith(numbers());

@@ -21,6 +21,7 @@ from aqt import mw
 
 from . import _GC_MS, TEST_MODE, record_work
 from .engine_client import EngineClient
+from .l10n import ENGLISH, language, tr
 
 if TYPE_CHECKING:
     from .batch import Tools
@@ -63,11 +64,11 @@ EDITOR_MODULES = (
     "settings_dialog",
 )
 ENGINE_STATUS = {
-    "ready": "Ready",
-    "missing": "Not installed",
-    "mismatch": "Made for another version of the add-on",
-    "failed": "Stopped repeatedly",
-    "stopped": "Stopped",
+    "ready": tr("Ready"),
+    "missing": tr("Not installed"),
+    "mismatch": tr("Made for another version of the add-on"),
+    "failed": tr("Stopped repeatedly"),
+    "stopped": tr("Stopped"),
 }
 DIALOG_HOST_DELAY_MS = 3000
 ORIGINAL_DELAY_MS = 1000
@@ -131,8 +132,10 @@ def save_config(config: dict[str, Any]) -> None:
 
 
 def web_url(name: str) -> str:
+    """The script ``name``, in the user's language: each has a build of its own."""
     assert mw is not None
-    return f"/_addons/{mw.addonManager.addonFromModule(__name__)}/web/{name}"
+    folder = "" if language() == ENGLISH else f"{language()}/"
+    return f"/_addons/{mw.addonManager.addonFromModule(__name__)}/web/{folder}{name}"
 
 
 def diagnostics() -> Diagnostics:
@@ -255,7 +258,7 @@ def client() -> EngineClient:
 
 def engine_status() -> str:
     """How the engine is, in a few words."""
-    return ENGINE_STATUS.get(client().state, "Starting")
+    return ENGINE_STATUS.get(client().state, tr("Starting"))
 
 
 def _on_engine_state(state: str) -> None:
@@ -313,7 +316,7 @@ def _add_tools_menu() -> None:
     menu.aboutToShow.connect(lambda: reviewer().refresh(toggle))
     toggle.triggered.connect(lambda: reviewer().toggle())
     menu.addSeparator()
-    action = menu.addAction("Settings")
+    action = menu.addAction(tr("Settings"))
     assert action is not None
     action.triggered.connect(lambda: open_settings())
     mw.form.menuTools.addMenu(menu)

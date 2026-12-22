@@ -26,6 +26,7 @@ from .errors import (
     AQE_RUNTIME_ENGINE_MISMATCH,
     AQE_RUNTIME_ENGINE_STOPPED,
 )
+from .l10n import tr
 
 if TYPE_CHECKING:
     from .contracts import Lane
@@ -160,7 +161,7 @@ class EngineClient:
         request_id = self.request(method, params, callback=failed, lane=lane, on_reply=take, on_progress=on_progress)
         while not arrived.wait(0.2):
             if self._stopping.is_set():  # Anki is closing: no reply will come, and no main thread to say so
-                return _error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine is stopped.")
+                return _error(AQE_RUNTIME_ENGINE_STOPPED, tr("The audio engine is stopped."))
             if canceled():
                 self.cancel(request_id)
                 return _error(CANCELLED, "cancelled")
@@ -201,13 +202,13 @@ class EngineClient:
 
     def _failure_for_state(self) -> Reply | None:
         if self.state == "failed":
-            return _error(AQE_RUNTIME_ENGINE_FAILED, "The audio engine stopped repeatedly.")
+            return _error(AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly."))
         if self.state == "mismatch":
-            return _error(AQE_RUNTIME_ENGINE_MISMATCH, "The audio engine does not match this add-on version.")
+            return _error(AQE_RUNTIME_ENGINE_MISMATCH, tr("The audio engine does not match this add-on version."))
         if self.state == "missing":
-            return _error(AQE_RUNTIME_ASSET_MISSING, "The audio engine is not installed.")
+            return _error(AQE_RUNTIME_ASSET_MISSING, tr("The audio engine is not installed."))
         if self.state == "stopped":
-            return _error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine is stopped.")
+            return _error(AQE_RUNTIME_ENGINE_STOPPED, tr("The audio engine is stopped."))
         return None
 
     def _set_state(self, state: str) -> None:
@@ -260,7 +261,9 @@ class EngineClient:
             with self._lock:
                 if len(self._restarts) >= self._max_restarts:
                     self._set_state("failed")
-                    self._fail_pending_locked(_error(AQE_RUNTIME_ENGINE_FAILED, "The audio engine stopped repeatedly."))
+                    self._fail_pending_locked(
+                        _error(AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly."))
+                    )
                     return
                 self._set_state("missing" if outcome == "missing" else "restarting")
             delay = self._backoff[min(len(self._restarts), len(self._backoff) - 1)]
@@ -284,7 +287,7 @@ class EngineClient:
             )
         except OSError:
             with self._lock:
-                self._fail_pending_locked(_error(AQE_RUNTIME_ASSET_MISSING, "The audio engine is not installed."))
+                self._fail_pending_locked(_error(AQE_RUNTIME_ASSET_MISSING, tr("The audio engine is not installed.")))
             return "missing"
         with self._lock:
             self.process = process
@@ -328,7 +331,9 @@ class EngineClient:
             self.process = None
             if not self._stopping.is_set():
                 logger.warning("the engine stopped with exit code %s", exit_code)
-                self._fail_pending_locked(_error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine stopped unexpectedly."))
+                self._fail_pending_locked(
+                    _error(AQE_RUNTIME_ENGINE_STOPPED, tr("The audio engine stopped unexpectedly."))
+                )
         return "exited"
 
     def _on_ready(self, message: dict[str, Any]) -> bool:
@@ -338,7 +343,7 @@ class EngineClient:
             if message.get("protocol") != ENGINE_PROTOCOL:
                 self._set_state("mismatch")
                 self._fail_pending_locked(
-                    _error(AQE_RUNTIME_ENGINE_MISMATCH, "The audio engine does not match this add-on version.")
+                    _error(AQE_RUNTIME_ENGINE_MISMATCH, tr("The audio engine does not match this add-on version."))
                 )
                 return False
             self._set_state("ready")

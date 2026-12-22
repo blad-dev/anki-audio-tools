@@ -12,6 +12,7 @@ from aqt import mw
 from . import runtime
 from .batch import Report, read_request, run
 from .editor import model_keeper
+from .l10n import tr
 from .presets import read_presets
 from .run_dialog import RunController
 from .toolbar import quick_settings
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from .contracts import BatchPreset, BatchView, DialogCommand, FieldGroup
     from .dialog_host import HostDialog
 
-TITLE = "Run Audio Batch Operation"
+TITLE = tr("Run Audio Batch Operation")
 logger = logging.getLogger(__name__)
 
 
@@ -54,7 +55,7 @@ def open_batch(browser: Any, note_ids: list[int], groups: list[FieldGroup]) -> H
 
 
 class BatchController(RunController):
-    canceling = "Cancel requested; stopping after the current note."
+    canceling = tr("Cancel requested; stopping after the current note.")
     failed = "Batch operation failed: {error}"
     report: Report | None = None  # once the run is over
 

@@ -11,13 +11,14 @@ from aqt import mw
 
 from . import runtime
 from .export import EXTENSIONS, Report, read_notes, read_request, run
+from .l10n import tr
 from .run_dialog import RunController
 
 if TYPE_CHECKING:
     from .contracts import ExportStartCommand, FieldGroup
     from .dialog_host import HostDialog
 
-TITLE = "Export Audio"
+TITLE = tr("Export Audio")
 FILTERS = {"zip": "Zip archives (*.zip)", "combined_mp3": "MP3 audio (*.mp3)"}
 
 
@@ -29,7 +30,7 @@ def open_export(browser: Any, note_ids: list[int], groups: list[FieldGroup], cho
 
 
 class ExportController(RunController):
-    canceling = "Cancel requested. The current file may finish first."
+    canceling = tr("Cancel requested. The current file may finish first.")
     failed = "Audio export failed: {error}"
 
     def on_command(self, dialog: HostDialog, command: Any) -> None:

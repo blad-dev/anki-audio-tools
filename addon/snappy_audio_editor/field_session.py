@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from .l10n import tr
 from .operations import EditState
 from .records import Record
 
@@ -11,9 +12,9 @@ MIN_HISTORY_SIZE = 1
 MAX_HISTORY_SIZE = 100
 DEFAULT_HISTORY_SIZE = 100
 
-ORIGINAL_AUDIO = "Original audio."
-_EMPTY_LABEL = {"undo": "Previous edit", "redo": "Restored edit"}
-_STATUS = {"undo": "Undid: {}", "redo": "Redid: {}"}
+ORIGINAL_AUDIO = tr("Original audio.")
+_EMPTY_LABEL = {"undo": tr("Previous edit"), "redo": tr("Restored edit")}
+_STATUS = {"undo": tr("Undid: {0}"), "redo": tr("Redid: {0}")}
 
 
 def normalize_history_size(value: object) -> int:

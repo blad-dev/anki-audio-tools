@@ -2,26 +2,27 @@
 import type { BatchOperation, QuickSettings } from "../shared/contracts";
 import { LIMIT } from "../editor/options";
 import { PAUSE_KEYS } from "../editor/shared";
+import { t } from "../shared/t";
 
 export type Parameters = Record<string, unknown>;
 
 export const OPERATIONS: ReadonlyArray<readonly [BatchOperation, string]> = [
-  ["graph", "Graph"],
-  ["convert", "Convert"],
-  ["reduce_size", "Compress Audio"],
-  ["denoise", "Denoise"],
-  ["remove_pauses", "Shorten Pauses"],
-  ["slower", "Slower"],
-  ["faster", "Faster"],
-  ["volume_down", "Volume -"],
-  ["volume_up", "Volume +"],
-  ["preset", "Preset"],
+  ["graph", t`Graph`],
+  ["convert", t`Convert`],
+  ["reduce_size", t`Compress Audio`],
+  ["denoise", t`Denoise`],
+  ["remove_pauses", t`Shorten Pauses`],
+  ["slower", t`Slower`],
+  ["faster", t`Faster`],
+  ["volume_down", t`Volume -`],
+  ["volume_up", t`Volume +`],
+  ["preset", t`Preset`],
 ];
 export const operationLabel = (operation: BatchOperation): string => OPERATIONS.find(([value]) => value === operation)![1];
 
 export const SPEED: Partial<Record<BatchOperation, string>> = {
-  slower: "How many times slower should the audio become?",
-  faster: "How many times faster should the audio become?",
+  slower: t`How many times slower should the audio become?`,
+  faster: t`How many times faster should the audio become?`,
 };
 
 /** What ``quick`` says for the operation, by the names of a preset's step. */

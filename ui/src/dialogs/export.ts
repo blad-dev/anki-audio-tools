@@ -4,18 +4,19 @@ import type { DialogCommand, ExportMode, ExportView } from "../shared/contracts"
 import { button, h } from "../editor/popover";
 import { number } from "./form";
 import type { RunForm, RunTexts } from "./run";
+import { t } from "../shared/t";
 
 export const EXPORT_TEXTS: RunTexts = {
-  title: "Export Audio",
-  description: "Export audio files from the selected notes. If you choose more than 50 audio files, this can get very, very slow.",
-  instructions: "Choose fields and an export destination.",
-  start: "Export",
-  canceling: "Cancel requested. The current file may finish first.",
+  title: t`Export Audio`,
+  description: t`Export audio files from the selected notes. If you choose more than 50 audio files, this can get very, very slow.`,
+  instructions: t`Choose fields and an export destination.`,
+  start: t`Export`,
+  canceling: t`Cancel requested. The current file may finish first.`,
   progress: (processed, total, failures) => `Exported ${processed}/${total} audio files. Current audio: No audio. Failures: ${failures}.`,
 };
 const MODES: ReadonlyArray<readonly [ExportMode, string]> = [
-  ["zip", "Zip archive"],
-  ["combined_mp3", "Combined MP3"],
+  ["zip", t`Zip archive`],
+  ["combined_mp3", t`Combined MP3`],
 ];
 
 export class ExportForm implements RunForm {
@@ -36,7 +37,7 @@ export class ExportForm implements RunForm {
     const pause = h(
       "label",
       { hidden: "" },
-      h("span", {}, "Silence between clips"),
+      h("span", {}, t`Silence between clips`),
       number(this.silence, { range: [0, 10], step: 0.25, unit: "s", testId: "audio-export-silence" }, (value) => (this.silence = value)),
     );
     const modes = MODES.map(([mode, text]) => {
@@ -48,7 +49,7 @@ export class ExportForm implements RunForm {
       });
       return option(radio, text);
     });
-    const browse = button({ class: "sae-browse", "data-testid": "audio-export-choose-destination" }, "Choose...");
+    const browse = button({ class: "sae-browse", "data-testid": "audio-export-choose-destination" }, t`Choose...`);
     browse.addEventListener("click", () => send({ cmd: "choose-destination", mode: this.mode }));
     const groups = this.groups.map(({ name, fields }) =>
       h("div", {}, h("span", {}, name), h("div", { class: "sae-options" }, ...fields.map(([field, box]) => option(box, field)))),
@@ -56,17 +57,17 @@ export class ExportForm implements RunForm {
     this.node = h(
       "div",
       { class: "sae-grid sae-export", "data-testid": "audio-export-controls" },
-      h("fieldset", { class: "sae-field" }, h("legend", {}, "Operation"), h("div", { class: "sae-options" }, ...modes)),
-      h("div", { class: "sae-field" }, h("label", { for: "sae-destination" }, "Destination"), h("div", { class: "sae-path" }, this.path, browse)),
-      option(this.normalize, "Normalize volume"),
+      h("fieldset", { class: "sae-field" }, h("legend", {}, t`Operation`), h("div", { class: "sae-options" }, ...modes)),
+      h("div", { class: "sae-field" }, h("label", { for: "sae-destination" }, t`Destination`), h("div", { class: "sae-path" }, this.path, browse)),
+      option(this.normalize, t`Normalize volume`),
       pause,
-      h("fieldset", { class: "sae-fields" }, h("legend", {}, "Fields"), h("div", { class: "sae-groups" }, ...groups)),
+      h("fieldset", { class: "sae-fields" }, h("legend", {}, t`Fields`), h("div", { class: "sae-groups" }, ...groups)),
     );
   }
 
   missing(): string {
-    if (!this.path.value) return "Choose where the exported audio should go first.";
-    return this.fields().length ? "" : "Choose at least one field to export.";
+    if (!this.path.value) return t`Choose where the exported audio should go first.`;
+    return this.fields().length ? "" : t`Choose at least one field to export.`;
   }
 
   request(): DialogCommand {
@@ -81,7 +82,7 @@ export class ExportForm implements RunForm {
   }
 
   starting(): string {
-    return "Starting audio export.";
+    return t`Starting audio export.`;
   }
 
   destination(path: string): void {

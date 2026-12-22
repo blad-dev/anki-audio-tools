@@ -1,5 +1,6 @@
-// The pictures beside dialogs.js (/_addons/<package>/web/), which the page loads only when it shows them.
-const HERE = ((document.currentScript as HTMLScriptElement | null)?.src || "").replace(/[^/]*$/, "");
+// The pictures in the add-on's web folder, which the page loads only when it shows them. dialogs.js is there too, or in
+// the folder of its language.
+const HERE = ((document.currentScript as HTMLScriptElement | null)?.src || "").replace(/(\/web\/).*$/, "$1");
 
 export const asset = (name: string): string => HERE + name;
 

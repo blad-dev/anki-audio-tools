@@ -9,9 +9,11 @@ import subprocess  # nosec B404
 from collections.abc import Callable
 from pathlib import Path
 
+from .l10n import tr
+
 logger = logging.getLogger(__name__)
 
-OPEN_FAILED = "Could not open the containing folder."
+OPEN_FAILED = tr("Could not open the containing folder.")
 
 
 class RevealError(Exception):

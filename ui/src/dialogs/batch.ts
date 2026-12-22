@@ -7,16 +7,17 @@ import { field, number, select, type Option } from "./form";
 import { OPERATIONS, SPEED, operationLabel, stepParameters } from "./operations";
 import { compressFields, denoiseFields, pauseFields } from "./quick-fields";
 import type { RunForm, RunTexts } from "./run";
+import { t } from "../shared/t";
 
 const IDS = { choice: "batch-", advanced: "batch-" };
-const SOURCE = "Which field contains the audio?";
-const TARGET = "Where to put the graph image."; // SPEC C4
+const SOURCE = t`Which field contains the audio?`;
+const TARGET = t`Where to put the graph image.`; // SPEC C4
 
 export const BATCH_TEXTS: RunTexts = {
-  title: "Run Audio Batch Operation",
-  instructions: "Choose an operation and fields for the selected notes.",
-  start: "Start",
-  canceling: "Cancel requested; stopping after the current note.",
+  title: t`Run Audio Batch Operation`,
+  instructions: t`Choose an operation and fields for the selected notes.`,
+  start: t`Start`,
+  canceling: t`Cancel requested; stopping after the current note.`,
   // The file stands in the status above; here the original always says "no audio".
   progress: (processed, total, failures) => `Processed ${processed}/${total} notes. Current audio: no audio. Failures: ${failures}.`,
 };
@@ -41,23 +42,23 @@ export class BatchForm implements RunForm {
     const first = this.options[0]?.[0] ?? "";
     this.fields = { source_field: first, target_field: first, audio_target_field: first, graph_target_field: first };
     const offered = OPERATIONS.filter(([value]) => value !== "preset" || view.presets.length > 0);
-    const operation = select("Operation", "batch-operation", offered, this.operation);
+    const operation = select(t`Operation`, "batch-operation", offered, this.operation);
     operation.addEventListener("change", () => {
       this.operation = operation.value as BatchOperation;
       this.build();
     });
-    const help = "What do you want to do to the audio?";
-    this.top = field("Operation", operation, { help, tip: help });
+    const help = t`What do you want to do to the audio?`;
+    this.top = field(t`Operation`, operation, { help, tip: help });
     this.build();
   }
 
   missing(): string {
-    if (!this.fields.source_field) return "Choose the source field that contains audio.";
-    return this.operation === "preset" && !this.preset ? "Fill in the required fields before starting." : "";
+    if (!this.fields.source_field) return t`Choose the source field that contains audio.`;
+    return this.operation === "preset" && !this.preset ? t`Fill in the required fields before starting.` : "";
   }
 
   starting(): string {
-    return `Starting ${operationLabel(this.operation)} batch...`;
+    return t`Starting ${operationLabel(this.operation)} batch...`;
   }
 
   request(): DialogCommand {
@@ -88,10 +89,10 @@ export class BatchForm implements RunForm {
       ...[
         this.top,
         running && this.presetField(),
-        this.fieldChoice("source_field", "Source field", "batch-source-field", SOURCE),
-        operation === "graph" && this.fieldChoice("target_field", "Target field", "batch-target-field", TARGET),
-        running && preset?.transforms && this.fieldChoice("audio_target_field", "Audio target field", "batch-audio-target-field"),
-        running && preset?.graph && this.fieldChoice("graph_target_field", "Graph target field", "batch-graph-target-field"),
+        this.fieldChoice("source_field", t`Source field`, "batch-source-field", SOURCE),
+        operation === "graph" && this.fieldChoice("target_field", t`Target field`, "batch-target-field", TARGET),
+        running && preset?.transforms && this.fieldChoice("audio_target_field", t`Audio target field`, "batch-audio-target-field"),
+        running && preset?.graph && this.fieldChoice("graph_target_field", t`Graph target field`, "batch-graph-target-field"),
         ...this.settings(),
       ].filter((node): node is HTMLElement => node instanceof HTMLElement),
     );
@@ -104,13 +105,13 @@ export class BatchForm implements RunForm {
   }
 
   private presetField(): HTMLElement {
-    const node = select("Preset", "batch-preset", this.view.presets.map(({ id, name }) => [id, name] as const), this.preset?.id ?? "");
+    const node = select(t`Preset`, "batch-preset", this.view.presets.map(({ id, name }) => [id, name] as const), this.preset?.id ?? "");
     node.addEventListener("change", () => {
       this.preset = this.view.presets.find(({ id }) => id === node.value);
       this.build();
       this.node.querySelector<HTMLElement>('[data-testid="batch-preset"]')?.focus();
     });
-    return field("Preset", node);
+    return field(t`Preset`, node);
   }
 
   private settings(): HTMLElement[] {
@@ -119,18 +120,18 @@ export class BatchForm implements RunForm {
       case "slower":
       case "faster":
         return [
-          field("Speed factor", number(quick.speed_step, { range: [1.01, 5], step: 0.01, unit: "x", before: true, testId: "batch-speed-step" }, (value) => (quick.speed_step = value)), {
+          field(t`Speed factor`, number(quick.speed_step, { range: [1.01, 5], step: 0.01, unit: "x", before: true, testId: "batch-speed-step" }, (value) => (quick.speed_step = value)), {
             tip: SPEED[this.operation],
           }),
         ];
       case "volume_down":
       case "volume_up": {
-        const name = "Volume step (dB)";
+        const name = t`Volume step (dB)`;
         const input = number(quick.volume_step_db, { range: [1, 40], step: 0.5, unit: "dB", testId: "batch-volume-step-db" }, (value) => (quick.volume_step_db = value));
         return [field(name, input, { tip: name })];
       }
       case "convert": {
-        const name = "Default convert format";
+        const name = t`Default convert format`;
         const formats = ["source", ...FORMATS.map(([format]) => format)] as const;
         const node = select(name, "batch-output-format", formats.map((format) => [format, formatLabel(format)] as const), quick.output_format);
         node.addEventListener("change", () => (quick.output_format = node.value as QuickSettings["output_format"]));
@@ -149,7 +150,7 @@ export class BatchForm implements RunForm {
 
   private denoise(): HTMLElement[] {
     const show = (): void => void (limit.hidden = this.quick.denoise_algorithm !== "dpdfnet");
-    const { algorithm, limit } = denoiseFields(this.quick, IDS, "Suppressor", () => show());
+    const { algorithm, limit } = denoiseFields(this.quick, IDS, t`Suppressor`, () => show());
     show();
     algorithm.lastElementChild!.classList.add("sae-wrap");
     return [algorithm, limit];

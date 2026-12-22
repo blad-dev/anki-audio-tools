@@ -17,7 +17,7 @@ The specification is the source of truth. Read the part you are working on befor
 - [docs/spec/ACCEPTANCE.md](docs/spec/ACCEPTANCE.md): the 200 e2e scenarios to port. Tick them as they pass.
 - [docs/spec/BASELINE.md](docs/spec/BASELINE.md): measurements of the original.
 
-**Status:** M0, M1 and M2 (SPEC §9) are built on Linux; M3 (neural operations) is in progress.
+**Status:** M0 to M7 (SPEC §9) are built on Linux; M8 (migration, languages, packaging) is in progress.
 
 ## Ask the owner first
 
@@ -35,7 +35,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 |---|---|
 | `engine/` | Rust workspace. The `snappy-engine` process does all audio work: FFmpeg 8.1.1, Praat and neural models, linked in. Praat's goldens come from parselmouth 0.4.7 (`crates/praat/tests/make_goldens.py`); the graph postprocessing's from the original's code on branch main (`crates/ops/tests/make_graph_goldens.py`), and so do Pitch Hum's (`crates/engine/tests/make_hum_goldens.py`). The neural models, and what the original's tools did around each: `crates/neural/NOTES.md`; their goldens come from those tools. |
 | `addon/snappy_audio_editor/` | The thin Python package Anki loads. |
-| `ui/` | TypeScript, no framework: the editor runtime (`editor/core.ts`; menus, popovers and the graph (`editor/graph.ts`, with its zoom model `editor/viewport.ts`, and `editor/seekable.ts`, the WAV copy Ogg clips seek in, and `editor/recording.ts`, the user's voice over the graph) in `editor/lazy.ts`, loaded on first use; `editor/shared.ts` between them) and the dialogs (`dialogs/`: Batch, Export, Settings; pictures in `ui/assets/`). |
+| `ui/` | TypeScript, no framework: the editor runtime (`editor/core.ts`; menus, popovers and the graph (`editor/graph.ts`, with its zoom model `editor/viewport.ts`, and `editor/seekable.ts`, the WAV copy Ogg clips seek in, `editor/recording.ts`, the user's voice over the graph, and `editor/commands.ts`, what Denoise, Share and the like ask of Python) in `editor/lazy.ts`, loaded on first use; `editor/shared.ts` between them) and the dialogs (`dialogs/`: Batch, Export, Settings; pictures in `ui/assets/`). |
 | `contracts/` | JSON Schemas for the engine protocol and the bridge; what both use lives once in `common.schema.json` (with tables such as Compress's `x-levels`). Types and constants are generated from them. |
 | `tests/` | unit, e2e (real Anki), perf, corpus, diff, upgrade; `audible/`: the acoustic oracle the audible e2e scenarios run on captured PCM (its tests run with vitest in `ui/`) |
 | `scripts/dev.py` | The only task runner. |
@@ -75,5 +75,6 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
   - bundle size.
 - **Python pure logic stays import-safe**, with no Anki imports. Engine I/O runs only on the client's reader thread; persistent undo's SQLite and hashing only on its worker thread.
 - **Contracts are the source of truth** for messages between the engine, Python and the UI. Regenerate the types; never edit generated files.
+- **Every text a user sees is translated.** Mark it `` t`…` `` in TypeScript and `tr("… {0}", value)` in Python, and add it to each file in `addon/snappy_audio_editor/locales/` under its English wording; a word that needs two translations gets a hint after `¦`. `ui/test/l10n.test.mjs` finds what is missing or left over. The UI build makes one set of scripts per language (`ui/l10n.mjs`). The support report, logs and exceptions' details stay English.
 - **Commits:** one logical change each. The message says what changed for users and why, with measured numbers where speed is involved.
 - **Keep this file lean.** When commands or the structure change, replace the outdated lines here.

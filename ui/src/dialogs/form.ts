@@ -2,6 +2,7 @@
 import { icon } from "../editor/icons";
 import { errorPage } from "../editor/links";
 import { button, h, link } from "../editor/popover";
+import { t } from "../shared/t";
 
 /** A named control. ``help`` stands under the name, ``tip`` is the control's tooltip. */
 export function field(name: string, control: HTMLElement, { help = "", tip = "" } = {}): HTMLElement {
@@ -39,7 +40,7 @@ export function check(name: string, testId: string, checked: boolean, tip: strin
 /** An error: its code, what it says and its help page, if it has one. */
 export function coded(code: string, text: string): Array<string | Node> {
   const page = errorPage(code);
-  return [`${code}: `, text, ...(page ? [" ", link(page, "Help", "")] : [])];
+  return [`${code}: `, text, ...(page ? [" ", link(page, t`Help`, "")] : [])];
 }
 
 export type Option = readonly [value: string, text: string];

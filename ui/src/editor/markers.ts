@@ -2,6 +2,7 @@
 // F-CHO-01). Only there when the settings turn them on; the practice buttons will use the same markers.
 import { MIN_SELECTION_MS, type Range } from "./region";
 import type { FieldControls, Mark } from "./shared";
+import { t } from "../shared/t";
 
 export type Edge = "start" | "end";
 export type Direction = "previous" | "next";
@@ -26,12 +27,12 @@ const EDGE = 5;
 const INNER_ROOM = 52;
 
 const TEXT = {
-  strip: "Chorusing marker row",
-  stripTitle: "Place or remove temporary start markers for selected-repeat practice.",
-  previous: "No earlier marker is available.",
-  next: "No later marker is available.",
-  crosses: "That marker would cross the other selection edge.",
-  short: "That marker would make the selection too short.",
+  strip: t`Chorusing marker row`,
+  stripTitle: t`Place or remove temporary start markers for selected-repeat practice.`,
+  previous: t`No earlier marker is available.`,
+  next: t`No later marker is available.`,
+  crosses: t`That marker would cross the other selection edge.`,
+  short: t`That marker would make the selection too short.`,
 };
 
 export const MARKERS_STYLE =

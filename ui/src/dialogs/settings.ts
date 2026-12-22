@@ -7,6 +7,7 @@ import { DiagnosticsTab, resources } from "./settings-diagnostics";
 import { generalPanel } from "./settings-general";
 import { PresetsTab } from "./settings-presets";
 import { TriggersTab, settleRules } from "./settings-triggers";
+import { t } from "../shared/t";
 
 interface Tab {
   name: string;
@@ -36,12 +37,12 @@ export class SettingsDialog {
     this.about = view.about;
     this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
-      { name: "General", testId: "general", panel: () => generalPanel(this.config, () => this.askNoteTypes()) },
-      { name: "Presets", testId: "presets", panel: () => new PresetsTab(this.config).node },
-      { name: "Triggers", testId: "triggers", panel: () => this.triggersPanel() },
-      { name: "Diagnostics & About", testId: "diagnostics", panel: () => this.diagnosticsPanel() },
+      { name: t`General`, testId: "general", panel: () => generalPanel(this.config, () => this.askNoteTypes()) },
+      { name: t`Presets`, testId: "presets", panel: () => new PresetsTab(this.config).node },
+      { name: t`Triggers`, testId: "triggers", panel: () => this.triggersPanel() },
+      { name: t`Diagnostics & About`, testId: "diagnostics", panel: () => this.diagnosticsPanel() },
     ];
-    this.tabs = h("div", { class: "sae-tabs", role: "tablist", "aria-label": "Settings sections" }, ...tabs.map((tab) => this.tab(tab)));
+    this.tabs = h("div", { class: "sae-tabs", role: "tablist", "aria-label": t`Settings sections` }, ...tabs.map((tab) => this.tab(tab)));
     root.replaceChildren(
       h(
         "div",
@@ -52,9 +53,9 @@ export class SettingsDialog {
           h(
             "div",
             {},
-            h("p", { class: "sae-eyebrow" }, "Snappy Audio Editor"),
-            h("h1", {}, "Snappy Audio Editor Settings"),
-            h("p", { class: "sae-summary" }, "Tune quick inline audio edits while keeping original Anki media untouched."),
+            h("p", { class: "sae-eyebrow" }, t`Snappy Audio Editor`),
+            h("h1", {}, t`Snappy Audio Editor Settings`),
+            h("p", { class: "sae-summary" }, t`Tune quick inline audio edits while keeping original Anki media untouched.`),
           ),
           this.meta,
         ),
@@ -105,12 +106,12 @@ export class SettingsDialog {
       h(
         "div",
         {},
-        action("Reset Defaults", "settings-reset-defaults", () => this.send({ cmd: "settings-reset" })),
+        action(t`Reset Defaults`, "settings-reset-defaults", () => this.send({ cmd: "settings-reset" })),
         h(
           "div",
           { class: "sae-actions" },
-          action("Cancel", "settings-cancel", () => this.send({ cmd: "close" })),
-          action("Save", "settings-save", () => this.save(), " sae-primary"),
+          action(t`Cancel`, "settings-cancel", () => this.send({ cmd: "close" })),
+          action(t`Save`, "settings-save", () => this.save(), " sae-primary"),
         ),
       ),
     );

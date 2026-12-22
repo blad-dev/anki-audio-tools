@@ -21,6 +21,7 @@ import {
   SIZE_REDUCTION_LEVELS,
   SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
 } from "../shared/contracts";
+import { Commands } from "./commands";
 import { seekableCopy } from "./seekable";
 import { DROPOUTS, FieldGraph, GRAPH_CHOICES, GRAPH_STYLE, GRAPH_TEXT, clampDropouts } from "./graph";
 import { HELP_STYLE, helpBody } from "./help";
@@ -80,25 +81,26 @@ import {
   isEdit,
   levelLabel,
 } from "./shared";
+import { t } from "../shared/t";
 
 const TEXT = {
-  sourceInfoLoading: "Loading source info...",
-  playDescription: "Playback and repeat options for this field.",
-  playAudio: "Play audio",
-  playTitle: "Play or pause the current audio",
-  playSelection: "Play or pause the selected audio fragment",
-  playPart: "Play selection",
-  pausePart: "Pause selection",
-  busy: "Wait for the current audio operation to finish.",
-  repeat: "Repeat",
-  repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
-  repeatPause: "Pause between repeats",
-  autoAdvance: "Auto-advance",
-  advanceAfter: "Advance after",
-  noBack: "Draw the graph before moving between markers.",
-  noForward: "Choose a longer selected region before moving forward.",
-  saveDefaults: "Promote these settings to default",
-  files: "Audio files in this field",
+  sourceInfoLoading: t`Loading source info...`,
+  playDescription: t`Playback and repeat options for this field.`,
+  playAudio: t`Play audio`,
+  playTitle: t`Play or pause the current audio`,
+  playSelection: t`Play or pause the selected audio fragment`,
+  playPart: t`Play selection`,
+  pausePart: t`Pause selection`,
+  busy: t`Wait for the current audio operation to finish.`,
+  repeat: t`Repeat`,
+  repeatTitle: t`Repeat selected region, or the whole graph when no region is selected.`,
+  repeatPause: t`Pause between repeats`,
+  autoAdvance: t`Auto-advance`,
+  advanceAfter: t`Advance after`,
+  noBack: t`Draw the graph before moving between markers.`,
+  noForward: t`Choose a longer selected region before moving forward.`,
+  saveDefaults: t`Promote these settings to default`,
+  files: t`Audio files in this field`,
 };
 const SAVED_MS = 1400; // how long the save button shows that Python saved the defaults
 
@@ -116,44 +118,44 @@ interface ChoiceSpec {
 const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
   convert: {
     key: "output_format",
-    description: "Converts to a different format.",
+    description: t`Converts to a different format.`,
     video: VIDEOS.convert,
     options: FORMATS.map(([format, tooltip]) => [format, formatLabel(format), tooltip] as const),
-    run: "Run",
+    run: t`Run`,
   },
   share: {
     key: "share_target",
-    description: "Share this file online. The link will be copied to the clipboard.",
+    description: t`Share this file online. The link will be copied to the clipboard.`,
     video: VIDEOS.share,
     options: SHARE_TARGETS,
-    run: "Upload and copy link",
+    run: t`Upload and copy link`,
   },
   "reduce-size": {
     key: "size_reduction_mode",
-    description: "Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.",
+    description: t`Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.`,
     options: LEVELS.map(([mode, tooltip]) => [mode, levelLabel(mode), tooltip] as const),
-    run: "Run",
+    run: t`Run`,
   },
   denoise: {
     key: "denoise_algorithm",
-    description: "Removes noise and sometimes music from the audio. Different algorithms work better for different kinds of noise.",
+    description: t`Removes noise and sometimes music from the audio. Different algorithms work better for different kinds of noise.`,
     video: VIDEOS.denoise,
     options: SUPPRESSORS,
-    run: "Run",
+    run: t`Run`,
   },
   "remove-pauses": {
     key: "pause_aggressiveness",
-    description: "Attempts to remove pauses between sentences.",
+    description: t`Attempts to remove pauses between sentences.`,
     video: VIDEOS.pauses,
     options: PAUSE_LEVELS.map(([level, tooltip]) => [level, levelLabel(level), tooltip] as const),
-    run: "Run",
+    run: t`Run`,
   },
   "pitch-hum": {
     key: "pitch_hum_mode",
-    description: "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.",
+    description: t`Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.`,
     video: VIDEOS.hum,
     options: HUM_MODES,
-    run: "Hum it now",
+    run: t`Hum it now`,
   },
 };
 
@@ -171,10 +173,10 @@ interface NumberSpec {
   format: (value: number) => string;
 }
 const NUMBERS: Readonly<Record<NumberKind, NumberSpec>> = {
-  speed: { label: "Speed factor", min: 1.01, max: 5, step: 0.01, decimals: 2, presets: [1.25, 1.5, 2, 3, 5], unit: ["x", ""], format: (value) => `x${value}` },
-  volume: { label: "Volume step (dB)", min: 1, max: 40, step: 0.5, decimals: 2, presets: [3, 6, 15, 24, 40], unit: ["", "dB"], format: (value) => `${value} dB` },
+  speed: { label: t`Speed factor`, min: 1.01, max: 5, step: 0.01, decimals: 2, presets: [1.25, 1.5, 2, 3, 5], unit: ["x", ""], format: (value) => `x${value}` },
+  volume: { label: t`Volume step (dB)`, min: 1, max: 40, step: 0.5, decimals: 2, presets: [3, 6, 15, 24, 40], unit: ["", "dB"], format: (value) => `${value} dB` },
   play: { label: TEXT.repeatPause, min: 0, max: 10, step: 0.1, decimals: 1, presets: [0, 0.5, 2, 10], unit: ["", "s"], format: (value) => `${value} s` },
-  "record-voice": { label: "Voice recording countdown (s)", min: 0, max: 10, step: 1, decimals: 0, presets: [0, 3, 5], unit: ["", "s"], format: (value) => `${value}s` },
+  "record-voice": { label: t`Voice recording countdown (s)`, min: 0, max: 10, step: 1, decimals: 0, presets: [0, 3, 5], unit: ["", "s"], format: (value) => t`${value}s` },
 };
 const COUNTDOWN = "voice_recording_countdown_seconds";
 const numberKey = (kind: QuickKind | "record-voice") => (kind === "record-voice" ? COUNTDOWN : QUICK_KEY[kind]);
@@ -187,19 +189,19 @@ interface QuickSpec {
 }
 const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   speed: {
-    description: "How much faster or slower to make the audio.",
+    description: t`How much faster or slower to make the audio.`,
     video: VIDEOS.speed,
     runs: [
-      ["slower", "Make slower"],
-      ["faster", "Make faster"],
+      ["slower", t`Make slower`],
+      ["faster", t`Make faster`],
     ],
   },
   volume: {
-    description: "How much louder or quieter to make the audio.",
+    description: t`How much louder or quieter to make the audio.`,
     video: VIDEOS.volume,
     runs: [
-      ["volume-down", "Make quieter"],
-      ["volume-up", "Make louder"],
+      ["volume-down", t`Make quieter`],
+      ["volume-up", t`Make louder`],
     ],
   },
 };
@@ -228,6 +230,7 @@ interface SourceInfo {
 }
 
 class SplitMenus implements Menus {
+  readonly commands: Commands;
   private menu: OpenMenu | null = null;
   private saving: OpenMenu | null = null; // its save button was pressed; Python has not answered yet
   private readonly tooltips: Tooltips;
@@ -249,7 +252,8 @@ class SplitMenus implements Menus {
         });
 
   constructor(private readonly host: MenuHost) {
-    this.voices = new Voices(host, (field) => this.graphs.get(field));
+    this.commands = new Commands(host);
+    this.voices = new Voices(host, this.commands, (field) => this.graphs.get(field));
     // Anki switches its theme by these attributes; the canvas has the old theme's colour until it is painted again.
     const themed = new MutationObserver(() => {
       for (const graph of this.graphs.values()) graph.draw(true);
@@ -282,7 +286,7 @@ class SplitMenus implements Menus {
     if (field?.root.dataset.busy === "true") return [title, TEXT.busy];
     if (command === "chorusing-back") return [title, TEXT.noBack];
     if (command === "chorusing-forward") return [title, TEXT.noForward];
-    return [title, command === "undo" || command === "redo" ? `Nothing to ${command} yet` : ""];
+    return [title, command === "undo" ? t`Nothing to undo yet` : command === "redo" ? t`Nothing to redo yet` : ""];
   }
 
   help(field: FieldControls, toggle: HTMLElement): void {
@@ -413,7 +417,7 @@ class SplitMenus implements Menus {
     } else if (isEdit(button.dataset.saeRun)) {
       host.startEdit(field, button.dataset.saeRun);
     } else if (isChoice(button.dataset.saeRun)) {
-      host.runChoice(field, button.dataset.saeRun);
+      this.commands.run(field, button.dataset.saeRun);
     } else if (button.dataset.saeRun === "preset") {
       host.runPreset(field);
     } else if (button.dataset.saeRun === "play") {
@@ -443,13 +447,13 @@ class SplitMenus implements Menus {
   }
 
   prepareGraph(field: FieldControls): void {
-    if (!this.graphs.has(field)) this.prepared = { field, graph: new FieldGraph(field, this.host) };
+    if (!this.graphs.has(field)) this.prepared = { field, graph: new FieldGraph(field, this.host, this.commands) };
   }
 
   graph(field: FieldControls): void {
     let graph = this.graphs.get(field);
     if (!graph) {
-      graph = this.prepared?.field === field ? this.prepared.graph : new FieldGraph(field, this.host);
+      graph = this.prepared?.field === field ? this.prepared.graph : new FieldGraph(field, this.host, this.commands);
       this.prepared = null;
       graph.attach();
       this.graphs.set(field, graph);
@@ -563,7 +567,7 @@ class SplitMenus implements Menus {
       const { field: number, scale } = this.numberParts(menu, kind);
       menu.node.replaceChildren(
         this.head(NUMBERS[kind].label, `sae-split-${field.ord}-${kind}-save-default`, number),
-        this.description("Choose how many seconds to count down before recording starts.", VIDEOS.recordVoice),
+        this.description(t`Choose how many seconds to count down before recording starts.`, VIDEOS.recordVoice),
         ...scale,
       );
       this.syncNumber(menu);
@@ -592,7 +596,7 @@ class SplitMenus implements Menus {
   }
 
   private description(text: string, video?: string): HTMLElement {
-    return h("p", { class: "sae-pop-desc" }, text, ...(video ? [" ", link(video, "See video")] : []));
+    return h("p", { class: "sae-pop-desc" }, text, ...(video ? [" ", link(video, t`See video`)] : []));
   }
 
   private run(menu: OpenMenu, value: string, text: string, title = ""): HTMLButtonElement {
@@ -650,7 +654,7 @@ class SplitMenus implements Menus {
       "data-testid": `sae-split-${ord}-play-auto-advance-repeats`,
     });
     menu.node.replaceChildren(
-      this.head("Play", `sae-split-${ord}-play-save-default`),
+      this.head(t`Play`, `sae-split-${ord}-play-save-default`),
       this.description(TEXT.playDescription, VIDEOS.play),
       h("label", { class: "sae-pop-check", title: `${TEXT.repeat}\n${TEXT.repeatTitle}` }, repeat, TEXT.repeat),
       h("div", { class: "sae-pop-head" }, h("label", {}, TEXT.repeatPause), field),
@@ -719,14 +723,14 @@ class SplitMenus implements Menus {
       this.host.syncTitles(field);
     });
     menu.node.replaceChildren(
-      h("div", { class: "sae-pop-head" }, h("strong", {}, "Preset")),
-      h("label", { class: "sae-pop-preset" }, "Preset", select),
-      h("div", { class: "sae-pop-runs" }, this.run(menu, "preset", "Preset")),
+      h("div", { class: "sae-pop-head" }, h("strong", {}, t`Preset`)),
+      h("label", { class: "sae-pop-preset" }, t`Preset`, select),
+      h("div", { class: "sae-pop-runs" }, this.run(menu, "preset", t`Preset`)),
     );
   }
 
   private limits(menu: OpenMenu): HTMLElement {
-    const title = "DPDFNet Aggressiveness";
+    const title = t`DPDFNet Aggressiveness`;
     const id = `sae-split-${menu.field.ord}-denoise-dpdfnet-aggressiveness`;
     const options = LIMITS.map(([limit, level, tooltip]) => [String(limit), levelLabel(level), tooltip, `${id}-${limit}`] as const);
     const row = this.options(title, "data-sae-limit", options);
@@ -735,7 +739,7 @@ class SplitMenus implements Menus {
   }
 
   private detectors(menu: OpenMenu): HTMLElement {
-    const title = "Pause detection";
+    const title = t`Pause detection`;
     const id = `sae-split-${menu.field.ord}-remove-pauses-pause-detection-algorithm`;
     const options = DETECTORS.map(([value, label, tooltip]) => [value, label, tooltip, `${id}-${value}`] as const);
     const row = this.options(title, "data-sae-detector", options);
@@ -765,7 +769,7 @@ class SplitMenus implements Menus {
     });
     const draw = button({ class: "sae-pop-button sae-pop-run", "data-sae-graph-draw": "", "data-testid": "sae-graph-draw", title: GRAPH_TEXT.drawTitle }, GRAPH_TEXT.draw);
     menu.node.replaceChildren(
-      this.head("Graph", "sae-graph-save-default"),
+      this.head(t`Graph`, "sae-graph-save-default"),
       this.description(GRAPH_TEXT.description, VIDEOS.graph),
       ...groups,
       group(GRAPH_TEXT.connect, GRAPH_TEXT.connectNote, slider(dropouts)),

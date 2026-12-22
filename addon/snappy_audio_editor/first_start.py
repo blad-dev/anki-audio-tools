@@ -11,6 +11,7 @@ from aqt import mw
 from aqt.qt import QMessageBox
 
 from . import original_import, runtime
+from .l10n import tr
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -18,12 +19,14 @@ if TYPE_CHECKING:
 ASKED = "original_import_asked"  # a file in user_files, which updates keep
 TITLE = "Snappy Audio Editor"
 IMPORT = (
-    f"{original_import.NAME} is installed. Import its settings, presets, triggers and undo history into {TITLE}?\n\n"
-    "Nothing is changed or deleted there."
+    tr("Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?")
+    + "\n\n"
+    + tr("Nothing is changed or deleted there.")
 )
 TURN_OFF = (
-    f"Turn {original_import.NAME} off? With both add-ons on, each audio field has two editors.\n\n"
-    "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons."
+    tr("Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.")
+    + "\n\n"
+    + tr("This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.")
 )
 logger = logging.getLogger(__name__)
 

@@ -14,6 +14,7 @@ from aqt.utils import supportText
 
 from . import runtime
 from .errors import AQE_FILE_REVEAL_FAILED, AQE_SETTINGS_INVALID_PAYLOAD
+from .l10n import tr
 from .settings import changes, checked, settings_config
 
 if TYPE_CHECKING:
@@ -22,17 +23,17 @@ if TYPE_CHECKING:
     from .contracts import DiagnosticsEvent, NoteTypeFields, SettingsAbout, SettingsConfig
     from .dialog_host import HostDialog
 
-TITLE = "Snappy Audio Editor - Settings"
+TITLE = tr("Snappy Audio Editor - Settings")
 SIZE = (900, 640)
-RESET = "Reset Defaults"
-RESET_QUESTION = "Reset all Snappy Audio Editor settings to their defaults?"
+RESET = tr("Reset Defaults")
+RESET_QUESTION = tr("Reset all Snappy Audio Editor settings to their defaults?")
 logger = logging.getLogger(__name__)
 
 HEALTH_TIMEOUT_SECONDS = 120
 DiagnosticsJob = Literal["health-check", "support-report", "show-log"]
 SHOWN = {
-    "support-report": ("support report", "Support report revealed"),
-    "show-log": ("Snappy Audio Editor log", "Log file opened"),
+    "support-report": (tr("The support report file was not found."), tr("Support report revealed: {0}")),
+    "show-log": (tr("The Snappy Audio Editor log file was not found."), tr("Log file opened: {0}")),
 }
 Closed = Callable[[bool], None]  # gets whether the settings changed
 _open: tuple[HostDialog, SettingsController] | None = None
@@ -111,7 +112,7 @@ class SettingsController:
             try:
                 result = future.result()
                 if job == "health-check":
-                    send({"type": "diagnostics", "job": job, "text": "Health check completed", "report": result})
+                    send({"type": "diagnostics", "job": job, "text": tr("Health check completed"), "report": result})
                 elif dialog.controller is self:
                     send({"type": "diagnostics", "job": job, "text": show(job, result)})
             except Exception as error:  # shown to the user, who is looking for an error already
@@ -151,7 +152,7 @@ class SettingsController:
         addon = mw.addonManager.addonFromModule(__name__)
         defaults = mw.addonManager.addonConfigDefaults(addon)
         if defaults is None:
-            QMessageBox.warning(dialog, "Reset Failed", "Could not load config defaults.")
+            QMessageBox.warning(dialog, tr("Reset Failed"), tr("Could not load config defaults."))
             return
         self._write(defaults)
         dialog.accept()
@@ -195,7 +196,7 @@ Tell = Callable[[int, str], None]  # how far a job is, in percent, and what it d
 
 def health_report(tell: Tell) -> dict[str, Any]:
     """What the collection holds and whether each part of the engine works (F-RUN-04); on a thread of its own."""
-    tell(0, "Inspecting collection")
+    tell(0, tr("Inspecting collection"))
     return {
         "collection": collection_counts(),
         "engine": engine_health(lambda done, text: tell(5 + done * 95 // 100, text)),
@@ -219,7 +220,7 @@ def engine_health(tell: Tell) -> dict[str, Any]:
 
     def progress(update: dict[str, Any]) -> None:
         if "check" in update:
-            tell(int(update["fraction"] * 100), f"Checking {update['check']}")
+            tell(int(update["fraction"] * 100), tr("Checking {0}", update["check"]))
 
     reply = client.call(
         "health",
@@ -244,7 +245,7 @@ def support_report(tell: Tell) -> Path:
     from .support_report import report_text, write_report
 
     assert mw is not None
-    tell(20, "Collecting environment")
+    tell(20, tr("Collecting environment"))
     release, diagnostics = runtime.release_info(), runtime.diagnostics()
     described = {
         "Add-on version": runtime.ENGINE_VERSION,
@@ -256,11 +257,11 @@ def support_report(tell: Tell) -> Path:
     }
     tell(50, "Checking the audio engine")
     engine = engine_health(lambda done, text: tell(50 + done // 4, text))
-    tell(75, "Reading recent logs")
+    tell(75, tr("Reading recent logs"))
     text = report_text(
         diagnostics, about=described, engine=engine, crash_log=Path(os.path.join(mw.pm.base, "crash.log"))
     )
-    tell(90, "Writing support report")
+    tell(90, tr("Writing support report"))
     return write_report(runtime.ADDON_DIR / "user_files", text)
 
 
@@ -268,12 +269,12 @@ def show(job: DiagnosticsJob, path: Path) -> str:
     """Show the file in the file manager; what to say then."""
     from . import file_reveal
 
-    name, shown = SHOWN[job]
+    missing, shown = SHOWN[job]
     try:
         file_reveal.reveal(path)
     except FileNotFoundError:
-        raise FileNotFoundError(f"The {name} file was not found.") from None
-    return f"{shown}: {path}"
+        raise FileNotFoundError(missing) from None
+    return shown.format(path)
 
 
 def check_media(_dialog: HostDialog) -> None:

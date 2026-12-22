@@ -1,6 +1,7 @@
 // The inline graph (F-GRA-01, F-GRA-03, F-GRA-08), part of editor-lazy.js: pitch and intensity on a Canvas
 // (SPEC §5.3), the cursor and its flag as HTML over it, and the graph area's own controls. The runtime in
 // editor-core.js keeps each field's analysis (FieldControls.track); this draws it.
+import type { Commands } from "./commands";
 import type {
   GraphEvent,
   GraphRecordingCondition,
@@ -35,6 +36,7 @@ import {
 } from "./viewport";
 import { Markers } from "./markers";
 import { SelectionToolbar } from "./selection-toolbar";
+import { t } from "../shared/t";
 
 // The original's SVG geometry (viewBox 620×150, scaled down below 620 px): the plot runs from y 28 to its
 // baseline at 116, 10 px in from each side; time labels sit at y 142.
@@ -47,25 +49,25 @@ const FLAG_WIDTH = 82;
 const FLAG_HEIGHT = 20;
 
 export const GRAPH_TEXT = {
-  aria: "Audio graph",
-  imageAria: "Audio pitch and intensity visualization",
-  play: "Play",
+  aria: t`Audio graph`,
+  imageAria: t`Audio pitch and intensity visualization`,
+  play: t`Play`,
   description:
-    "To draw an accurate graph, we need to know some details about the speaker and surroundings.",
-  connect: "Connect holes in graph",
+    t`To draw an accurate graph, we need to know some details about the speaker and surroundings.`,
+  connect: t`Connect holes in graph`,
   connectNote:
-    "Bridges tiny missing gaps when the pitch line disappears for a moment.",
-  draw: "Draw",
-  drawTitle: "Draw a pitch/intensity graph",
-  zoomGroup: "Graph zoom",
-  zoomIn: "Zoom in",
-  zoomOut: "Zoom out",
-  zoomSelection: "Zoom to selection",
-  zoomFit: "Fit whole clip",
-  resizeStart: "Resize selection start",
-  resizeEnd: "Resize selection end",
-  repeating: (seconds: number) => `Repeating in ${seconds}s`,
-  noSelection: "Select part of the graph before zooming to a selection.",
+    t`Bridges tiny missing gaps when the pitch line disappears for a moment.`,
+  draw: t`Draw`,
+  drawTitle: t`Draw a pitch/intensity graph`,
+  zoomGroup: t`Graph zoom`,
+  zoomIn: t`Zoom in`,
+  zoomOut: t`Zoom out`,
+  zoomSelection: t`Zoom to selection`,
+  zoomFit: t`Fit whole clip`,
+  resizeStart: t`Resize selection start`,
+  resizeEnd: t`Resize selection end`,
+  repeating: (seconds: number) => t`Repeating in ${seconds}s`,
+  noSelection: t`Select part of the graph before zooming to a selection.`,
 };
 
 // The zoom buttons' icons, as the original drew them (Lucide); here, not in icons.ts, so they stay out of the core bundle.
@@ -105,87 +107,87 @@ export interface GraphChoice {
 const VOICES: ReadonlyArray<Option<GraphVoiceRange>> = [
   [
     "bass",
-    "Bass voice",
-    "Lowest adult voices.\nExample: deep male narration or a bass singer.",
+    t`Bass voice`,
+    t`Lowest adult voices.\nExample: deep male narration or a bass singer.`,
   ],
-  ["low", "Low voice", "Lower voices.\nExample: most adult male speech."],
+  ["low", t`Low voice`, t`Lower voices.\nExample: most adult male speech.`],
   [
     "general",
-    "Normal voice",
-    "Middle-range voices.\nExample: mixed speakers or any clip where you are not sure yet.",
+    t`Normal voice`,
+    t`Middle-range voices.\nExample: mixed speakers or any clip where you are not sure yet.`,
   ],
-  ["high", "High voice", "Higher voices.\nExample: many adult female voices."],
+  ["high", t`High voice`, t`Higher voices.\nExample: many adult female voices.`],
   [
     "child",
-    "Child/falcetto",
-    "Highest voices.\nExample: children, teens, or strong falsetto.",
+    t`Child/falcetto`,
+    t`Highest voices.\nExample: children, teens, or strong falsetto.`,
   ],
 ];
 const CONDITIONS: ReadonlyArray<Option<GraphRecordingCondition>> = [
-  ["auto", "Auto", "Lets the analyzer guess the best setting for this clip."],
+  ["auto", t`Auto`, t`Lets the analyzer guess the best setting for this clip.`],
   [
     "very_noisy",
-    "Very noisy",
-    "For heavy background noise.\nExample: street traffic, train noise, cafe chatter, or strong fan hiss.",
+    t`Very noisy`,
+    t`For heavy background noise.\nExample: street traffic, train noise, cafe chatter, or strong fan hiss.`,
   ],
   [
     "noisy",
-    "Noisy",
-    "For noticeable noise.\nExample: classroom recordings, office hum, or distant chatter.",
+    t`Noisy`,
+    t`For noticeable noise.\nExample: classroom recordings, office hum, or distant chatter.`,
   ],
   [
     "normal",
-    "Normal",
-    "For everyday recordings.\nExample: phone speech in a mostly quiet room.",
+    t`Normal¦recording`,
+    t`For everyday recordings.\nExample: phone speech in a mostly quiet room.`,
   ],
   [
     "clean",
-    "Clean",
-    "For clean close-mic audio.\nExample: headset speech or a quiet study room.",
+    t`Clean`,
+    t`For clean close-mic audio.\nExample: headset speech or a quiet study room.`,
   ],
   [
     "studio",
-    "Studio",
-    "For very clean recordings.\nExample: treated room audio or a studio microphone.",
+    t`Studio`,
+    t`For very clean recordings.\nExample: treated room audio or a studio microphone.`,
   ],
 ];
 const LOCKS: ReadonlyArray<Option<GraphVoiceLock>> = [
   [
     "loose",
-    "Loose",
-    "Follows quick jumps more easily.\nUse this when you want more detail, even if the line looks jumpy.",
+    t`Loose`,
+    t`Follows quick jumps more easily.\nUse this when you want more detail, even if the line looks jumpy.`,
   ],
   [
     "balanced",
-    "Balanced",
-    "Keeps natural changes but filters some sudden jumps.\nGood default for most speech.",
+    t`Balanced`,
+    t`Keeps natural changes but filters some sudden jumps.\nGood default for most speech.`,
   ],
   [
     "stable",
-    "Stable",
-    "Ignores more sudden jumps and keeps the line steadier.\nUse this when the graph keeps hopping between harmonics.",
+    t`Stable`,
+    t`Ignores more sudden jumps and keeps the line steadier.\nUse this when the graph keeps hopping between harmonics.`,
   ],
 ];
 const SMOOTHNESS: ReadonlyArray<Option<GraphSmoothness>> = [
   [
     "raw",
-    "Raw",
-    "Least smoothed graph.\nShows the most detail, but the pitch line can have many sharp angles.",
+    t`Raw`,
+    t`Least smoothed graph.\nShows the most detail, but the pitch line can have many sharp angles.`,
   ],
   [
     "balanced",
-    "Balanced",
-    "Good default for most speech.\nKeeps visible detail while reducing small jagged changes.",
+    t`Balanced`,
+    t`Good default for most speech.\nKeeps visible detail while reducing small jagged changes.`,
   ],
   [
     "smooth",
-    "Smooth",
-    "Cleaner graph for reading overall intonation.\nHides more tiny bends and angles.",
+    t`Smooth`,
+    t`Cleaner graph for reading overall intonation.\nHides more tiny bends and angles.`,
   ],
   [
     "very_smooth",
-    "Very smooth",
-    "Smoothest graph.\nBest when you only need the broad pitch movement, not every small corner.",
+    t`Very smooth`,
+    t`Smoothest graph.\nBest when you only need the broad pitch movement, not every small corner.`,
   ],
 ];
 
@@ -194,28 +196,28 @@ export const GRAPH_CHOICES: readonly GraphChoice[] = [
   {
     key: "graph_voice_range",
     slug: "voice-range",
-    title: "Speaker's voice",
-    note: "Who is speaking on the recording? How low or high is the voice you hear?",
+    title: t`Speaker's voice`,
+    note: t`Who is speaking on the recording? How low or high is the voice you hear?`,
     options: VOICES,
   },
   {
     key: "graph_recording_condition",
     slug: "recording-condition",
-    title: "Recording condition",
-    note: "How noisy or echoey is the recording around the speaker?",
+    title: t`Recording condition`,
+    note: t`How noisy or echoey is the recording around the speaker?`,
     options: CONDITIONS,
   },
   {
     key: "graph_voice_lock",
     slug: "voice-lock",
-    title: "Voice lock",
-    note: "How much should the pitch line ignore quick jumps and stay on the same voice?",
+    title: t`Voice lock`,
+    note: t`How much should the pitch line ignore quick jumps and stay on the same voice?`,
     options: LOCKS,
   },
   {
     key: "graph_smoothness",
     slug: "smoothness",
-    title: "Smoothness",
+    title: t`Smoothness`,
     note: "",
     options: SMOOTHNESS,
   },
@@ -283,7 +285,7 @@ export const GRAPH_STYLE =
 export function formatTime(ms: number, durationMs: number): string {
   return durationMs < 2000
     ? `${Math.round(ms)} ms`
-    : `${(ms / 1000).toFixed(2)}s`;
+    : t`${(ms / 1000).toFixed(2)}s`;
 }
 
 // Start, middle and end of the view (the whole clip unless zoomed); a label equal to the one before it is left out.
@@ -461,6 +463,7 @@ export class FieldGraph {
   constructor(
     private readonly field: FieldControls,
     private readonly host: MenuHost,
+    private readonly commands: Commands,
   ) {
     const ord = field.ord;
     const node = (this.node = document.createElement("div"));
@@ -481,7 +484,7 @@ export class FieldGraph {
       play.dataset.testid = `sae-graph-play-${ord}`;
       play.setAttribute(
         "aria-label",
-        field.state === "playing" ? "Pause" : GRAPH_TEXT.play,
+        field.state === "playing" ? t`Pause` : GRAPH_TEXT.play,
       );
       play.title = toolbarPlay.title;
       play.innerHTML = icon(field.state === "playing" ? "pause" : "play");
@@ -1390,7 +1393,7 @@ export class FieldGraph {
   private onKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || !this.track) return;
     const key = event.key;
-    if (key === "Backspace" && event.target === this.plot && this.host.partial(this.field)) this.host.deleteRegion(this.field, "delete-selection");
+    if (key === "Backspace" && event.target === this.plot && this.host.partial(this.field)) this.commands.cut(this.field, "delete-selection");
     else if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
     else if (key === "-" || key === "_") this.zoomBy(1 / ZOOM_FACTOR);
     else if (key === "0") this.fit();

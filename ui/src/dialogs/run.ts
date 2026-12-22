@@ -6,6 +6,7 @@ import { VIDEOS } from "../editor/links";
 import { button, h, link } from "../editor/popover";
 import { RESOURCES } from "../editor/resources";
 import { coded } from "./form";
+import { t } from "../shared/t";
 
 export interface RunTexts {
   title: string;
@@ -26,20 +27,20 @@ export interface RunForm {
   destination?(path: string): void;
 }
 
-const RUNNING = "Disabled while the batch is running.";
-const FINISHED = "This batch is already finished.";
+const RUNNING = t`Disabled while the batch is running.`;
+const FINISHED = t`This batch is already finished.`;
 const [PAGES, ...ASK] = RESOURCES;
-const LINKS = [PAGES, ["See video", VIDEOS.batch, PAGES[2]] as const, ...ASK];
+const LINKS = [PAGES, [t`See video`, VIDEOS.batch, PAGES[2]] as const, ...ASK];
 
 export class RunDialog {
   private state: "ready" | "running" | "finished" = "ready";
   private status = h("p", { "data-testid": "run-status" });
   private count = h("span");
   private meta = h("span", { class: "sae-meta-text", "data-testid": "batch-progress-status" });
-  private cancel = button({ class: "sae-button sae-cancel", "data-testid": "batch-cancel" }, "Cancel");
+  private cancel = button({ class: "sae-button sae-cancel", "data-testid": "batch-cancel" }, t`Cancel`);
   private bar = h("progress");
-  private log = h("pre", { "aria-label": "Batch log" });
-  private close = button({ class: "sae-button" }, "Close");
+  private log = h("pre", { "aria-label": t`Batch log` });
+  private close = button({ class: "sae-button" }, t`Close`);
   private start: HTMLButtonElement;
 
   constructor(
@@ -49,7 +50,7 @@ export class RunDialog {
     private send: (command: DialogCommand) => void,
   ) {
     this.start = button({ class: "sae-button sae-primary", "data-testid": "batch-start", title: texts.start }, texts.start);
-    const copy = button({ class: "sae-button" }, "Copy Log");
+    const copy = button({ class: "sae-button" }, t`Copy Log`);
     this.status.append(texts.instructions);
     root.replaceChildren(
       h(
@@ -61,7 +62,7 @@ export class RunDialog {
           h("h1", {}, texts.title),
           texts.description ? h("p", { class: "sae-description" }, texts.description) : null,
           this.status,
-          h("nav", { class: "sae-links", "aria-label": "Batch resources" }, ...LINKS.map(([text, url, shapes]) => iconLink(text, url, shapes))),
+          h("nav", { class: "sae-links", "aria-label": t`Batch resources` }, ...LINKS.map(([text, url, shapes]) => iconLink(text, url, shapes))),
         ),
         form.node,
         h("section", { class: "sae-progress", "aria-live": "polite" }, h("div", { class: "sae-meta" }, this.count, this.meta, this.cancel), this.bar),

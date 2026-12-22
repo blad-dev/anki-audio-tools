@@ -21,6 +21,7 @@ from .errors import (
     coded,
 )
 from .jobs import job, with_parameters
+from .l10n import tr
 from .operations import already_in_format, format_label, make_visualization_stem
 from .presets import Preset, preset_by_id, run_steps
 from .sound_refs import SoundReference, replace_sound_reference, safe_media_basename, select_first_sound_reference
@@ -34,7 +35,7 @@ if TYPE_CHECKING:
     PutImage = Callable[[str, str], str]  # a field's content and an image file: its content with the image
 
 UNDO_LABEL = "Snappy Audio Editor batch operation"
-CANCELED = "Canceled before starting the next note."
+CANCELED = tr("Canceled before starting the next note.")
 
 
 class Request(NamedTuple):
@@ -262,17 +263,21 @@ class Report:
 
     @property
     def progress(self) -> str:
-        return (
-            f"Processed {self.processed}/{self.total} notes. Current audio: {self.audio or 'no audio'}. "
-            f"Failures: {self.failures}."
+        audio = self.audio or tr("no audio")
+        return tr(
+            "Processed {0}/{1} notes. Current audio: {2}. Failures: {3}.",
+            self.processed,
+            self.total,
+            audio,
+            self.failures,
         )
 
     @property
     def summary(self) -> str:
-        return (
-            f"{'Canceled' if self.canceled else 'Completed'}: {self.processed}/{self.total} notes processed, "
-            f"{self.written} written, {self.skipped} skipped, {self.failures} failures."
-        )
+        counts = (self.processed, self.total, self.written, self.skipped, self.failures)
+        if self.canceled:
+            return tr("Canceled: {0}/{1} notes processed, {2} written, {3} skipped, {4} failures.", *counts)
+        return tr("Completed: {0}/{1} notes processed, {2} written, {3} skipped, {4} failures.", *counts)
 
 
 def in_order[T, R](
@@ -355,9 +360,9 @@ def _write(col: Any, result: Result, writing: Callable[[], None]) -> Result:
 
 
 def _result_line(result: Result) -> str:
-    prefix = {"written": "WROTE", "skipped": "SKIP", "failed": "FAIL"}[result.status]
+    prefix = {"written": tr("WROTE"), "skipped": tr("SKIP"), "failed": tr("FAIL")}[result.status]
     audio = f" ({result.audio})" if result.audio else ""
-    return f"{prefix} note {result.note_id}{audio}: {result.message}"
+    return tr("{0} note {1}{2}: {3}", prefix, result.note_id, audio, result.message)
 
 
 def _start_line(total: int, request: Request) -> str:
@@ -373,7 +378,11 @@ def _start_line(total: int, request: Request) -> str:
         values = [f"preset={request.preset.name!r}"]
         targets = {"audio_target_field": request.audio_target_field, "graph_target_field": request.graph_target_field}
         values += [f"{key}={name!r}" for key, name in targets.items() if name is not None]
-    return (
-        f"Starting batch: {total} notes, operation={request.operation!r}, source={request.source_field!r}, "
-        f"target={request.target_field!r}, parameters={', '.join(values) or 'defaults'}."
+    return tr(
+        "Starting batch: {0} notes, operation={1}, source={2}, target={3}, parameters={4}.",
+        total,
+        repr(request.operation),
+        repr(request.source_field),
+        repr(request.target_field),
+        ", ".join(values) or tr("defaults"),
     )

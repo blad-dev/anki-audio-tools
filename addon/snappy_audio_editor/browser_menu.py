@@ -7,9 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 from . import runtime
+from .l10n import tr
 
-BATCH = "Run Audio Batch Operation..."
-EXPORT = "Export Audio..."
+BATCH = tr("Run Audio Batch Operation...")
+EXPORT = tr("Export Audio...")
 READY_RETRY_MS = 50
 READY_RETRIES = 100
 logger = logging.getLogger(__name__)
@@ -81,7 +82,7 @@ def _chosen(browser: Any, field_groups: Callable[[Any, list[int]], list[Any]]) -
     note_ids = list(dict.fromkeys(browser.selected_notes()))
     groups = field_groups(browser.mw.col, note_ids) if note_ids else []
     if not groups:
-        problem = "The selected cards do not expose any note fields." if note_ids else "No cards are selected."
+        problem = tr("The selected cards do not expose any note fields.") if note_ids else tr("No cards are selected.")
         showWarning(problem, parent=browser)
         return None
     return note_ids, groups

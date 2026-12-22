@@ -5,13 +5,14 @@ import { svgIcon } from "../editor/icons";
 import { button, h, link } from "../editor/popover";
 import { RESOURCES } from "../editor/resources";
 import { check, coded } from "./form";
+import { t } from "../shared/t";
 
 type Job = DiagnosticsEvent["job"];
 
 const STARTED: Record<Job, string> = {
-  "health-check": "Running health check...",
-  "support-report": "Preparing support report...",
-  "show-log": "Opening log file...",
+  "health-check": t`Running health check...`,
+  "support-report": t`Preparing support report...`,
+  "show-log": t`Opening log file...`,
 };
 
 export class DiagnosticsTab {
@@ -29,33 +30,33 @@ export class DiagnosticsTab {
     private send: (command: DialogCommand) => void,
   ) {
     this.engine = h("dd", { "data-testid": "runtime-status" }, about.engine_status);
-    this.health.textContent = "Not run yet";
+    this.health.textContent = t`Not run yet`;
     this.progress.hidden = this.reportSection.hidden = true;
     const facts: Array<[string, string | HTMLElement]> = [
-      ["Add-on ID", about.addon_id],
-      ["Collection available", about.collection ? "Yes" : "No"],
-      ["Add-on folder", about.folder],
-      ["Log file", about.log_file],
-      ["Release commit", about.commit || "n/a"],
-      ["Release message", about.commit_message || "n/a"],
-      ["Runtime status", this.engine],
-      ["Runtime platform", about.platform],
-      ["Runtime folder", about.engine_folder],
+      [t`Add-on ID`, about.addon_id],
+      [t`Collection available`, about.collection ? t`Yes` : t`No`],
+      [t`Add-on folder`, about.folder],
+      [t`Log file`, about.log_file],
+      [t`Release commit`, about.commit || "n/a"],
+      [t`Release message`, about.commit_message || "n/a"],
+      [t`Runtime status`, this.engine],
+      [t`Runtime platform`, about.platform],
+      [t`Runtime folder`, about.engine_folder],
     ];
     this.node = h(
       "div",
       { class: "sae-stack sae-diagnostics" },
-      h("h2", {}, "Diagnostics"),
+      h("h2", {}, t`Diagnostics`),
       h(
         "section",
         { class: "sae-section" },
         h(
           "div",
           { class: "sae-diagnostics-log", "data-testid": "debug-log-controls" },
-          check("Enable debug logging", "debug-logging", config.debug_logging, "", (on) => (config.debug_logging = on)),
-          this.action("Show Log File", "show-log-file", () => this.start("show-log")),
+          check(t`Enable debug logging`, "debug-logging", config.debug_logging, "", (on) => (config.debug_logging = on)),
+          this.action(t`Show Log File`, "show-log-file", () => this.start("show-log")),
         ),
-        check("Show ffmpeg commands while processing", "show-ffmpeg-commands", config.show_ffmpeg_commands, "", (on) => (config.show_ffmpeg_commands = on)),
+        check(t`Show ffmpeg commands while processing`, "show-ffmpeg-commands", config.show_ffmpeg_commands, "", (on) => (config.show_ffmpeg_commands = on)),
       ),
       h(
         "section",
@@ -68,9 +69,9 @@ export class DiagnosticsTab {
         h(
           "div",
           { class: "sae-actions" },
-          this.action("Run Health Check", "run-health-check", () => this.start("health-check"), " sae-primary"),
-          this.action("Clear unused audios", "check-media", () => this.send({ cmd: "check-media" })),
-          this.action("Reveal Support Report", "reveal-support-report", () => this.start("support-report")),
+          this.action(t`Run Health Check`, "run-health-check", () => this.start("health-check"), " sae-primary"),
+          this.action(t`Clear unused audios`, "check-media", () => this.send({ cmd: "check-media" })),
+          this.action(t`Reveal Support Report`, "reveal-support-report", () => this.start("support-report")),
         ),
         h("div", { class: "sae-diagnostics-status" }, this.progress, this.health, this.message),
       ),
@@ -125,11 +126,11 @@ export function resources(): HTMLElement {
   });
   return h(
     "aside",
-    { class: "sae-resources", "aria-label": "Resources and feedback" },
-    h("h2", {}, "Resources and feedback"),
-    h("div", {}, link(site![1], "Website", "sae-resource")),
+    { class: "sae-resources", "aria-label": t`Resources and feedback` },
+    h("h2", {}, t`Resources and feedback`),
+    h("div", {}, link(site![1], t`Website`, "sae-resource")),
     h("div", {}, ...about),
-    h("p", {}, "Based on Anki Audio Quick Editor, created by Yuri Katkov (ganqqwerty)."),
+    h("p", {}, t`Based on Anki Audio Quick Editor, created by Yuri Katkov (ganqqwerty).`),
     h("p", {}, "Special thanks to its alpha testers: Daii, Срут Шимосека, Schwabra, Dimitri, Kim Young, Tatiana, Oatmeal, Zettai Zetsxmei 7309."),
   );
 }

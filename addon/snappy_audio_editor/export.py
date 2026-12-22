@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .batch import EngineError, in_order
+from .l10n import tr
 from .sound_refs import safe_media_basename, supported_sound_references
 
 if TYPE_CHECKING:
@@ -97,19 +98,24 @@ class Report:
 
     @property
     def progress(self) -> str:
-        return (
-            f"Exported {self.exported}/{self.total} audio files. Current audio: {self.audio or 'No audio'}. "
-            f"Failures: {self.failures}."
+        audio = self.audio or tr("No audio")
+        return tr(
+            "Exported {0}/{1} audio files. Current audio: {2}. Failures: {3}.",
+            self.exported,
+            self.total,
+            audio,
+            self.failures,
         )
 
     @property
     def summary(self) -> str:
-        counts = f"Exported: {self.exported}. Skipped: {self.skipped}. Failures: {self.failures}."
+        counts = tr("Exported: {0}. Skipped: {1}. Failures: {2}.", self.exported, self.skipped, self.failures)
         if self.failures:
-            counts += " Warning: not every file could be exported; the log says which."
+            counts += " " + tr("Warning: not every file could be exported; the log says which.")
         if self.canceled:
-            return f"Audio export canceled after {self.exported}/{self.total} audio files. {counts}"
-        return f"Audio export completed. {counts}" + (f" Output: {self.destination}." if self.exported else "")
+            return tr("Audio export canceled after {0}/{1} audio files.", self.exported, self.total) + f" {counts}"
+        output = " " + tr("Output: {0}.", self.destination) if self.exported else ""
+        return tr("Audio export completed.") + f" {counts}{output}"
 
 
 def plan(notes: Iterable[Note], request: Request, media_dir: Path, report: Report) -> tuple[list[Item], list[str]]:
@@ -248,7 +254,7 @@ def run(
 ) -> Report:
     """Write the destination, whole or not at all: what is under way stands in a folder beside it."""
     report = Report(request.destination)
-    on_log("Starting audio export.", report)
+    on_log(tr("Starting audio export."), report)
     items, notices = plan(notes, request, media_dir, report)
     for notice in notices:
         on_log(notice, report)

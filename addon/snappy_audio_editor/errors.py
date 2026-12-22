@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .l10n import tr
+
 AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING = "AQE-MEDIA-001"
 AQE_MEDIA_REFERENCED_AUDIO_MISSING = "AQE-MEDIA-002"
 AQE_RUNTIME_ASSET_MISSING = "AQE-RUNTIME-003"
@@ -16,7 +18,7 @@ AQE_RECORDING_FAILED = "AQE-RECORDING-001"
 AQE_PERSISTENT_UNDO_UNAVAILABLE = "AQE-UNDO-001"
 AQE_SETTINGS_INVALID_PAYLOAD = "AQE-SETTINGS-001"
 AQE_BATCH_INVALID_REQUEST = "AQE-BATCH-001"
-SUPPORT_REPORT_HINT = "Open Settings > Diagnostics to copy logs for the developer."
+SUPPORT_REPORT_HINT = tr("Open Settings > Diagnostics to copy logs for the developer.")
 
 SITE = "https://ganqqwerty.github.io/anki-audio-tools/"
 _HELP = f"{SITE}errors/"

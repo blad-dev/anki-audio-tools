@@ -7,20 +7,21 @@ import { formatLabel, levelLabel } from "../editor/shared";
 import { check, choices, labelled, number } from "./form";
 import { SPEED, operationLabel, stepParameters, type Parameters } from "./operations";
 import { ListTab, action, chooser, copyOf, newId, tipped, type ListTexts } from "./settings-list";
+import { t } from "../shared/t";
 
 const TEXTS: ListTexts = {
   slug: "preset",
-  title: "Presets",
-  summary: "Here you can create a sequence of audio operations and save it as a preset. For example, you can denoise the audio, shorten pauses, and then make it louder.",
-  list: "Processing presets",
-  editor: "Preset editor",
-  choose: "Click a preset here to edit its name, steps, and graph output.",
-  add: ["Add preset", "Create a new preset."],
-  none: "No presets yet.",
-  unnamed: "Unnamed preset",
-  nameTip: "Name this preset so it is easy to find in the editor and Browser batch tools.",
-  copyTip: "Copy this preset before experimenting with changes.",
-  deleteTip: "Delete this preset from Settings, editor quick actions, Browser batch, and trigger choices.",
+  title: t`Presets`,
+  summary: t`Here you can create a sequence of audio operations and save it as a preset. For example, you can denoise the audio, shorten pauses, and then make it louder.`,
+  list: t`Processing presets`,
+  editor: t`Preset editor`,
+  choose: t`Click a preset here to edit its name, steps, and graph output.`,
+  add: [t`Add preset`, t`Create a new preset.`],
+  none: t`No presets yet.`,
+  unnamed: t`Unnamed preset`,
+  nameTip: t`Name this preset so it is easy to find in the editor and Browser batch tools.`,
+  copyTip: t`Copy this preset before experimenting with changes.`,
+  deleteTip: t`Delete this preset from Settings, editor quick actions, Browser batch, and trigger choices.`,
 };
 const TRANSFORMS = (["denoise", "remove_pauses", "convert", "slower", "faster", "volume_down", "volume_up"] as const).map((operation) => [operation, operationLabel(operation)] as const);
 const PAUSE_NUMBERS = ["pause_threshold", "pause_min_silence_seconds", "pause_min_speech_seconds"] as const;
@@ -47,18 +48,18 @@ export class PresetsTab extends ListTab<PresetConfig> {
 
   protected create = (): PresetConfig => ({
     id: newId("preset"),
-    name: this.unique("New preset"),
+    name: this.unique(t`New preset`),
     steps: [this.step("denoise")],
     graph: { enabled: false, parameters: graphParameters(this.config) },
   });
 
   protected copy(preset: PresetConfig): PresetConfig {
     const { steps, graph } = copyOf(preset);
-    return { id: newId("preset"), name: this.unique(`${preset.name} Copy`), steps: steps.map((step) => ({ ...step, id: newId("step") })), graph };
+    return { id: newId("preset"), name: this.unique(t`${preset.name} Copy`), steps: steps.map((step) => ({ ...step, id: newId("step") })), graph };
   }
 
   protected about({ steps, graph }: PresetConfig): string {
-    return `${steps.length} / ${graph.enabled ? "Graph" : "No graph"}`;
+    return `${steps.length} / ${graph.enabled ? t`Graph` : t`No graph`}`;
   }
 
   protected wrong(): string[] {
@@ -67,10 +68,10 @@ export class PresetsTab extends ListTab<PresetConfig> {
     for (const { name, steps, graph } of this.items) {
       const key = name.trim().toLowerCase();
       if (key) names.set(key, (names.get(key) ?? 0) + 1);
-      else found.push("Preset names cannot be empty.");
-      if (!steps.length && !graph.enabled) found.push(`${name.trim() || "?"} needs at least one step or graph output.`);
+      else found.push(t`Preset names cannot be empty.`);
+      if (!steps.length && !graph.enabled) found.push(t`${name.trim() || "?"} needs at least one step or graph output.`);
     }
-    for (const [name, count] of names) if (count > 1) found.push(`Preset name is duplicated: ${name}.`);
+    for (const [name, count] of names) if (count > 1) found.push(t`Preset name is duplicated: ${name}.`);
     return found;
   }
 
@@ -80,7 +81,7 @@ export class PresetsTab extends ListTab<PresetConfig> {
 
   protected parts(preset: PresetConfig): HTMLElement[] {
     const { steps } = preset;
-    const operation = chooser("Add step operation", "preset-add-step-operation", TRANSFORMS, this.adding, "", (value) => (this.adding = value as BatchOperation)).lastElementChild!;
+    const operation = chooser(t`Add step operation`, "preset-add-step-operation", TRANSFORMS, this.adding, "", (value) => (this.adding = value as BatchOperation)).lastElementChild!;
     const add = (): void => {
       steps.push(this.step(this.adding));
       this.build();
@@ -89,8 +90,8 @@ export class PresetsTab extends ListTab<PresetConfig> {
       h(
         "div",
         { class: "sae-preset-part" },
-        h("div", { class: "sae-preset-heading" }, h("h4", {}, "Steps"), h("span", {}, "Run transform steps in order, then optionally draw a graph from the result.")),
-        h("div", { class: "sae-preset-actions" }, h("span", { title: "Choose the operation you want to add next." }, operation), action("Add step", "preset-add-step", "Add the selected operation to the end of this preset.", add)),
+        h("div", { class: "sae-preset-heading" }, h("h4", {}, t`Steps`), h("span", {}, t`Run transform steps in order, then optionally draw a graph from the result.`)),
+        h("div", { class: "sae-preset-actions" }, h("span", { title: t`Choose the operation you want to add next.` }, operation), action(t`Add step`, "preset-add-step", t`Add the selected operation to the end of this preset.`, add)),
         h("div", { class: "sae-preset-steps" }, ...steps.map((step, index) => this.stepEditor(steps, step, index))),
       ),
       this.graph(preset),
@@ -113,7 +114,7 @@ export class PresetsTab extends ListTab<PresetConfig> {
       steps.splice(index, 1);
       this.build();
     };
-    const operation = chooser("Operation", `${id}-operation`, TRANSFORMS, step.operation, "Choose what this step does to the audio.", (value) => {
+    const operation = chooser(t`Operation`, `${id}-operation`, TRANSFORMS, step.operation, t`Choose what this step does to the audio.`, (value) => {
       step.operation = value as BatchOperation;
       step.parameters = stepParameters(step.operation, this.config);
       this.build();
@@ -128,9 +129,9 @@ export class PresetsTab extends ListTab<PresetConfig> {
         h(
           "span",
           { class: "sae-preset-actions" },
-          action("Move up", `${id}-up`, "Run this step earlier in the preset.", () => move(-1), index === 0),
-          action("Move down", `${id}-down`, "Run this step later in the preset.", () => move(1), index === steps.length - 1),
-          action("Remove", `${id}-remove`, "Remove this step from the preset.", remove),
+          action(t`Move up`, `${id}-up`, t`Run this step earlier in the preset.`, () => move(-1), index === 0),
+          action(t`Move down`, `${id}-down`, t`Run this step later in the preset.`, () => move(1), index === steps.length - 1),
+          action(t`Remove`, `${id}-remove`, t`Remove this step from the preset.`, remove),
         ),
       ),
       h("div", { class: "sae-cells" }, operation, ...this.settings(step, id)),
@@ -147,27 +148,27 @@ export class PresetsTab extends ListTab<PresetConfig> {
     switch (operation) {
       case "convert": {
         const formats = (["source", ...FORMATS.map(([format]) => format)] as const).map((format) => [format, formatLabel(format)] as const);
-        return [chooser("Default convert format", `${id}-format`, formats, values.target_format as string, "Choose the audio format this step should write.", (value) => set({ target_format: value }))];
+        return [chooser(t`Default convert format`, `${id}-format`, formats, values.target_format as string, t`Choose the audio format this step should write.`, (value) => set({ target_format: value }))];
       }
       case "denoise": {
-        const algorithm = choices<string>("Default denoise algorithm", `${id}-denoise`, SUPPRESSORS, values.denoise_algorithm as string, (value) => {
+        const algorithm = choices<string>(t`Default denoise algorithm`, `${id}-denoise`, SUPPRESSORS, values.denoise_algorithm as string, (value) => {
           set({ denoise_algorithm: value });
           this.build();
         });
         const levels = LIMITS.map(([value, level, tip]) => [value, levelLabel(level), tip] as const);
-        const limit = (): HTMLElement => choices<number>("DPDFNet Aggressiveness", `${id}-dpdfnet`, levels, values[LIMIT] as number, (value) => set({ [LIMIT]: value }));
+        const limit = (): HTMLElement => choices<number>(t`DPDFNet Aggressiveness`, `${id}-dpdfnet`, levels, values[LIMIT] as number, (value) => set({ [LIMIT]: value }));
         return [
-          tipped(algorithm, "Choose the noise reduction engine for this step."),
-          ...(values.denoise_algorithm === "dpdfnet" ? [tipped(limit(), "Choose how strongly DPDFNet reduces noise. Stronger settings remove more noise but can change the voice more.")] : []),
+          tipped(algorithm, t`Choose the noise reduction engine for this step.`),
+          ...(values.denoise_algorithm === "dpdfnet" ? [tipped(limit(), t`Choose how strongly DPDFNet reduces noise. Stronger settings remove more noise but can change the voice more.`)] : []),
         ];
       }
       case "remove_pauses":
         return this.pauses(values, set, amount, id);
       case "slower":
       case "faster":
-        return [amount("speed_step", "Speed factor", SPEED[operation]!, [1.01, 5], 0.01)];
+        return [amount("speed_step", t`Speed factor`, SPEED[operation]!, [1.01, 5], 0.01)];
       default:
-        return [amount("volume_step_db", "Volume step (dB)", "Choose how many decibels each volume step should add or remove.", [1, 40], 0.5)];
+        return [amount("volume_step_db", t`Volume step (dB)`, t`Choose how many decibels each volume step should add or remove.`, [1, 40], 0.5)];
     }
   }
 
@@ -199,10 +200,10 @@ export class PresetsTab extends ListTab<PresetConfig> {
     const [threshold, ...lengths] = PAUSE_NUMBERS;
     return [
       tipped(
-        choices("Shorten pauses level", `${id}-pause-aggressiveness`, levels, level, (value) => apply(detector, value)),
-        "Choose how boldly the pause remover cuts silence.",
+        choices(t`Shorten pauses level`, `${id}-pause-aggressiveness`, levels, level, (value) => apply(detector, value)),
+        t`Choose how boldly the pause remover cuts silence.`,
       ),
-      chooser("Pause detection", `${id}-pause-detector`, DETECTORS.map(([value, text]) => [value, text] as const), detector, "Choose how pauses are detected before they are shortened.", (value) => apply(value as PauseDetector, level)),
+      chooser(t`Pause detection`, `${id}-pause-detector`, DETECTORS.map(([value, text]) => [value, text] as const), detector, t`Choose how pauses are detected before they are shortened.`, (value) => apply(value as PauseDetector, level)),
       amount(threshold, label, help, range, 0.01),
       ...lengths.map((key, index) => {
         const spec = PAUSE_LENGTHS[index]!;
@@ -216,7 +217,7 @@ export class PresetsTab extends ListTab<PresetConfig> {
   }
 
   private graph({ graph }: PresetConfig): HTMLElement {
-    const enabled = check("Create graph", "preset-graph-enabled", graph.enabled, "Create a pitch and intensity graph after the audio edits finish.", (value) => {
+    const enabled = check(t`Create graph`, "preset-graph-enabled", graph.enabled, t`Create a pitch and intensity graph after the audio edits finish.`, (value) => {
       graph.enabled = value;
       this.build();
     });
@@ -226,16 +227,16 @@ export class PresetsTab extends ListTab<PresetConfig> {
       const testId = `preset-${key.replaceAll("_", "-")}`;
       if (key === DROPOUTS.key) {
         const input = number(values[key] as number, { range: [DROPOUTS.min, DROPOUTS.max], step: DROPOUTS.step, testId }, (value) => set(clampDropouts(value)));
-        return tipped(labelled(`${GRAPH_TEXT.connect} shorter than (ms)`, input), GRAPH_TEXT.connectNote);
+        return tipped(labelled(t`Connect holes in graph shorter than (ms)`, input), GRAPH_TEXT.connectNote);
       }
       const { title, note, options } = GRAPH_CHOICES.find((one) => one.key === key)!;
       const smooth = key === "graph_smoothness";
       return chooser(
-        smooth ? "Graph smoothness" : title,
+        smooth ? t`Graph smoothness` : title,
         testId,
         options.map(([value, text]) => [value, text] as const),
         values[key] as string,
-        smooth ? "Choose how smooth the graph should look. Smoother graphs are easier to read, while raw graphs show more detail." : note,
+        smooth ? t`Choose how smooth the graph should look. Smoother graphs are easier to read, while raw graphs show more detail.` : note,
         set,
       );
     });

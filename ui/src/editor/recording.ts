@@ -1,27 +1,29 @@
 // Recording the user's voice over a field's graph, part of editor-lazy.js: the countdown, the running recording, and the
 // take's pitch line, playback and buttons (F-REC-01, F-REC-03, F-TB-21..24). Python holds the microphone.
 import type { RecordingEvent, TakeEvent } from "../shared/contracts";
+import type { Commands } from "./commands";
 import { type FieldGraph, pitchRuns } from "./graph";
 import { icon, svgIcon } from "./icons";
 import { type FieldControls, type MenuHost, type PlayState, type TakeCommand, type TakeState, mediaUrl } from "./shared";
+import { t } from "../shared/t";
 
 const TEXT = {
-  record: ["Record", "Record your voice for this graph"],
-  stop: ["Stop", "Stop recording your voice"],
-  play: ["Play yours", "Play your latest recording"],
-  pause: ["Pause yours", "Pause your recording"],
-  recording: "Recording...",
-  stopping: "Stopping recording...",
-  analyzing: "Analyzing...",
-  unavailable: "Browser audio is unavailable.",
-  active: "Stop the current recording before using this control.",
+  record: [t`Record`, t`Record your voice for this graph`],
+  stop: [t`Stop`, t`Stop recording your voice`],
+  play: [t`Play yours`, t`Play your latest recording`],
+  pause: [t`Pause yours`, t`Pause your recording`],
+  recording: t`Recording...`,
+  stopping: t`Stopping recording...`,
+  analyzing: t`Analyzing...`,
+  unavailable: t`Browser audio is unavailable.`,
+  active: t`Stop the current recording before using this control.`,
 } as const;
 // Why a button is disabled (F-STA-02).
 const REASONS: Readonly<Record<TakeCommand, string>> = {
-  "record-voice": "Draw the graph before recording your voice",
-  "play-recording": "Record your voice before playing it",
-  "share-recording": "Record your voice before sharing it",
-  "show-recording-file": "Record your voice before showing it in a folder",
+  "record-voice": t`Draw the graph before recording your voice`,
+  "play-recording": t`Record your voice before playing it`,
+  "share-recording": t`Record your voice before sharing it`,
+  "show-recording-file": t`Record your voice before showing it in a folder`,
 };
 export const isTake = (command: string | undefined): command is TakeCommand => command !== undefined && command in REASONS;
 const SQUARE = svgIcon("square", '<rect width="18" height="18" x="3" y="3" rx="2" fill="currentColor"/>');
@@ -61,6 +63,7 @@ export class Voices {
 
   constructor(
     private readonly host: MenuHost,
+    private readonly commands: Commands,
     private readonly graphOf: (field: FieldControls) => FieldGraph | undefined,
   ) {}
 
@@ -74,7 +77,7 @@ export class Voices {
       if (this.drawn(field)) this.begin(field);
     } else if (voice?.phase === "ready") {
       if (command === "play-recording") this.playPause(field, voice);
-      else if (command === "share-recording") host.share(field, true);
+      else if (command === "share-recording") this.commands.share(field, true);
       else host.send({ cmd: "reveal", note: host.note, ord: field.ord, file: field.file, take: true });
     }
   }
@@ -89,7 +92,7 @@ export class Voices {
     const voice: Voice = { phase: "counting", startMs, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
-      const text = `Recording starts in ${left}s`;
+      const text = t`Recording starts in ${left}s`;
       this.graphOf(field)?.count(left, text);
       if (left > 0) {
         host.setStatus(field, "processing", text);

@@ -12,15 +12,16 @@ import { asset } from "./assets";
 import { check, choices, decorated, labelled, number, type NumberOptions } from "./form";
 import { AUDIO_LINES, MIC } from "./icons";
 import { compressFields, denoiseFields, pauseFields } from "./quick-fields";
+import { t } from "../shared/t";
 
 const IDS = { choice: "", advanced: "settings-" };
-const PRESET = "Run a sequence of actions, a preset. To edit presets, go to Settings -> Presets and save the chain of actions you often apply to audio.";
-const SHOW = "Show this toolbar item in the editor.";
-const SHOW_PANEL = "Show this toolbar panel in the editor.";
-const ICON = "Show this toolbar item as an icon instead of text.";
-const SHIFT = "Two small buttons allow you to jump from marker to marker, so that you can repeat words more easily.";
-const HIDDEN = "Settings remain available from Tools -> Snappy Audio Editor -> Settings.";
-const PICTURE = "Illustration showing the hidden Settings button";
+const PRESET = t`Run a sequence of actions, a preset. To edit presets, go to Settings -> Presets and save the chain of actions you often apply to audio.`;
+const SHOW = t`Show this toolbar item in the editor.`;
+const SHOW_PANEL = t`Show this toolbar panel in the editor.`;
+const ICON = t`Show this toolbar item as an icon instead of text.`;
+const SHIFT = t`Two small buttons allow you to jump from marker to marker, so that you can repeat words more easily.`;
+const HIDDEN = t`Settings remain available from Tools -> Snappy Audio Editor -> Settings.`;
+const PICTURE = t`Illustration showing the hidden Settings button`;
 const CONFIG_IDS: Partial<Record<ToolbarCommand, string>> = {
   graph: "aqe:analyze",
   denoise: "aqe:denoise-standard",
@@ -59,22 +60,22 @@ const CARDS: readonly Card[] = [
   single("show-file"),
   single("share"),
   single("preset", PRESET),
-  single("denoise", "Removes noise and sometimes background music."),
+  single("denoise", t`Removes noise and sometimes background music.`),
   single("remove-pauses", "", "demo-shorten-pauses.gif"),
   single("slower"),
   single("faster"),
   single("volume-down"),
   single("volume-up"),
   {
-    ...item("chorusing-back", "Move the selected region between practice markers."),
-    label: "Markers",
+    ...item("chorusing-back", t`Move the selected region between practice markers.`),
+    label: t`Markers`,
     slug: "chorusing",
     demo: "demo-chorusing.gif",
     group: { items: [item("chorusing-back"), item("chorusing-forward")], together: false },
   },
   {
-    ...item("record-voice", "Record your voice for the current graph, then play, share, or show your latest recording."),
-    label: "Record / Play yours",
+    ...item("record-voice", t`Record your voice for the current graph, then play, share, or show your latest recording.`),
+    label: t`Record / Play yours`,
     slug: "record-play-yours",
     group: { items: [item("record-voice"), item("play-recording"), item("share-recording"), item("show-recording-file")], together: true },
   },
@@ -121,17 +122,17 @@ class General {
     this.node = h(
       "div",
       { class: "sae-stack" },
-      h("h2", {}, "General"),
+      h("h2", {}, t`General`),
       h(
         "section",
         { class: "sae-section", "aria-labelledby": "toolbar-visibility-title" },
         h(
           "div",
           { class: "sae-section-header" },
-          h("h3", { id: "toolbar-visibility-title" }, "Editor toolbar buttons"),
-          h("p", {}, "Choose which quick editor buttons are shown beside audio fields."),
+          h("h3", { id: "toolbar-visibility-title" }, t`Editor toolbar buttons`),
+          h("p", {}, t`Choose which quick editor buttons are shown beside audio fields.`),
         ),
-        this.toggle("enable_reviewer_editor", "Show editor controls while reviewing"),
+        this.toggle("enable_reviewer_editor", t`Show editor controls while reviewing`),
         cards,
       ),
     );
@@ -160,11 +161,11 @@ class General {
     const body = h("div", { class: "sae-card-body" });
     const fill = (): void => {
       const fields = this.fields(card.command);
-      body.replaceChildren(...(fields.length ? fields : [h("p", { class: "sae-none" }, "No extra settings")]));
+      body.replaceChildren(...(fields.length ? fields : [h("p", { class: "sae-none" }, t`No extra settings`)]));
     };
     const rows = card.group && h("div", { class: "sae-panel-rows", "data-testid": `${id}-panel-controls` });
     const showing = (): boolean => commands.some((command) => this.shows(command));
-    const show = check(card.group ? "Show panel" : "Show", `${id}-visibility-show`, showing(), card.group ? SHOW_PANEL : SHOW, (shown) => {
+    const show = check(card.group ? t`Show panel` : t`Show`, `${id}-visibility-show`, showing(), card.group ? SHOW_PANEL : SHOW, (shown) => {
       this.setShown(commands, shown);
       fillRows();
       if (card.command === "settings") fill();
@@ -176,7 +177,7 @@ class General {
           const own = `button-settings-${slug(one.command)}`;
           const controls = h("span", { class: "sae-card-controls" }, this.mode(one.command, own));
           if (!card.group!.together) {
-            const each = check("Show", `${own}-visibility-show`, this.shows(one.command), SHOW, (shown) => {
+            const each = check(t`Show`, `${own}-visibility-show`, this.shows(one.command), SHOW, (shown) => {
               this.setShown([one.command], shown);
               show.querySelector("input")!.checked = showing();
             });
@@ -200,7 +201,7 @@ class General {
 
   private mode(command: ToolbarCommand, id: string): HTMLElement {
     const key = configId(command);
-    return check("Icon", `${id}-mode-icon`, this.config.editor_button_modes[key] === "icon", ICON, (icons) => {
+    return check(t`Icon`, `${id}-mode-icon`, this.config.editor_button_modes[key] === "icon", ICON, (icons) => {
       this.config.editor_button_modes = { ...this.config.editor_button_modes, [key]: icons ? "icon" : "text" };
     });
   }
@@ -210,26 +211,26 @@ class General {
     switch (command) {
       case "play":
         return [
-          this.toggle("repeat_playback_by_default", "Repeat playback by default"),
-          this.number("repeat_pause_seconds", "Pause between repeats (s)", { range: [0, 10], step: 0.1, unit: "s" }),
-          this.toggle("chorusing_auto_advance_by_default", "Auto-advance chorusing by default"),
-          this.number("chorusing_auto_advance_repeats", "Chorusing repeats before auto-advance", { range: [1, 20], step: 1, unit: "x" }),
+          this.toggle("repeat_playback_by_default", t`Repeat playback by default`),
+          this.number("repeat_pause_seconds", t`Pause between repeats (s)`, { range: [0, 10], step: 0.1, unit: "s" }),
+          this.toggle("chorusing_auto_advance_by_default", t`Auto-advance chorusing by default`),
+          this.number("chorusing_auto_advance_repeats", t`Chorusing repeats before auto-advance`, { range: [1, 20], step: 1, unit: "x" }),
         ];
       case "graph": {
-        const shift = this.toggle("selection_marker_shift_buttons_enabled", "Show right/left buttons near cursor");
+        const shift = this.toggle("selection_marker_shift_buttons_enabled", t`Show right/left buttons near cursor`);
         shift.title = SHIFT;
         shift.dataset.saeDemo = "demo-marker-shift.gif";
-        return [shift, this.toggle("show_graph_by_default", "Show graph by default"), graphFields(config)];
+        return [shift, this.toggle("show_graph_by_default", t`Show graph by default`), graphFields(config)];
       }
       case "record-voice": {
-        const field = this.number("voice_recording_countdown_seconds", "Voice recording countdown (s)", { range: [0, 10], step: 1, unit: "s" });
-        field.append(h("span", { class: "sae-note" }, "Shows a countdown after you click the Record button."));
+        const field = this.number("voice_recording_countdown_seconds", t`Voice recording countdown (s)`, { range: [0, 10], step: 1, unit: "s" });
+        field.append(h("span", { class: "sae-note" }, t`Shows a countdown after you click the Record button.`));
         return [field];
       }
       case "share":
         return [
           choices(
-            "Default share target",
+            t`Default share target`,
             "share-target",
             [...SHARE_TARGETS].reverse(),
             config.share_target,
@@ -238,7 +239,7 @@ class General {
         ];
       case "convert": {
         const formats = (["source", ...FORMATS.map(([format]) => format)] as const).map((format) => [format, formatLabel(format), ""] as const);
-        return [decorated(choices("Default convert format", "output-format", formats, config.output_format, (value) => (config.output_format = value)), icon("file-audio"))];
+        return [decorated(choices(t`Default convert format`, "output-format", formats, config.output_format, (value) => (config.output_format = value)), icon("file-audio"))];
       }
       case "reduce-size": {
         const { level, details } = compressFields(config, IDS);
@@ -249,13 +250,13 @@ class General {
         return [detector, level, details];
       }
       case "denoise": {
-        const { algorithm, limit } = denoiseFields(config, IDS, "Default denoise algorithm");
-        return [algorithm, limit, this.toggle("deep_filter_post_filter", "Use DeepFilterNet post-filter")];
+        const { algorithm, limit } = denoiseFields(config, IDS, t`Default denoise algorithm`);
+        return [algorithm, limit, this.toggle("deep_filter_post_filter", t`Use DeepFilterNet post-filter`)];
       }
       case "pitch-hum":
         return [
           choices(
-            "Default pitch hum mode",
+            t`Default pitch hum mode`,
             "pitch-hum-mode",
             HUM_MODES,
             config.pitch_hum_mode,
@@ -265,20 +266,20 @@ class General {
       case "slower":
       case "faster": {
         const slower = command === "slower";
-        const step = this.number("speed_step", "Speed factor", { range: [1.01, 5], step: 0.01, unit: "x", before: true });
-        step.title = `How many times ${command} should the audio become?`;
-        return [step, this.number(slower ? "min_speed" : "max_speed", slower ? "Min speed" : "Max speed", { range: [0.2, 5], step: 0.05, unit: "x", before: true })];
+        const step = this.number("speed_step", t`Speed factor`, { range: [1.01, 5], step: 0.01, unit: "x", before: true });
+        step.title = slower ? t`How many times slower should the audio become?` : t`How many times faster should the audio become?`;
+        return [step, this.number(slower ? "min_speed" : "max_speed", slower ? t`Min speed` : t`Max speed`, { range: [0.2, 5], step: 0.05, unit: "x", before: true })];
       }
       case "volume-down":
         return [
-          this.number("volume_step_db", "Volume step (dB)", { range: [1, 40], step: 0.5, unit: "dB" }),
-          this.number("min_volume_db", "Min volume (dB)", { range: [-40, 40], step: 0.5, unit: "dB" }),
+          this.number("volume_step_db", t`Volume step (dB)`, { range: [1, 40], step: 0.5, unit: "dB" }),
+          this.number("min_volume_db", t`Min volume (dB)`, { range: [-40, 40], step: 0.5, unit: "dB" }),
         ];
       case "volume-up":
-        return [this.number("max_volume_db", "Max volume (dB)", { range: [-40, 40], step: 0.5, unit: "dB" })];
+        return [this.number("max_volume_db", t`Max volume (dB)`, { range: [-40, 40], step: 0.5, unit: "dB" })];
       case "undo":
       case "redo":
-        return [this.number("editor_history_size", "Undo/redo history entries", { range: [1, 100], step: 1 })];
+        return [this.number("editor_history_size", t`Undo/redo history entries`, { range: [1, 100], step: 1 })];
       case "settings":
         return this.shows("settings") ? [] : [hiddenWarning()];
       default:
@@ -325,10 +326,10 @@ function graphFields(config: SettingsConfig): HTMLElement {
     ...GRAPH_ORDER.map((key) => {
       if (key === DROPOUTS.key) {
         const input = number(config[key], { range: [DROPOUTS.min, DROPOUTS.max], step: DROPOUTS.step, unit: "ms", testId: testId(key) }, (value) => (config[DROPOUTS.key] = clampDropouts(value)));
-        return decorated(labelled(`${GRAPH_TEXT.connect} shorter than (ms)`, input), icon("chart-line"), GRAPH_TEXT.connectNote);
+        return decorated(labelled(t`Connect holes in graph shorter than (ms)`, input), icon("chart-line"), GRAPH_TEXT.connectNote);
       }
       const choice = GRAPH_CHOICES.find((one) => one.key === key)!;
-      const name = key === "graph_smoothness" ? "Graph smoothness" : choice.title;
+      const name = key === "graph_smoothness" ? t`Graph smoothness` : choice.title;
       const group = choices<string>(name, testId(key), choice.options, config[key], (value) => Object.assign(config, { [key]: value }));
       return decorated(group, GRAPH_ICONS[key], choice.note);
     }),
@@ -344,13 +345,13 @@ function hiddenWarning(): HTMLElement {
   const node = h(
     "aside",
     { class: "sae-warning", role: "alert", "data-testid": "settings-hidden-warning" },
-    h("div", {}, h("strong", {}, "Settings button hidden"), h("p", {}, HIDDEN)),
+    h("div", {}, h("strong", {}, t`Settings button hidden`), h("p", {}, HIDDEN)),
     thumbnail,
   );
   const large = picture({ class: "sae-warning-picture", "data-testid": "settings-hidden-warning-expanded-image" });
   const set = (expanded: boolean): void => {
     thumbnail.setAttribute("aria-expanded", String(expanded));
-    thumbnail.setAttribute("aria-label", `${expanded ? "Collapse" : "Expand"} hidden Settings warning image`);
+    thumbnail.setAttribute("aria-label", expanded ? t`Collapse hidden Settings warning image` : t`Expand hidden Settings warning image`);
     if (expanded) node.append(large);
     else large.remove();
   };

@@ -20,7 +20,9 @@ import type {
   ToolbarCommand,
 } from "../shared/contracts";
 
+import type { Commands } from "./commands";
 import type { Range } from "./region";
+import { t } from "../shared/t";
 
 export type { Range };
 export type QuickKind = "speed" | "volume";
@@ -112,15 +114,14 @@ export interface MenuHost {
   syncTitles(field: FieldControls): void;
   /** What a press on the toolbar's Play does. */
   playPause(field: FieldControls): void;
+  /** The page still has the field. */
+  shows(field: FieldControls): boolean;
   /** The field whose toolbar holds ``target``. */
   fieldFor(target: EventTarget | null): FieldControls | null;
   /** The selection when it is a part of the clip. */
   partial(field: FieldControls): Range | null;
   send(command: BridgeCommand): void;
   startEdit(field: FieldControls, op: EditOp): void;
-  runChoice(field: FieldControls, kind: ChoiceKind): void;
-  /** Cuts the selection out of the clip, or everything else; does nothing while the whole clip is selected. */
-  deleteRegion(field: FieldControls, op: RegionOp): void;
   sendHistory(field: FieldControls, direction: HistoryDirection, steps: number): void;
   pickFile(field: FieldControls, index: number): void;
   /** The picked file's cursor and selection; made on first use. */
@@ -137,12 +138,12 @@ export interface MenuHost {
   /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
   analyze(field: FieldControls, wait: boolean): void;
   graphSettings(ord: number): GraphSettings;
-  /** Uploads the field's file, or its latest recording. */
-  share(field: FieldControls, take?: boolean): void;
   /** Every field falls silent. */
   quiet(): void;
   /** ``field``'s command begins: silence, and no other command until ``unlock``. showLock() disables the controls. */
   hold(field: FieldControls): void;
+  /** ``hold`` and ``showLock``. */
+  lock(field: FieldControls): void;
   showLock(): void;
   unlock(field: FieldControls): void;
   setStatus(field: FieldControls, kind: StatusKind, text: string, more?: { code?: string; title?: string; spin?: boolean }): void;
@@ -150,6 +151,7 @@ export interface MenuHost {
 
 // The split buttons' menus and popovers, from editor-lazy.js.
 export interface Menus {
+  readonly commands: Commands;
   open(field: FieldControls, kind: MenuKind): void;
   close(refocus: boolean): void;
   isOpen(): boolean;
@@ -240,14 +242,14 @@ export type MenusFactory = (host: MenuHost) => Menus;
 
 // Popover and split titles (the original's texts).
 export const TITLES: Readonly<Record<QuickKind | ChoiceKind, string>> = {
-  speed: "Speed",
-  volume: "Volume",
-  convert: "Convert",
-  share: "Share",
-  "reduce-size": "Compress Audio",
-  denoise: "Denoise",
-  "remove-pauses": "Shorten Pauses",
-  "pitch-hum": "Pitch Hum",
+  speed: t`Speed`,
+  volume: t`Volume`,
+  convert: t`Convert`,
+  share: t`Share`,
+  "reduce-size": t`Compress Audio`,
+  denoise: t`Denoise`,
+  "remove-pauses": t`Shorten Pauses`,
+  "pitch-hum": t`Pitch Hum`,
 };
 /** Each detector's settings: threshold, shortest silence, shortest speech, and whether it hears a cleaned clip. */
 export const PAUSE_KEYS = {
@@ -259,10 +261,10 @@ export const PAUSE_KEYS = {
   ],
   silero_vad: ["pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise"],
 } as const;
-export const presetTitle = (name: string): string => `Running ${name}...`;
-export const PAUSES_TITLE = "Create a new file with shorter pauses";
-export const HUM_TITLE = "Create a new file that turns speech into a pitch-preserving hum";
-export const SHARE_TITLE = "Share this file online and copy the link to the clipboard";
+export const presetTitle = (name: string): string => t`Running ${name}...`;
+export const PAUSES_TITLE = t`Create a new file with shorter pauses`;
+export const HUM_TITLE = t`Create a new file that turns speech into a pitch-preserving hum`;
+export const SHARE_TITLE = t`Share this file online and copy the link to the clipboard`;
 export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };
 export const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
 
@@ -290,25 +292,24 @@ export function isMenuKind(kind: string | undefined): kind is MenuKind {
 }
 
 export function formatLabel(format: ConvertFormat): string {
-  return format === "source" ? "Same as source" : format.toUpperCase();
+  return format === "source" ? t`Same as source` : format.toUpperCase();
 }
 
 export function convertTitle(format: ConvertFormat): string {
-  return `Create a new ${formatLabel(format)} file`;
+  return t`Create a new ${formatLabel(format)} file`;
 }
 
-export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: "Standard", rnnoise: "RNNoise", dpdfnet: "DPDFNet", voice_only: "Spleeter" };
+export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: t`Standard`, rnnoise: t`RNNoise`, dpdfnet: t`DPDFNet`, voice_only: t`Spleeter` };
 
 export function denoiseTitle(algorithm: DenoiseAlgorithm): string {
-  return `Create a new file cleaned with ${DENOISE_NAMES[algorithm]}`;
+  return t`Create a new file cleaned with ${DENOISE_NAMES[algorithm]}`;
 }
 
-export function levelLabel(mode: SizeReductionMode): string {
-  return mode[0].toUpperCase() + mode.slice(1);
-}
+const LEVEL_LABELS: Readonly<Record<SizeReductionMode, string>> = { gentle: t`Gentle`, normal: t`Normal`, aggressive: t`Aggressive` };
+export const levelLabel = (mode: SizeReductionMode): string => LEVEL_LABELS[mode];
 
 export function compressTitle(mode: SizeReductionMode): string {
-  return `Compress audio with ${levelLabel(mode)} compression`;
+  return t`Compress audio with ${levelLabel(mode)} compression`;
 }
 
 export function mediaUrl(filename: string): string {
