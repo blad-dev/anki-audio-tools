@@ -58,7 +58,7 @@ GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = (0, 500)
 ANALYSIS_DECODER_VALUES = ("praat", "ffmpeg")
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
-METHOD_VALUES = ("probe", "render", "analyze", "warm", "stats")
+METHOD_VALUES = ("probe", "render", "analyze", "svg", "warm", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
@@ -142,7 +142,7 @@ if TYPE_CHECKING:
     Lane: TypeAlias = 'Literal["interactive", "background"]'
 
 
-    Method: TypeAlias = 'Literal["probe", "render", "analyze", "warm", "stats"]'
+    Method: TypeAlias = 'Literal["probe", "render", "analyze", "svg", "warm", "stats"]'
 
 
     class Request(TypedDict):
@@ -304,6 +304,20 @@ if TYPE_CHECKING:
     class AnalyzeParams(TypedDict):
         path: str
         settings: GraphSettings
+
+
+    class SvgParams(TypedDict):
+        """The graph as an image file for a note's field (F-BAT-04): {output_dir}/{output_stem}.svg, titled after the clip's file name."""
+
+        path: str
+        settings: GraphSettings
+        output_dir: str
+        output_stem: str
+
+
+    class SvgResult(TypedDict):
+        output: str
+        compute_ms: float
 
 
     class AnalyzeResult(TypedDict):

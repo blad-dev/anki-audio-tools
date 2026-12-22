@@ -10,10 +10,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime};
 
 use snappy_media::MediaError;
-use snappy_ops::graph::{analysis_options, prosody, AnalysisOptions};
+use snappy_ops::graph::{analysis_options, prosody, AnalysisOptions, Prosody};
+use snappy_ops::svg::graph_svg;
 use snappy_praat::{IntensityParams, PitchParams, Series, Sound};
 use snappy_protocol::{
-    AnalysisDecoder, AnalyzeParams, AnalyzeResult, ErrorCode, GraphSettings, GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE,
+    AnalysisDecoder, AnalyzeParams, AnalyzeResult, ErrorCode, GraphSettings, SvgParams, SvgResult,
+    GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE,
 };
 
 use crate::jobs::{Failure, ProbeCache};
@@ -217,4 +219,29 @@ pub fn analyze(
     analyses.store(key.clone(), &result);
     drop(claim);
     Ok(result)
+}
+
+/// The `svg` method: the graph as an image file (F-BAT-04).
+pub fn svg(p: &SvgParams, cancel: &AtomicI32, probes: &ProbeCache, analyses: &Analyses) -> Result<SvgResult, Failure> {
+    let started = Instant::now();
+    let params = AnalyzeParams {
+        path: p.path.clone(),
+        settings: p.settings,
+    };
+    let result = analyze(&params, cancel, probes, analyses)?;
+    check(cancel)?;
+    let track = Prosody {
+        pitch_min_hz: result.pitch_min_hz,
+        pitch_max_hz: result.pitch_max_hz,
+        times_ms: result.times_ms,
+        pitch_hz: result.pitch_hz,
+        intensity: result.intensity,
+    };
+    let name = Path::new(&p.path).file_name().unwrap_or_default().to_string_lossy();
+    let output = Path::new(&p.output_dir).join(format!("{}.svg", p.output_stem));
+    std::fs::write(&output, graph_svg(&track, result.duration_ms, &name)).map_err(|e| graph_failure(e.to_string()))?;
+    Ok(SvgResult {
+        output: output.to_string_lossy().into_owned(),
+        compute_ms: started.elapsed().as_secs_f64() * 1000.0,
+    })
 }

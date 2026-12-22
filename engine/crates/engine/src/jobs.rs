@@ -15,10 +15,10 @@ use snappy_ops::{
 };
 use snappy_protocol::{
     AnalyzeParams, Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult,
-    Request, StatsResult, Step, WarmParams,
+    Request, StatsResult, Step, SvgParams, WarmParams,
 };
 
-use crate::analysis::{analyze, Analyses};
+use crate::analysis::{analyze, svg, Analyses};
 use crate::denoise::{denoise, Models, Tool};
 use crate::hum::pitch_hum;
 use crate::pauses::shorten_pauses;
@@ -79,14 +79,15 @@ impl Scheduler {
         let state = Arc::new(Mutex::new(State::default()));
         let shared = Arc::new(Shared::default());
         let (background, queue) = mpsc::channel::<(Request, Cancel)>();
-        {
-            let (state, shared) = (state.clone(), shared.clone());
+        let queue = Arc::new(Mutex::new(queue));
+        for _ in 0..background_workers() {
+            let (state, shared, queue) = (state.clone(), shared.clone(), queue.clone());
             std::thread::Builder::new()
                 .name("background".into())
-                .spawn(move || {
-                    for (request, cancel) in queue {
-                        run(&state, &shared, request, cancel);
-                    }
+                .spawn(move || loop {
+                    let next = queue.lock().unwrap().recv();
+                    let Ok((request, cancel)) = next else { break };
+                    run(&state, &shared, request, cancel);
                 })
                 .expect("background thread");
         }
@@ -146,6 +147,12 @@ impl Scheduler {
     }
 }
 
+/// One background job at a time (SPEC §5.1). SNAPPY_BACKGROUND_WORKERS is for measuring more at once (M5, owner).
+fn background_workers() -> usize {
+    let asked = std::env::var("SNAPPY_BACKGROUND_WORKERS").ok();
+    asked.and_then(|n| n.parse().ok()).unwrap_or(1).max(1)
+}
+
 fn run(state: &Mutex<State>, shared: &Shared, request: Request, cancel: Cancel) {
     shared.running.fetch_add(1, Ordering::SeqCst);
     let id = request.id;
@@ -187,6 +194,10 @@ fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Va
         Method::Analyze => {
             let p: AnalyzeParams = params(&request.params)?;
             Ok(json!(analyze(&p, cancel, &shared.probes, &shared.analyses)?))
+        }
+        Method::Svg => {
+            let p: SvgParams = params(&request.params)?;
+            Ok(json!(svg(&p, cancel, &shared.probes, &shared.analyses)?))
         }
         Method::Warm => {
             let p: WarmParams = params(&request.params)?;

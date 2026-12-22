@@ -161,7 +161,7 @@ fn engine_announces_protocol_one_and_its_methods() {
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect();
-    assert_eq!(capabilities, ["probe", "render", "analyze", "warm", "stats"]);
+    assert_eq!(capabilities, ["probe", "render", "analyze", "svg", "warm", "stats"]);
 }
 
 #[test]
@@ -1638,6 +1638,37 @@ fn a_click_during_the_same_background_analysis_waits_for_it_instead_of_analysing
     assert_eq!(cached, 1, "one analysis, one cache hit");
     assert_eq!(series(&replies[0]["ok"]), series(&replies[1]["ok"]));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn svg_draws_the_analysis_into_a_file_titled_after_the_clip() {
+    let dir = temp_dir("svg");
+    let wav = repo_path("engine/crates/praat/tests/fixtures/vertrag_16k_mono.wav");
+    let settings = graph_settings(json!({"voice_range": "low"}));
+    let (mut engine, _, _) = Engine::start();
+    let track = engine.call(1, "analyze", json!({"path": wav, "settings": settings}))["ok"].clone();
+    let params = json!({"path": wav, "settings": settings, "output_dir": dir, "output_stem": "clip__aqe_viz_1"});
+    let made = engine.call(2, "svg", params);
+    let output = PathBuf::from(made["ok"]["output"].as_str().unwrap());
+    assert_eq!(output, dir.join("clip__aqe_viz_1.svg"));
+    let image = std::fs::read_to_string(&output).unwrap();
+    let column = |name: &str| track[name].as_array().unwrap().iter();
+    let drawn = snappy_ops::graph::Prosody {
+        pitch_min_hz: track["pitch_min_hz"].as_f64(),
+        pitch_max_hz: track["pitch_max_hz"].as_f64(),
+        times_ms: column("times_ms").map(|v| v.as_i64().unwrap()).collect(),
+        pitch_hz: column("pitch_hz").map(Value::as_f64).collect(),
+        intensity: column("intensity").map(|v| v.as_f64().unwrap()).collect(),
+    };
+    let duration_ms = track["duration_ms"].as_u64().unwrap();
+    assert_eq!(
+        image,
+        snappy_ops::svg::graph_svg(&drawn, duration_ms, "vertrag_16k_mono.wav")
+    );
+    let gone = json!({"path": dir.join("no.ogg"), "settings": settings, "output_dir": dir, "output_stem": "x"});
+    assert_eq!(engine.call(3, "svg", gone)["error"]["code"], "AQE-MEDIA-001");
+    let nowhere = json!({"path": wav, "settings": settings, "output_dir": dir.join("no"), "output_stem": "x"});
+    assert_eq!(engine.call(4, "svg", nowhere)["error"]["code"], "AQE-GRAPH-001");
 }
 
 #[test]

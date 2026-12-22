@@ -117,9 +117,9 @@ export type Lane = "interactive" | "background";
 
 export const LANE_VALUES = ["interactive", "background"] as const;
 
-export type Method = "probe" | "render" | "analyze" | "warm" | "stats";
+export type Method = "probe" | "render" | "analyze" | "svg" | "warm" | "stats";
 
-export const METHOD_VALUES = ["probe", "render", "analyze", "warm", "stats"] as const;
+export const METHOD_VALUES = ["probe", "render", "analyze", "svg", "warm", "stats"] as const;
 
 export interface Request {
   id: number;
@@ -274,6 +274,19 @@ export interface WarmParams {
 export interface AnalyzeParams {
   path: string;
   settings: GraphSettings;
+}
+
+/** The graph as an image file for a note's field (F-BAT-04): {output_dir}/{output_stem}.svg, titled after the clip's file name. */
+export interface SvgParams {
+  path: string;
+  settings: GraphSettings;
+  output_dir: string;
+  output_stem: string;
+}
+
+export interface SvgResult {
+  output: string;
+  compute_ms: number;
 }
 
 /** The graph's pitch and intensity (F-GRA-01, F-GRA-11), one entry per Praat pitch frame, as the original's prosody payload: times rounded to ms, pitch to 0.01 Hz (null where unvoiced, after bridging short dropouts and smoothing), intensity scaled to 0..1 between its 5th and 95th percentile, to 0.001. */

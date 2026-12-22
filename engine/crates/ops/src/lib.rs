@@ -5,6 +5,7 @@ pub mod hum;
 pub mod pauses;
 mod policy;
 mod size_reduction;
+pub mod svg;
 
 pub use policy::{resolve_output_policy, visible_extension, OutputPolicy, SourceMeta};
 pub use size_reduction::size_reduction_policy;

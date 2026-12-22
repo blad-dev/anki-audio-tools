@@ -31,6 +31,7 @@ pub enum Method {
     Probe,
     Render,
     Analyze,
+    Svg,
     Warm,
     Stats,
 }
@@ -346,6 +347,21 @@ pub struct AnalyzeResult {
     pub intensity: Vec<f64>,
     pub decoder: AnalysisDecoder,
     pub cached: bool,
+    pub compute_ms: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SvgParams {
+    pub path: String,
+    pub settings: GraphSettings,
+    pub output_dir: String,
+    pub output_stem: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SvgResult {
+    pub output: String,
     pub compute_ms: f64,
 }
 

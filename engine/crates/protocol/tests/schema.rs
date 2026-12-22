@@ -158,6 +158,17 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
         let parsed: AnalyzeParams = serde_json::from_value(params.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), params);
     }
+    let svg = json!({"path": "/a.ogg", "output_dir": "/tmp/x", "output_stem": "a__aqe_viz_1", "settings": {
+        "voice_range": "general", "recording_condition": "auto", "smoothness": "very_smooth", "voice_lock": "balanced",
+        "connect_short_dropouts_ms": 240}});
+    assert_valid("SvgParams", &svg);
+    let parsed: SvgParams = serde_json::from_value(svg.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), svg);
+    let made = SvgResult {
+        output: "/tmp/x/a.svg".into(),
+        compute_ms: 1.5,
+    };
+    assert_valid("SvgResult", &serde_json::to_value(made).unwrap());
     for format in ["source", "mp3", "m4a", "wav", "flac"] {
         assert_valid("OutputFormat", &json!(format));
         let _: OutputFormat = serde_json::from_value(json!(format)).unwrap();

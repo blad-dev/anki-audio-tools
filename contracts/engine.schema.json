@@ -24,7 +24,7 @@
       ]
     },
     "Lane": { "type": "string", "enum": ["interactive", "background"] },
-    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "warm", "stats"] },
+    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "svg", "warm", "stats"] },
     "Request": {
       "type": "object",
       "required": ["id", "method", "params", "lane"],
@@ -280,6 +280,27 @@
       "properties": {
         "path": { "type": "string" },
         "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" }
+      }
+    },
+    "SvgParams": {
+      "description": "The graph as an image file for a note's field (F-BAT-04): {output_dir}/{output_stem}.svg, titled after the clip's file name.",
+      "type": "object",
+      "required": ["path", "settings", "output_dir", "output_stem"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" },
+        "output_dir": { "type": "string" },
+        "output_stem": { "type": "string" }
+      }
+    },
+    "SvgResult": {
+      "type": "object",
+      "required": ["output", "compute_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "output": { "type": "string" },
+        "compute_ms": { "type": "number", "minimum": 0 }
       }
     },
     "AnalyzeResult": {

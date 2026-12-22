@@ -19,7 +19,7 @@ use serde::Serialize;
 use snappy_protocol::{EngineError, ErrorCode, ErrorResponse, Incoming, OkResponse, ReadyEvent};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const CAPABILITIES: [&str; 5] = ["probe", "render", "analyze", "warm", "stats"];
+pub const CAPABILITIES: [&str; 6] = ["probe", "render", "analyze", "svg", "warm", "stats"];
 
 static STDOUT: Mutex<()> = Mutex::new(());
 
