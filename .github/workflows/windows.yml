@@ -39,10 +39,12 @@ jobs:
             !engine/third_party/build/x86_64-windows/cmake
           key: windows-${{ matrix.library }}-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/windows/**', 'engine/third_party/build_ffmpeg.sh', 'engine/third_party/litert/*', 'engine/third_party/praat/*', 'engine/third_party/sherpa/*') }}
       - name: MSVC's environment
-        shell: cmd
+        shell: pwsh
         run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          (echo INCLUDE=%INCLUDE%& echo LIB=%LIB%& echo LIBPATH=%LIBPATH%& echo VCToolsInstallDir=%VCToolsInstallDir%& echo PATH=%PATH%)>>"%GITHUB_ENV%"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" |
+            Where-Object { $_ -match '^(PATH|INCLUDE|LIB|LIBPATH|VCToolsInstallDir)=' } |
+            Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64

@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from snappy_audio_editor import engine_client
 from snappy_audio_editor.engine_client import EngineClient
 from snappy_audio_editor.errors import AQE_RUNTIME_ENGINE_STOPPED
 
@@ -321,3 +322,19 @@ def test_a_waiting_call_hears_of_the_progress(main_thread) -> None:
         main_thread.run_until(lambda: heard == [{"check": "MP3"}])
     finally:
         engine.stop()
+
+
+def test_the_engine_opens_no_console_window_on_windows(main_thread, monkeypatch) -> None:
+    asked: list[dict] = []
+
+    def popen(*_args, **options):
+        asked.append(options)
+        raise OSError
+
+    monkeypatch.setattr(engine_client.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(engine_client.subprocess, "Popen", popen)
+    subject = client(main_thread, "normal")
+    subject.start()
+    wait_for(lambda: asked)
+    subject.stop()
+    assert [options["creationflags"] for options in asked] == [0x08000000]

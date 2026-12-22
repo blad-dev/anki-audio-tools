@@ -308,6 +308,7 @@ class EngineClient:
                 stderr=subprocess.PIPE,
                 bufsize=0,
                 env=self._env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # Windows would open a console for it
             )
         except OSError:
             with self._lock:

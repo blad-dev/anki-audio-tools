@@ -180,6 +180,22 @@ def test_intact_sees_changed_and_missing_files(server, pack, tmp_path) -> None:
     assert not intact(folder)
 
 
+def test_a_folder_a_virus_scanner_holds_is_waited_for(server, pack, tmp_path, monkeypatch) -> None:
+    """Windows moves no folder while a program reads a file in it, as scanners do right after the unpacking."""
+    folder = tmp_path / "engine" / "1-x"
+    move, refusals = os.replace, [PermissionError(13, "in use")] * 3
+
+    def held(source, target) -> None:
+        if refusals:
+            raise refusals.pop()
+        move(source, target)
+
+    monkeypatch.setattr(engine_install, "HELD_PAUSE", 0.001)
+    monkeypatch.setattr(os, "replace", held)
+    install(pack, folder, lambda _percent: None)
+    assert intact(folder) and refusals == []
+
+
 def test_older_engines_go(tmp_path) -> None:
     for name in ("1-x", "2-x", "3-x.part"):
         (tmp_path / name).mkdir()

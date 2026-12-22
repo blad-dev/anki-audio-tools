@@ -29,6 +29,7 @@ CHUNK = 1 << 18
 TIMEOUT_SECONDS = 30.0
 PAUSES = (1.0, 3.0, 10.0)
 MANIFEST = "manifest.json"
+HELD_PAUSE = 0.2
 logger = logging.getLogger(__name__)
 
 
@@ -179,18 +180,27 @@ def _unpack(file: Path, folder: Path, swapping: Callable[[], AbstractContextMana
             path.chmod(0o755)
         with swapping():
             if folder.exists():
-                os.replace(folder, old)
+                _move(folder, old)
             try:
-                os.replace(fresh, folder)
+                _move(fresh, folder)
             except OSError:
                 if old.exists():
-                    os.replace(old, folder)
+                    _move(old, folder)
                 raise
     except (zipfile.BadZipFile, OSError) as error:
         raise InstallError(tr("The audio engine could not be installed: {0}", error)) from error
     finally:
         for leftover in (fresh, old):
             shutil.rmtree(leftover, ignore_errors=True)
+
+
+def _move(folder: Path, target: Path) -> None:
+    """Windows refuses while any program reads a file in ``folder``, as virus scanners do right after the unpacking."""
+    for _ in range(25):
+        with suppress(PermissionError):
+            return os.replace(folder, target)
+        time.sleep(HELD_PAUSE)
+    os.replace(folder, target)
 
 
 def _check(folder: Path) -> None:
