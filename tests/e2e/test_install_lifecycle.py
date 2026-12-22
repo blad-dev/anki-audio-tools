@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,11 +15,14 @@ from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, engine_binary, impor
 from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import basic_audio_note, click_and_wait_for_new_file, open_editor
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
-
 
 def in_use(folder: Path) -> list[str]:
-    """Files of ``folder`` that this process has open, and programs that run from it: Windows would delete none."""
+    """Files of ``folder`` that are open here, and programs that run from it: Windows would delete none."""
+    if sys.platform == "win32":
+        return [str(path) for path in folder.rglob("*") if path.is_file() and _locked(path)]
+    if sys.platform == "darwin":
+        told = subprocess.run(["lsof", "-Fn", "+D", str(folder)], capture_output=True, text=True).stdout
+        return [line[1:] for line in told.splitlines() if line.startswith("n")]
     links = [*Path("/proc/self/fd").iterdir(), *Path("/proc").glob("[0-9]*/exe")]
     found = []
     for link in links:
@@ -29,6 +33,16 @@ def in_use(folder: Path) -> list[str]:
         if target.startswith(f"{folder}{os.sep}"):
             found.append(target)
     return found
+
+
+def _locked(path: Path) -> bool:
+    try:
+        with open(path, "r+b"):  # refused for a program that runs and for its DLLs
+            pass
+        os.rename(path, path)  # refused for a file that is open
+    except PermissionError:
+        return True
+    return False
 
 
 @pytest.fixture
