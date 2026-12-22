@@ -109,6 +109,11 @@ fn main() {
             println!("cargo:rustc-link-lib=pthread");
         }
         "macos" => println!("cargo:rustc-link-lib=c++"),
-        _ => {} // MSVC's C++ library links itself
+        // MSVC's C++ library links itself; Praat's windows, never opened here, need these
+        _ => {
+            for name in ["user32", "gdi32", "comdlg32"] {
+                println!("cargo:rustc-link-lib={name}");
+            }
+        }
     }
 }
