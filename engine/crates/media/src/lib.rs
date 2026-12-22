@@ -1,6 +1,6 @@
 //! Safe wrapper over the C shim in `csrc/sae_media.c` (static FFmpeg 8.1.1).
 
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
 use std::sync::atomic::AtomicI32;
 
@@ -30,6 +30,8 @@ struct SaeRenderSpec {
     channels: i32,
     compression_level: i32,
     cancel: *const AtomicI32,
+    read: Option<unsafe extern "C" fn(*mut c_void, *mut u8, c_int) -> c_int>,
+    opaque: *mut c_void,
 }
 
 #[repr(C)]
@@ -63,6 +65,25 @@ extern "C" {
 
 /// FFmpeg's AVERROR_EXIT, returned when a job was cancelled.
 const AVERROR_EXIT: c_int = -(i32::from_le_bytes(*b"EXIT"));
+const AVERROR_EOF: c_int = -(i32::from_le_bytes(*b"EOF "));
+
+/// Fills the buffer from its start and says how much: 0 is the end, None stops the job as a cancel does.
+pub type Reader<'a> = dyn FnMut(&mut [u8]) -> Option<usize> + 'a;
+
+unsafe extern "C" fn read_from(opaque: *mut c_void, buf: *mut u8, size: c_int) -> c_int {
+    // SAFETY: opaque is the `&mut Reader` that render_from() holds for the whole call, and buf has size bytes.
+    let (reader, buf) = unsafe {
+        (
+            &mut *opaque.cast::<&mut Reader<'_>>(),
+            std::slice::from_raw_parts_mut(buf, size as usize),
+        )
+    };
+    match reader(buf) {
+        Some(0) => AVERROR_EOF,
+        Some(count) => count as c_int,
+        None => AVERROR_EXIT,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaError {
@@ -176,6 +197,23 @@ pub fn decode(path: &Path, cancel: &AtomicI32) -> Result<Pcm, MediaError> {
 
 /// Renders; returns the number of output samples and their rate. Polls `cancel`.
 pub fn render(spec: &RenderSpec<'_>, cancel: &AtomicI32) -> Result<(i64, i32), MediaError> {
+    render_input(spec, None, cancel)
+}
+
+/// Renders the WAV that `reader` gives, while it is still being made; `spec.input` is only its name.
+pub fn render_from(
+    spec: &RenderSpec<'_>,
+    mut reader: &mut Reader<'_>,
+    cancel: &AtomicI32,
+) -> Result<(i64, i32), MediaError> {
+    render_input(spec, Some(&mut reader), cancel)
+}
+
+fn render_input(
+    spec: &RenderSpec<'_>,
+    reader: Option<&mut &mut Reader<'_>>,
+    cancel: &AtomicI32,
+) -> Result<(i64, i32), MediaError> {
     let input = c_path(spec.input)?;
     let output = c_path(spec.output)?;
     let filters = c_text(spec.filters)?;
@@ -193,6 +231,8 @@ pub fn render(spec: &RenderSpec<'_>, cancel: &AtomicI32) -> Result<(i64, i32), M
         channels: spec.channels.unwrap_or(0) as i32,
         compression_level: spec.compression_level.unwrap_or(-1),
         cancel: cancel as *const AtomicI32,
+        read: reader.is_some().then_some(read_from as _),
+        opaque: reader.map_or(std::ptr::null_mut(), |r| std::ptr::from_mut(r).cast()),
     };
     let mut out = SaeRenderOut::default();
     let mut err = [0 as c_char; 512];

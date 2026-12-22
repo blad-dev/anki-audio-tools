@@ -18,7 +18,8 @@ behaviour is reproduced, not fixed.
 
 ## DeepFilterNet (`deep-filter -D [--pf]`, git tag v0.5.6; crates.io stops at 0.2.5)
 
-Built and checked against the program itself: `src/deep_filter.rs`, `tests/deep_filter.rs`.
+Its model cannot leave the thread it was made on, so each loaded one has its own; the engine keeps one of each kind idle and
+encodes while the model works (`engine/src/denoise.rs`). Built and checked against the program itself: `src/deep_filter.rs`, `tests/deep_filter.rs`.
 
 - Library features: `tract,default-model,transforms`. The model is compiled in. tract is locked at 0.19.16.
 - The binary's defaults (`libDF/src/bin/enhance_wav.rs`): attenuation limit 100 dB (none); thresholds −15 / 35 / 35, not

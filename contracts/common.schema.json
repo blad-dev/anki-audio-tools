@@ -4,6 +4,11 @@
   "title": "Shared definitions",
   "description": "Definitions both the engine protocol and the bridge use, kept once. codegen.py turns them into types and constants for Python, TypeScript and Rust.",
   "$defs": {
+    "DenoiseAlgorithm": {
+      "type": "string",
+      "enum": ["standard"],
+      "description": "Denoise's algorithms (F-TB-14); standard is DeepFilterNet (F-OPS-12)."
+    },
     "SizeReductionMode": {
       "type": "string",
       "enum": ["gentle", "normal", "aggressive"],

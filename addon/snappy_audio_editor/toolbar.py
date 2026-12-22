@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .contracts import (
     CONVERT_FORMAT_VALUES,
+    DENOISE_ALGORITHM_VALUES,
     GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE,
     GRAPH_RECORDING_CONDITION_VALUES,
     GRAPH_SMOOTHNESS_VALUES,
@@ -87,7 +88,8 @@ DEFAULT_EDITOR_BUTTON_MODES = {
     )
 }
 _MODES = frozenset({"text", "icon"})
-_CONFIG_IDS = {"graph": "aqe:analyze"}  # the original's id for the Graph button
+# The original's ids for the Graph and Denoise buttons.
+_CONFIG_IDS = {"graph": "aqe:analyze", "denoise": "aqe:denoise-standard"}
 
 
 def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
@@ -117,6 +119,7 @@ _CHOICES = {
     "output_format": CONVERT_FORMAT_VALUES,
     "share_target": SHARE_TARGET_VALUES,
     "size_reduction_mode": SIZE_REDUCTION_MODE_VALUES,
+    "denoise_algorithm": DENOISE_ALGORITHM_VALUES,
     "graph_voice_range": GRAPH_VOICE_RANGE_VALUES,
     "graph_recording_condition": GRAPH_RECORDING_CONDITION_VALUES,
     "graph_smoothness": GRAPH_SMOOTHNESS_VALUES,
@@ -174,6 +177,7 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         "output_format": cast("Any", output_format or "source"),
         "share_target": cast("Any", quick_value("share_target", config.get("share_target")) or "litterbox"),
         **compress_settings(config),
+        "denoise_algorithm": quick_value("denoise_algorithm", config.get("denoise_algorithm")) or "standard",
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)

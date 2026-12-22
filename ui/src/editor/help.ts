@@ -16,6 +16,7 @@ const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["share", "Share", "Share this file online. The link will be copied to the clipboard.", VIDEOS.share],
   ["file-audio", "Convert", "Creates a new file in a different format.", VIDEOS.convert],
   ["minimize-2", "Compress Audio", "Creates a compressed MP3 by lowering safe audio parameters."],
+  ["sparkles", "Denoise", "Creates a new file with noise or music reduced.", VIDEOS.denoise],
   ["snail", "Slower", "Creates a new file with slower audio.", VIDEOS.speed],
   ["hare", "Faster", "Creates a new file with faster audio.", VIDEOS.speed],
   ["volume-1", "Volume -", "Creates a new file with quieter audio.", VIDEOS.volume],

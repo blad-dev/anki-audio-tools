@@ -4,6 +4,7 @@
 import type {
   BridgeCommand,
   ConvertFormat,
+  DenoiseAlgorithm,
   EditOp,
   QuickKey,
   QuickSettings,
@@ -26,6 +27,7 @@ import { MARKERS_STYLE } from "./markers";
 import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
+  DENOISE_NAMES,
   type ChoiceKind,
   type FieldControls,
   type GraphState,
@@ -39,6 +41,7 @@ import {
   TITLES,
   compressTitle,
   convertTitle,
+  denoiseTitle,
   formatLabel,
   isChoice,
   isEdit,
@@ -98,7 +101,7 @@ function clampCap(key: CapKey, raw: number): number {
 // The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
 // does what the split's primary button does.
 interface ChoiceSpec {
-  key: "output_format" | "share_target" | "size_reduction_mode";
+  key: "output_format" | "share_target" | "size_reduction_mode" | "denoise_algorithm";
   description: string;
   video?: string;
   options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
@@ -126,6 +129,13 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     key: "size_reduction_mode",
     description: "Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.",
     options: LEVELS.map(([mode, tooltip]) => [mode, levelLabel(mode), tooltip] as const),
+    run: "Run",
+  },
+  denoise: {
+    key: "denoise_algorithm",
+    description: "Removes noise and sometimes music from the audio. Different algorithms work better for different kinds of noise.",
+    video: VIDEOS.denoise,
+    options: [["standard", DENOISE_NAMES.standard, "General cleanup for everyday background noise.\nStart here for most recordings."]],
     run: "Run",
   },
 };
@@ -277,9 +287,17 @@ class SplitMenus implements Menus {
     this.menu = { field, kind, node, arrow };
     this.fill(this.menu);
     this.place();
+    this.warm(this.menu);
     // The first field, or the chosen option.
     (node.querySelector<HTMLElement>('[role^=menuitem],input,[aria-checked="true"]') ?? node.querySelector<HTMLElement>("[role=radio]"))?.focus();
     this.tooltips.hide(); // the focused option's would cover the popover
+  }
+
+  // The engine loads the shown algorithm's model while the user reads (P4).
+  private warm(menu: OpenMenu): void {
+    if (menu.kind !== "denoise") return;
+    const ord = menu.field.ord;
+    this.host.send({ cmd: "warm", note: this.host.note, ord, algorithm: this.host.quickValue(ord, "denoise_algorithm") });
   }
 
   close(refocus: boolean): void {
@@ -330,6 +348,7 @@ class SplitMenus implements Menus {
         });
       } else {
         host.setLocal(field.ord, CHOICES[menu.kind].key, choice as never);
+        this.warm(menu);
       }
       host.syncTitles(field);
       this.syncChoice(menu);
@@ -718,6 +737,7 @@ class SplitMenus implements Menus {
     if (!run) return;
     if (kind === "convert") run.title = convertTitle(value as ConvertFormat);
     else if (kind === "reduce-size") run.title = compressTitle(value as SizeReductionMode);
+    else if (kind === "denoise") run.title = denoiseTitle(value as DenoiseAlgorithm);
     else run.title = SHARE_TITLE;
   }
 

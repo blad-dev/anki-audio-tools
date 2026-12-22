@@ -6,6 +6,8 @@
   "size_reduction_bitrate_kbps": 64,
   "size_reduction_sample_rate_hz": 32000,
   "size_reduction_channels": 1,
+  "deep_filter_post_filter": true,
+  "denoise_algorithm": "standard",
   "speed_step": 1.5,
   "min_speed": 0.2,
   "max_speed": 5.0,

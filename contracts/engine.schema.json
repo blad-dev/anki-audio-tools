@@ -24,7 +24,7 @@
       ]
     },
     "Lane": { "type": "string", "enum": ["interactive", "background"] },
-    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "stats"] },
+    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "warm", "stats"] },
     "Request": {
       "type": "object",
       "required": ["id", "method", "params", "lane"],
@@ -42,7 +42,7 @@
       "required": ["control"],
       "additionalProperties": false,
       "properties": {
-        "control": { "type": "string", "enum": ["cancel", "shutdown"] },
+        "control": { "type": "string", "enum": ["cancel", "release", "shutdown"], "description": "release frees the loaded models; the next use loads them again." },
         "id": { "type": "integer", "minimum": 1, "description": "The request to cancel." }
       }
     },
@@ -102,7 +102,7 @@
             "ffmpeg_equivalent": {
               "type": "array",
               "items": { "type": "string" },
-              "description": "Sent once when a render starts: the command line that reproduces it (C5, F-STA-01)."
+              "description": "Sent when a render starts: the command line that reproduces it (C5, F-STA-01). A denoise step sends one for each of its stages: the original's preparation, its noise removal program and its encoding."
             }
           }
         }
@@ -129,13 +129,25 @@
       }
     },
     "Step": {
-      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress or region step stands alone.",
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region or denoise step stands alone.",
       "oneOf": [
         { "$ref": "#/$defs/SpeedStep" },
         { "$ref": "#/$defs/VolumeStep" },
         { "$ref": "#/$defs/CompressStep" },
-        { "$ref": "#/$defs/RegionStep" }
+        { "$ref": "#/$defs/RegionStep" },
+        { "$ref": "#/$defs/DenoiseStep" }
       ]
+    },
+    "DenoiseStep": {
+      "type": "object",
+      "description": "Denoise (F-OPS-12): the source as the model wants it, the model, then the output format's encoder. Alone in its render.",
+      "required": ["op", "algorithm", "post_filter"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "denoise" },
+        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
+        "post_filter": { "type": "boolean", "description": "DeepFilterNet's post-filter; only standard has one." }
+      }
     },
     "CompressStep": {
       "type": "object",
@@ -198,14 +210,25 @@
     },
     "RenderResult": {
       "type": "object",
-      "required": ["output", "duration_ms", "format", "ffmpeg_equivalent", "compute_ms"],
+      "required": ["output", "duration_ms", "format", "ffmpeg_equivalent", "compute_ms", "model_ms"],
       "additionalProperties": false,
       "properties": {
         "output": { "type": "string" },
         "duration_ms": { "type": "integer", "minimum": 0 },
         "format": { "type": "string" },
-        "ffmpeg_equivalent": { "type": "array", "items": { "type": "string" }, "description": "argv of an ffmpeg command that reproduces the output (C5); the program name is 'ffmpeg'." },
-        "compute_ms": { "type": "number", "minimum": 0 }
+        "ffmpeg_equivalent": { "type": "array", "items": { "type": "string" }, "description": "argv of an ffmpeg command that reproduces the output (C5); the program name is 'ffmpeg'. For a denoise step, the original's noise removal program." },
+        "compute_ms": { "type": "number", "minimum": 0 },
+        "model_ms": { "type": ["number", "null"], "minimum": 0, "description": "The model's own share of compute_ms, without loading it (P4); null for an edit without one." }
+      }
+    },
+    "WarmParams": {
+      "type": "object",
+      "description": "Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4).",
+      "required": ["algorithm", "post_filter"],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
+        "post_filter": { "type": "boolean", "description": "As in DenoiseStep." }
       }
     },
     "AnalyzeParams": {
@@ -236,11 +259,12 @@
     },
     "StatsResult": {
       "type": "object",
-      "required": ["rss_bytes", "jobs_running"],
+      "required": ["rss_bytes", "jobs_running", "models"],
       "additionalProperties": false,
       "properties": {
         "rss_bytes": { "type": "integer", "minimum": 0 },
-        "jobs_running": { "type": "integer", "minimum": 0 }
+        "jobs_running": { "type": "integer", "minimum": 0 },
+        "models": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" }, "description": "The ones loaded and not in use." }
       }
     }
   }

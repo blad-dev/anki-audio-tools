@@ -31,6 +31,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#define READ_BUFFER 32768
+
 static void set_err(char *err, int errlen, const char *what, int code) {
     if (!err || errlen <= 0) return;
     if (code) {
@@ -49,18 +51,21 @@ static int interrupt_cb(void *opaque) {
 
 void sae_quiet_logs(void) { av_log_set_level(AV_LOG_QUIET); }
 
-static int open_input(const char *path, const volatile int32_t *cancel, AVFormatContext **out,
+// `io`: where the bytes come from, or NULL for the file at `path`. It stays the caller's.
+static int open_input(const char *path, AVIOContext *io, const volatile int32_t *cancel, AVFormatContext **out,
                       char *err, int errlen) {
     AVFormatContext *ic = avformat_alloc_context();
     if (!ic) return AVERROR(ENOMEM);
     ic->interrupt_callback.callback = interrupt_cb;
     ic->interrupt_callback.opaque = (void *)cancel;
+    ic->pb = io;
     int ret = avformat_open_input(&ic, path, NULL, NULL);
     if (ret < 0) {
         set_err(err, errlen, "Could not open input", ret);
         return ret;
     }
-    ret = avformat_find_stream_info(ic, NULL);
+    // This reads up to 5 s of audio first. A WAV from `io` has said everything in its header, and must not wait.
+    ret = io ? 0 : avformat_find_stream_info(ic, NULL);
     if (ret < 0) {
         set_err(err, errlen, "Could not read stream info", ret);
         avformat_close_input(&ic);
@@ -79,7 +84,7 @@ static int first_audio_stream(const AVFormatContext *ic) {
 int sae_probe(const char *path, SaeProbe *out, char *err, int errlen) {
     memset(out, 0, sizeof(*out));
     AVFormatContext *ic = NULL;
-    int ret = open_input(path, NULL, &ic, err, errlen);
+    int ret = open_input(path, NULL, NULL, &ic, err, errlen);
     if (ret < 0) return ret;
     out->duration_us = ic->duration;
     out->has_duration = ic->duration != AV_NOPTS_VALUE;
@@ -185,7 +190,7 @@ int sae_decode(const char *path, const volatile int32_t *cancel, SaePcm *out, ch
     AVPacket *pkt = av_packet_alloc();
     AVFrame *frame = av_frame_alloc();
     int64_t capacity = 0;
-    int ret = (!pkt || !frame) ? AVERROR(ENOMEM) : open_input(path, cancel, &ic, err, errlen);
+    int ret = (!pkt || !frame) ? AVERROR(ENOMEM) : open_input(path, NULL, cancel, &ic, err, errlen);
     if (ret < 0) goto done;
     int idx = av_find_best_stream(ic, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     if (idx < 0) {
@@ -263,6 +268,7 @@ typedef struct Render {
     int64_t last_frame_pts, last_frame_duration_est, last_filter_in_rescale_delta;
     int64_t ts_offset;
     int64_t samples_out;
+    AVIOContext *io;     // spec->read's
     int filters_done;  // the filters take no more input
     int dec_bits_per_raw_sample;
 } Render;
@@ -625,7 +631,16 @@ int sae_render(const SaeRenderSpec *spec, SaeRenderOut *out, char *err, int errl
         set_err(err, errlen, "Unknown encoder", 0);
         return AVERROR_ENCODER_NOT_FOUND;
     }
-    if ((ret = open_input(spec->input, spec->cancel, &r.ic, err, errlen)) < 0) goto done;
+    if (spec->read) {
+        uint8_t *buf = av_malloc(READ_BUFFER);
+        if (buf) r.io = avio_alloc_context(buf, READ_BUFFER, 0, spec->opaque, spec->read, NULL, NULL);
+        if (!r.io) {
+            av_free(buf);
+            ret = AVERROR(ENOMEM);
+            goto done;
+        }
+    }
+    if ((ret = open_input(spec->input, r.io, spec->cancel, &r.ic, err, errlen)) < 0) goto done;
     r.in_idx = av_find_best_stream(r.ic, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     if (r.in_idx < 0) {
         set_err(err, errlen, "The input has no audio stream", 0);
@@ -690,5 +705,7 @@ done:
     av_frame_free(&r.filt);
     av_packet_free(&r.pkt);
     avformat_close_input(&r.ic);
+    if (r.io) av_freep(&r.io->buffer);
+    avio_context_free(&r.io);
     return ret;
 }

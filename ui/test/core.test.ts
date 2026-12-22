@@ -86,6 +86,7 @@ describe("mounting", () => {
       ["graph", "Graph"],
       ["show-file", "Folder"],
       ["share", "Share"],
+      ["denoise", "Denoise"],
       ["slower", "Slower"],
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
@@ -1028,7 +1029,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });
@@ -1199,6 +1200,49 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     button(0, "faster").click();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="2"] [data-sae-menu="speed"]')!.click();
     expect(document.querySelector(".sae-menu")).toBeNull();
+  });
+});
+
+describe("Denoise (F-TB-14, F-OPS-12)", () => {
+  const TOOLBAR = ["play", "denoise", "undo"].map((command) => ({ command, mode: "text" }));
+  const QUICK = { speed_step: 1.5, volume_step_db: 15, output_format: "source", denoise_algorithm: "standard" };
+  const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  const part = (name: string) => document.querySelector<HTMLElement>(`[data-testid="sae-split-0-denoise-${name}"]`)!;
+
+  async function mounted(): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 2, files: ["c.wav"] }], toolbar: TOOLBAR, quick: QUICK } as unknown as MountData);
+    return runtime;
+  }
+
+  it("cleans the field's file, says so and locks the toolbar until Python answers", async () => {
+    const runtime = await mounted();
+    expect(button(0, "denoise").title).toBe("Create a new file cleaned with Standard");
+    button(0, "denoise").click();
+    expect(commands()).toEqual([{ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard" }]);
+    expect(status(0).textContent).toBe("Denoising with Standard...");
+    expect(button(2, "denoise").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Invalid data", code: "AQE-AUDIO-001" });
+    expect(button(2, "denoise").disabled).toBe(false);
+  });
+
+  it("the popover has the engine load the model, and its Run cleans the file", async () => {
+    await mounted();
+    document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, algorithm: "standard" }]);
+    expect(document.querySelector(".sae-menu")!.textContent).toContain("Removes noise and sometimes music from the audio.");
+    expect(part("preset-standard").getAttribute("aria-checked")).toBe("true");
+    expect(part("run-denoise").title).toBe("Create a new file cleaned with Standard");
+    part("run-denoise").click();
+    expect(document.querySelector(".sae-menu")).toBeNull();
+    expect(commands()[1]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard" });
+  });
+
+  it("Promote saves the field's algorithm (F-SPL-04)", async () => {
+    await mounted();
+    document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
+    part("save-default").click();
+    expect(commands()[1]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values: { denoise_algorithm: "standard" } });
   });
 });
 
@@ -1669,7 +1713,7 @@ describe("Tooltips and Help (F-STA-02, F-STA-03)", () => {
     expect(help().getAttribute("aria-expanded")).toBe("true");
     expect(Array.from(body.querySelectorAll("h4"), (node) => node.textContent)).toEqual(["Graph and regions", "Buttons", "Resources"]);
     expect(Array.from(body.querySelectorAll(".sae-help-item > .sae-help-command"), (node) => node.textContent)).toEqual([
-      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
+      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Denoise", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
     ]);
     expect(body.querySelector("a")!.href).toBe("https://ganqqwerty.github.io/anki-audio-tools/go/video-play/");
     help().click();

@@ -26,6 +26,10 @@ typedef struct SaeRenderSpec {
     int32_t channels;         // -ac; 0 = not given
     int32_t compression_level;// -compression_level; -1 = not given
     const volatile int32_t *cancel;
+    // Not NULL: the input's bytes come from here and `input` is only its name. Returns how many it wrote (at least 1), or
+    // an AVERROR (AVERROR_EOF at the end). It may wait for more.
+    int (*read)(void *opaque, uint8_t *buf, int size);
+    void *opaque;
 } SaeRenderSpec;
 
 typedef struct SaeRenderOut {

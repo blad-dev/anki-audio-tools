@@ -1461,6 +1461,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snappy-media",
+ "snappy-neural",
  "snappy-ops",
  "snappy-praat",
  "snappy-protocol",

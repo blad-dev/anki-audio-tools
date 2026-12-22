@@ -8,17 +8,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 use serde_json::{json, Value};
-use snappy_media::{MediaError, RenderSpec};
+use snappy_media::{MediaError, Reader, RenderSpec};
 use snappy_ops::{
     duration_ms_from_us, edit_filter_chain, region_filter_graph, resolve_output_policy, size_reduction_policy,
-    visible_extension, Edit, SourceMeta,
+    visible_extension, Edit, OutputPolicy, SourceMeta,
 };
 use snappy_protocol::{
     AnalyzeParams, Control, ControlKind, ErrorCode, Lane, Method, ProbeParams, ProbeResult, RenderParams, RenderResult,
-    Request, StatsResult, Step,
+    Request, StatsResult, Step, WarmParams,
 };
 
 use crate::analysis::{analyze, Analyses};
+use crate::denoise::{denoise, Models};
 use crate::{emit_error, emit_ok, emit_progress};
 
 type Cancel = Arc<AtomicI32>;
@@ -58,6 +59,7 @@ struct Shared {
     running: AtomicU64,
     probes: ProbeCache,
     analyses: Analyses,
+    models: Models,
 }
 
 pub struct Scheduler {
@@ -122,6 +124,10 @@ impl Scheduler {
     pub fn control(&self, control: &Control) -> bool {
         match control.control {
             ControlKind::Shutdown => false,
+            ControlKind::Release => {
+                self.shared.models.release();
+                true
+            }
             ControlKind::Cancel => {
                 if let Some(id) = control.id {
                     if let Some(flag) = self.state.lock().unwrap().cancels.get(&id) {
@@ -170,15 +176,21 @@ fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Va
         }
         Method::Render => {
             let p: RenderParams = params(&request.params)?;
-            Ok(json!(render(request.id, &p, cancel, &shared.probes)?))
+            Ok(json!(render(request.id, &p, cancel, shared)?))
         }
         Method::Analyze => {
             let p: AnalyzeParams = params(&request.params)?;
             Ok(json!(analyze(&p, cancel, &shared.probes, &shared.analyses)?))
         }
+        Method::Warm => {
+            let p: WarmParams = params(&request.params)?;
+            shared.models.warm(&p)?;
+            Ok(json!({}))
+        }
         Method::Stats => Ok(json!(StatsResult {
             rss_bytes: rss_bytes(),
-            jobs_running: shared.running.load(Ordering::SeqCst) - 1
+            jobs_running: shared.running.load(Ordering::SeqCst) - 1,
+            models: shared.models.loaded(),
         })),
     }
 }
@@ -285,8 +297,11 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
                 edit.volume_db = *db;
                 std::mem::replace(&mut volume_seen, true)
             }
-            Step::Compress { .. } | Step::Region { .. } => {
-                return Err(Failure::new(ErrorCode::Protocol, "compress and region stand alone"))
+            Step::Compress { .. } | Step::Region { .. } | Step::Denoise { .. } => {
+                return Err(Failure::new(
+                    ErrorCode::Protocol,
+                    "compress, region and denoise stand alone",
+                ))
             }
         };
         if seen {
@@ -296,9 +311,59 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
     Ok(edit)
 }
 
-fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) -> Result<RenderResult, Failure> {
+/// Writes `input` through `filters` as `policy` says; from `reader`, if given, `input` being its name then. A failed or
+/// cancelled job leaves no file.
+pub(crate) fn encode(
+    input: &Path,
+    reader: Option<&mut Reader<'_>>,
+    output: &Path,
+    filters: &str,
+    policy: &OutputPolicy,
+    cancel: &AtomicI32,
+) -> Result<(), Failure> {
+    let spec = RenderSpec {
+        input,
+        output,
+        filters,
+        encoder: &policy.encoder,
+        muxer: policy.muxer.as_deref(),
+        bit_rate: policy.bit_rate,
+        q: policy.q,
+        sample_rate: policy.sample_rate,
+        channels: policy.channels,
+        compression_level: policy.compression_level,
+    };
+    let result = match reader {
+        Some(reader) => snappy_media::render_from(&spec, reader, cancel),
+        None => snappy_media::render(&spec, cancel),
+    };
+    let result = match result {
+        Ok(_) if cancel.load(Ordering::SeqCst) != 0 => Err(Failure::new(ErrorCode::Cancelled, "cancelled")),
+        other => other.map(drop).map_err(Failure::from),
+    };
+    if result.is_err() {
+        let _ = std::fs::remove_file(output);
+    }
+    result
+}
+
+fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Result<RenderResult, Failure> {
     let source = Path::new(&p.source);
-    let probed = probes.get(source)?;
+    let probed = shared.probes.get(source)?;
+    if let [Step::Denoise { post_filter, .. }] = p.steps.as_slice() {
+        let started = Instant::now();
+        let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
+        let denoised = denoise(p, &probed.meta, *post_filter, &shared.models, cancel, &announce)?;
+        let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
+        return Ok(RenderResult {
+            output: denoised.output.to_string_lossy().into_owned(),
+            duration_ms: probe(&denoised.output)?.result.duration_ms,
+            format: denoised.format,
+            ffmpeg_equivalent: denoised.command,
+            compute_ms,
+            model_ms: Some(denoised.model_ms),
+        });
+    }
     let compress = match p.steps.as_slice() {
         [Step::Compress {
             mode,
@@ -326,18 +391,6 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) ->
         ),
     };
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
-    let spec = RenderSpec {
-        input: source,
-        output: &output,
-        filters: &filters,
-        encoder: &policy.encoder,
-        muxer: policy.muxer.as_deref(),
-        bit_rate: policy.bit_rate,
-        q: policy.q,
-        sample_rate: policy.sample_rate,
-        channels: policy.channels,
-        compression_level: policy.compression_level,
-    };
     let mut argv: Vec<String> = ["ffmpeg", "-y", "-i", &p.source, "-vn", "-filter:a", &filters]
         .map(String::from)
         .to_vec();
@@ -345,15 +398,8 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) ->
     argv.push(output.to_string_lossy().into_owned());
     emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
     let started = Instant::now();
-    if let Err(error) = snappy_media::render(&spec, cancel) {
-        let _ = std::fs::remove_file(&output);
-        return Err(error.into());
-    }
+    encode(source, None, &output, &filters, &policy, cancel)?;
     let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
-    if cancel.load(Ordering::SeqCst) != 0 {
-        let _ = std::fs::remove_file(&output);
-        return Err(Failure::new(ErrorCode::Cancelled, "cancelled"));
-    }
     // The original kept the note unchanged when compressing did not save space (F-OPS-18).
     if compressing && file_len(&output) >= file_len(source) {
         let _ = std::fs::remove_file(&output);
@@ -370,6 +416,7 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, probes: &ProbeCache) ->
         format: policy.format,
         ffmpeg_equivalent: argv,
         compute_ms,
+        model_ms: None,
     })
 }
 

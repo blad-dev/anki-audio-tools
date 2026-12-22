@@ -39,6 +39,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "graph", "mode": "icon"},
         {"command": "show-file", "mode": "icon"},
         {"command": "share", "mode": "icon"},
+        {"command": "denoise", "mode": "text"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
         {"command": "reduce-size", "mode": "text"},
@@ -93,6 +94,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_bitrate_kbps": 64,
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
+        "denoise_algorithm": "standard",
         **GRAPH_DEFAULTS,
     }
     config = {"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac", "share_target": "catbox"}
@@ -105,6 +107,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_bitrate_kbps": 64,
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
+        "denoise_algorithm": "standard",
         **GRAPH_DEFAULTS,
     }
 
@@ -159,6 +162,7 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         "size_reduction_bitrate_kbps": 320,
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
+        "denoise_algorithm": "standard",
         **GRAPH_DEFAULTS,
     }
 

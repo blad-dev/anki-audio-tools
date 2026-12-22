@@ -21,8 +21,35 @@
         { "$ref": "#/$defs/CompressCommand" },
         { "$ref": "#/$defs/SourceInfoCommand" },
         { "$ref": "#/$defs/AnalyzeCommand" },
-        { "$ref": "#/$defs/RegionCommand" }
+        { "$ref": "#/$defs/RegionCommand" },
+        { "$ref": "#/$defs/DenoiseCommand" },
+        { "$ref": "#/$defs/WarmCommand" }
       ]
+    },
+    "DenoiseCommand": {
+      "type": "object",
+      "description": "Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12); the result is the new base. Python checks it.",
+      "required": ["cmd", "note", "ord", "file", "algorithm"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "denoise" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" }
+      }
+    },
+    "WarmCommand": {
+      "type": "object",
+      "description": "The Denoise popover shows this algorithm: the engine loads its model meanwhile (P4).",
+      "required": ["cmd", "note", "ord", "algorithm"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "warm" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" }
+      }
     },
     "CompressCommand": {
       "type": "object",
@@ -145,7 +172,7 @@
       "type": "string",
       "enum": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
-        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range",
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
     },
@@ -324,10 +351,10 @@
     },
     "QuickSettings": {
       "type": "object",
-      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11).",
+      "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-14, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11).",
       "required": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
-        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range",
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
       "additionalProperties": false,
@@ -340,6 +367,7 @@
         "size_reduction_bitrate_kbps": { "$ref": "common.schema.json#/$defs/SizeReductionBitrateKbps" },
         "size_reduction_sample_rate_hz": { "$ref": "common.schema.json#/$defs/SizeReductionSampleRateHz" },
         "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" },
+        "denoise_algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -350,7 +378,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",

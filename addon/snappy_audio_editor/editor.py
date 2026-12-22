@@ -6,6 +6,7 @@ import itertools
 import json
 import logging
 import weakref
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -26,7 +27,9 @@ from .errors import (
 )
 from .field_session import FieldSession, follow_files, normalize_history_size
 from .graph_prefetch import GraphPrefetch
+from .models import ModelKeeper
 from .operations import (
+    DENOISE_LABELS,
     EDIT_OPS,
     EditConfig,
     EditState,
@@ -35,6 +38,9 @@ from .operations import (
     compress_summary,
     convert_params,
     convert_summary,
+    denoise_params,
+    denoise_summary,
+    format_label,
     make_output_stem,
     operation_summary,
     processing_status,
@@ -70,8 +76,22 @@ SOURCE_INFO_FAILED = "Could not inspect source info."
 COMMAND_FAILED = "Audio processing failed."
 GRAPH_FAILED = "Audio visualization failed."
 CANCELLED = "AQE-ENGINE-CANCELLED"
+PROCESSING_LABEL = "Processing with ffmpeg"
 COMMANDS = frozenset(
-    {"edit", "history", "defaults", "convert", "reveal", "share", "compress", "source-info", "analyze", "region"}
+    {
+        "edit",
+        "history",
+        "defaults",
+        "convert",
+        "reveal",
+        "share",
+        "compress",
+        "source-info",
+        "analyze",
+        "region",
+        "denoise",
+        "warm",
+    }
 )
 # What a graph event carries of the engine's analyze result (F-GRA-01).
 GRAPH_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder")
@@ -108,6 +128,7 @@ SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDiction
 # The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
+_keeper: ModelKeeper | None = None
 _PREFETCHES: weakref.WeakKeyDictionary[Any, GraphPrefetch] = weakref.WeakKeyDictionary()
 
 
@@ -278,6 +299,9 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     if command["cmd"] == "defaults":
         _save_defaults(editor, session, ord_, command.get("values"))
         return
+    if command["cmd"] == "warm":
+        _warm(command.get("algorithm"))
+        return
     if not _is_index(index):
         return
     assert isinstance(index, int)
@@ -308,6 +332,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _compress(editor, session, fs, command)
     elif command["cmd"] == "region":
         _delete_region(editor, session, fs, command)
+    elif command["cmd"] == "denoise":
+        _denoise(editor, session, fs, command.get("algorithm"))
     elif command["cmd"] == "history":
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
@@ -562,7 +588,8 @@ def _convert(editor: Any, session: EditorSession, fs: FieldSession, target: obje
     params = convert_params(
         str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, target), target
     )
-    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, convert_summary(target))
+    label = f"Converting to {format_label(target)}"
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, convert_summary(target), label)
 
 
 def _compress(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
@@ -577,7 +604,7 @@ def _compress(editor: Any, session: EditorSession, fs: FieldSession, command: di
         str(current), str(runtime.output_dir()), make_output_stem(fs.current_filename, "mp3"), caps
     )
     summary = compress_summary(str(caps["size_reduction_mode"]))
-    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, "Compressing audio")
 
 
 def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
@@ -596,7 +623,52 @@ def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, comman
     stem = make_output_stem(fs.current_filename, output_format)
     params = region_params(str(current), str(runtime.output_dir()), stem, start_ms, end_ms, output_format, keep=keep)
     summary = region_summary(start_ms, end_ms, keep=keep)
-    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
+    label = f"Deleting {'rest' if keep else 'region'} with ffmpeg"
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
+
+
+def _denoise_request(algorithm: object, config: dict[str, Any]) -> tuple[str, bool]:
+    """The algorithm, or the saved one for a value that is none, and whether DeepFilterNet's post-filter runs."""
+    chosen = quick_value("denoise_algorithm", algorithm) or quick_settings(config)["denoise_algorithm"]
+    return str(chosen), bool(config.get("deep_filter_post_filter", True))
+
+
+def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: object) -> None:
+    """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12)."""
+    config = _config()
+    chosen, post_filter = _denoise_request(algorithm, config)
+    output_format = config.get("output_format", "source")
+    stem = make_output_stem(fs.current_filename, output_format)
+    current = _media_dir() / fs.current_filename
+    params = denoise_params(
+        str(current), str(runtime.output_dir()), stem, chosen, output_format, post_filter=post_filter
+    )
+    _model_keeper().used()
+    label = f"Denoising with {DENOISE_LABELS[chosen]}"
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, denoise_summary(chosen), label)
+
+
+def _warm(algorithm: object) -> None:
+    """Load the model while its popover is open, so that the click does not wait for it (P4)."""
+    chosen, post_filter = _denoise_request(algorithm, _config())
+    _model_keeper().used()
+    params = {"algorithm": chosen, "post_filter": post_filter}
+    runtime.client().request("warm", params, callback=lambda _reply: None)  # a failure shows when it is used
+
+
+def _model_keeper() -> ModelKeeper:
+    global _keeper
+    if _keeper is None:
+
+        def needed() -> bool:
+            return any(session.fields for session in map(_session, list(SESSIONS)) if session is not None)
+
+        def schedule(ms: int, fn: Callable[[], None]) -> None:
+            assert mw is not None
+            mw.progress.single_shot(ms, runtime.main_thread_work("model_keeper")(fn), False)
+
+        _keeper = ModelKeeper(needed, lambda: runtime.client().release_models(), schedule)
+    return _keeper
 
 
 def _source_info(editor: Any, session: EditorSession, fs: FieldSession) -> None:
@@ -722,9 +794,16 @@ def _share(editor: Any, session: EditorSession, fs: FieldSession, target: object
 
 
 def _render(
-    editor: Any, session: EditorSession, fs: FieldSession, generation: int, params: dict[str, Any], summary: str
+    editor: Any,
+    session: EditorSession,
+    fs: FieldSession,
+    generation: int,
+    params: dict[str, Any],
+    summary: str,
+    label: str = PROCESSING_LABEL,
 ) -> None:
-    """Run the engine render for ``generation``; its file goes into the field with ``summary`` as status."""
+    """Run the engine render for ``generation``, ``label`` saying so meanwhile; its file goes into the field with
+    ``summary`` as status."""
     assert mw is not None and mw.col is not None
     if not Path(params["source"]).is_file():
         fs.abandon(generation)
@@ -748,7 +827,7 @@ def _render(
         editor = editor_ref()
         if argv is None or editor is None or not _is_current(editor_ref, token, fs, generation):
             return
-        text, title = processing_status(argv, show_commands=show_commands)
+        text, title = processing_status(argv, label, show_commands=show_commands)
         _send(
             editor, {"type": "status", "note": token, "ord": fs.ord, "kind": "processing", "text": text, "title": title}
         )

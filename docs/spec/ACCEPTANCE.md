@@ -232,17 +232,17 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [ ] `test_settings_dialog_saves_dpdfnet_aggressiveness`
   - [ ] `test_batch_dialog_emits_saved_dpdfnet_aggressiveness`
 - **`editor_deep_filter_failure_workflow`**: F-OPS-16
-  - [ ] `test_standard_denoise_menu_matches_direct_deep_filter_output`
-  - [ ] `test_standard_denoise_failure_leaves_note_unchanged`
+  - [x] `test_standard_denoise_menu_matches_direct_deep_filter_output`
+  - [x] `test_standard_denoise_failure_leaves_note_unchanged`
 - **`editor_deep_filter_pause_workflow`**: F-OPS-10
   - [ ] `test_shorten_pauses_uses_dpdfnet_analysis_and_retains_artifacts`
   - [ ] `test_shorten_pauses_invalid_source_leaves_note_unchanged`
 - **`editor_deep_filter_workflow`**: F-OPS-12
-  - [ ] `test_standard_denoise_menu_runs_deep_filter_and_is_undoable`
-  - [ ] `test_standard_denoise_menu_click_then_undo_and_redo_restores_reference`
-  - [ ] `test_standard_denoise_menu_undo_with_user_meta_settings`
-  - [ ] `test_standard_denoise_menu_undo_with_user_meta_settings_on_local_sample`
-  - [ ] `test_standard_denoise_menu_undo_with_user_meta_settings_and_multiple_audio_fields`
+  - [x] `test_standard_denoise_menu_runs_deep_filter_and_is_undoable`
+  - [x] `test_standard_denoise_menu_click_then_undo_and_redo_restores_reference`
+  - [x] `test_standard_denoise_menu_undo_with_user_meta_settings`
+  - [x] `test_standard_denoise_menu_undo_with_user_meta_settings_on_local_sample`
+  - [x] `test_standard_denoise_menu_undo_with_user_meta_settings_and_multiple_audio_fields`
 
 ## M4
 

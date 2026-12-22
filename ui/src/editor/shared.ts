@@ -8,6 +8,7 @@ import type {
   HistoryDirection,
   QuickKey,
   QuickSettings,
+  DenoiseAlgorithm,
   SizeReductionMode,
   SourceInfoEvent,
   ToolbarButton,
@@ -18,7 +19,7 @@ import type { Range } from "./region";
 
 export type { Range };
 export type QuickKind = "speed" | "volume";
-export type ChoiceKind = "convert" | "share" | "reduce-size";
+export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise";
 export type MenuKind = HistoryDirection | "play" | "file" | "graph" | QuickKind | ChoiceKind;
 export type PlayState = "stopped" | "playing" | "paused";
 
@@ -191,6 +192,7 @@ export const TITLES: Readonly<Record<QuickKind | ChoiceKind, string>> = {
   convert: "Convert",
   share: "Share",
   "reduce-size": "Compress Audio",
+  denoise: "Denoise",
 };
 export const SHARE_TITLE = "Share this file online and copy the link to the clipboard";
 export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };
@@ -201,7 +203,7 @@ export function isEdit(command: string | undefined): command is EditOp {
 }
 
 export function isChoice(kind: string | undefined): kind is ChoiceKind {
-  return kind === "convert" || kind === "share" || kind === "reduce-size";
+  return kind === "convert" || kind === "share" || kind === "reduce-size" || kind === "denoise";
 }
 
 export function isMenuKind(kind: string | undefined): kind is MenuKind {
@@ -223,6 +225,12 @@ export function formatLabel(format: ConvertFormat): string {
 
 export function convertTitle(format: ConvertFormat): string {
   return `Create a new ${formatLabel(format)} file`;
+}
+
+export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: "Standard" };
+
+export function denoiseTitle(algorithm: DenoiseAlgorithm): string {
+  return `Create a new file cleaned with ${DENOISE_NAMES[algorithm]}`;
 }
 
 export function levelLabel(mode: SizeReductionMode): string {

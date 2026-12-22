@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+DENOISE_ALGORITHM_VALUES = ("standard",)
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 SIZE_REDUCTION_LEVELS = {
     "gentle": {"bitrate_kbps": 96, "min_bitrate_kbps": 48, "bitrate_multiplier": 0.8, "sample_rate_hz": 44100, "channels": 2},
@@ -47,19 +48,22 @@ GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = (0, 500)
 ANALYSIS_DECODER_VALUES = ("praat", "ffmpeg")
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
-METHOD_VALUES = ("probe", "render", "analyze", "stats")
+METHOD_VALUES = ("probe", "render", "analyze", "warm", "stats")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
+
+    DenoiseAlgorithm: TypeAlias = 'Literal["standard"]'
+
 
     SizeReductionMode: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
 
@@ -110,7 +114,7 @@ if TYPE_CHECKING:
     Lane: TypeAlias = 'Literal["interactive", "background"]'
 
 
-    Method: TypeAlias = 'Literal["probe", "render", "analyze", "stats"]'
+    Method: TypeAlias = 'Literal["probe", "render", "analyze", "warm", "stats"]'
 
 
     class Request(TypedDict):
@@ -122,7 +126,7 @@ if TYPE_CHECKING:
 
 
     class Control(TypedDict):
-        control: Literal["cancel", "shutdown"]
+        control: Literal["cancel", "release", "shutdown"]
         id: NotRequired[int]
 
 
@@ -171,7 +175,15 @@ if TYPE_CHECKING:
         sample_fmt: str | None
 
 
-    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep'
+    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep'
+
+
+    class DenoiseStep(TypedDict):
+        """Denoise (F-OPS-12): the source as the model wants it, the model, then the output format's encoder. Alone in its render."""
+
+        op: Literal["denoise"]
+        algorithm: DenoiseAlgorithm
+        post_filter: bool
 
 
     class CompressStep(TypedDict):
@@ -220,6 +232,14 @@ if TYPE_CHECKING:
         format: str
         ffmpeg_equivalent: list[str]
         compute_ms: float
+        model_ms: float | None
+
+
+    class WarmParams(TypedDict):
+        """Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4)."""
+
+        algorithm: DenoiseAlgorithm
+        post_filter: bool
 
 
     class AnalyzeParams(TypedDict):
@@ -244,12 +264,32 @@ if TYPE_CHECKING:
     class StatsResult(TypedDict):
         rss_bytes: int
         jobs_running: int
+        models: list[DenoiseAlgorithm]
 
 
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand'
+
+
+    class DenoiseCommand(TypedDict):
+        """Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12); the result is the new base. Python checks it."""
+
+        cmd: Literal["denoise"]
+        note: str
+        ord: int
+        file: int
+        algorithm: DenoiseAlgorithm
+
+
+    class WarmCommand(TypedDict):
+        """The Denoise popover shows this algorithm: the engine loads its model meanwhile (P4)."""
+
+        cmd: Literal["warm"]
+        note: str
+        ord: int
+        algorithm: DenoiseAlgorithm
 
 
     class CompressCommand(TypedDict):
@@ -342,7 +382,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -465,7 +505,7 @@ if TYPE_CHECKING:
 
 
     class QuickSettings(TypedDict):
-        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11)."""
+        """Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-14, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11)."""
 
         speed_step: float
         volume_step_db: float
@@ -475,6 +515,7 @@ if TYPE_CHECKING:
         size_reduction_bitrate_kbps: SizeReductionBitrateKbps
         size_reduction_sample_rate_hz: SizeReductionSampleRateHz
         size_reduction_channels: SizeReductionChannels
+        denoise_algorithm: DenoiseAlgorithm
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
@@ -482,7 +523,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):

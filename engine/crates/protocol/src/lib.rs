@@ -31,6 +31,7 @@ pub enum Method {
     Probe,
     Render,
     Analyze,
+    Warm,
     Stats,
 }
 
@@ -49,6 +50,7 @@ pub struct Request {
 #[serde(rename_all = "lowercase")]
 pub enum ControlKind {
     Cancel,
+    Release,
     Shutdown,
 }
 
@@ -152,6 +154,24 @@ pub enum Step {
         end_ms: u64,
         keep: bool,
     },
+    /// Denoise (F-OPS-12): alone in its render.
+    Denoise {
+        algorithm: DenoiseAlgorithm,
+        post_filter: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DenoiseAlgorithm {
+    Standard,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WarmParams {
+    pub algorithm: DenoiseAlgorithm,
+    pub post_filter: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -189,6 +209,7 @@ pub struct RenderResult {
     pub format: String,
     pub ffmpeg_equivalent: Vec<String>,
     pub compute_ms: f64,
+    pub model_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -271,6 +292,7 @@ pub struct AnalyzeResult {
 pub struct StatsResult {
     pub rss_bytes: u64,
     pub jobs_running: u64,
+    pub models: Vec<DenoiseAlgorithm>,
 }
 
 /// Parses one protocol line from Python.

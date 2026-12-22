@@ -161,7 +161,7 @@ fn engine_announces_protocol_one_and_its_methods() {
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect();
-    assert_eq!(capabilities, ["probe", "render", "analyze", "stats"]);
+    assert_eq!(capabilities, ["probe", "render", "analyze", "warm", "stats"]);
 }
 
 #[test]
@@ -522,6 +522,165 @@ fn region_edits_that_would_change_nothing_or_everything_are_refused() {
         assert_eq!(reply["error"]["message"], message);
     }
     assert!(!dir.join("none.wav").exists());
+}
+
+/// The samples of a WAV written by ffmpeg or `deep-filter`, both 16-bit mono.
+fn wav_samples(path: &Path) -> Vec<f64> {
+    let bytes = std::fs::read(path).unwrap();
+    let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+    let pairs = bytes[data..].as_chunks::<2>().0;
+    pairs.iter().map(|b| f64::from(i16::from_le_bytes(*b))).collect()
+}
+
+fn denoise(source: &Path, dir: &Path, stem: &str, post_filter: bool) -> Value {
+    json!({"source": source, "output_dir": dir, "output_stem": stem, "format": "source",
+           "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": post_filter}]})
+}
+
+fn file_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn denoise_gives_what_the_originals_deep_filter_gave() {
+    // F-OPS-12, SPEC 8.3. The goldens are the program's own output: neural/tests/make_deep_filter_goldens.sh.
+    let dir = temp_dir("denoise");
+    let goldens = repo_path("engine/crates/neural/tests/goldens");
+    let source = goldens.join("deep_filter_in.wav");
+    let (mut engine, _, _) = Engine::start();
+    for (id, post_filter, golden) in [(1, false, "deep_filter_plain.wav"), (2, true, "deep_filter_pf.wav")] {
+        let stem = format!("clean{id}");
+        let (progress, reply) = engine.call_with_progress(id, "render", denoise(&source, &dir, &stem, post_filter));
+        let ok = &reply["ok"];
+        let output = dir.join(format!("{stem}.wav"));
+        assert_eq!(ok["output"], output.to_str().unwrap(), "{reply}");
+        assert_eq!(ok["duration_ms"], ffprobe_duration_ms(&output));
+        assert!(ok["model_ms"].as_f64().unwrap() > 0.0 && ok["model_ms"].as_f64() < ok["compute_ms"].as_f64());
+
+        let (got, want) = (wav_samples(&output), wav_samples(&goldens.join(golden)));
+        assert_eq!(got.len(), want.len(), "{golden}");
+        let square: f64 = got.iter().zip(&want).map(|(a, b)| (a - b).powi(2)).sum();
+        let residual = 20.0 * ((square / want.len() as f64).sqrt() / 32768.0).max(1e-12).log10();
+        assert!(residual <= -80.0, "{golden}: {residual:.1} dBFS");
+
+        // The original's three programs, as its status line showed them.
+        let programs: Vec<&str> = progress
+            .iter()
+            .map(|p| p["ffmpeg_equivalent"][0].as_str().unwrap())
+            .collect();
+        assert_eq!(programs, ["ffmpeg", "deep-filter", "ffmpeg"]);
+        assert_eq!(ok["ffmpeg_equivalent"], progress[1]["ffmpeg_equivalent"]);
+        let flagged = ok["ffmpeg_equivalent"].as_array().unwrap().contains(&json!("--pf"));
+        assert_eq!(flagged, post_filter);
+    }
+    assert_eq!(
+        file_names(&dir),
+        ["clean1.wav", "clean2.wav"],
+        "files between the stages stay"
+    );
+}
+
+#[test]
+fn denoise_keeps_the_sources_format() {
+    // As the original encoded the program's WAV. It could not denoise Ogg files at all: Vorbis and Opus refuse the
+    // 768 kbit/s it asked for, so those have the 128 kbit/s it used for an unknown rate.
+    let dir = temp_dir("denoise-formats");
+    let speech = repo_path("engine/crates/neural/tests/goldens/deep_filter_in.wav");
+    let lossy = |codec, rate| vec!["-codec:a", codec, "-b:a", rate, "-ar", "48000", "-ac", "1"];
+    let cases: [(&str, &[&str], Vec<&str>); 6] = [
+        ("a.mp3", &[], lossy("libmp3lame", "768k")),
+        ("a.m4a", &[], lossy("aac", "768k")),
+        (
+            "a.flac",
+            &[],
+            vec![
+                "-codec:a",
+                "flac",
+                "-compression_level",
+                "5",
+                "-ar",
+                "48000",
+                "-ac",
+                "1",
+            ],
+        ),
+        ("a.ogg", &["-c:a", "libvorbis"], lossy("libvorbis", "128k")),
+        ("a.opus", &["-c:a", "libopus"], lossy("libopus", "128k")),
+        ("b.ogg", &["-c:a", "libopus"], lossy("libopus", "128k")),
+    ];
+    let (mut engine, _, _) = Engine::start();
+    for (index, (name, extra, want)) in cases.into_iter().enumerate() {
+        let source = dir.join(name);
+        let mut args = vec!["-i", speech.to_str().unwrap(), "-ac", "2", "-ar", "48000"];
+        args.extend_from_slice(extra);
+        args.push(source.to_str().unwrap());
+        ffmpeg(&args);
+        let id = 1 + index as u64;
+        let (progress, reply) =
+            engine.call_with_progress(id, "render", denoise(&source, &dir, &format!("clean{id}"), true));
+        let output = PathBuf::from(
+            reply["ok"]["output"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{name}: {reply}")),
+        );
+        assert_eq!(output.extension(), source.extension(), "{name}");
+        let argv = progress[2]["ffmpeg_equivalent"].as_array().unwrap();
+        assert_eq!(argv[5..argv.len() - 1], *json!(want).as_array().unwrap(), "{name}");
+        assert!(ffprobe_duration_ms(&output) > 300, "{name}");
+    }
+}
+
+#[test]
+fn a_denoise_that_cannot_run_leaves_nothing_behind() {
+    let dir = temp_dir("denoise-errors");
+    let sources = temp_dir("denoise-errors-sources");
+    let garbage = sources.join("garbage.wav");
+    std::fs::write(&garbage, b"not an audio file").unwrap();
+    let short = tone(&sources, "short.wav", 0.02, &[]);
+    let long = tone(&sources, "long.wav", 60.0, &["-ar", "48000"]);
+    let (mut engine, _, _) = Engine::start();
+
+    let reply = engine.call(1, "render", denoise(&garbage, &dir, "a", true));
+    assert_eq!(reply["error"]["code"], "AQE-AUDIO-001");
+    assert!(
+        reply["error"]["message"].as_str().unwrap().contains("Invalid data"),
+        "{reply}"
+    );
+
+    let reply = engine.call(2, "render", denoise(&short, &dir, "b", true));
+    assert_eq!(reply["error"]["message"], "The audio is too short for noise removal.");
+
+    engine.send(json!({"id": 3, "method": "render", "lane": "interactive", "params": denoise(&long, &dir, "c", true)}));
+    while engine.next()["progress"]["ffmpeg_equivalent"][0] != "deep-filter" {}
+    engine.send(json!({"control": "cancel", "id": 3}));
+    let cancelled = Instant::now();
+    assert_eq!(engine.next_reply()["error"]["code"], "AQE-ENGINE-CANCELLED");
+    assert!(
+        cancelled.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        cancelled.elapsed()
+    );
+
+    assert_eq!(file_names(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn a_warmed_model_stays_loaded_until_it_is_released() {
+    let (mut engine, _, _) = Engine::start();
+    let stats = |engine: &mut Engine, id| engine.call(id, "stats", json!({}))["ok"]["models"].clone();
+    assert_eq!(stats(&mut engine, 1), json!([]));
+    assert_eq!(
+        engine.call(2, "warm", json!({"algorithm": "standard", "post_filter": true}))["ok"],
+        json!({})
+    );
+    assert_eq!(stats(&mut engine, 3), json!(["standard"]));
+    engine.send(json!({"control": "release"}));
+    assert_eq!(stats(&mut engine, 4), json!([]));
 }
 
 #[test]

@@ -120,6 +120,12 @@ class EngineClient:
             if self._pending.pop(request_id, None) is not None:
                 self._send_locked(json.dumps({"control": "cancel", "id": request_id}))
 
+    def release_models(self) -> None:
+        """Free the engine's models; the next use loads them again."""
+        with self._lock:
+            if self.state == "ready":
+                self._send_locked(json.dumps({"control": "release"}))
+
     def stop(self) -> None:
         """Stop the engine and the reader thread; pending requests are dropped."""
         self._stopping.set()

@@ -49,6 +49,8 @@ import {
   TITLES,
   compressTitle,
   convertTitle,
+  DENOISE_NAMES,
+  denoiseTitle,
   formatLabel,
   isChoice,
   isEdit,
@@ -95,6 +97,7 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
   graph: [TEXT.graph, TEXT.graphTitle, "chart-line"],
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
   share: ["Share", SHARE_TITLE, "share"],
+  denoise: ["Denoise", denoiseTitle("standard"), "sparkles"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
@@ -123,6 +126,7 @@ const DEFAULT_QUICK: QuickSettings = {
   size_reduction_bitrate_kbps: 64,
   size_reduction_sample_rate_hz: 32000,
   size_reduction_channels: 1,
+  denoise_algorithm: "standard",
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -385,6 +389,7 @@ class Runtime implements MenuHost {
     const titles: ReadonlyArray<readonly [string, string]> = [
       ["convert", convertTitle(this.quickValue(field.ord, "output_format"))],
       ["reduce-size", compressTitle(this.quickValue(field.ord, "size_reduction_mode"))],
+      ["denoise", denoiseTitle(this.quickValue(field.ord, "denoise_algorithm"))],
     ];
     for (const [command, title] of titles) {
       const button = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
@@ -923,6 +928,13 @@ class Runtime implements MenuHost {
         sample_rate_hz: this.quickValue(field.ord, "size_reduction_sample_rate_hz"),
         channels: this.quickValue(field.ord, "size_reduction_channels"),
       });
+      return;
+    }
+    if (kind === "denoise") {
+      const algorithm = this.quickValue(field.ord, "denoise_algorithm");
+      this.lock(field);
+      this.setStatus(field, "processing", `Denoising with ${DENOISE_NAMES[algorithm]}...`);
+      this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm });
       return;
     }
     const target = this.quickValue(field.ord, "share_target");

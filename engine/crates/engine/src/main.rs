@@ -6,6 +6,7 @@
 //! stdin closes, on `shutdown`, and (Linux) when its parent dies.
 
 mod analysis;
+mod denoise;
 mod jobs;
 
 use std::io::{BufRead, Write};
@@ -15,7 +16,7 @@ use serde::Serialize;
 use snappy_protocol::{EngineError, ErrorCode, ErrorResponse, Incoming, OkResponse, ReadyEvent};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const CAPABILITIES: [&str; 4] = ["probe", "render", "analyze", "stats"];
+pub const CAPABILITIES: [&str; 5] = ["probe", "render", "analyze", "warm", "stats"];
 
 static STDOUT: Mutex<()> = Mutex::new(());
 

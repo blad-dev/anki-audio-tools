@@ -77,6 +77,7 @@ fn engine_messages_match_the_schema() {
         format: "mp3".into(),
         ffmpeg_equivalent: vec!["ffmpeg".into()],
         compute_ms: 9.5,
+        model_ms: Some(4.5),
     };
     assert_valid("RenderResult", &serde_json::to_value(render).unwrap());
     let analysis = AnalyzeResult {
@@ -96,6 +97,7 @@ fn engine_messages_match_the_schema() {
         &serde_json::to_value(StatsResult {
             rss_bytes: 1,
             jobs_running: 0,
+            models: vec![DenoiseAlgorithm::Standard],
         })
         .unwrap(),
     );
@@ -106,6 +108,8 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
     let lines = [
         json!({"id": 1, "method": "probe", "params": {"path": "/a.mp3"}, "lane": "interactive"}),
         json!({"id": 2, "method": "render", "params": {}, "lane": "background", "key": "1:0"}),
+        json!({"id": 4, "method": "warm", "params": {"algorithm": "standard", "post_filter": true}, "lane": "interactive"}),
+        json!({"control": "release"}),
         json!({"id": 3, "method": "analyze", "params": {}, "lane": "interactive", "key": "graph:1:0:0"}),
         json!({"control": "cancel", "id": 2}),
         json!({"control": "shutdown"}),

@@ -188,6 +188,26 @@ def region_summary(start_ms: int, end_ms: int, *, keep: bool) -> str:
     return f"{'Kept only' if keep else 'Deleted'} selection {start_ms}-{end_ms} ms."
 
 
+DENOISE_LABELS = {"standard": "Standard"}
+
+
+def denoise_params(
+    source_path: str, output_dir: str, output_stem: str, algorithm: str, output_format: object, *, post_filter: bool
+) -> dict[str, Any]:
+    """The engine `render` params that remove noise from the current file (F-OPS-12)."""
+    return {
+        "source": source_path,
+        "output_dir": output_dir,
+        "output_stem": output_stem,
+        "steps": [{"op": "denoise", "algorithm": algorithm, "post_filter": post_filter}],
+        "format": output_format if output_format in OUTPUT_FORMAT_VALUES else "source",
+    }
+
+
+def denoise_summary(algorithm: str) -> str:
+    return f"Cleaned audio with {DENOISE_LABELS[algorithm]}."
+
+
 def source_info_text(bit_rate: int | None, sample_rate: int | None, channels: int | None, size: int) -> str:
     """The Compress popover's line about the current file, as the original's formatSourceMetadata wrote it."""
 
@@ -277,9 +297,10 @@ def operation_summary(op: str, config: EditConfig) -> str:
     }[op]
 
 
-def processing_status(argv: list[str], *, show_commands: bool) -> tuple[str, str]:
-    """Status text and tooltip while the engine renders; the command only with show_ffmpeg_commands (C5)."""
+def processing_status(argv: list[str], label: str, *, show_commands: bool) -> tuple[str, str]:
+    """Status text and tooltip while the engine does what ``label`` says; the command only with
+    show_ffmpeg_commands (C5)."""
     if not show_commands:
-        return "Processing with ffmpeg", ""
+        return label, ""
     command = shlex.join(argv)
-    return f"Processing with ffmpeg: {command}", command
+    return f"{label}: {command}", command

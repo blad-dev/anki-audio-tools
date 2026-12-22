@@ -335,6 +335,23 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe, files: str) -> None:
 # --- P3: simple edits ----------------------------------------------------------------------------------
 
 
+def _edit_ms(editor, note, command: str) -> float:
+    """A click on ``command`` for ``note``, until its field holds the new file."""
+    editor.set_note(note)
+    _last_load(editor.web)
+    source = sound_filename(note["Front"])
+    click_selector(editor.web, button_selector(command), timeout=5)
+    wait_for_condition(lambda: sound_filename(note.fields[0]) != source, timeout=10, message=command)
+    new_name = sound_filename(note.fields[0])
+    perf = wait_for_js_condition(
+        editor.web, "window.__perf", lambda p: any(new_name in call["args"] for call in p["sets"]), timeout=5
+    )
+    click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == command)
+    set_at = next(c["at"] for c in perf["sets"] if new_name in c["args"])
+    _settle(0.05)
+    return set_at - click_at
+
+
 @pytest.mark.parametrize(
     ("command", "label", "config"),
     [
@@ -352,31 +369,47 @@ def test_p3_click_until_field_holds_new_file(
     manager.writeConfig(ADDON_NUMERIC_ID, {**saved, **config})
     notes = _audio_notes(anki_mw, command, REPS + 2, 3.0)
     editor, parent = open_editor(anki_mw, notes[0])
-    times = []
     try:
-        for note in notes:
-            editor.set_note(note)
-            _last_load(editor.web)
-            source = sound_filename(note["Front"])
-            click_selector(editor.web, button_selector(command), timeout=5)
-            wait_for_condition(lambda n=note, s=source: sound_filename(n.fields[0]) != s, timeout=10, message=command)
-            new_name = sound_filename(note.fields[0])
-            perf = wait_for_js_condition(
-                editor.web,
-                "window.__perf",
-                lambda p, n=new_name: any(n in call["args"] for call in p["sets"]),
-                timeout=5,
-            )
-            click_at = next(c["at"] for c in reversed(perf["clicks"]) if c["cmd"] == command)
-            set_at = next(c["at"] for c in perf["sets"] if new_name in c["args"])
-            times.append(set_at - click_at)
-            _settle(0.05)
+        times = [_edit_ms(editor, note, command) for note in notes]
     finally:
         editor.set_note(None)
         parent.close()
         manager.writeConfig(ADDON_NUMERIC_ID, saved)
     record("P3", f"{label} on a 3 s clip: click → field holds new file (median)", statistics.median(times[2:]), 40)
     check("P3")
+
+
+# --- P4: neural edits ------------------------------------------------------------------------------------
+
+
+def test_p4_denoise_takes_the_models_own_time_and_little_more(anki_mw, load_probe, monkeypatch) -> None:
+    """Click → field holds the new file, without the model's own compute time as the engine reports it."""
+    del load_probe
+    module = _addon(".editor")
+    add_to_media, model_ms = module._add_to_media, []
+
+    def add(reply, *args):
+        model_ms.append(reply["ok"]["model_ms"])
+        return add_to_media(reply, *args)
+
+    monkeypatch.setattr(module, "_add_to_media", add)
+    notes = _audio_notes(anki_mw, "denoise", REPS + 2, 3.0)
+    editor, parent = open_editor(anki_mw, notes[0])
+    try:
+        times = [_edit_ms(editor, note, "denoise") for note in notes]
+    finally:
+        editor.set_note(None)
+        parent.close()
+    # The first edits also load the model: that counts once per session.
+    beyond = [total - model for total, model in zip(times, model_ms, strict=True)][2:]
+    record("P4", "Denoise a 3 s clip, the model's own time (info)", statistics.median(model_ms[2:]), float("inf"))
+    record(
+        "P4",
+        "Denoise a 3 s clip: click → field holds new file, beyond the model (median)",
+        statistics.median(beyond),
+        20,
+    )
+    check("P4")
 
 
 # --- P5: graph ---------------------------------------------------------------------------------------

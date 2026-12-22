@@ -32,6 +32,7 @@ EDITOR_MODULES = (
     "operations",
     "field_session",
     "toolbar",
+    "models",
     "editor_mount",
     "graph_prefetch",
     "file_reveal",

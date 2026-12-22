@@ -16,6 +16,8 @@ from snappy_audio_editor.operations import (
     compress_summary,
     convert_params,
     convert_summary,
+    denoise_params,
+    denoise_summary,
     make_output_stem,
     operation_summary,
     processing_status,
@@ -128,9 +130,12 @@ def test_summaries_show_the_configured_step_like_the_original() -> None:
 
 def test_processing_status_shows_the_command_only_when_the_setting_is_on() -> None:
     argv = ["ffmpeg", "-y", "-i", "/media/my clip.mp3", "-filter:a", "atempo=1.500", "/tmp/out.mp3"]
-    assert processing_status(argv, show_commands=False) == ("Processing with ffmpeg", "")
+    assert processing_status(argv, "Processing with ffmpeg", show_commands=False) == ("Processing with ffmpeg", "")
     command = "ffmpeg -y -i '/media/my clip.mp3' -filter:a atempo=1.500 /tmp/out.mp3"
-    assert processing_status(argv, show_commands=True) == (f"Processing with ffmpeg: {command}", command)
+    assert processing_status(argv, "Compressing audio", show_commands=True) == (
+        f"Compressing audio: {command}",
+        command,
+    )
 
 
 def test_a_newer_edit_makes_older_results_stale() -> None:
@@ -239,6 +244,20 @@ def test_the_source_info_line_reads_like_the_originals(
 
 
 # --- Delete Region, Delete the rest (F-TB-18, F-OPS-21) ---
+
+
+def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
+    params = denoise_params("/m/clip.ogg", "/out", "clip__aqe_x", "standard", "source", post_filter=True)
+    assert params == {
+        "source": "/m/clip.ogg",
+        "output_dir": "/out",
+        "output_stem": "clip__aqe_x",
+        "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": True}],
+        "format": "source",
+    }
+    params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "nonsense", post_filter=False)
+    assert (params["format"], params["steps"][0]["post_filter"]) == ("source", False)
+    assert denoise_summary("standard") == "Cleaned audio with Standard."
 
 
 def test_region_edits_render_the_current_file_in_its_own_format() -> None:
