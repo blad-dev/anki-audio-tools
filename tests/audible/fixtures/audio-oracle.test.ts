@@ -11,7 +11,9 @@ import {
   writeAudibleFailureArtifacts,
   type AcousticReference,
 } from "./audio-oracle.js";
+import { segmentSourcePositionTrace } from "../support/audio-segments.js";
 import { decodeCoarseTimecode, timecodeConfig } from "../support/audio-timecode.js";
+import type { SourcePositionTraceSample } from "./audio-oracle-types.js";
 
 const AUDIO_ROOT = fileURLToPath(new URL("../../e2e/fixtures/audio", import.meta.url));
 const MANIFEST = join(AUDIO_ROOT, "addressable-timecode.manifest.json");
@@ -287,6 +289,46 @@ function coarseToneOnly(sourceStartMs: number, durationMs: number): Float32Array
   }
   return samples;
 }
+
+// One window every 10 ms: null is silence, "?" an unknown sound, a number the place heard in the source.
+function heard(...windows: ReadonlyArray<number | "?" | null>): SourcePositionTraceSample[] {
+  return windows.map((place, index) => ({
+    captureTimeMs: index * 10,
+    classification: place === null ? "silence" : place === "?" ? "unknown" : "content",
+    clipped: false,
+    confidence: 0.3,
+    overlap: false,
+    rms: 0.1,
+    secondaryConfidence: 0,
+    secondarySource: null,
+    secondarySourceTimeMs: null,
+    source: typeof place === "number" ? SOURCE : null,
+    sourceTimeMs: typeof place === "number" ? place : null,
+  }));
+}
+
+function kinds(trace: SourcePositionTraceSample[], transitionMaxMs: number): string[] {
+  const options = { traceIntervalMs: 10, transitionMaxMs } as Parameters<typeof segmentSourcePositionTrace>[2];
+  return segmentSourcePositionTrace(trace, trace.length * 10, options).map((segment) => segment.kind);
+}
+
+describe("the first windows of a sound after silence", () => {
+  // The windows that are part silence: the oracle guessed a wrong place, then none, then heard the start.
+  const start = [200, null, null, 430, "?", 160, 170, 180, 190, 200, 210] as const;
+
+  it("are one transition, in however many pieces, while they last no longer than a transition may", () => {
+    expect(kinds(heard(...start), 40)).toEqual(["content", "silence", "transition", "transition", "content"]);
+    expect(kinds(heard(null, 430, "?", 900, 160, 170, 180, 190, 200, 210), 40).slice(1, 4)).toEqual(Array(3).fill("transition"));
+  });
+
+  it("stay content when they last longer", () => {
+    expect(kinds(heard(...start), 10)).toEqual(["content", "silence", "content", "transition", "content"]);
+  });
+
+  it("stay content when no longer sound follows", () => {
+    expect(kinds(heard(null, 430, "?", null), 40)).toEqual(["silence", "content", "transition", "silence"]);
+  });
+});
 
 function concatenate(...chunks: Float32Array[]): Float32Array {
   const result = new Float32Array(chunks.reduce((length, chunk) => length + chunk.length, 0));

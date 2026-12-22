@@ -29,6 +29,7 @@ export function segmentSourcePositionTrace(
   const segments = accumulators.map(({ startIndex: start, endIndex: end }) =>
     materializeSegment(trace, start, end, durationMs, options.traceIntervalMs),
   );
+  markSoundStarts(segments, options.transitionMaxMs);
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index];
     if (!segment || segment.durationMs > options.transitionMaxMs) continue;
@@ -49,6 +50,25 @@ export function segmentSourcePositionTrace(
     }
   }
   return segments;
+}
+
+/** The windows at a sound's start are part silence, so the matcher may guess several places before it hears the right
+ *  one: together they are the transition, as long as they last no longer than one may. */
+function markSoundStarts(segments: AudioSegment[], maxMs: number): void {
+  segments.forEach((silence, index) => {
+    if (silence.kind !== "silence") return;
+    let end = index + 1;
+    let lasted = 0;
+    for (let next = segments[end]; next && next.kind !== "silence"; next = segments[end]) {
+      if (next.kind === "content" && next.durationMs > maxMs) {
+        for (const segment of segments.slice(index + 1, end)) segment.kind = "transition";
+        return;
+      }
+      lasted += next.durationMs;
+      if (lasted > maxMs) return;
+      end += 1;
+    }
+  });
 }
 
 export function calculateOracleMetrics(input: {
