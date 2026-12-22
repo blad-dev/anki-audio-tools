@@ -8,7 +8,6 @@ import os
 import platform
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -47,7 +46,6 @@ EDITOR_MODULES = (
 )
 DIALOG_HOST_DELAY_MS = 3000
 CLEAN_UP_DELAY_MS = 10_000
-CLEAN_UP_ASKED_SECONDS = 3600
 ADDON_DIR = Path(__file__).resolve().parent
 PACKAGE = __name__.split(".")[0]
 
@@ -56,7 +54,6 @@ F = TypeVar("F", bound=Callable[..., Any])
 _client: EngineClient | None = None
 _output_dir: Path | None = None
 _persistent_undo: PersistentUndo | None = None
-_clean_up_asked: float | None = None
 
 
 def main_thread_work(name: str) -> Callable[[F], F]:
@@ -134,16 +131,10 @@ def artifact_root() -> Path:
 
 @main_thread_work("clean_up_artifacts")
 def clean_up_artifacts() -> None:
-    """Delete old Shorten Pauses runs, off the main thread; at most once a day (SPEC C3). Asked again within the hour
-    it does nothing: starting a thread beside an engine that has all the cores keeps the main thread waiting (P7)."""
-    global _clean_up_asked
-    now = time.monotonic()
-    if _clean_up_asked is not None and now - _clean_up_asked < CLEAN_UP_ASKED_SECONDS:
-        return
-    _clean_up_asked = now
-    from .pause_artifacts import clean_up
+    """Delete old Shorten Pauses runs, off the main thread; at most once a day (SPEC C3)."""
+    from .pause_artifacts import start_clean_up
 
-    threading.Thread(target=clean_up, args=(artifact_root(),), name="snappy-clean-up", daemon=True).start()
+    start_clean_up(artifact_root())
 
 
 def client() -> EngineClient:

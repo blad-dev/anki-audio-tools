@@ -130,7 +130,11 @@ def test_convert_writes_the_format_or_nothing_when_the_file_has_it() -> None:
 @pytest.mark.parametrize("operation", TRANSFORMS)
 def test_every_transform_is_a_job_named_after_its_source(operation: str) -> None:
     params = render(operation, {"target_format": "wav"})
-    assert params is not None and params["output_stem"].startswith("a__aqe_") and params["source"] == "/media/a.mp3"
+    assert (
+        params is not None
+        and params["output_stem"].startswith("a__aqe_")
+        and params["source"] == str(Path("/media/a.mp3"))
+    )
 
 
 def test_only_denoise_and_detectors_that_need_one_use_a_model() -> None:

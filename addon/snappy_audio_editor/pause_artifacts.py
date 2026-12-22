@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -14,6 +15,7 @@ from pathlib import Path, PureWindowsPath
 FOLDER = "aqe_artifacts"
 KEPT_SECONDS = 30 * 86_400
 CLEANING_SECONDS = 86_400
+ASKED_SECONDS = 3600
 # Its modification time says when the folders were last cleaned up.
 CLEANED = ".cleaned"
 
@@ -43,6 +45,20 @@ def new_run(
 def _safe(stem: str) -> str:
     safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in stem)
     return "_".join(part for part in safe.split("_") if part) or "audio"
+
+
+_asked: float | None = None
+
+
+def start_clean_up(root: Path) -> None:
+    """Run ``clean_up`` in a thread. Asked again within the hour it does nothing: starting a thread beside an engine
+    that has all the cores keeps the main thread waiting (P7)."""
+    global _asked
+    now = time.monotonic()
+    if _asked is not None and now - _asked < ASKED_SECONDS:
+        return
+    _asked = now
+    threading.Thread(target=clean_up, args=(root,), name="snappy-clean-up", daemon=True).start()
 
 
 def clean_up(root: Path, now: float | None = None) -> int:

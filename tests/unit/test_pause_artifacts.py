@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from snappy_audio_editor import runtime
+from snappy_audio_editor import pause_artifacts
 from snappy_audio_editor.pause_artifacts import clean_up, new_run
 
 NOW = datetime(2026, 12, 22, 20, 1, 2, 345678)
@@ -75,7 +75,7 @@ def test_cleaning_runs_at_most_once_a_day(tmp_path: Path) -> None:
     assert ahead.exists()
 
 
-def test_the_session_starts_the_clean_up_thread_once_an_hour(monkeypatch) -> None:
+def test_the_session_starts_the_clean_up_thread_once_an_hour(monkeypatch, tmp_path: Path) -> None:
     started: list[str] = []
     now = [100.0]
 
@@ -86,13 +86,13 @@ def test_the_session_starts_the_clean_up_thread_once_an_hour(monkeypatch) -> Non
         def start(self) -> None:
             started.append(self.name)
 
-    monkeypatch.setattr(runtime, "_clean_up_asked", None)
-    monkeypatch.setattr(runtime.threading, "Thread", Thread)
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: now[0])
-    runtime.clean_up_artifacts()
+    monkeypatch.setattr(pause_artifacts, "_asked", None)
+    monkeypatch.setattr(pause_artifacts.threading, "Thread", Thread)
+    monkeypatch.setattr(pause_artifacts.time, "monotonic", lambda: now[0])
+    pause_artifacts.start_clean_up(tmp_path)
     now[0] += 3599
-    runtime.clean_up_artifacts()
+    pause_artifacts.start_clean_up(tmp_path)
     assert started == ["snappy-clean-up"]
     now[0] += 1
-    runtime.clean_up_artifacts()
+    pause_artifacts.start_clean_up(tmp_path)
     assert len(started) == 2

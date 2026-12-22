@@ -206,10 +206,10 @@ def new_recorder(path: Path) -> Recorder:
 
 def _macos_helper() -> Any | None:
     try:
-        from aqt._macos_helper import macos_helper
+        from aqt import _macos_helper as module
     except ImportError:
         return None
-    return macos_helper
+    return getattr(module, "macos_helper", None)
 
 
 class QtRecorder:
