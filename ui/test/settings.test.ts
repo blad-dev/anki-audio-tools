@@ -215,12 +215,12 @@ describe("General: each button's own settings (F-SET-02)", () => {
   it("shows the moving pictures in the tooltips of three controls", async () => {
     await show();
     const demos = [...document.querySelectorAll<HTMLElement>("[data-sae-demo]")].map((node) => node.dataset.saeDemo);
-    expect(demos).toEqual(["demo-marker-shift.gif", "demo-shorten-pauses.gif", "demo-chorusing.gif"]);
+    expect(demos).toEqual(["demo-marker-shift.webm", "demo-shorten-pauses.webm", "demo-chorusing.webm"]);
     const title = card("chorusing").querySelector("[data-sae-demo]")!;
     title.dispatchEvent(new Event("pointerover", { bubbles: true }));
     const bubble = document.querySelector(".sae-tooltip")!;
     expect(bubble.textContent).toBe("Move the selected region between practice markers.");
-    expect(bubble.querySelector("img")!.getAttribute("src")).toMatch(/demo-chorusing\.gif$/);
+    expect(bubble.querySelector("video")!.getAttribute("src")).toMatch(/demo-chorusing\.webm$/);
     box("enable-reviewer-editor").dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect((bubble as HTMLElement).hidden).toBe(true);
   });

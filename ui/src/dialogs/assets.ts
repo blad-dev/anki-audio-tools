@@ -6,15 +6,16 @@ export const asset = (name: string): string => HERE + name;
 
 /** The size a moving picture is drawn for: its tooltip's place is known before it has loaded. */
 const DEMOS: Readonly<Record<string, readonly [number, number]>> = {
-  "demo-marker-shift.gif": [800, 180],
-  "demo-chorusing.gif": [800, 276],
-  "demo-shorten-pauses.gif": [800, 264],
+  "demo-marker-shift.webm": [800, 180],
+  "demo-chorusing.webm": [800, 276],
+  "demo-shorten-pauses.webm": [800, 264],
 };
 
-export function demo(name: string): HTMLImageElement {
-  const [width, height] = DEMOS[name];
-  const node = new Image(width, height);
-  node.alt = "";
+/** A moving picture: the original's GIFs as silent videos, a quarter of their size. */
+export function demo(name: string): HTMLVideoElement {
+  const node = document.createElement("video");
+  [node.width, node.height] = DEMOS[name];
+  node.muted = node.loop = node.autoplay = true;
   node.src = asset(name);
   return node;
 }

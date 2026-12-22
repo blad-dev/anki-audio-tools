@@ -61,7 +61,7 @@ const CARDS: readonly Card[] = [
   single("share"),
   single("preset", PRESET),
   single("denoise", t`Removes noise and sometimes background music.`),
-  single("remove-pauses", "", "demo-shorten-pauses.gif"),
+  single("remove-pauses", "", "demo-shorten-pauses.webm"),
   single("slower"),
   single("faster"),
   single("volume-down"),
@@ -70,7 +70,7 @@ const CARDS: readonly Card[] = [
     ...item("chorusing-back", t`Move the selected region between practice markers.`),
     label: t`Markers`,
     slug: "chorusing",
-    demo: "demo-chorusing.gif",
+    demo: "demo-chorusing.webm",
     group: { items: [item("chorusing-back"), item("chorusing-forward")], together: false },
   },
   {
@@ -219,7 +219,7 @@ class General {
       case "graph": {
         const shift = this.toggle("selection_marker_shift_buttons_enabled", t`Show right/left buttons near cursor`);
         shift.title = SHIFT;
-        shift.dataset.saeDemo = "demo-marker-shift.gif";
+        shift.dataset.saeDemo = "demo-marker-shift.webm";
         return [shift, this.toggle("show_graph_by_default", t`Show graph by default`), graphFields(config)];
       }
       case "record-voice": {

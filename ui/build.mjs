@@ -1,6 +1,6 @@
 // Builds the web bundles into addon/snappy_audio_editor/web/ (SPEC §5.3), one set per language, and reports their sizes.
 import { build } from "esbuild";
-import { cpSync, statSync } from "node:fs";
+import { cpSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LANGUAGES, catalog, l10n } from "./l10n.mjs";
@@ -24,6 +24,7 @@ const bundle = (entries, folder, texts) =>
     plugins: [l10n(texts)],
   });
 
+rmSync(outdir, { recursive: true, force: true }); // what is not built any more must not reach a release
 await Promise.all([
   bundle({ ...bundles, ...test }, outdir, {}),
   ...LANGUAGES.map((language) => bundle(bundles, join(outdir, language), catalog(language))),
