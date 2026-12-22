@@ -1,6 +1,6 @@
 //! Praat 6.1.38, linked statically as parselmouth 0.4.7 builds it (SPEC D7): sounds from
-//! Praat's own readers or from samples, `To Pitch (ac)` and `To Intensity`, with the results
-//! parselmouth gives (tests/goldens.rs).
+//! Praat's own readers or from samples, `To Pitch (ac)`, `To Intensity` and the sine of a PitchTier,
+//! with the results parselmouth gives (tests/goldens.rs).
 //!
 //! Praat keeps global state, so every call into it holds one process-wide lock.
 
@@ -8,6 +8,7 @@ use std::ffi::{c_char, c_int, CStr, CString};
 use std::path::Path;
 use std::ptr::NonNull;
 use std::sync::{Mutex, MutexGuard};
+use std::thread::ScopedJoinHandle;
 
 mod ffi {
     use std::ffi::{c_char, c_int};
@@ -73,6 +74,16 @@ mod ffi {
             minimum_pitch: f64,
             time_step: f64,
             subtract_mean: c_int,
+            out: *mut SaePraatSeries,
+            err: *mut c_char,
+            err_len: usize,
+        ) -> c_int;
+        pub fn sae_praat_pitch_tier_sine(
+            sound: *const SaePraatSound,
+            time_step: f64,
+            pitch_floor: f64,
+            pitch_ceiling: f64,
+            sample_rate: f64,
             out: *mut SaePraatSeries,
             err: *mut c_char,
             err_len: usize,
@@ -148,6 +159,16 @@ pub struct IntensityParams {
     /// Seconds between frames; 0 lets Praat choose.
     pub time_step: f64,
     pub subtract_mean: bool,
+}
+
+/// `Sound: To Manipulation`, `Extract pitch tier` and `PitchTier: To Sound (sine)` arguments. The sine has the voice's
+/// pitch and goes on through the unvoiced parts; without any voice its samples are NaN.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SineParams {
+    pub time_step: f64,
+    pub pitch_floor: f64,
+    pub pitch_ceiling: f64,
+    pub sample_rate: f64,
 }
 
 /// One value per analysis frame, at the frame's centre time in seconds.
@@ -270,10 +291,24 @@ impl Sound {
         std::thread::scope(|scope| {
             let other = scope.spawn(|| self.intensity_held(intensity));
             let pitch = self.pitch_ac_held(pitch);
-            let intensity = other
-                .join()
-                .unwrap_or_else(|_| Err(Error("The intensity analysis stopped unexpectedly.".to_owned())));
-            (pitch, intensity)
+            (pitch, joined(other))
+        })
+    }
+
+    /// [`Sound::pitch_ac_and_intensity`], with the PitchTier's sine on a third thread.
+    pub fn pitch_ac_intensity_and_sine(
+        &self,
+        pitch: &PitchParams,
+        intensity: &IntensityParams,
+        sine: &SineParams,
+    ) -> Result<(Series, Series, Vec<f64>), Error> {
+        let _praat = praat();
+        std::thread::scope(|scope| {
+            let intensity = scope.spawn(|| self.intensity_held(intensity));
+            let sine = scope.spawn(|| self.sine_held(sine));
+            let pitch = self.pitch_ac_held(pitch);
+            let (intensity, sine) = (joined(intensity), joined(sine));
+            Ok((pitch?, intensity?, sine?.values))
         })
     }
 
@@ -314,6 +349,24 @@ impl Sound {
         })
     }
 
+    fn sine_held(&self, p: &SineParams) -> Result<Series, Error> {
+        self.series(|out, err| {
+            // SAFETY: live sound, valid output and error buffer.
+            unsafe {
+                ffi::sae_praat_pitch_tier_sine(
+                    self.raw.as_ptr(),
+                    p.time_step,
+                    p.pitch_floor,
+                    p.pitch_ceiling,
+                    p.sample_rate,
+                    out,
+                    err,
+                    ERR_LEN,
+                )
+            }
+        })
+    }
+
     fn series(&self, call: impl FnOnce(*mut ffi::SaePraatSeries, *mut c_char) -> c_int) -> Result<Series, Error> {
         let mut out = ffi::SaePraatSeries {
             times: std::ptr::null_mut(),
@@ -335,6 +388,11 @@ impl Sound {
         unsafe { ffi::sae_praat_series_free(&mut out) };
         Ok(series)
     }
+}
+
+fn joined(analysis: ScopedJoinHandle<'_, Result<Series, Error>>) -> Result<Series, Error> {
+    let stopped = |_| Err(Error("The analysis stopped unexpectedly.".to_owned()));
+    analysis.join().unwrap_or_else(stopped)
 }
 
 impl std::fmt::Debug for Sound {

@@ -129,15 +129,27 @@
       }
     },
     "Step": {
-      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region, denoise or shorten_pauses step stands alone.",
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region, denoise, shorten_pauses or pitch_hum step stands alone.",
       "oneOf": [
         { "$ref": "#/$defs/SpeedStep" },
         { "$ref": "#/$defs/VolumeStep" },
         { "$ref": "#/$defs/CompressStep" },
         { "$ref": "#/$defs/RegionStep" },
         { "$ref": "#/$defs/DenoiseStep" },
-        { "$ref": "#/$defs/ShortenPausesStep" }
+        { "$ref": "#/$defs/ShortenPausesStep" },
+        { "$ref": "#/$defs/PitchHumStep" }
       ]
+    },
+    "PitchHumStep": {
+      "type": "object",
+      "description": "Pitch Hum (F-OPS-19, F-OPS-20): a hum with the pitch and loudness that Praat finds with the graph's settings. Alone in its render.",
+      "required": ["op", "mode", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "pitch_hum" },
+        "mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" }
+      }
     },
     "ShortenPausesStep": {
       "type": "object",

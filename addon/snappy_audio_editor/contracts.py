@@ -12,6 +12,7 @@ PAUSE_AGGRESSIVENESS_LEVELS = {
     "aggressive": {"silencedetect_threshold_db": -52.0, "silencedetect_min_silence_seconds": 0.14, "silencedetect_min_speech_seconds": 0.04, "silero_threshold": 0.85, "silero_min_silence_seconds": 0.15, "silero_min_speech_seconds": 0.04},
 }
 DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise", "dpdfnet")
+PITCH_HUM_MODE_VALUES = ("direct", "pitch_tier")
 NEURAL_MODEL_VALUES = ("standard", "rnnoise", "dpdfnet", "silero_vad")
 DPDFNET_ATTN_LIMIT_DB_VALUES = (6, 12, 18)
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
@@ -66,10 +67,10 @@ PAUSE_THRESHOLD_RANGE = (0, 1)
 PAUSE_SECONDS_RANGE = (0.01, 10)
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -81,6 +82,9 @@ if TYPE_CHECKING:
 
 
     DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet"]'
+
+
+    PitchHumMode: TypeAlias = 'Literal["direct", "pitch_tier"]'
 
 
     NeuralModel: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet", "silero_vad"]'
@@ -199,7 +203,15 @@ if TYPE_CHECKING:
         sample_fmt: str | None
 
 
-    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep'
+    Step: TypeAlias = 'SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep | PitchHumStep'
+
+
+    class PitchHumStep(TypedDict):
+        """Pitch Hum (F-OPS-19, F-OPS-20): a hum with the pitch and loudness that Praat finds with the graph's settings. Alone in its render."""
+
+        op: Literal["pitch_hum"]
+        mode: PitchHumMode
+        settings: GraphSettings
 
 
     class ShortenPausesStep(TypedDict):
@@ -317,7 +329,17 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand'
+
+
+    class PitchHumCommand(TypedDict):
+        """Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it."""
+
+        cmd: Literal["pitch-hum"]
+        note: str
+        ord: int
+        file: int
+        mode: PitchHumMode
 
 
     class DenoiseCommand(TypedDict):
@@ -454,7 +476,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -599,6 +621,7 @@ if TYPE_CHECKING:
         pause_silero_min_silence_seconds: PauseSeconds
         pause_silero_min_speech_seconds: PauseSeconds
         pause_silero_preprocess_denoise: bool
+        pitch_hum_mode: PitchHumMode
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
@@ -606,7 +629,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):

@@ -29,6 +29,7 @@ from tests.e2e.playback_helpers import configure
         ("faster", "Increased speed to x1.5."),
         ("volume-up", "Increased volume by 15 dB."),
         ("remove-pauses", "Shortened pauses with Normal level."),
+        ("pitch-hum", "Rendered pitch hum with Pitch-to-hum mode."),
     ],
 )
 def test_multi_field_processing_undo_redo_survives_graph_default_auto_analysis(

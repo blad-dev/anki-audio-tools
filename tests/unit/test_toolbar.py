@@ -36,6 +36,7 @@ PAUSE_DEFAULTS = {
     "pause_silero_min_silence_seconds": 0.45,
     "pause_silero_min_speech_seconds": 0.1,
     "pause_silero_preprocess_denoise": False,
+    "pitch_hum_mode": "direct",
 }
 
 

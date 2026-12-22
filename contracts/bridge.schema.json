@@ -24,8 +24,22 @@
         { "$ref": "#/$defs/RegionCommand" },
         { "$ref": "#/$defs/DenoiseCommand" },
         { "$ref": "#/$defs/WarmCommand" },
-        { "$ref": "#/$defs/RemovePausesCommand" }
+        { "$ref": "#/$defs/RemovePausesCommand" },
+        { "$ref": "#/$defs/PitchHumCommand" }
       ]
+    },
+    "PitchHumCommand": {
+      "type": "object",
+      "description": "Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it.",
+      "required": ["cmd", "note", "ord", "file", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "pitch-hum" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" }
+      }
     },
     "DenoiseCommand": {
       "type": "object",
@@ -199,7 +213,7 @@
         "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db",
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
-        "pause_silero_preprocess_denoise",
+        "pause_silero_preprocess_denoise", "pitch_hum_mode",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
@@ -386,7 +400,7 @@
         "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db",
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
-        "pause_silero_preprocess_denoise",
+        "pause_silero_preprocess_denoise", "pitch_hum_mode",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
@@ -412,6 +426,7 @@
         "pause_silero_min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "pause_silero_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "pause_silero_preprocess_denoise": { "type": "boolean" },
+        "pitch_hum_mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -422,7 +437,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",

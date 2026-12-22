@@ -8,6 +8,7 @@
 mod analysis;
 mod denoise;
 mod early_cut;
+mod hum;
 mod jobs;
 mod pauses;
 

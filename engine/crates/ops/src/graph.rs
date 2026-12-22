@@ -100,7 +100,7 @@ pub fn prosody(
 
 /// The intensity frame closest in time; the earlier one on a tie (Python's `min` by distance).
 /// Praat's frame times ascend, so only the two frames around `time_s` can be closest.
-fn nearest(time_s: f64, times: &[f64], values: &[f64]) -> Option<f64> {
+pub(crate) fn nearest(time_s: f64, times: &[f64], values: &[f64]) -> Option<f64> {
     if times.is_empty() || values.is_empty() {
         return None;
     }

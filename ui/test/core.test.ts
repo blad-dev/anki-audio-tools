@@ -92,6 +92,7 @@ describe("mounting", () => {
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
       ["volume-up", "Volume +"],
+      ["pitch-hum", "Pitch Hum"],
       ["convert", "Convert"],
       ["reduce-size", "Compress Audio"],
       ["undo", "Undo"],
@@ -1030,7 +1031,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Pitch Hum", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });
@@ -1425,6 +1426,58 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
     part("save-default").click();
     const values = { ...PAUSES, pause_aggressiveness: "gentle", pause_silencedetect_threshold_db: -42, pause_silencedetect_min_silence_seconds: 0.45, pause_silencedetect_min_speech_seconds: 0.12 };
     expect(commands().slice(-1)[0]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values });
+  });
+});
+
+describe("Pitch Hum (F-TB-15, F-OPS-19)", () => {
+  const TOOLBAR = ["play", "pitch-hum", "undo"].map((command) => ({ command, mode: "text" }));
+  const COMMAND = { cmd: "pitch-hum", note: "n1", ord: 0, file: 0, mode: "direct" };
+  const TITLE = "Create a new file that turns speech into a pitch-preserving hum";
+  const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)));
+  const part = (ord: number, name: string) => document.querySelector<HTMLElement>(`[data-testid="sae-split-${ord}-pitch-hum-${name}"]`)!;
+  const open = (ord: number) => document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="pitch-hum"]`)!.click();
+
+  async function mounted(): Promise<Runtime> {
+    const runtime = await loadRuntime();
+    const quick = { speed_step: 1.5, volume_step_db: 15, output_format: "source", pitch_hum_mode: "direct" };
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 2, files: ["c.wav"] }], toolbar: TOOLBAR, quick } as unknown as MountData);
+    return runtime;
+  }
+
+  it("hums the field's file, says so and locks the toolbar until Python answers", async () => {
+    const runtime = await mounted();
+    expect(button(0, "pitch-hum").title).toBe(TITLE);
+    button(0, "pitch-hum").click();
+    expect(commands()).toEqual([COMMAND]);
+    expect(status(0).textContent).toBe("Rendering pitch hum...");
+    expect(button(2, "pitch-hum").disabled).toBe(true);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Invalid data", code: "AQE-AUDIO-001" });
+    expect(button(2, "pitch-hum").disabled).toBe(false);
+  });
+
+  it("the popover picks the field's own mode, and Hum it now uses it (F-SPL-01)", async () => {
+    await mounted();
+    open(0);
+    expect(document.querySelector(".sae-menu")!.textContent).toContain("Turns speech into a pitch-preserving hum by removing consonants and vowel differences.");
+    expect(["direct", "pitch_tier"].map((mode) => part(0, `preset-${mode}`).textContent)).toEqual(["Pitch-to-hum", "PitchTier"]);
+    expect(part(0, "preset-direct").getAttribute("aria-checked")).toBe("true");
+    part(0, "preset-pitch_tier").click();
+    expect(part(0, "preset-pitch_tier").getAttribute("aria-checked")).toBe("true");
+    expect(part(0, "run-pitch-hum").textContent).toBe("Hum it now");
+    expect(part(0, "run-pitch-hum").title).toBe(TITLE);
+    part(0, "run-pitch-hum").click();
+    expect(commands()).toEqual([{ ...COMMAND, mode: "pitch_tier" }]);
+    expect(document.querySelector(".sae-menu")).toBeNull();
+  });
+
+  it("Promote saves the mode, and other fields keep theirs (F-SPL-04)", async () => {
+    await mounted();
+    open(0);
+    part(0, "preset-pitch_tier").click();
+    part(0, "save-default").click();
+    expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, values: { pitch_hum_mode: "pitch_tier" } }]);
+    open(2);
+    expect(part(2, "preset-direct").getAttribute("aria-checked")).toBe("true");
   });
 });
 
@@ -1895,7 +1948,7 @@ describe("Tooltips and Help (F-STA-02, F-STA-03)", () => {
     expect(help().getAttribute("aria-expanded")).toBe("true");
     expect(Array.from(body.querySelectorAll("h4"), (node) => node.textContent)).toEqual(["Graph and regions", "Buttons", "Resources"]);
     expect(Array.from(body.querySelectorAll(".sae-help-item > .sae-help-command"), (node) => node.textContent)).toEqual([
-      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
+      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Shorten Pauses", "Pitch Hum", "Denoise", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
     ]);
     expect(body.querySelector("a")!.href).toBe("https://ganqqwerty.github.io/anki-audio-tools/go/video-play/");
     help().click();

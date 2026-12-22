@@ -17,6 +17,10 @@ export type DenoiseAlgorithm = "standard" | "rnnoise" | "dpdfnet";
 
 export const DENOISE_ALGORITHM_VALUES = ["standard", "rnnoise", "dpdfnet"] as const;
 
+export type PitchHumMode = "direct" | "pitch_tier";
+
+export const PITCH_HUM_MODE_VALUES = ["direct", "pitch_tier"] as const;
+
 export type NeuralModel = "standard" | "rnnoise" | "dpdfnet" | "silero_vad";
 
 export const NEURAL_MODEL_VALUES = ["standard", "rnnoise", "dpdfnet", "silero_vad"] as const;
@@ -176,7 +180,14 @@ export interface ProbeResult {
   sample_fmt: string | null;
 }
 
-export type Step = SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep;
+export type Step = SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep | PitchHumStep;
+
+/** Pitch Hum (F-OPS-19, F-OPS-20): a hum with the pitch and loudness that Praat finds with the graph's settings. Alone in its render. */
+export interface PitchHumStep {
+  op: "pitch_hum";
+  mode: PitchHumMode;
+  settings: GraphSettings;
+}
 
 /** Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render. */
 export interface ShortenPausesStep {
@@ -288,7 +299,16 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand;
+
+/** Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it. */
+export interface PitchHumCommand {
+  cmd: "pitch-hum";
+  note: string;
+  ord: number;
+  file: number;
+  mode: PitchHumMode;
+}
 
 /** Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12, F-OPS-13, F-OPS-14); the result is the new base. Python checks it. */
 export interface DenoiseCommand {
@@ -419,9 +439,9 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
 
-export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
+export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
 
 /** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
@@ -557,6 +577,7 @@ export interface QuickSettings {
   pause_silero_min_silence_seconds: PauseSeconds;
   pause_silero_min_speech_seconds: PauseSeconds;
   pause_silero_preprocess_denoise: boolean;
+  pitch_hum_mode: PitchHumMode;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
   graph_smoothness: GraphSmoothness;
@@ -564,9 +585,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;

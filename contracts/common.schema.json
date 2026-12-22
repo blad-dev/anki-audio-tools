@@ -24,6 +24,11 @@
       "enum": ["standard", "rnnoise", "dpdfnet"],
       "description": "Denoise's algorithms (F-TB-14), in the menu's order; standard is DeepFilterNet (F-OPS-12)."
     },
+    "PitchHumMode": {
+      "type": "string",
+      "enum": ["direct", "pitch_tier"],
+      "description": "How Pitch Hum makes its sound (F-OPS-19, F-OPS-20): a hum that follows Praat's pitch, or the sine Praat makes of its PitchTier."
+    },
     "NeuralModel": {
       "type": "string",
       "enum": ["standard", "rnnoise", "dpdfnet", "silero_vad"],

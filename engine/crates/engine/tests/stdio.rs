@@ -772,6 +772,150 @@ fn tone_silence_tone() -> Vec<u8> {
     (0..105_840).flat_map(sample).collect()
 }
 
+/// The first channel of any file, full scale being 1.
+fn decoded(path: &Path) -> Vec<f64> {
+    let never = std::sync::atomic::AtomicI32::new(0);
+    let Ok(mut pcm) = snappy_media::decode(path, &never) else {
+        panic!("{path:?} cannot be decoded")
+    };
+    pcm.channels.swap_remove(0)
+}
+
+fn pitch_hum(source: &Path, dir: &Path, stem: &str, mode: &str, settings: Value) -> Value {
+    let step = json!({"op": "pitch_hum", "mode": mode, "settings": settings});
+    json!({"source": source, "output_dir": dir, "output_stem": stem, "steps": [step], "format": "source"})
+}
+
+#[test]
+fn pitch_hum_gives_what_the_original_gave() {
+    // F-OPS-19, F-OPS-20. The goldens are made by the original's own code: tests/make_hum_goldens.py. Praat's numbers
+    // differ in their last digits between platforms, which may round a sample the other way.
+    let dir = temp_dir("hum");
+    let bass = json!({
+        "voice_range": "bass", "recording_condition": "noisy", "smoothness": "raw", "voice_lock": "loose"
+    });
+    let (mut engine, _, _) = Engine::start();
+    let mut id = 0;
+    for (case, file, settings) in [
+        (
+            "default",
+            "vertrag_16k_mono.wav",
+            json!({ "smoothness": "very_smooth" }),
+        ),
+        ("bass", "vertrag_44k_stereo.mp3", bass),
+    ] {
+        let source = repo_path("engine/crates/praat/tests/fixtures").join(file);
+        for (mode, made) in [("direct", "pitch_hum.wav"), ("pitch_tier", "pitch_tier.wav")] {
+            id += 1;
+            let stem = format!("{case}_{mode}");
+            let mut params = pitch_hum(&source, &dir, &stem, mode, graph_settings(settings.clone()));
+            params["format"] = json!("wav");
+            let (progress, reply) = engine.call_with_progress(id, "render", params);
+            let output = dir.join(format!("{stem}.wav"));
+            let command = json!([
+                "ffmpeg",
+                "-y",
+                "-i",
+                dir.join(made),
+                "-vn",
+                "-codec:a",
+                "pcm_s16le",
+                "-ar",
+                "22050",
+                "-ac",
+                "1",
+                output
+            ]);
+            assert_eq!(progress, [json!({ "ffmpeg_equivalent": command })], "{reply}");
+            let ok = &reply["ok"];
+            assert_eq!(ok["ffmpeg_equivalent"], command);
+            assert_eq!(ok["output"], output.to_str().unwrap());
+            assert_eq!(ok["duration_ms"], ffprobe_duration_ms(&output));
+            assert_eq!(ok["model_ms"], Value::Null);
+            let golden = repo_path("engine/crates/engine/tests/goldens").join(format!("hum_{stem}.flac"));
+            let (got, want) = (decoded(&output), decoded(&golden));
+            assert_eq!(got.len(), want.len(), "{stem}");
+            let off = got
+                .iter()
+                .zip(&want)
+                .map(|(g, w)| (g - w).abs() * 32768.0)
+                .fold(0.0, f64::max);
+            assert!(off <= 1.0, "{stem}: {off} steps of 16 bits");
+            assert!(want.iter().any(|s| s.abs() > 0.1), "{stem} is silent");
+        }
+    }
+    assert_eq!(file_names(&dir).len(), 4, "only the hums are left");
+}
+
+#[test]
+fn pitch_hum_keeps_every_source_format() {
+    // SPEC C10: the original could not hum Ogg and Opus files, nor M4A, which Praat cannot read.
+    let dir = temp_dir("hum-formats");
+    let speech = repo_path("engine/crates/praat/tests/fixtures/vertrag_16k_mono.wav");
+    let (mut engine, _, _) = Engine::start();
+    let vorbis: &[&str] = &["-c:a", "libvorbis"];
+    let opus: &[&str] = &["-c:a", "libopus"];
+    for (id, (name, args, codec, rate)) in [
+        ("a.mp3", &[][..], "mp3", 22_050),
+        ("a.m4a", &[][..], "aac", 22_050),
+        ("a.flac", &[][..], "flac", 22_050),
+        ("vorbis.ogg", vorbis, "vorbis", 22_050),
+        ("opus.ogg", opus, "opus", 24_000),
+        ("a.opus", opus, "opus", 24_000),
+        ("a.webm", opus, "opus", 24_000),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = dir.join(name);
+        ffmpeg(&[&["-i", speech.to_str().unwrap()][..], args, &[source.to_str().unwrap()]].concat());
+        let params = pitch_hum(&source, &dir, &format!("hum{id}"), "direct", graph_settings(json!({})));
+        let reply = engine.call(id as u64 + 1, "render", params);
+        let output = PathBuf::from(
+            reply["ok"]["output"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{name}: {reply}")),
+        );
+        assert_eq!(output.extension(), source.extension());
+        let probed = engine.call(id as u64 + 100, "probe", json!({ "path": output }));
+        assert_eq!(probed["ok"]["codec"], codec, "{name}: {probed}");
+        let plays_at = if codec == "opus" { 48_000 } else { rate };
+        assert_eq!(probed["ok"]["sample_rate"], plays_at, "{name}");
+        assert_eq!(probed["ok"]["channels"], 1, "{name}");
+        let asked = reply["ok"]["ffmpeg_equivalent"].as_array().unwrap();
+        assert!(asked.contains(&json!(rate.to_string())), "{name}: {asked:?}");
+        assert!(decoded(&output).iter().any(|s| s.abs() > 0.05), "{name} is silent");
+    }
+}
+
+#[test]
+fn pitch_hum_of_a_sound_without_voice_is_silent_and_of_none_fails() {
+    let dir = temp_dir("hum-none");
+    let silent = dir.join("silent.wav");
+    std::fs::write(&silent, wav_44100(&vec![0; 88_200])).unwrap();
+    let broken = dir.join("broken.wav");
+    std::fs::write(&broken, b"not an audio file").unwrap();
+    let (mut engine, _, _) = Engine::start();
+    for (id, mode) in [(1, "direct"), (2, "pitch_tier")] {
+        let stem = format!("hum_{mode}");
+        let reply = engine.call(
+            id,
+            "render",
+            pitch_hum(&silent, &dir, &stem, mode, graph_settings(json!({}))),
+        );
+        let samples = decoded(Path::new(reply["ok"]["output"].as_str().unwrap()));
+        assert_eq!(samples.len(), 22_050);
+        assert!(samples.iter().all(|s| *s == 0.0), "{mode}");
+        let reply = engine.call(
+            id + 10,
+            "render",
+            pitch_hum(&broken, &dir, "no", mode, graph_settings(json!({}))),
+        );
+        assert_eq!(reply["error"]["code"], "AQE-AUDIO-001", "{reply}");
+    }
+    assert!(!dir.join("no.wav").exists());
+}
+
 #[test]
 fn shorten_pauses_does_what_its_commands_say() {
     // F-OPS-10, F-OPS-11, SPEC 8.2: every ffmpeg command of the manifest, given to ffmpeg itself, has the same result.

@@ -20,6 +20,8 @@ from snappy_audio_editor.operations import (
     denoise_summary,
     make_output_stem,
     operation_summary,
+    pitch_hum_params,
+    pitch_hum_summary,
     processing_status,
     region_params,
     region_summary,
@@ -263,6 +265,20 @@ def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
     assert denoise_summary("standard", 12) == "Cleaned audio with Standard."
     assert denoise_summary("rnnoise", 6) == "Cleaned audio with RNNoise."
     assert denoise_summary("dpdfnet", 18) == "Cleaned audio with DPDFNet at Aggressive aggressiveness."
+
+
+def test_pitch_hum_renders_the_current_file_with_the_graphs_settings() -> None:
+    graph = {"voice_range": "bass", "connect_short_dropouts_ms": 240}
+    assert pitch_hum_params("/m/clip.ogg", "/out", "x", "pitch_tier", graph, "flac") == {
+        "source": "/m/clip.ogg",
+        "output_dir": "/out",
+        "output_stem": "x",
+        "steps": [{"op": "pitch_hum", "mode": "pitch_tier", "settings": graph}],
+        "format": "flac",
+    }
+    assert pitch_hum_params("/m/clip.ogg", "/out", "x", "direct", graph, None)["format"] == "source"
+    assert pitch_hum_summary("direct") == "Rendered pitch hum with Pitch-to-hum mode."
+    assert pitch_hum_summary("pitch_tier") == "Rendered pitch hum with PitchTier mode."
 
 
 def test_shorten_pauses_tells_the_engine_its_numbers_and_notes_the_settings_it_ran_with() -> None:

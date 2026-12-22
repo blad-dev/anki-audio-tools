@@ -19,7 +19,7 @@ import type { Range } from "./region";
 
 export type { Range };
 export type QuickKind = "speed" | "volume";
-export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise" | "remove-pauses";
+export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise" | "remove-pauses" | "pitch-hum";
 export type MenuKind = HistoryDirection | "play" | "file" | "graph" | QuickKind | ChoiceKind;
 export type PlayState = "stopped" | "playing" | "paused";
 
@@ -194,6 +194,7 @@ export const TITLES: Readonly<Record<QuickKind | ChoiceKind, string>> = {
   "reduce-size": "Compress Audio",
   denoise: "Denoise",
   "remove-pauses": "Shorten Pauses",
+  "pitch-hum": "Pitch Hum",
 };
 /** Each detector's settings: threshold, shortest silence, shortest speech, and whether it hears a cleaned clip. */
 export const PAUSE_KEYS = {
@@ -206,6 +207,7 @@ export const PAUSE_KEYS = {
   silero_vad: ["pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise"],
 } as const;
 export const PAUSES_TITLE = "Create a new file with shorter pauses";
+export const HUM_TITLE = "Create a new file that turns speech into a pitch-preserving hum";
 export const SHARE_TITLE = "Share this file online and copy the link to the clipboard";
 export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };
 export const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
@@ -215,7 +217,7 @@ export function isEdit(command: string | undefined): command is EditOp {
 }
 
 export function isChoice(kind: string | undefined): kind is ChoiceKind {
-  return kind === "convert" || kind === "share" || kind === "reduce-size" || kind === "denoise" || kind === "remove-pauses";
+  return kind === "convert" || kind === "share" || kind === "reduce-size" || kind === "denoise" || kind === "remove-pauses" || kind === "pitch-hum";
 }
 
 export function isMenuKind(kind: string | undefined): kind is MenuKind {

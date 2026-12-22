@@ -45,6 +45,8 @@ from .operations import (
     format_label,
     make_output_stem,
     operation_summary,
+    pitch_hum_params,
+    pitch_hum_summary,
     processing_status,
     region_params,
     region_summary,
@@ -96,6 +98,7 @@ COMMANDS = frozenset(
         "region",
         "denoise",
         "remove-pauses",
+        "pitch-hum",
         "warm",
     }
 )
@@ -342,6 +345,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _denoise(editor, session, fs, command.get("algorithm"), command.get("limit_db"))
     elif command["cmd"] == "remove-pauses":
         _shorten_pauses(editor, session, fs, command)
+    elif command["cmd"] == "pitch-hum":
+        _pitch_hum(editor, session, fs, command.get("mode"))
     elif command["cmd"] == "history":
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
@@ -690,6 +695,24 @@ def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, comma
     summary = shorten_pauses_summary(pauses["pause_aggressiveness"])
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
     runtime.clean_up_artifacts()
+
+
+def _pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: object) -> None:
+    """Turn the current file into a hum with its pitch, found with the saved graph settings; the result is the new base
+    (F-TB-15, F-OPS-06, F-OPS-19, F-OPS-20)."""
+    config = _config()
+    chosen = str(quick_value("pitch_hum_mode", mode) or quick_settings(config)["pitch_hum_mode"])
+    output_format = config.get("output_format", "source")
+    params = pitch_hum_params(
+        str(_media_dir() / fs.current_filename),
+        str(runtime.output_dir()),
+        make_output_stem(fs.current_filename, output_format),
+        chosen,
+        graph_settings(config, None),
+        output_format,
+    )
+    pending = fs.begin_edit(EditState(), new_base=True)
+    _render(editor, session, fs, pending, params, pitch_hum_summary(chosen), "Rendering pitch hum")
 
 
 def _warm(model: object) -> None:

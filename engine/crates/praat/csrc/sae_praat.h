@@ -59,6 +59,9 @@ int sae_praat_pitch_ac(const SaePraatSound *sound, const SaePraatPitchParams *pa
 /* The intensity in dB per frame. time_step 0 lets Praat choose. */
 int sae_praat_intensity(const SaePraatSound *sound, double minimum_pitch, double time_step,
 	int subtract_mean, SaePraatSeries *out, char *err, size_t err_len);
+/* The sound of "To Manipulation", "Extract pitch tier" and "To Sound (sine)", one after the other. */
+int sae_praat_pitch_tier_sine(const SaePraatSound *sound, double time_step, double pitch_floor,
+	double pitch_ceiling, double sample_rate, SaePraatSeries *out, char *err, size_t err_len);
 void sae_praat_series_free(SaePraatSeries *series);
 
 #ifdef __cplusplus

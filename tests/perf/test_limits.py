@@ -475,6 +475,26 @@ def test_p4_shorten_pauses_takes_the_models_own_time_and_little_more(
     check(limit_id)
 
 
+@pytest.mark.parametrize("mode", ["direct", "pitch_tier"])
+def test_p3_pitch_hum(anki_mw, load_probe, mode: str) -> None:
+    del load_probe
+    manager = anki_mw.addonManager
+    saved = manager.getConfig(ADDON_NUMERIC_ID) or {}
+    manager.writeConfig(ADDON_NUMERIC_ID, {**saved, "pitch_hum_mode": mode})
+    notes = _speech_notes(anki_mw, f"hum_{mode}", REPS + 2)
+    editor, parent = open_editor(anki_mw, notes[0])
+    try:
+        times = [_edit_ms(editor, note, "pitch-hum") for note in notes]
+    finally:
+        editor.set_note(None)
+        parent.close()
+        manager.writeConfig(ADDON_NUMERIC_ID, saved)
+    name = {"direct": "Pitch-to-hum", "pitch_tier": "PitchTier"}[mode]
+    label = f"Pitch Hum ({name}) on a 3 s clip: click → field holds new file (median)"
+    record("P3", label, statistics.median(times[2:]), 40)
+    check("P3")
+
+
 # --- P5: graph ---------------------------------------------------------------------------------------
 
 GRAPH = "__snappyTest.graph(0)"

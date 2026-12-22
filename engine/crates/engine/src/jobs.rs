@@ -20,6 +20,7 @@ use snappy_protocol::{
 
 use crate::analysis::{analyze, Analyses};
 use crate::denoise::{denoise, Models, Tool};
+use crate::hum::pitch_hum;
 use crate::pauses::shorten_pauses;
 use crate::{emit_error, emit_ok, emit_progress};
 
@@ -302,10 +303,14 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
                 edit.volume_db = *db;
                 std::mem::replace(&mut volume_seen, true)
             }
-            Step::Compress { .. } | Step::Region { .. } | Step::Denoise { .. } | Step::ShortenPauses(_) => {
+            Step::Compress { .. }
+            | Step::Region { .. }
+            | Step::Denoise { .. }
+            | Step::ShortenPauses(_)
+            | Step::PitchHum { .. } => {
                 return Err(Failure::new(
                     ErrorCode::Protocol,
-                    "compress, region, denoise and shorten_pauses stand alone",
+                    "compress, region, denoise, shorten_pauses and pitch_hum stand alone",
                 ))
             }
         };
@@ -390,6 +395,20 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Res
             ffmpeg_equivalent: shortened.command,
             compute_ms: started.elapsed().as_secs_f64() * 1000.0,
             model_ms: shortened.model_ms,
+        });
+    }
+    if let [Step::PitchHum { mode, settings }] = p.steps.as_slice() {
+        let started = Instant::now();
+        let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
+        let hummed = pitch_hum(p, *mode, settings, &probed, &shared.analyses, cancel, &announce)?;
+        let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
+        return Ok(RenderResult {
+            output: hummed.output.to_string_lossy().into_owned(),
+            duration_ms: probe(&hummed.output)?.result.duration_ms,
+            format: hummed.format,
+            ffmpeg_equivalent: hummed.command,
+            compute_ms,
+            model_ms: None,
         });
     }
     let compress = match p.steps.as_slice() {

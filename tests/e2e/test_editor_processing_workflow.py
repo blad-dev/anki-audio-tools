@@ -1,7 +1,6 @@
 """Editor processing: edits change the decoded audio as the original's did; command status (F-OPS-05..09, F-STA-01).
 
-Ported from the original's e2e/test_editor_processing_workflow.py. M1 has Slower, Faster and Volume ±;
-remove-pauses and pitch-hum join the parametrization in their milestones, and the test is ticked then.
+Ported from the original's e2e/test_editor_processing_workflow.py.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from tests.e2e.editor_helpers import (
     wait_for_single_controls,
 )
 from tests.e2e.helpers import generate_tone, generate_tone_silence_tone, run_js, wait_for_js, wait_for_js_condition
-from tests.media_oracles import db_ratio, decode_mono_f32, probe_audio, rms
+from tests.media_oracles import db_ratio, decode_mono_f32, difference_rms, probe_audio, rms, window_rms
 
 STATUS = "document.querySelector('.sae-controls[data-sae-ord=\"0\"] .sae-status')"
 FINAL_STATUS = {
@@ -27,6 +26,7 @@ FINAL_STATUS = {
     "volume-down": "Decreased volume by 15 dB.",
     "volume-up": "Increased volume by 15 dB.",
     "remove-pauses": "Shortened pauses with Normal level.",
+    "pitch-hum": "Rendered pitch hum with Pitch-to-hum mode.",
 }
 
 
@@ -38,7 +38,7 @@ SHIPPED_TOOLBAR_LABELS = [
     "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options", "Compress Audio", "Options",
     "Undo", "Options", "Redo", "Options", "Settings",
 ]  # fmt: skip
-NOT_YET_BUILT = {"Back", "Forward", "Pitch Hum", "Settings"}
+NOT_YET_BUILT = {"Back", "Forward", "Settings"}
 
 
 def _built_labels(labels: list[str]) -> list[str]:
@@ -90,11 +90,11 @@ def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> N
         parent.close()
 
 
-@pytest.mark.parametrize("command", ["slower", "faster", "volume-down", "volume-up", "remove-pauses"])
+@pytest.mark.parametrize("command", ["slower", "faster", "volume-down", "volume-up", "remove-pauses", "pitch-hum"])
 def test_processing_button_changes_decoded_audio_semantics(anki_mw, command: str) -> None:
     media_dir = Path(anki_mw.col.media.dir())
     source = media_dir / f"editor_semantic_{command}.wav"
-    if command == "remove-pauses":
+    if command in ("remove-pauses", "pitch-hum"):
         generate_tone_silence_tone(source)
     else:
         generate_tone(source, 2.0)
@@ -120,8 +120,12 @@ def test_processing_button_changes_decoded_audio_semantics(anki_mw, command: str
         elif command == "remove-pauses":
             assert output_probe.duration_s < source_probe.duration_s - 0.18
             assert rms(output_pcm) > 0.01
-        else:
+        elif command == "volume-up":
             assert db_ratio(rms(source_pcm), rms(output_pcm)) == pytest.approx(15.0, abs=0.8)
+        else:
+            assert window_rms(source_pcm, start_s=0.5, end_s=0.75) < 0.001
+            assert window_rms(output_pcm, start_s=0.5, end_s=0.75) < 0.001
+            assert difference_rms(source_pcm, output_pcm, start_s=0.08, end_s=0.32) > 0.01
         assert source.read_bytes() == original_bytes
     finally:
         editor.set_note(None)

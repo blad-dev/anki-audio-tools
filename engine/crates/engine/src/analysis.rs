@@ -11,14 +11,14 @@ use std::time::{Instant, SystemTime};
 
 use snappy_media::MediaError;
 use snappy_ops::graph::{analysis_options, prosody, AnalysisOptions};
-use snappy_praat::{IntensityParams, PitchParams, Sound};
+use snappy_praat::{IntensityParams, PitchParams, Series, Sound};
 use snappy_protocol::{
     AnalysisDecoder, AnalyzeParams, AnalyzeResult, ErrorCode, GraphSettings, GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE,
 };
 
 use crate::jobs::{Failure, ProbeCache};
 
-type FileKey = (PathBuf, u64, Option<SystemTime>);
+pub(crate) type FileKey = (PathBuf, u64, Option<SystemTime>);
 type Key = (FileKey, GraphSettings);
 
 /// Decoded PCM of the active clip is kept if it is at most this long (SPEC §5.1 caches).
@@ -77,7 +77,8 @@ impl Analyses {
         }
     }
 
-    fn sound(
+    /// The clip as a Praat sound, kept for the next analysis or hum of it.
+    pub(crate) fn sound(
         &self,
         key: &FileKey,
         duration_ms: u64,
@@ -124,7 +125,31 @@ fn load(path: &Path, cancel: &AtomicI32) -> Result<(Sound, AnalysisDecoder), Fai
     Ok((sound, AnalysisDecoder::Ffmpeg))
 }
 
-fn pitch_params(o: &AnalysisOptions) -> PitchParams {
+pub(crate) fn file_key(path: &Path) -> Result<FileKey, Failure> {
+    let metadata = std::fs::metadata(path).map_err(|_| {
+        Failure::new(
+            ErrorCode::MediaMissing,
+            format!("Audio file not found: {}", path.display()),
+        )
+    })?;
+    Ok((path.to_path_buf(), metadata.len(), metadata.modified().ok()))
+}
+
+pub(crate) fn pitch_and_intensity(sound: &Sound, options: &AnalysisOptions) -> Result<(Series, Series), Failure> {
+    let (pitch, intensity) = sound.pitch_ac_and_intensity(&pitch_params(options), &intensity_params(options));
+    let failed = |error: snappy_praat::Error| graph_failure(error.to_string());
+    Ok((pitch.map_err(failed)?, intensity.map_err(failed)?))
+}
+
+pub(crate) fn intensity_params(o: &AnalysisOptions) -> IntensityParams {
+    IntensityParams {
+        minimum_pitch: o.pitch_floor_hz,
+        time_step: o.time_step_s,
+        subtract_mean: true,
+    }
+}
+
+pub(crate) fn pitch_params(o: &AnalysisOptions) -> PitchParams {
     PitchParams {
         time_step: o.time_step_s,
         pitch_floor: o.pitch_floor_hz,
@@ -158,14 +183,7 @@ pub fn analyze(
         ErrorCode::MediaMissing | ErrorCode::Cancelled => failure,
         _ => graph_failure(failure.message),
     })?;
-    let metadata = std::fs::metadata(path).map_err(|_| {
-        Failure::new(
-            ErrorCode::MediaMissing,
-            format!("Audio file not found: {}", path.display()),
-        )
-    })?;
-    let file: FileKey = (path.to_path_buf(), metadata.len(), metadata.modified().ok());
-    let key = (file, p.settings);
+    let key = (file_key(path)?, p.settings);
     let claim = analyses.claim(&key);
     check(cancel)?;
     if let Some(mut result) = analyses.cached(&key) {
@@ -177,14 +195,7 @@ pub fn analyze(
     let (sound, decoder) = analyses.sound(&key.0, duration_ms, cancel)?;
     check(cancel)?;
     let options = analysis_options(&p.settings);
-    let intensity_params = IntensityParams {
-        minimum_pitch: options.pitch_floor_hz,
-        time_step: options.time_step_s,
-        subtract_mean: true,
-    };
-    let (pitch, intensity) = sound.pitch_ac_and_intensity(&pitch_params(&options), &intensity_params);
-    let pitch = pitch.map_err(|e| graph_failure(e.to_string()))?;
-    let intensity = intensity.map_err(|e| graph_failure(e.to_string()))?;
+    let (pitch, intensity) = pitch_and_intensity(&sound, &options)?;
     let track = prosody(
         &pitch.times,
         &pitch.values,

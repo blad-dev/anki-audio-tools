@@ -23,6 +23,7 @@ from .contracts import (
     PAUSE_SECONDS_RANGE,
     PAUSE_THRESHOLD_DB_RANGE,
     PAUSE_THRESHOLD_RANGE,
+    PITCH_HUM_MODE_VALUES,
     SHARE_TARGET_VALUES,
     SIZE_REDUCTION_BITRATE_KBPS_RANGE,
     SIZE_REDUCTION_CHANNELS_RANGE,
@@ -128,6 +129,7 @@ _CHOICES = {
     "size_reduction_mode": SIZE_REDUCTION_MODE_VALUES,
     "denoise_algorithm": DENOISE_ALGORITHM_VALUES,
     "pause_aggressiveness": PAUSE_AGGRESSIVENESS_VALUES,
+    "pitch_hum_mode": PITCH_HUM_MODE_VALUES,
     "pause_detection_algorithm": PAUSE_DETECTOR_VALUES,
     "graph_voice_range": GRAPH_VOICE_RANGE_VALUES,
     "graph_recording_condition": GRAPH_RECORDING_CONDITION_VALUES,
@@ -215,6 +217,7 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         "denoise_algorithm": quick_value("denoise_algorithm", config.get("denoise_algorithm")) or "standard",
         LIMIT: quick_value(LIMIT, config.get(LIMIT)) or 12,
         **pause_settings(config),
+        "pitch_hum_mode": quick_value("pitch_hum_mode", config.get("pitch_hum_mode")) or "direct",
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)

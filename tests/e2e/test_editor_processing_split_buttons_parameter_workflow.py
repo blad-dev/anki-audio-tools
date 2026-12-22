@@ -9,10 +9,12 @@ import json
 from pathlib import Path
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, ffmpeg_tool
+from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import (
     basic_audio_note,
     click_and_wait_for_new_file,
     open_editor,
+    wait_for_generated_file,
     wait_for_single_controls,
 )
 from tests.e2e.helpers import click_selector, generate_tone
@@ -101,3 +103,28 @@ def test_pause_split_button_applies_local_aggressiveness_without_changing_settin
         editor.set_note(None)
         parent.close()
         remove_runs_of(source)
+
+
+def test_pitch_hum_split_button_hums_an_ogg_recording_with_the_fields_mode(anki_mw) -> None:
+    """Not in the original's e2e. SPEC C10: the original could not hum Ogg files."""
+    media_dir = Path(anki_mw.col.media.dir())
+    source = real_clip(anki_mw)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, pitch_hum_mode="direct")
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        click_selector(editor.web, split_menu_selector("pitch-hum"), timeout=5.0)
+        click_selector(editor.web, split_part("pitch-hum", "preset-pitch_tier"), timeout=5.0)
+        click_selector(editor.web, split_part("pitch-hum", "run-pitch-hum"), timeout=5.0)
+        generated = wait_for_generated_file(note, media_dir, source.name)
+        wait_for_status(editor, "Rendered pitch hum with PitchTier mode.")
+        assert generated.endswith(".ogg")
+        ffprobe = ffmpeg_tool("ffprobe")
+        hum, speech = probe_audio(ffprobe, media_dir / generated), probe_audio(ffprobe, source)
+        assert abs(hum.duration_s - speech.duration_s) <= 0.05
+        assert anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID)["pitch_hum_mode"] == "direct"
+    finally:
+        editor.set_note(None)
+        parent.close()

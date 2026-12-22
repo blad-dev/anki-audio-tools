@@ -11,6 +11,7 @@ export const VIDEOS = {
   convert: video("convert"),
   denoise: video("denoise"),
   pauses: video("shorten-pauses"),
+  hum: video("pitch-hum"),
   speed: video("speed"),
   volume: video("volume"),
 } as const;

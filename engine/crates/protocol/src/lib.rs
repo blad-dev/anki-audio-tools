@@ -162,6 +162,18 @@ pub enum Step {
     },
     /// Shorten Pauses (F-OPS-10): alone in its render.
     ShortenPauses(PausesStep),
+    /// Pitch Hum (F-OPS-19, F-OPS-20): alone in its render.
+    PitchHum {
+        mode: PitchHumMode,
+        settings: GraphSettings,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PitchHumMode {
+    Direct,
+    PitchTier,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

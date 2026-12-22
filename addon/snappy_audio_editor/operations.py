@@ -217,6 +217,26 @@ def denoise_summary(algorithm: str, limit_db: int) -> str:
     return f"Cleaned audio with {DENOISE_LABELS[algorithm]}{level}."
 
 
+PITCH_HUM_LABELS = {"direct": "Pitch-to-hum", "pitch_tier": "PitchTier"}
+
+
+def pitch_hum_params(
+    source_path: str, output_dir: str, output_stem: str, mode: str, graph: Mapping[str, object], output_format: object
+) -> dict[str, Any]:
+    """The engine `render` params that hum the current file with the saved graph settings (F-OPS-19, F-OPS-20)."""
+    return {
+        "source": source_path,
+        "output_dir": output_dir,
+        "output_stem": output_stem,
+        "steps": [{"op": "pitch_hum", "mode": mode, "settings": dict(graph)}],
+        "format": output_format if output_format in OUTPUT_FORMAT_VALUES else "source",
+    }
+
+
+def pitch_hum_summary(mode: str) -> str:
+    return f"Rendered pitch hum with {PITCH_HUM_LABELS[mode]} mode."
+
+
 # Each detector's settings, by RemovePausesCommand's fields (F-TB-13).
 PAUSE_KEYS: dict[str, dict[str, str]] = {
     "silencedetect": {

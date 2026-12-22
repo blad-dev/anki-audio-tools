@@ -8,6 +8,8 @@
 
 #include "Intensity.h"
 #include "Pitch.h"
+#include "PitchTier_to_Sound.h"
+#include "Pitch_to_PitchTier.h"
 #include "Sound.h"
 #include "Sound_to_Intensity.h"
 #include "Sound_to_Pitch.h"
@@ -138,6 +140,21 @@ int sae_praat_intensity(const SaePraatSound *sound, double minimum_pitch, double
 	return guarded(err, err_len, [&] {
 		autoIntensity intensity = Sound_to_Intensity(sound->sound.get(), minimum_pitch, time_step, subtract_mean != 0);
 		if (!to_series(intensity.get(), &intensity->z[1][1], out)) Melder_throw(U"Out of memory.");
+	});
+}
+
+int sae_praat_pitch_tier_sine(const SaePraatSound *sound, double time_step, double pitch_floor,
+	double pitch_ceiling, double sample_rate, SaePraatSeries *out, char *err, size_t err_len) {
+	*out = SaePraatSeries {};
+	return guarded(err, err_len, [&] {
+		if (pitch_ceiling <= pitch_floor) Melder_throw(U"The maximum pitch should be greater than the minimum pitch.");
+		/* Sound_to_Manipulation without the pulses, which a PitchTier does not need. */
+		autoSound mono = Sound_convertToMono(sound->sound.get());
+		Vector_subtractMean(mono.get());
+		autoPitch pitch = Sound_to_Pitch(mono.get(), time_step, pitch_floor, pitch_ceiling);
+		autoPitchTier tier = Pitch_to_PitchTier(pitch.get());
+		autoSound sine = PitchTier_to_Sound_sine(tier.get(), 0.0, 0.0, sample_rate);
+		if (!to_series(sine.get(), &sine->z[1][1], out)) Melder_throw(U"Out of memory.");
 	});
 }
 

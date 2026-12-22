@@ -51,6 +51,7 @@ import {
   convertTitle,
   DENOISE_NAMES,
   denoiseTitle,
+  HUM_TITLE,
   PAUSES_TITLE,
   PAUSE_KEYS,
   formatLabel,
@@ -105,6 +106,7 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
   "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
+  "pitch-hum": ["Pitch Hum", HUM_TITLE, "waves"],
   convert: ["Convert", convertTitle("source"), "file-audio"],
   "reduce-size": ["Compress Audio", compressTitle("normal"), "minimize-2"],
   undo: ["Undo", "Undo the last action and restore the previous file", "undo-2"],
@@ -141,6 +143,7 @@ const DEFAULT_QUICK: QuickSettings = {
   pause_silero_min_silence_seconds: 0.45,
   pause_silero_min_speech_seconds: 0.1,
   pause_silero_preprocess_denoise: false,
+  pitch_hum_mode: "direct",
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -950,6 +953,12 @@ class Runtime implements MenuHost {
       this.setStatus(field, "processing", `Denoising with ${DENOISE_NAMES[algorithm]}...`);
       const limit_db = this.quickValue(field.ord, "dpdfnet_attn_limit_db");
       this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm, limit_db });
+      return;
+    }
+    if (kind === "pitch-hum") {
+      this.lock(field);
+      this.setStatus(field, "processing", "Rendering pitch hum...");
+      this.send({ cmd: "pitch-hum", note: this.note, ord: field.ord, file: field.file, mode: this.quickValue(field.ord, "pitch_hum_mode") });
       return;
     }
     if (kind === "remove-pauses") {

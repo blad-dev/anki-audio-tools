@@ -43,6 +43,7 @@ import {
   type Menus,
   type MenusFactory,
   type QuickKind,
+  HUM_TITLE,
   PAUSES_TITLE,
   PAUSE_KEYS,
   QUICK_KEY,
@@ -182,7 +183,7 @@ function clampCap(key: CapKey, raw: number): number {
 // The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
 // does what the split's primary button does.
 interface ChoiceSpec {
-  key: "output_format" | "share_target" | "size_reduction_mode" | "denoise_algorithm" | "pause_aggressiveness";
+  key: "output_format" | "share_target" | "size_reduction_mode" | "denoise_algorithm" | "pause_aggressiveness" | "pitch_hum_mode";
   description: string;
   video?: string;
   options: ReadonlyArray<readonly [string, string, string]>; // value, label, tooltip
@@ -229,6 +230,16 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     video: VIDEOS.pauses,
     options: PAUSE_LEVELS.map(([level, tooltip]) => [level, levelLabel(level), tooltip] as const),
     run: "Run",
+  },
+  "pitch-hum": {
+    key: "pitch_hum_mode",
+    description: "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.",
+    video: VIDEOS.hum,
+    options: [
+      ["direct", "Pitch-to-hum", "Fast mode that follows detected pitch directly."],
+      ["pitch_tier", "PitchTier", "Uses Praat PitchTier resynthesis when available. More controlled, but slower."],
+    ],
+    run: "Hum it now",
   },
 };
 
@@ -939,7 +950,7 @@ class SplitMenus implements Menus {
     if (kind === "convert") run.title = convertTitle(value as ConvertFormat);
     else if (kind === "reduce-size") run.title = compressTitle(value as SizeReductionMode);
     else if (kind === "denoise") run.title = denoiseTitle(value as DenoiseAlgorithm);
-    else run.title = kind === "remove-pauses" ? PAUSES_TITLE : SHARE_TITLE;
+    else run.title = kind === "remove-pauses" ? PAUSES_TITLE : kind === "pitch-hum" ? HUM_TITLE : SHARE_TITLE;
   }
 
   private numberOf(menu: OpenMenu): number {
