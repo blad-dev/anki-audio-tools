@@ -155,6 +155,7 @@ export interface GraphState {
   decoder: string | null;
   pitchPaths: number;
   pitchPoints: number;
+  pitchLine: ReadonlyArray<readonly [ms: number, y: number]>; // the points of the pitch line, y down from the plot's top
   intensityPoints: number;
   cursorVisible: boolean;
   cursorMs: number; // the line: with the audio while it plays or is paused

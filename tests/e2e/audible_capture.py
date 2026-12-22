@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import array
 import json
+import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from tests.e2e.conftest import ADDON_NUMERIC_ID, ROOT
+from tests.e2e.conftest import ADDON_NUMERIC_ID, ROOT, ffmpeg_tool
 from tests.e2e.helpers import run_js, wait_for_js_condition
 
 AUDIBLE_FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "audio"
@@ -57,7 +58,7 @@ def audible_capture_status(editor) -> dict[str, Any]:
 
 
 def finish_audible_capture(editor) -> dict[str, Any]:
-    """Stop capturing, transfer the PCM and release the Web Audio resources."""
+    """Stop capturing and transfer the PCM; the page's audio plays on."""
     result = wait_for_js_condition(
         editor.web,
         "window.__saeAudibleCapture?.finish() || null",
@@ -99,7 +100,11 @@ def analyze_audible_capture(
             encoding="utf-8",
         )
         completed = subprocess.run(
-            ["node", str(_analyzer_bundle()), str(request_path)], check=True, capture_output=True, text=True
+            ["node", str(_analyzer_bundle()), str(request_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "SAE_E2E_FFMPEG": str(ffmpeg_tool("ffmpeg"))},
         )
     return json.loads(completed.stdout)
 
@@ -139,9 +144,8 @@ def _install_script(ord_: int, max_duration_ms: int) -> str:
           if (!this.finished) {{
             this.finished = true;
             try {{ this.node?.disconnect(); }} catch (_error) {{}}
-            try {{ this.source?.disconnect(); }} catch (_error) {{}}
+            try {{ this.source?.disconnect(this.node); }} catch (_error) {{}}
             try {{ this.observer?.disconnect(); }} catch (_error) {{}}
-            try {{ void this.context?.close()?.catch(() => {{}}); }} catch (_error) {{}}
           }}
           const samples = [];
           for (const chunk of this.chunks) for (const value of chunk) samples.push(value);
@@ -149,9 +153,12 @@ def _install_script(ord_: int, max_duration_ms: int) -> str:
         }},
       }};
       window.__saeAudibleCapture = controller;
+      // An <audio> belongs to its first AudioContext for good, and the editor keeps its element for the next file: the
+      // page has one context, which stays open (closing it would stop the editor's playback).
+      const shared = window.__saeAudibleShared ??= {{ context: null, sources: new WeakMap() }};
       void (async () => {{
         try {{
-          const context = new AudioContext({{ latencyHint: 'interactive' }});
+          const context = shared.context ??= new AudioContext({{ latencyHint: 'interactive' }});
           controller.context = context;
           controller.sampleRate = context.sampleRate;
           controller.maxFrames = Math.floor(context.sampleRate * {max_duration_ms} / 1000);
@@ -173,7 +180,8 @@ def _install_script(ord_: int, max_duration_ms: int) -> str:
             const current = document.querySelector({selector});
             if (!current || current === controller.audio || controller.finished) return;
             try {{ controller.source?.disconnect(); }} catch (_error) {{}}
-            const source = context.createMediaElementSource(current);
+            const source = shared.sources.get(current) ?? context.createMediaElementSource(current);
+            shared.sources.set(current, source);
             source.connect(node);
             source.connect(context.destination);
             controller.audio = current;

@@ -17,7 +17,7 @@ The specification is the source of truth. Read the part you are working on befor
 - [docs/spec/ACCEPTANCE.md](docs/spec/ACCEPTANCE.md): the 200 e2e scenarios to port. Tick them as they pass.
 - [docs/spec/BASELINE.md](docs/spec/BASELINE.md): measurements of the original.
 
-**Status:** M0 and M1 (SPEC §9) are built on Linux; M2 (graph) is in progress.
+**Status:** M0, M1 and M2 (SPEC §9) are built on Linux; M3 (neural operations) is in progress.
 
 ## Ask the owner first
 

@@ -178,8 +178,8 @@ describe("acoustic playback oracle", { timeout: 15_000 }, () => {
     "addressable-timecode.ogg",
     "addressable-timecode.m4a",
   ]) {
-    // M2 brings these fixtures, with the selected-region scenarios, and a decode the test FFmpeg can do (no f32le muxer).
-    it.skip(`tracks a crop decoded from ${fileName}`, async () => {
+    // Needs the test FFmpeg, which the audible e2e scenarios name; the plain unit tests run without one.
+    it.skipIf(!process.env.SAE_E2E_FFMPEG)(`tracks a crop decoded from ${fileName}`, async () => {
       const compressed = await decodeReferenceFromManifest(MANIFEST, { fileName });
       const analysis = analyzeAudioCapture({
         capture: pcm(slice(compressed, 6_000, 6_500)),

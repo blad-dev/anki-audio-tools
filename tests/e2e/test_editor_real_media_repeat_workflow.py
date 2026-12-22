@@ -1,9 +1,8 @@
 """Repeat with a real recording in the webview (F-PLY-02).
 
-Ported from the original's e2e/test_editor_real_media_repeat_workflow.py. The graph-cursor scenario
-waits for M2. The original opened the graph first, which loaded the clip and read its duration; these ports
-read the duration from the <audio> element, and the m4a port loads the clip as a pointer over Play does.
-The graph step comes back in M2.
+Ported from the original's e2e/test_editor_real_media_repeat_workflow.py. The original's graph
+loaded the clip and gave its duration; these ports read the duration from the <audio> element, and the m4a port
+loads the clip as a pointer over Play does.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ from pathlib import Path
 
 from tests.e2e.cursor_helpers import open_real_graph_editor, real_mp3, wait_for_graph
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor
+from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import trusted_pointer_to_selector, wait_for_js_condition, wait_for_selector
 from tests.e2e.playback_helpers import (
     audio_probe_js,
@@ -99,6 +99,7 @@ def test_real_m4a_reports_browser_audio_error_in_local_webview(anki_mw) -> None:
         anki_mw, MEDIA_FIXTURE_DIR / "59ee74246d5fa0664820df3d6f5fc8bfb4bf79dd.m4a", repeat_playback_by_default=False
     )
     try:
+        click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
         trusted_pointer_to_selector(editor.web, button_selector("play"), click=False)
         failed = wait_for_js_condition(
             editor.web,

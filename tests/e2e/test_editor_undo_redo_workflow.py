@@ -1,8 +1,7 @@
 """Editor undo/redo and history split buttons (F-HIS-01, F-TB-19).
 
-Ported from the original's e2e/test_editor_undo_redo_workflow.py. The graph has not landed yet (M2):
-where the original waited for the graph to show a file, these tests check the toolbar's source file.
-The graph steps come back in M2.
+Ported from the original's e2e/test_editor_undo_redo_workflow.py. Where the
+original waited for the graph to show a file, these tests check the toolbar's source file.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from tests.e2e.editor_helpers import (
     sound_filename,
     wait_for_single_controls,
 )
+from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import (
     click_selector,
     generate_tone,
@@ -63,6 +63,7 @@ def test_undo_restores_previous_generated_reference(anki_mw) -> None:
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_single_controls(editor, source.name)
+        click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
         previous_name = source.name
         generated_names: list[str] = []
         for command in ("faster", "volume-up", "slower", "volume-down"):
@@ -93,6 +94,7 @@ def test_processing_undo_redo_and_new_edit_clears_redo(anki_mw) -> None:
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_single_controls(editor, source.name)
+        click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
         first_generated = click_and_wait_for_new_file(editor, note, media_dir, "faster", source.name)
         wait_for_status(editor, "Increased speed to x1.5.")
         wait_for_controls_source(editor, first_generated)

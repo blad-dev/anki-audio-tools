@@ -1,10 +1,9 @@
 """Play after an edit (F-PLY-03).
 
-Ported from the original's e2e/test_editor_post_edit_playback_workflow.py. The two graph scenarios wait
-for M2; the metadata scenario opened the graph only as setup, so its port leaves that step out until M2.
-The original's Python waited for a "post-edit playback ready" event from the page before it started
-playback; v2 starts playback in the page when the new file arrives, so the ready-event scenario delays that
-arrival instead and checks that the new file still plays.
+Ported from the original's e2e/test_editor_post_edit_playback_workflow.py. The original's Python waited for a
+"post-edit playback ready" event from the page before it started playback; v2 starts playback in the page when
+the new file arrives. So the ready-event scenario delays that arrival instead and checks that the new file still
+plays, and the rendered-graph scenario checks that a graph on show does not hold the new file's playback back.
 """
 
 from __future__ import annotations
@@ -13,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.cursor_helpers import open_real_graph_editor, real_mp3
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, status_js, wait_for_generated_file
+from tests.e2e.graph_helpers import click_graph_and_wait, wait_for_track
 from tests.e2e.helpers import generate_tone, run_js, wait_for_js_condition, wait_for_selector
 from tests.e2e.playback_helpers import audio_probe_js, stop_audio, trusted_click
 
@@ -153,6 +154,7 @@ def test_standard_edit_waits_for_generated_audio_metadata_before_html_playback(
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_selector(editor.web, button_selector(command), timeout=10.0)
+        click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
         _install_post_edit_loading_audio_driver(editor)
         trusted_click(editor, button_selector(command))
         generated_name = wait_for_generated_file(note, media_dir, source.name)
@@ -179,5 +181,20 @@ def test_standard_edit_waits_for_generated_audio_metadata_before_html_playback(
         assert playing["src"] == generated_name.replace(" ", "%20")
         assert playing["statusKind"] != "error"
     finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_post_edit_playback_ready_uses_the_rendered_graph_when_one_is_already_visible(anki_mw) -> None:
+    source = real_mp3(anki_mw, "editor_post_edit_rendered_graph.mp3")
+    editor, parent, track = open_real_graph_editor(anki_mw, source)
+    try:
+        trusted_click(editor, button_selector("faster"))
+        generated_name = wait_for_generated_file(editor.note, source.parent, source.name)
+        _wait_for_real_playback_of(editor, generated_name)
+        redrawn = wait_for_track(editor, lambda state: state["sourceFilename"] == generated_name)
+        assert redrawn["durationMs"] < track["durationMs"]
+    finally:
+        stop_audio(editor)
         editor.set_note(None)
         parent.close()

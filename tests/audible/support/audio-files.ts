@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { access, readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import type { AcousticReference, MonoAudio } from "../fixtures/audio-oracle-types.js";
@@ -37,10 +37,9 @@ export async function decodeReferenceAudio(
       path,
     };
   }
-  const executable =
-    options.ffmpegExecutable ?? process.env.AQE_E2E_FFMPEG ?? (await managedFfmpegPath());
+  const executable = options.ffmpegExecutable ?? process.env.SAE_E2E_FFMPEG;
   if (!executable) {
-    throw new Error("Compressed acoustic references require AQE_E2E_FFMPEG.");
+    throw new Error("Compressed acoustic references require SAE_E2E_FFMPEG.");
   }
   const output = await runFfmpeg(executable, [
     "-hide_banner",
@@ -54,41 +53,17 @@ export async function decodeReferenceAudio(
     "1",
     "-ar",
     String(sampleRate),
+    "-c:a",
+    "pcm_s16le",
     "-f",
-    "f32le",
+    "wav",
     "pipe:1",
   ]);
-  const sampleCount = Math.floor(output.length / 4);
-  const samples = new Float32Array(sampleCount);
-  for (let index = 0; index < sampleCount; index += 1) {
-    samples[index] = output.readFloatLE(index * 4);
-  }
   return {
+    ...decodeMonoWav(output, options.source ?? basename(path)),
     ...(options.metadata ? { metadata: options.metadata } : {}),
     path,
-    sampleRate,
-    samples,
-    source: options.source ?? basename(path),
   };
-}
-
-async function managedFfmpegPath(): Promise<string | null> {
-  const runtimeRoot = "../addon/anki_audio_quick_editor/user_files/runtime";
-  try {
-    for (const entry of await readdir(runtimeRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const path = join(runtimeRoot, entry.name, "macos-arm64", "ffmpeg");
-      try {
-        await access(path);
-        return path;
-      } catch {
-        // This runtime version does not contain the current platform payload.
-      }
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 export async function decodeReferenceFromManifest(

@@ -20,6 +20,7 @@ from tests.e2e.cursor_helpers import (
     wait_for_graph,
 )
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, sound_filename, status_js
+from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure, stop_audio, trusted_click, wait_for_playback
 
@@ -117,6 +118,7 @@ def test_play_from_zero_uses_original_file_without_segment(anki_mw) -> None:
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_playback(editor, lambda state: state["state"] == "stopped")
+        click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
         trusted_click(editor, button_selector("play"))
         playing = wait_for_js_condition(
             editor.web,

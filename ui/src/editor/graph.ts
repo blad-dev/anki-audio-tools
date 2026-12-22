@@ -384,6 +384,13 @@ export function graphModel(track: GraphEvent): GraphModel {
   };
 }
 
+/** Where a pitch goes on the plot: Hz linear between the clip's own bounds. */
+function pitchScale(track: GraphEvent): (hz: number) => number {
+  const low = track.pitch_min_hz ?? 0;
+  const range = (track.pitch_max_hz ?? low) - low;
+  return (hz) => (range > 0 ? BASE - ((hz - low) / range) * (BASE - TOP) : (BASE + TOP) / 2);
+}
+
 // One field's graph area: the Play rail, the plot and the settings bar, before the field's status line.
 export class FieldGraph {
   readonly node: HTMLElement;
@@ -835,11 +842,8 @@ export class FieldGraph {
       context.closePath();
       context.fill();
     }
-    // Pitch: each voiced run as one line, Hz linear between the clip's own bounds.
-    const low = track.pitch_min_hz ?? 0;
-    const range = (track.pitch_max_hz ?? low) - low;
-    const y = (hz: number) =>
-      range > 0 ? BASE - ((hz - low) / range) * (BASE - TOP) : (BASE + TOP) / 2;
+    // Pitch: each voiced run as one line.
+    const y = pitchScale(track);
     // The original's drop shadow (1 px down, 18 % black) as a stroke of its own: a blurred canvas shadow
     // costs a long clip tens of ms to raster without a GPU (P5).
     const line = new Path2D();
@@ -1323,6 +1327,7 @@ export class FieldGraph {
   state(): GraphState {
     const track = this.track;
     const model = this.model;
+    const scale = track && pitchScale(track);
     const box = this.plotBox();
     return {
       hidden: this.node.hidden !== false || !this.node.isConnected,
@@ -1332,6 +1337,7 @@ export class FieldGraph {
       decoder: track?.decoder ?? null,
       pitchPaths: model?.paths.length ?? 0,
       pitchPoints: model?.pitchPoints ?? 0,
+      pitchLine: scale && model ? model.paths.flat().map(([ms, hz]) => [ms, scale(hz)] as const) : [],
       intensityPoints: model?.intensityPoints ?? 0,
       cursorVisible: track !== null && !this.cursor.hidden,
       cursorMs: this.cursorMs,

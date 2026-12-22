@@ -37,16 +37,16 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_stale_standard_render_does_not_mutate_new_note_or_write_media`
   - [x] `test_stale_region_delete_does_not_mutate_new_field_or_write_media`
 - **`editor_audible_playback_interactions_workflow`**: F-PLY-01, F-PLY-04
-  - [ ] `test_audible_replacing_selection_during_repeat_cancels_the_old_region`
-  - [ ] `test_audible_transform_during_repeat_stops_old_audio_and_autoplays_new_source`
+  - [x] `test_audible_replacing_selection_during_repeat_cancels_the_old_region`
+  - [x] `test_audible_transform_during_repeat_stops_old_audio_and_autoplays_new_source`
 - **`editor_audible_playback_workflow`**: F-PLY-01
   - [x] `test_audible_wav_playback_emits_the_requested_source_prefix`
-  - [ ] `test_audible_selected_playback_emits_only_the_selected_region`
-  - [ ] `test_audible_selected_repeat_has_bounded_passes_gap_and_terminal_silence`
-  - [ ] `test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history`
-  - [ ] `test_audible_pause_reposition_resume_emits_silence_then_new_cursor`
+  - [x] `test_audible_selected_playback_emits_only_the_selected_region`
+  - [x] `test_audible_selected_repeat_has_bounded_passes_gap_and_terminal_silence`
+  - [x] `test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history`
+  - [x] `test_audible_pause_reposition_resume_emits_silence_then_new_cursor`
 - **`editor_closed_during_work_workflow`** (only on `linux-support`): F-UX-04
-  - [ ] `test_default_graph_result_is_ignored_after_the_editor_closed`
+  - [x] `test_default_graph_result_is_ignored_after_the_editor_closed`
 - **`editor_convert_workflow`**: F-TB-11, F-OPS-17
   - [x] `test_editor_convert_split_button_creates_selected_format_without_changing_settings`
   - [x] `test_editor_convert_same_extension_notifies_and_leaves_field_unchanged`
@@ -83,7 +83,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_standard_edit_plays_new_generated_audio`
   - [x] `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`
   - [x] `test_post_edit_playback_waits_for_frontend_ready_event`
-  - [ ] `test_post_edit_playback_ready_uses_the_rendered_graph_when_one_is_already_visible`
+  - [x] `test_post_edit_playback_ready_uses_the_rendered_graph_when_one_is_already_visible`
 - **`editor_processing_busy_workflow`**: F-OPS-22, F-STA-02
   - [x] `test_fast_clicks_are_ignored_while_processing`
   - [x] `test_three_audio_fields_fast_cross_clicks_lock_globally_and_do_not_corrupt_fields`
@@ -126,7 +126,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 
 ## M2
 
-Some M1 scenarios opened the graph only as setup; their ports leave that step out. M2 adds it back to: `test_audible_wav_playback_emits_the_requested_source_prefix`, `test_play_from_zero_uses_original_file_without_segment`, `test_standard_edit_waits_for_generated_audio_metadata_before_html_playback`, `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`, `test_real_repeat_speed_sequence_without_intermediate_playback_waits`, `test_real_m4a_reports_browser_audio_error_in_local_webview`, `test_undo_restores_previous_generated_reference`, `test_processing_undo_redo_and_new_edit_clears_redo`. The audible scenarios of M2 also need the addressable-timecode mp3/ogg/m4a fixtures (main: e2e/fixtures/audio) and a reference decode the test FFmpeg can do (tests/audible/support/audio-files.ts asks for f32le).
+The M1 scenarios that opened the graph only as setup do so again since slice 9.
 
 - **`editor_multi_file_workflow`** (v2): C8, F-GRA
   - [x] `test_switching_file_keeps_each_file_graph_cursor_and_selection`: the graph shows the picked file; a cursor and selection set on a are back when a is picked again after b.
@@ -172,12 +172,12 @@ Some M1 scenarios opened the graph only as setup; their ports leave that step ou
   - [x] `test_editor_graph_zoom_scroll_to_end_snaps_viewport`
   - [x] `test_editor_graph_zoom_fit_restores_full_viewport`
 - **`editor_language_contours`**: F-GRA-12
-  - [ ] `test_visualizer_shows_japanese_nakadaka_internal_pitch_drop`
-  - [ ] `test_visualizer_shows_japanese_odaka_drop_on_particle`
-  - [ ] `test_visualizer_shows_language_specific_rising_and_falling_tones`
-  - [ ] `test_visualizer_shows_mandarin_tone3_dip`
-  - [ ] `test_visualizer_shows_vietnamese_hoi_dip`
-  - [ ] `test_visualizer_shows_vietnamese_nga_broken_rise`
+  - [x] `test_visualizer_shows_japanese_nakadaka_internal_pitch_drop`
+  - [x] `test_visualizer_shows_japanese_odaka_drop_on_particle`
+  - [x] `test_visualizer_shows_language_specific_rising_and_falling_tones`
+  - [x] `test_visualizer_shows_mandarin_tone3_dip`
+  - [x] `test_visualizer_shows_vietnamese_hoi_dip`
+  - [x] `test_visualizer_shows_vietnamese_nga_broken_rise`
 - **`editor_processing_graph_default_workflow`**: F-GRA-09
   - [ ] `test_multi_field_processing_undo_redo_survives_graph_default_auto_analysis`
 - **`editor_region_delete_workflow`**: F-OPS-21

@@ -1339,6 +1339,7 @@ const NO_GRAPH: GraphState = {
   decoder: null,
   pitchPaths: 0,
   pitchPoints: 0,
+  pitchLine: [],
   intensityPoints: 0,
   cursorVisible: false,
   cursorMs: 0,

@@ -1,7 +1,7 @@
 """The buttons that move the selection's edges from marker to marker, and the marker strip (F-GRA-07, F-CHO-01).
 
-Ported from the original's e2e/test_editor_selection_marker_shift_workflow.py. A 2 s tone, as there: its default markers
-lie at 0, 500, 1000 and 1500 ms.
+Ported from the original's e2e/test_editor_selection_marker_shift_workflow.py. The first 2 s of real
+speech, as long as the tone there: the default markers lie at 0, 500, 1000 and 1500 ms.
 """
 
 from __future__ import annotations
@@ -9,9 +9,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tests.e2e.cursor_helpers import audio_ms_js, open_real_graph_editor, shift_drag, wait_for_graph
+from tests.e2e.cursor_helpers import (
+    SPEECH,
+    audio_ms_js,
+    ffmpeg_convert,
+    open_real_graph_editor,
+    shift_drag,
+    wait_for_graph,
+)
 from tests.e2e.editor_helpers import button_selector
-from tests.e2e.helpers import click_selector, generate_tone, run_js, trusted_pointer_to_selector, wait_for_js_condition
+from tests.e2e.helpers import click_selector, run_js, trusted_pointer_to_selector, wait_for_js_condition
 from tests.e2e.playback_helpers import trusted_click, wait_for_playback
 
 STRIP = '[data-testid="sae-marker-strip-0"]'
@@ -19,7 +26,7 @@ STRIP = '[data-testid="sae-marker-strip-0"]'
 
 def _open(anki_mw, name: str):
     source = Path(anki_mw.col.media.dir()) / name
-    generate_tone(source, 2.0)
+    ffmpeg_convert(SPEECH, source, "-af", "asetpts=N/SR/TB,atrim=end=2")
     return open_real_graph_editor(anki_mw, source, selection_marker_shift_buttons_enabled=True)
 
 
