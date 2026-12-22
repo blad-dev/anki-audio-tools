@@ -19,6 +19,7 @@ from tests.e2e.reviewer_helpers import (
     reviewer_page_load,
     show_answer,
     unique_name,
+    wait_for_deck_list,
 )
 
 pytestmark = [pytest.mark.allow_native_playback(reviewer=True), pytest.mark.shared_desktop]
@@ -39,6 +40,7 @@ def _open_filtered_reviewer_for_note(anki_mw, note, deck_id: int):
     anki_mw.col.decks.select(deck_id)
     anki_mw.col.sched.reset()
     reviewer = anki_mw.reviewer
+    wait_for_deck_list(anki_mw)
     with reviewer_page_load(reviewer):
         anki_mw.moveToState("review")
     wait_for_condition(lambda: anki_mw.state == "review", timeout=10.0, message="Anki did not enter review state")

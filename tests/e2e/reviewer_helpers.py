@@ -36,6 +36,14 @@ def reviewer_note(anki_mw, audio_filename: str):
     return note, deck_id, 1
 
 
+def wait_for_deck_list(anki_mw) -> None:
+    """The deck list asked for so far is drawn. A background job fetches it, and one that ends after the review page
+    loaded would replace that page (both use the same web view). Such jobs run one after the other."""
+    done = []
+    anki_mw.taskman.run_in_background(lambda: None, done.append, uses_collection=True)
+    wait_for_condition(lambda: bool(done), timeout=30.0, message="Anki did not finish drawing the deck list")
+
+
 @contextmanager
 def reviewer_page_load(reviewer) -> Iterator[None]:
     loaded = False
