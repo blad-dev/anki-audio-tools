@@ -195,6 +195,16 @@ export const TITLES: Readonly<Record<QuickKind | ChoiceKind, string>> = {
   denoise: "Denoise",
   "remove-pauses": "Shorten Pauses",
 };
+/** Each detector's settings: threshold, shortest silence, shortest speech, and whether it hears a cleaned clip. */
+export const PAUSE_KEYS = {
+  silencedetect: [
+    "pause_silencedetect_threshold_db",
+    "pause_silencedetect_min_silence_seconds",
+    "pause_silencedetect_min_speech_seconds",
+    "pause_silencedetect_preprocess_denoise",
+  ],
+  silero_vad: ["pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise"],
+} as const;
 export const PAUSES_TITLE = "Create a new file with shorter pauses";
 export const SHARE_TITLE = "Share this file online and copy the link to the clipboard";
 export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };

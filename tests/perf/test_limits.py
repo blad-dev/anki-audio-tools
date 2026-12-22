@@ -21,7 +21,7 @@ import pytest
 from aqt import gui_hooks
 
 from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, STARTUP
-from tests.e2e.cursor_helpers import open_real_graph_editor, real_clip
+from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, real_clip
 from tests.e2e.dialog_helpers import tools_menu_action
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, sound_filename
 from tests.e2e.helpers import (
@@ -421,12 +421,28 @@ def test_p4_denoise_takes_the_models_own_time_and_little_more(
     check("P4")
 
 
+def _speech_notes(anki_mw, prefix: str, count: int) -> list[Any]:
+    """3 s of a recorded word with pauses around it, for the detector of speech."""
+    media = Path(anki_mw.col.media.dir())
+    first = media / f"{prefix}_0.mp3"
+    twice = ("-i", str(SPEECH), "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1")
+    ffmpeg_convert(SPEECH, first, *twice, "-t", "3", "-ac", "1", "-ar", "44100", "-b:a", "128k")
+    notes = []
+    for index in range(count):
+        path = media / f"{prefix}_{index}.mp3"
+        if index:
+            shutil.copyfile(first, path)
+        notes.append(basic_audio_note(anki_mw, path.name))
+    return notes
+
+
 @pytest.mark.parametrize("cleaned", [True, False], ids=["cleaned", "as-is"])
+@pytest.mark.parametrize("detector", ["silencedetect", "silero_vad"])
 def test_p4_shorten_pauses_takes_the_models_own_time_and_little_more(
-    anki_mw, load_probe, monkeypatch, cleaned: bool
+    anki_mw, load_probe, monkeypatch, detector: str, cleaned: bool
 ) -> None:
-    """Click → field holds the new file. With the pauses looked for in a clip DPDFNet cleaned that is a neural edit
-    (P4); without, a simple one (P3)."""
+    """Click → field holds the new file. With the pauses looked for in a clip DPDFNet cleaned, or by Silero VAD, that is
+    a neural edit (P4); without either, a simple one (P3)."""
     del load_probe
     module = _addon(".editor")
     add_to_media, model_ms = module._add_to_media, []
@@ -438,8 +454,10 @@ def test_p4_shorten_pauses_takes_the_models_own_time_and_little_more(
     monkeypatch.setattr(module, "_add_to_media", add)
     manager = anki_mw.addonManager
     saved = manager.getConfig(ADDON_NUMERIC_ID) or {}
-    manager.writeConfig(ADDON_NUMERIC_ID, {**saved, "pause_silencedetect_preprocess_denoise": cleaned})
-    notes = _audio_notes(anki_mw, f"pauses_{cleaned}", REPS + 2, 3.0)
+    preprocess = f"pause_{detector.removesuffix('_vad')}_preprocess_denoise"
+    manager.writeConfig(ADDON_NUMERIC_ID, {**saved, "pause_detection_algorithm": detector, preprocess: cleaned})
+    make_notes = _speech_notes if detector == "silero_vad" else _audio_notes
+    notes = make_notes(anki_mw, f"pauses_{detector}_{cleaned}", REPS + 2)
     editor, parent = open_editor(anki_mw, notes[0])
     try:
         times = [_edit_ms(editor, note, "remove-pauses") for note in notes]
@@ -447,9 +465,12 @@ def test_p4_shorten_pauses_takes_the_models_own_time_and_little_more(
         editor.set_note(None)
         parent.close()
         manager.writeConfig(ADDON_NUMERIC_ID, saved)
+    neural = cleaned or detector == "silero_vad"
+    assert all(model_ms) == neural
     beyond = [total - model for total, model in zip(times, model_ms, strict=True)][2:]
-    limit_id, limit, what = ("P4", 20, ", beyond the model") if cleaned else ("P3", 40, "")
-    label = f"Shorten Pauses on a 3 s clip: click → field holds new file{what} (median)"
+    limit_id, limit, what = ("P4", 20, ", beyond the model") if neural else ("P3", 40, "")
+    how = "" if detector == "silencedetect" else " with Silero, cleaned," if cleaned else " with Silero"
+    label = f"Shorten Pauses{how} on a 3 s clip: click → field holds new file{what} (median)"
     record(limit_id, label, statistics.median(beyond), limit)
     check(limit_id)
 

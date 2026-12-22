@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from aqt import mw
 
 from . import file_reveal, file_sharing, runtime
-from .contracts import CONVERT_FORMAT_VALUES, SHARE_TARGET_VALUES
+from .contracts import CONVERT_FORMAT_VALUES, NEURAL_MODEL_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
@@ -32,6 +32,7 @@ from .models import ModelKeeper
 from .operations import (
     DENOISE_LABELS,
     EDIT_OPS,
+    PAUSE_KEYS,
     EditConfig,
     EditState,
     already_in_format,
@@ -106,13 +107,6 @@ COMPRESS_FIELDS = {
     "bitrate_kbps": "size_reduction_bitrate_kbps",
     "sample_rate_hz": "size_reduction_sample_rate_hz",
     "channels": "size_reduction_channels",
-}
-# RemovePausesCommand's fields and the quick settings they come from (F-TB-13); "{}" is the detector.
-PAUSE_FIELDS = {
-    "threshold": "pause_{}_threshold_db",
-    "min_silence_seconds": "pause_{}_min_silence_seconds",
-    "min_speech_seconds": "pause_{}_min_speech_seconds",
-    "preprocess_denoise": "pause_{}_preprocess_denoise",
 }
 
 
@@ -312,7 +306,7 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _save_defaults(editor, session, ord_, command.get("values"))
         return
     if command["cmd"] == "warm":
-        _warm(command.get("algorithm"))
+        _warm(command.get("model"))
         return
     if not _is_index(index):
         return
@@ -641,16 +635,11 @@ def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, comman
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
 
 
-def _denoise_request(algorithm: object, config: dict[str, Any]) -> tuple[str, bool]:
-    """The algorithm, or the saved one for a value that is none, and whether DeepFilterNet's post-filter runs."""
-    chosen = quick_value("denoise_algorithm", algorithm) or quick_settings(config)["denoise_algorithm"]
-    return str(chosen), bool(config.get("deep_filter_post_filter", True))
-
-
 def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: object, requested_limit: object) -> None:
     """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12..14)."""
     config = _config()
-    chosen, post_filter = _denoise_request(algorithm, config)
+    chosen = str(quick_value("denoise_algorithm", algorithm) or quick_settings(config)["denoise_algorithm"])
+    post_filter = bool(config.get("deep_filter_post_filter", True))
     limit_db = int(quick_value(LIMIT, requested_limit) or quick_settings(config)["dpdfnet_attn_limit_db"])
     output_format = config.get("output_format", "source")
     stem = make_output_stem(fs.current_filename, output_format)
@@ -677,7 +666,7 @@ def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, comma
         "pause_detection_algorithm": command.get("detector"),
     }
     detector = quick_value("pause_detection_algorithm", command.get("detector")) or "silencedetect"
-    chosen |= {key.format(detector): command.get(field) for field, key in PAUSE_FIELDS.items()}
+    chosen |= {key: command.get(field) for field, key in PAUSE_KEYS[str(detector)].items()}
     pauses = {**pause_settings(config), **{k: v for k, v in chosen.items() if quick_value(k, v) is not None}}
     pauses = pause_settings(pauses)
     filename = fs.current_filename
@@ -696,18 +685,20 @@ def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, comma
         datetime.now(),
         limit_db=int(quick_settings(config)["dpdfnet_attn_limit_db"]),
     )
-    if params["steps"][0]["preprocess_denoise"]:
+    if params["steps"][0]["preprocess_denoise"] or detector == "silero_vad":
         _model_keeper().used()
     summary = shorten_pauses_summary(pauses["pause_aggressiveness"])
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
     runtime.clean_up_artifacts()
 
 
-def _warm(algorithm: object) -> None:
+def _warm(model: object) -> None:
     """Load the model while its popover is open, so that the click does not wait for it (P4)."""
-    chosen, post_filter = _denoise_request(algorithm, _config())
+    if model not in NEURAL_MODEL_VALUES:
+        return
+    post_filter = bool(_config().get("deep_filter_post_filter", True))
     _model_keeper().used()
-    params = {"algorithm": chosen, "post_filter": post_filter}
+    params = {"model": model, "post_filter": post_filter}
     runtime.client().request("warm", params, callback=lambda _reply: None)  # a failure shows when it is used
 
 

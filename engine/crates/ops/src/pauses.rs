@@ -140,10 +140,51 @@ pub fn silences_found(found: &[(f64, Option<f64>)], duration_ms: u64) -> Vec<Int
     merged(found.iter().map(interval).collect())
 }
 
-/// The silences around the speech Silero found, in seconds.
-pub fn silences_between_speech(speech: &[(f64, f64)], duration_ms: u64) -> Vec<Interval> {
-    let interval = |&(start, end): &(f64, f64)| Interval::new(ms(start), ms(end), duration_ms);
-    gaps(&merged(speech.iter().map(interval).collect()), duration_ms)
+/// The original's flags for Silero VAD's program: how sure it must be that it hears speech, and the shortest silence and
+/// speech in seconds.
+pub fn silero_flags(threshold: f64, min_silence_seconds: f64, min_speech_seconds: f64) -> [String; 3] {
+    [
+        format!("--silero-vad-threshold={}", general(threshold)),
+        format!("--silero-vad-min-silence-duration={}", general(min_silence_seconds)),
+        format!("--silero-vad-min-speech-duration={}", general(min_speech_seconds)),
+    ]
+}
+
+/// What that program printed first: its settings.
+pub fn silero_settings_printed(
+    model: &str,
+    threshold: f64,
+    min_silence_seconds: f64,
+    min_speech_seconds: f64,
+) -> String {
+    let float = |value: f64| general(f64::from(value as f32));
+    format!(
+        "VadModelConfig(silero_vad=SileroVadModelConfig(model=\"{model}\", threshold={}, min_silence_duration={}, \
+         min_speech_duration={}, max_speech_duration=20, window_size=512, neg_threshold=-1), \
+         ten_vad=TenVadModelConfig(model=\"\", threshold=0.5, min_silence_duration=0.5, min_speech_duration=0.25, \
+         max_speech_duration=20, window_size=256), sample_rate=16000, num_threads=1, provider=\"cpu\", debug=False)",
+        float(threshold),
+        float(min_silence_seconds),
+        float(min_speech_seconds),
+    )
+}
+
+/// The speech in the lines Silero VAD's program printed ("0.540 -- 1.342", in seconds).
+pub fn speech_found(printed: &[String], duration_ms: u64) -> Vec<Interval> {
+    let interval = |line: &String| {
+        let (start, end) = line.split_once(" -- ")?;
+        Some(Interval::new(
+            ms(start.parse().ok()?),
+            ms(end.parse().ok()?),
+            duration_ms,
+        ))
+    };
+    merged(printed.iter().filter_map(interval).collect())
+}
+
+/// The silences around the `speech` found.
+pub fn silences_between_speech(speech: &[Interval], duration_ms: u64) -> Vec<Interval> {
+    gaps(&merged(speech.to_vec()), duration_ms)
 }
 
 /// Speech shorter than `min_speech_ms` between two silences is cut with them; then a silence shorter than
@@ -162,6 +203,15 @@ pub fn cut_pauses(silences: &[Interval], duration_ms: u64, min_silence_ms: u64, 
         keep.push(Interval::new(0, 1, duration_ms));
     }
     PausePlan { cut, keep }
+}
+
+/// `kept_so_far` for a detector that has found this `speech` and may still find more after it.
+pub fn kept_speech_so_far(speech: &[Interval], min_silence_ms: u64, min_speech_ms: u64) -> Vec<Interval> {
+    let mut speech = merged(speech.to_vec());
+    // Speech that is too short goes with the silence after it, unless more follows at once.
+    while speech.pop_if(|last| last.len_ms() < min_speech_ms.max(1)).is_some() {}
+    let end_ms = speech.last().map_or(0, |last| last.end_ms);
+    cut_pauses(&gaps(&speech, end_ms), end_ms, min_silence_ms, min_speech_ms).keep
 }
 
 /// What of the clip is sure to stay when the detector has heard only its first `heard_ms` and has `found` these silences

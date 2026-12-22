@@ -8,6 +8,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   build-praat        build static Praat 6.1.38 from parselmouth 0.4.7's sources (needs cmake)
   build-rnnoise      unpack the RNNoise 0.2 sources that the engine compiles
   build-litert       build static LiteRT 2.1.5 and fetch DPDFNet's model (needs cmake and git)
+  build-sherpa       static sherpa-onnx 1.13.2 (Silero VAD) and its model, from the pinned release
   build              all of the above builds, the release engine and the UI bundles
   codegen            regenerate the contract types
   check              ruff, pyright, tsc, eslint, clippy, rustfmt, codegen freshness
@@ -91,11 +92,16 @@ def build_litert(_: argparse.Namespace) -> None:
     run("bash", ENGINE / "third_party" / "build_litert.sh")
 
 
+def build_sherpa(_: argparse.Namespace) -> None:
+    run("bash", ENGINE / "third_party" / "build_sherpa.sh")
+
+
 def build(args: argparse.Namespace) -> None:
     build_ffmpeg(args)
     build_praat(args)
     build_rnnoise(args)
     build_litert(args)
+    build_sherpa(args)
     run("cargo", "build", "--release", "--locked", "-p", "snappy-engine", cwd=ENGINE)
     node_tool("esbuild", "package.json")
     run("node", "build.mjs", cwd=UI)
@@ -199,6 +205,7 @@ def main() -> None:
         ("build-praat", build_praat),
         ("build-rnnoise", build_rnnoise),
         ("build-litert", build_litert),
+        ("build-sherpa", build_sherpa),
         ("build", build),
         ("codegen", codegen),
         ("acceptance-status", acceptance_status),

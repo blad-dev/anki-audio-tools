@@ -217,6 +217,23 @@ def denoise_summary(algorithm: str, limit_db: int) -> str:
     return f"Cleaned audio with {DENOISE_LABELS[algorithm]}{level}."
 
 
+# Each detector's settings, by RemovePausesCommand's fields (F-TB-13).
+PAUSE_KEYS: dict[str, dict[str, str]] = {
+    "silencedetect": {
+        "threshold": "pause_silencedetect_threshold_db",
+        "min_silence_seconds": "pause_silencedetect_min_silence_seconds",
+        "min_speech_seconds": "pause_silencedetect_min_speech_seconds",
+        "preprocess_denoise": "pause_silencedetect_preprocess_denoise",
+    },
+    "silero_vad": {
+        "threshold": "pause_silero_threshold",
+        "min_silence_seconds": "pause_silero_min_silence_seconds",
+        "min_speech_seconds": "pause_silero_min_speech_seconds",
+        "preprocess_denoise": "pause_silero_preprocess_denoise",
+    },
+}
+
+
 def shorten_pauses_params(
     source_path: str,
     output_dir: str,
@@ -243,10 +260,7 @@ def shorten_pauses_params(
         "op": "shorten_pauses",
         "detector": detector,
         "aggressiveness": pauses["pause_aggressiveness"],
-        "threshold": pauses[f"pause_{detector}_threshold_db"],
-        "min_silence_seconds": pauses[f"pause_{detector}_min_silence_seconds"],
-        "min_speech_seconds": pauses[f"pause_{detector}_min_speech_seconds"],
-        "preprocess_denoise": pauses[f"pause_{detector}_preprocess_denoise"],
+        **{field: pauses[key] for field, key in PAUSE_KEYS[detector].items()},
         "limit_db": limit_db,
         "artifacts": {
             "dir": artifact_dir,

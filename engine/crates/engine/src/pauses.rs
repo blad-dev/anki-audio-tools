@@ -8,16 +8,16 @@ use std::time::Instant;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use snappy_media::Reader;
-use snappy_neural::DpdfNet;
+use snappy_neural::{DpdfNet, Silero, SileroSettings};
 use snappy_ops::pauses::{
-    cut_pauses, filter_script, limit_ms, pause_filter_graph, silencedetect_filter, silences_found, silences_printed,
-    Interval,
+    cut_pauses, filter_script, limit_ms, pause_filter_graph, silencedetect_filter, silences_between_speech,
+    silences_found, silences_printed, silero_flags, silero_settings_printed, speech_found, Interval,
 };
 use snappy_ops::{resolve_output_policy, Edit, SourceMeta};
-use snappy_protocol::{OutputFormat, PausesStep, RenderParams};
+use snappy_protocol::{OutputFormat, PauseDetector, PausesStep, RenderParams};
 
 use crate::denoise::{argv, text, wav, Models};
-use crate::early_cut::{clean_detect_and_cut, Early};
+use crate::early_cut::{clean_detect_and_cut, detect_and_cut, Detector, Early, Lengths};
 use crate::jobs::{encode, probe, Failure, Probed};
 
 pub(crate) struct Shortened {
@@ -184,7 +184,10 @@ pub(crate) fn shorten_pauses(
         "schema_version": 1,
         "run_id": dir.file_name().map(|name| name.to_string_lossy()),
         "created_at": step.artifacts.created_at,
-        "operation": "silencedetect_pause_removal",
+        "operation": match step.detector {
+            PauseDetector::Silencedetect => "silencedetect_pause_removal",
+            PauseDetector::SileroVad => "silero_vad_pause_removal",
+        },
         "artifact_dir": step.artifacts.dir,
         "source": source_record(input, source.result.duration_ms),
         "state": {
@@ -256,6 +259,12 @@ fn stages(
     kept_copy: &Path,
 ) -> Result<Shortened, Failure> {
     let nothing = |()| ((), String::new());
+    let settings = SileroSettings {
+        threshold: step.threshold,
+        min_silence_seconds: step.min_silence_seconds,
+        min_speech_seconds: step.min_speech_seconds,
+    };
+    let loading = (step.detector == PauseDetector::SileroVad).then(|| models.take_silero(settings));
     // The clip in 24 bits: what the detector hears and what the result is cut from.
     let working = run.path("01_working_original.wav");
     let seconds = source.result.duration_ms as f64 / 1000.0;
@@ -276,9 +285,19 @@ fn stages(
     run.set("working_duration_ms", json!(duration_ms));
 
     let policy = resolve_output_policy(p.format, &source.meta);
-    let limits = (limit_ms(step.min_silence_seconds), limit_ms(step.min_speech_seconds));
-    let filter = silencedetect_filter(step.threshold, limits.0);
-    let mut early = None;
+    let lengths = Lengths {
+        clip: duration_ms,
+        min_silence: limit_ms(step.min_silence_seconds),
+        min_speech: limit_ms(step.min_speech_seconds),
+    };
+    let filter = silencedetect_filter(step.threshold, lengths.min_silence);
+    let mut silero = match loading {
+        Some(loading) => Some(loading.join().expect("loading thread")?),
+        None => None,
+    };
+    let encoder = |reader: &mut Reader<'_>| encode(&working, Some(reader), output, "anull", &policy, cancel);
+    let mut early: Option<Early> = None;
+    let mut cleaning_ms = None;
     let mut heard = working.clone();
     if step.preprocess_denoise {
         heard = run.path("02_denoised_analysis.wav");
@@ -286,21 +305,17 @@ fn stages(
         let files = (text(&working), text(&heard));
         let command = argv(&["dpdfnet", "enhance", "--attn-limit-db", &limit, &files.0, &files.1]);
         let scratch = run.path("02_noisy.wav");
-        let done = run.stage("preprocess_pause_analysis_denoise", &command, || {
-            let encoder = |reader: &mut Reader<'_>| encode(&working, Some(reader), output, "anull", &policy, cancel);
+        let detector = match &mut silero {
+            Some((silero, _)) => Detector::Speech(silero),
+            None => Detector::Quiet(&filter),
+        };
+        let (clean, done) = run.stage("preprocess_pause_analysis_denoise", &command, || {
             let files = (working.as_path(), scratch.as_path());
-            let done = clean_detect_and_cut(
-                files,
-                step.limit_db,
-                models,
-                &filter,
-                (duration_ms, limits),
-                encoder,
-                cancel,
-            )?;
-            Ok((done, String::new()))
+            clean_detect_and_cut(files, step.limit_db, models, detector, lengths, encoder, cancel)
+                .map(|done| (done, String::new()))
         })?;
-        run.write("02_denoised_analysis.wav", &wav(DpdfNet::SAMPLE_RATE, &done.clean))?;
+        run.write("02_denoised_analysis.wav", &wav(DpdfNet::SAMPLE_RATE, &clean.samples))?;
+        cleaning_ms = Some(clean.model_ms);
         early = Some(done);
         run.keep("denoised_analysis", &heard, "audio/wav");
     }
@@ -313,25 +328,30 @@ fn stages(
         },
     );
 
-    let detection = argv(&["ffmpeg", "-y", "-i", &text(&heard), "-af", &filter, "-f", "null", "-"]);
-    let printed = run.stage("detect_silence", &detection, || {
-        let mut printed = Vec::new();
-        match &mut early {
-            Some(early) => printed = std::mem::take(&mut early.printed),
-            None => snappy_media::detect_silence(&heard, None, &filter, &mut |line| printed.push(line), cancel)?,
+    let mut silero_ms = None;
+    let (silences, detection) = match silero {
+        Some((mut model, releases)) => {
+            let input = SileroInput {
+                heard: &heard,
+                working: &working,
+            };
+            let done = silero_silences(run, step, input, lengths, &mut model, early, encoder, cancel);
+            models.put_back_silero(model, releases);
+            let (silences, detection, done) = done?;
+            silero_ms = Some(done.found.model_ms);
+            early = Some(done);
+            (silences, detection)
         }
-        let log: String = printed.iter().map(|line| format!("[silencedetect] {line}\n")).collect();
-        Ok((printed, log))
-    })?;
-    let log: String = printed.iter().map(|line| format!("[silencedetect] {line}\n")).collect();
-    let file = run.write("04_detection_stderr.txt", log.as_bytes())?;
-    run.keep("silencedetect_stderr", &file, "text/plain");
-    let silences = silences_found(&silences_printed(&printed), duration_ms);
+        None => {
+            let printed = early.as_mut().map(|early| std::mem::take(&mut early.found.printed));
+            quiet_silences(run, &heard, &filter, duration_ms, printed, cancel)?
+        }
+    };
     let detected = intervals_json(&silences);
     let file = run.write_json("04_detected_pause_intervals.json", &detected)?;
     run.keep("detected_pause_intervals", &file, "application/json");
 
-    let plan = cut_pauses(&silences, duration_ms, limits.0, limits.1);
+    let plan = cut_pauses(&silences, duration_ms, lengths.min_silence, lengths.min_speech);
     let removed = intervals_json(&plan.cut);
     let file = run.write_json("04_removed_intervals.json", &removed)?;
     run.keep("removed_intervals", &file, "application/json");
@@ -376,6 +396,115 @@ fn stages(
         duration_ms: probe(output)?.result.duration_ms,
         format: policy.format,
         command: detection,
-        model_ms: early.map(|early: Early| early.model_ms),
+        model_ms: match (cleaning_ms, silero_ms) {
+            (None, None) => None,
+            (cleaning, silero) => Some(cleaning.unwrap_or(0.0) + silero.unwrap_or(0.0)),
+        },
     })
+}
+
+/// What silencedetect finds in `heard`, and its command. It may have `printed` that already.
+fn quiet_silences(
+    run: &mut Run<'_>,
+    heard: &Path,
+    filter: &str,
+    duration_ms: u64,
+    printed: Option<Vec<String>>,
+    cancel: &AtomicI32,
+) -> Result<(Vec<Interval>, Vec<String>), Failure> {
+    let detection = argv(&["ffmpeg", "-y", "-i", &text(heard), "-af", filter, "-f", "null", "-"]);
+    let log =
+        |printed: &[String]| -> String { printed.iter().map(|line| format!("[silencedetect] {line}\n")).collect() };
+    let printed = run.stage("detect_silence", &detection, || {
+        let printed = match printed {
+            Some(printed) => printed,
+            None => {
+                let mut printed = Vec::new();
+                snappy_media::detect_silence(heard, None, filter, &mut |line| printed.push(line), cancel)?;
+                printed
+            }
+        };
+        let log = log(&printed);
+        Ok((printed, log))
+    })?;
+    let file = run.write("04_detection_stderr.txt", log(&printed).as_bytes())?;
+    run.keep("silencedetect_stderr", &file, "text/plain");
+    Ok((silences_found(&silences_printed(&printed), duration_ms), detection))
+}
+
+/// What Silero hears, and the clip in full quality.
+struct SileroInput<'a> {
+    heard: &'a Path,
+    working: &'a Path,
+}
+
+/// The silences around the speech Silero VAD hears, its program's command, and what it found; `early` is that if it has
+/// listened already.
+#[allow(clippy::too_many_arguments)]
+fn silero_silences(
+    run: &mut Run<'_>,
+    step: &PausesStep,
+    files: SileroInput<'_>,
+    lengths: Lengths,
+    model: &mut Silero,
+    early: Option<Early>,
+    encoder: impl FnOnce(&mut Reader<'_>) -> Result<(), Failure> + Send,
+    cancel: &AtomicI32,
+) -> Result<(Vec<Interval>, Vec<String>, Early), Failure> {
+    const MODEL: &str = "silero_vad.onnx";
+    let input = run.path("02_analysis_input.wav");
+    let rate = Silero::SAMPLE_RATE.to_string();
+    let names = (text(files.heard), text(&input));
+    let from = ["ffmpeg", "-y", "-i", &names.0, "-vn", "-ac", "1", "-ar", &rate];
+    let command = argv(&[&from[..], &["-codec:a", "pcm_s16le", &names.1]].concat());
+    let samples = run.stage("prepare_silero_vad_input", &command, || {
+        let mono = SourceMeta {
+            sample_rate: Some(Silero::SAMPLE_RATE),
+            channels: Some(1),
+            ..SourceMeta::default()
+        };
+        let policy = resolve_output_policy(OutputFormat::Wav, &mono);
+        encode(files.heard, None, &input, "anull", &policy, cancel)?;
+        let samples = snappy_media::decode(&input, cancel)?.channels.swap_remove(0);
+        let samples: Vec<i16> = samples.iter().map(|s| (s * 32768.0) as i16).collect();
+        Ok((samples, String::new()))
+    })?;
+    run.keep("silero_vad_input", &input, "audio/wav");
+
+    let output = run.path("03_silero_vad_output.wav");
+    let numbers = (step.threshold, step.min_silence_seconds, step.min_speech_seconds);
+    let mut command = argv(&["sherpa-onnx-vad", &format!("--silero-vad-model={MODEL}")]);
+    command.extend(silero_flags(numbers.0, numbers.1, numbers.2));
+    command.extend(argv(&[
+        "--vad-num-threads=1",
+        "--print-args=false",
+        &names.1,
+        &text(&output),
+    ]));
+    let log = |printed: &[String]| {
+        let first = silero_settings_printed(MODEL, numbers.0, numbers.1, numbers.2);
+        [&[first], printed, &[format!("Saved to {}", text(&output))]]
+            .concat()
+            .join("\n")
+    };
+    let early = run.stage("silero_vad_analysis", &command, || {
+        let early = match early {
+            Some(early) => early,
+            None => detect_and_cut(files.working, &samples, model, lengths, encoder, cancel)?,
+        };
+        let log = log(&early.found.printed);
+        Ok((early, log))
+    })?;
+    let parts = early.found.speech.iter().cloned();
+    let spoken: Vec<i16> = parts
+        .flat_map(|part| samples[part].iter().copied().map(Silero::written))
+        .collect();
+    run.write("03_silero_vad_output.wav", &wav(Silero::SAMPLE_RATE, &spoken))?;
+    run.keep("silero_vad_output", &output, "audio/wav");
+    let log = run.write("04_silero_vad_stderr.txt", log(&early.found.printed).as_bytes())?;
+    run.keep("silero_vad_stderr", &log, "text/plain");
+    let speech = speech_found(&early.found.printed, lengths.clip);
+    let file = run.write_json("04_silero_speech_intervals.json", &intervals_json(&speech))?;
+    run.keep("silero_speech_intervals", &file, "application/json");
+    Ok((silences_between_speech(&speech, lengths.clip), command, early))
 }

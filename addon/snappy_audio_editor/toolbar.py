@@ -22,6 +22,7 @@ from .contracts import (
     PAUSE_DETECTOR_VALUES,
     PAUSE_SECONDS_RANGE,
     PAUSE_THRESHOLD_DB_RANGE,
+    PAUSE_THRESHOLD_RANGE,
     SHARE_TARGET_VALUES,
     SIZE_REDUCTION_BITRATE_KBPS_RANGE,
     SIZE_REDUCTION_CHANNELS_RANGE,
@@ -134,7 +135,8 @@ _CHOICES = {
     "graph_voice_lock": GRAPH_VOICE_LOCK_VALUES,
 }
 LIMIT = "dpdfnet_attn_limit_db"
-PREPROCESS = "pause_silencedetect_preprocess_denoise"
+# Whether a detector hears a cleaned clip unless the config says otherwise.
+_PREPROCESS = {"pause_silencedetect_preprocess_denoise": True, "pause_silero_preprocess_denoise": False}
 DROPOUTS = "graph_connect_short_dropouts_ms"
 # The original's graph defaults (config.json, F-GRA-11), by quick-setting key.
 GRAPH_DEFAULTS: dict[str, str | int] = {
@@ -151,6 +153,9 @@ _PAUSE_RANGES: dict[str, tuple[tuple[float, float], int | None]] = {
     "pause_silencedetect_threshold_db": (PAUSE_THRESHOLD_DB_RANGE, None),
     "pause_silencedetect_min_silence_seconds": (PAUSE_SECONDS_RANGE, 3),
     "pause_silencedetect_min_speech_seconds": (PAUSE_SECONDS_RANGE, 3),
+    "pause_silero_threshold": (PAUSE_THRESHOLD_RANGE, None),
+    "pause_silero_min_silence_seconds": (PAUSE_SECONDS_RANGE, 3),
+    "pause_silero_min_speech_seconds": (PAUSE_SECONDS_RANGE, 3),
 }
 
 
@@ -179,7 +184,7 @@ def quick_value(key: str, value: object) -> float | str | bool | None:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
         return min(DPDFNET_ATTN_LIMIT_DB_VALUES, key=lambda limit: (abs(limit - value), -limit))
-    if key == PREPROCESS:
+    if key in _PREPROCESS:
         return value if isinstance(value, bool) else None
     if key in _PAUSE_RANGES:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
@@ -223,8 +228,9 @@ def pause_settings(config: dict[str, Any]) -> dict[str, Any]:
     for name, default in PAUSE_AGGRESSIVENESS_LEVELS[aggressiveness].items():
         value = quick_value(f"pause_{name}", config.get(f"pause_{name}"))
         settings[f"pause_{name}"] = default if value is None else value
-    preprocess = quick_value(PREPROCESS, config.get(PREPROCESS))
-    settings[PREPROCESS] = True if preprocess is None else preprocess
+    for key, default in _PREPROCESS.items():
+        preprocess = quick_value(key, config.get(key))
+        settings[key] = default if preprocess is None else preprocess
     return settings
 
 

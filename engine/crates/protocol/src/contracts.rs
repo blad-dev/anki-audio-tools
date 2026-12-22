@@ -10,6 +10,9 @@ pub struct PauseAggressivenessLevel {
     pub silencedetect_threshold_db: f64,
     pub silencedetect_min_silence_seconds: f64,
     pub silencedetect_min_speech_seconds: f64,
+    pub silero_threshold: f64,
+    pub silero_min_silence_seconds: f64,
+    pub silero_min_speech_seconds: f64,
 }
 
 impl PauseAggressiveness {
@@ -19,16 +22,25 @@ impl PauseAggressiveness {
                 silencedetect_threshold_db: -42.0,
                 silencedetect_min_silence_seconds: 0.45,
                 silencedetect_min_speech_seconds: 0.12,
+                silero_threshold: 0.55,
+                silero_min_silence_seconds: 0.7,
+                silero_min_speech_seconds: 0.12,
             },
             PauseAggressiveness::Normal => PauseAggressivenessLevel {
                 silencedetect_threshold_db: -45.0,
                 silencedetect_min_silence_seconds: 0.3,
                 silencedetect_min_speech_seconds: 0.1,
+                silero_threshold: 0.5,
+                silero_min_silence_seconds: 0.45,
+                silero_min_speech_seconds: 0.1,
             },
             PauseAggressiveness::Aggressive => PauseAggressivenessLevel {
                 silencedetect_threshold_db: -52.0,
                 silencedetect_min_silence_seconds: 0.14,
                 silencedetect_min_speech_seconds: 0.04,
+                silero_threshold: 0.85,
+                silero_min_silence_seconds: 0.15,
+                silero_min_speech_seconds: 0.04,
             },
         }
     }

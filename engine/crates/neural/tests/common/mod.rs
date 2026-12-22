@@ -15,6 +15,7 @@ pub fn samples(name: &str) -> Vec<i16> {
         .collect()
 }
 
+#[allow(dead_code)] // the voice detector is compared exactly
 pub fn residual_dbfs(a: &[i16], b: &[i16]) -> f64 {
     let sum: f64 = a
         .iter()

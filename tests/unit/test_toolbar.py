@@ -32,6 +32,10 @@ PAUSE_DEFAULTS = {
     "pause_silencedetect_min_silence_seconds": 0.3,
     "pause_silencedetect_min_speech_seconds": 0.1,
     "pause_silencedetect_preprocess_denoise": True,
+    "pause_silero_threshold": 0.5,
+    "pause_silero_min_silence_seconds": 0.45,
+    "pause_silero_min_speech_seconds": 0.1,
+    "pause_silero_preprocess_denoise": False,
 }
 
 
@@ -297,6 +301,10 @@ def test_pause_numbers_without_a_saved_value_follow_the_saved_level() -> None:
         quick_settings({"pause_silencedetect_preprocess_denoise": False})["pause_silencedetect_preprocess_denoise"]
         is False
     )
+    # Silero's numbers follow the same level, whichever detector is chosen.
+    assert aggressive["pause_silero_threshold"] == 0.85
+    assert aggressive["pause_silero_min_silence_seconds"] == 0.15
+    assert aggressive["pause_silero_min_speech_seconds"] == 0.04
 
 
 @pytest.mark.parametrize(
@@ -317,4 +325,22 @@ def test_pause_numbers_without_a_saved_value_follow_the_saved_level() -> None:
 )
 def test_pause_numbers_are_clamped_as_the_originals(key: str, value: object, expected: object) -> None:
     result = quick_value(f"pause_silencedetect_{key}", value)
+    assert result == expected and type(result) is type(expected)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "expected"),
+    [
+        ("threshold", -1, 0.0),
+        ("threshold", 5, 1.0),
+        ("threshold", 0.55, 0.55),
+        ("threshold", "0.5", None),
+        ("min_silence_seconds", 0.12345, 0.123),
+        ("min_speech_seconds", 99, 10.0),
+        ("preprocess_denoise", True, True),
+        ("preprocess_denoise", 1, None),
+    ],
+)
+def test_sileros_numbers_are_clamped_as_the_originals(key: str, value: object, expected: object) -> None:
+    result = quick_value(f"pause_silero_{key}", value)
     assert result == expected and type(result) is type(expected)

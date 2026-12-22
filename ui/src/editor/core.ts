@@ -52,6 +52,7 @@ import {
   DENOISE_NAMES,
   denoiseTitle,
   PAUSES_TITLE,
+  PAUSE_KEYS,
   formatLabel,
   isChoice,
   isEdit,
@@ -136,6 +137,10 @@ const DEFAULT_QUICK: QuickSettings = {
   pause_silencedetect_min_silence_seconds: 0.3,
   pause_silencedetect_min_speech_seconds: 0.1,
   pause_silencedetect_preprocess_denoise: true,
+  pause_silero_threshold: 0.5,
+  pause_silero_min_silence_seconds: 0.45,
+  pause_silero_min_speech_seconds: 0.1,
+  pause_silero_preprocess_denoise: false,
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -948,6 +953,8 @@ class Runtime implements MenuHost {
       return;
     }
     if (kind === "remove-pauses") {
+      const detector = this.quickValue(field.ord, "pause_detection_algorithm");
+      const keys = PAUSE_KEYS[detector];
       this.lock(field);
       this.setStatus(field, "processing", TEXT.processing);
       this.send({
@@ -956,11 +963,11 @@ class Runtime implements MenuHost {
         ord: field.ord,
         file: field.file,
         aggressiveness: this.quickValue(field.ord, "pause_aggressiveness"),
-        detector: this.quickValue(field.ord, "pause_detection_algorithm"),
-        threshold: this.quickValue(field.ord, "pause_silencedetect_threshold_db"),
-        min_silence_seconds: this.quickValue(field.ord, "pause_silencedetect_min_silence_seconds"),
-        min_speech_seconds: this.quickValue(field.ord, "pause_silencedetect_min_speech_seconds"),
-        preprocess_denoise: this.quickValue(field.ord, "pause_silencedetect_preprocess_denoise"),
+        detector,
+        threshold: this.quickValue(field.ord, keys[0]),
+        min_silence_seconds: this.quickValue(field.ord, keys[1]),
+        min_speech_seconds: this.quickValue(field.ord, keys[2]),
+        preprocess_denoise: this.quickValue(field.ord, keys[3]),
       });
       return;
     }

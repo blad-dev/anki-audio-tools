@@ -52,15 +52,29 @@ stereo clip differs from the original's path by −110 dBFS. LiteRT is a static 
 - 320 zeros at the end, then 160 reflected on each side; after overlap-add drop 160, then 640, and append zeros.
 - Clip, times 32767, truncate.
 
-## Silero VAD and Spleeter (sherpa-onnx 1.13.2, CPU, 1 thread)
+## Silero VAD (`sherpa-onnx-vad` 1.13.2, CPU, 1 thread)
 
-- Static archives exist for all five targets, built against onnxruntime 1.24.4. linux-aarch64 has no "no-tts" one.
-- VAD: 16 kHz, window 512, max speech 20 s, buffer 60 s; the remainder under one window is never fed, then `Flush`. The
-  add-on read the intervals printed as `%.3f -- %.3f`.
-- Spleeter: 44.1 kHz stereo; STFT 4096/1024 Hann, not centred; 1024 bins; frames padded to 512. Reads / 32768, writes
+Built and checked against the original program: `src/silero.rs`, `tests/make_silero_goldens.sh`; intervals and written
+audio are identical for four settings.
+
+- The released static library is used (all five targets; onnxruntime 1.24.4; linux-aarch64 has no "no-tts" one), through
+  its C API. `third_party/build_sherpa.sh` seals it into one object with only the needed functions visible and renames
+  its GNU unique symbols: Eigen's would otherwise clash with LiteRT's.
+- 16 kHz s16, window 512, max speech 20 s, buffer 60 s. The program feeds a window only while more than one is left, so
+  a clip's last window is never heard; then `Flush`. The add-on read the intervals as printed: `%.3f -- %.3f`.
+- An interval starts two windows and the shortest speech before the detector fired. Its audio is written × 32767,
+  truncated.
+- Thresholds below about 0.0101 are refused: the library compares the float with the double 0.01.
+- The library reads the model only from a path, so it is written to a temporary file. **On Windows it opens that path in
+  the ANSI code page:** the engine will need a UTF-8 active-code-page manifest.
+- Loading takes 12 ms (the first time in a process 70 ms), so the engine loads it ahead.
+
+## Spleeter (sherpa-onnx 1.13.2, CPU, 1 thread)
+
+- 44.1 kHz stereo; STFT 4096/1024 Hann, not centred; 1024 bins; frames padded to 512. Reads / 32768, writes
   * 32767. The output probably ends on the hop grid **(inferred)**.
 
 ## To verify
 
-- The Windows, macOS and aarch64 archives' contents.
-- The flags of the original's Windows RNNoise binary. The preset thresholds the add-on passes to Silero (F-OPS-10).
+- The Windows, macOS and aarch64 archives' contents; `build_sherpa.sh` on macOS.
+- The flags of the original's Windows RNNoise binary.

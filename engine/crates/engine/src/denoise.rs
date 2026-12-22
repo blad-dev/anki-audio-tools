@@ -5,12 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use snappy_media::Reader;
-use snappy_neural::{rnnoise, DeepFilter, DpdfNet, NeuralError, RNNOISE_SAMPLE_RATE};
+use snappy_neural::{rnnoise, DeepFilter, DpdfNet, NeuralError, Silero, SileroSettings, RNNOISE_SAMPLE_RATE};
 use snappy_ops::{resolve_output_policy, OutputPolicy, SourceMeta};
-use snappy_protocol::{DenoiseAlgorithm, ErrorCode, OutputFormat, RenderParams, WarmParams};
+use snappy_protocol::{
+    DenoiseAlgorithm, ErrorCode, NeuralModel, OutputFormat, PauseAggressiveness, RenderParams, WarmParams,
+};
 
 use crate::jobs::{encode, Failure};
 
@@ -20,6 +23,7 @@ use crate::jobs::{encode, Failure};
 pub(crate) struct Models {
     deep_filter: Mutex<DeepFilters>,
     dpdfnet: Arc<Mutex<DpdfNets>>,
+    silero: Arc<Mutex<Sileros>>,
 }
 
 /// A job takes a model out while it runs, so jobs at the same time have one each: a click never waits for a long
@@ -34,6 +38,13 @@ struct DeepFilters {
 #[derive(Default)]
 struct DpdfNets {
     fresh: Option<DpdfNet>,
+    releases: u32,
+}
+
+/// One with the settings of the last job.
+#[derive(Default)]
+struct Sileros {
+    idle: Option<Silero>,
     releases: u32,
 }
 
@@ -75,19 +86,50 @@ impl Models {
         });
     }
 
+    /// Silero with these settings, to be used and put back. It loads in the background, if at all.
+    pub(crate) fn take_silero(&self, settings: SileroSettings) -> JoinHandle<Result<(Silero, u32), Failure>> {
+        let pool = self.silero.clone();
+        std::thread::spawn(move || {
+            let mut pool = pool.lock().unwrap();
+            let model = match pool.idle.take().filter(|model| model.settings() == settings) {
+                Some(model) => model,
+                None => Silero::load(settings)?,
+            };
+            Ok((model, pool.releases))
+        })
+    }
+
+    pub(crate) fn put_back_silero(&self, model: Silero, releases: u32) {
+        let mut pool = self.silero.lock().unwrap();
+        if pool.releases == releases {
+            pool.idle = Some(model);
+        }
+    }
+
     pub(crate) fn warm(&self, p: &WarmParams) -> Result<(), Failure> {
-        match p.algorithm {
-            DenoiseAlgorithm::Standard => {
+        match p.model {
+            NeuralModel::Standard => {
                 let mut pool = self.deep_filter.lock().unwrap();
                 if pool.idle.iter().all(|(kind, _)| *kind != p.post_filter) {
                     pool.idle.push((p.post_filter, DeepFilter::load(p.post_filter)?));
                 }
             }
-            DenoiseAlgorithm::Rnnoise => {}
-            DenoiseAlgorithm::Dpdfnet => {
+            NeuralModel::Rnnoise => {}
+            NeuralModel::Dpdfnet => {
                 let mut pool = self.dpdfnet.lock().unwrap();
                 if pool.fresh.is_none() {
                     pool.fresh = Some(DpdfNet::load()?);
+                }
+            }
+            NeuralModel::SileroVad => {
+                let mut pool = self.silero.lock().unwrap();
+                if pool.idle.is_none() {
+                    let normal = PauseAggressiveness::Normal.level();
+                    pool.idle = Some(Silero::load(SileroSettings {
+                        threshold: normal.silero_threshold,
+                        min_silence_seconds: normal.silero_min_silence_seconds,
+                        min_speech_seconds: normal.silero_min_speech_seconds,
+                    })?);
                 }
             }
         }
@@ -102,14 +144,19 @@ impl Models {
         let mut pool = self.dpdfnet.lock().unwrap();
         pool.fresh = None;
         pool.releases += 1;
+        let mut pool = self.silero.lock().unwrap();
+        pool.idle = None;
+        pool.releases += 1;
     }
 
-    pub(crate) fn loaded(&self) -> Vec<DenoiseAlgorithm> {
+    pub(crate) fn loaded(&self) -> Vec<NeuralModel> {
         let standard = !self.deep_filter.lock().unwrap().idle.is_empty();
         let dpdfnet = self.dpdfnet.lock().unwrap().fresh.is_some();
+        let silero = self.silero.lock().unwrap().idle.is_some();
         let loaded = [
-            (standard, DenoiseAlgorithm::Standard),
-            (dpdfnet, DenoiseAlgorithm::Dpdfnet),
+            (standard, NeuralModel::Standard),
+            (dpdfnet, NeuralModel::Dpdfnet),
+            (silero, NeuralModel::SileroVad),
         ];
         loaded.iter().filter(|(is, _)| *is).map(|(_, model)| *model).collect()
     }

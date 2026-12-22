@@ -188,6 +188,7 @@ pub struct PauseArtifacts {
 #[serde(rename_all = "snake_case")]
 pub enum PauseDetector {
     Silencedetect,
+    SileroVad,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -206,10 +207,19 @@ pub enum DenoiseAlgorithm {
     Dpdfnet,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NeuralModel {
+    Standard,
+    Rnnoise,
+    Dpdfnet,
+    SileroVad,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WarmParams {
-    pub algorithm: DenoiseAlgorithm,
+    pub model: NeuralModel,
     pub post_filter: bool,
 }
 
@@ -331,7 +341,7 @@ pub struct AnalyzeResult {
 pub struct StatsResult {
     pub rss_bytes: u64,
     pub jobs_running: u64,
-    pub models: Vec<DenoiseAlgorithm>,
+    pub models: Vec<NeuralModel>,
 }
 
 /// Parses one protocol line from Python.

@@ -677,7 +677,7 @@ fn denoise_with_dpdfnet_starts_afresh_for_every_clip() {
     let source = goldens.join("dpdfnet_in.wav");
     let want = wav_samples(&goldens.join("dpdfnet_12.wav"));
     let (mut engine, _, _) = Engine::start();
-    let warmed = engine.call(1, "warm", json!({"algorithm": "dpdfnet", "post_filter": true}));
+    let warmed = engine.call(1, "warm", json!({"model": "dpdfnet", "post_filter": true}));
     assert_eq!(warmed["ok"], json!({}));
     assert_eq!(engine.call(2, "stats", json!({}))["ok"]["models"], json!(["dpdfnet"]));
     for id in [3, 4] {
@@ -869,6 +869,145 @@ fn shorten_pauses_does_what_its_commands_say() {
     }
 }
 
+fn shorten_pauses_with_silero(source: &Path, dir: &Path, stem: &str, preprocess: bool) -> Value {
+    let mut params = shorten_pauses(source, dir, stem, preprocess);
+    let step = &mut params["steps"][0];
+    step["detector"] = json!("silero_vad");
+    step["threshold"] = json!(0.5);
+    step["min_silence_seconds"] = json!(0.45);
+    params
+}
+
+#[test]
+fn shorten_pauses_keeps_the_speech_silero_hears() {
+    // F-OPS-10, F-OPS-11. What Silero itself hears is compared with its program in crates/neural/tests/silero.rs.
+    let dir = temp_dir("pauses-silero");
+    let speech = repo_path("engine/crates/neural/tests/goldens/silero_in.wav");
+    let source = dir.join("a clip.mp3");
+    ffmpeg(&[
+        "-i",
+        speech.to_str().unwrap(),
+        "-ar",
+        "44100",
+        "-ac",
+        "2",
+        "-y",
+        source.to_str().unwrap(),
+    ]);
+    let (mut engine, _, _) = Engine::start();
+    for (id, preprocess) in [(1, false), (2, true), (3, false)] {
+        let stem = format!("short{id}");
+        let (progress, reply) = engine.call_with_progress(
+            id,
+            "render",
+            shorten_pauses_with_silero(&source, &dir, &stem, preprocess),
+        );
+        assert_eq!(
+            reply["ok"]["output"],
+            dir.join(format!("{stem}.mp3")).to_str().unwrap(),
+            "{reply}"
+        );
+        assert!(reply["ok"]["model_ms"].as_f64().unwrap() > 0.0);
+        // Four words of about 0.8 s, and 7 s of noise between them.
+        let duration = reply["ok"]["duration_ms"].as_u64().unwrap();
+        assert!((3000..3600).contains(&duration), "{duration} ms");
+
+        let run = dir.join("artifacts").join(&stem);
+        let manifest: Value = serde_json::from_slice(&std::fs::read(run.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["operation"], "silero_vad_pause_removal");
+        assert_eq!(manifest["pause_detection_parameters"]["algorithm"], "silero_vad");
+        let stages = manifest["stages"].as_array().unwrap();
+        let mut names = vec![
+            "render_working_original",
+            "prepare_silero_vad_input",
+            "silero_vad_analysis",
+            "render_final_output",
+        ];
+        let mut files = vec![
+            "01_working_original.wav",
+            "02_analysis_input.wav",
+            "03_silero_vad_output.wav",
+            "04_detected_pause_intervals.json",
+            "04_removed_intervals.json",
+            "04_silero_speech_intervals.json",
+            "04_silero_vad_stderr.txt",
+            "05_timeline.json",
+            "06_filter_complex.ffscript",
+            "07_final_output.mp3",
+            "manifest.json",
+        ];
+        if preprocess {
+            names.insert(1, "preprocess_pause_analysis_denoise");
+            files.insert(2, "02_denoised_analysis.wav");
+        }
+        assert_eq!(
+            stages
+                .iter()
+                .map(|stage| stage["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            names
+        );
+        assert_eq!(file_names(&run), files);
+        let shown: Vec<&Value> = progress.iter().map(|event| &event["ffmpeg_equivalent"]).collect();
+        assert_eq!(shown, stages.iter().map(|stage| &stage["argv"]).collect::<Vec<_>>());
+
+        // The words as the program printed them, in the file and in the intervals.
+        let printed = std::fs::read_to_string(run.join("04_silero_vad_stderr.txt")).unwrap();
+        let printed: Vec<&str> = printed.lines().collect();
+        assert!(
+            printed[0].starts_with("VadModelConfig(silero_vad=SileroVadModelConfig("),
+            "{}",
+            printed[0]
+        );
+        assert!(printed.last().unwrap().starts_with("Saved to "));
+        let speech: Value =
+            serde_json::from_slice(&std::fs::read(run.join("04_silero_speech_intervals.json")).unwrap()).unwrap();
+        let ms = |part: &Value, key: &str| part[key].as_f64().unwrap() / 1000.0;
+        let lines = |parts: &Value| -> Vec<String> {
+            let line = |part: &Value| format!("{:.3} -- {:.3}", ms(part, "start_ms"), ms(part, "end_ms"));
+            parts.as_array().unwrap().iter().map(line).collect()
+        };
+        assert_eq!(printed[1..printed.len() - 1], lines(&speech));
+        assert_eq!(speech.as_array().unwrap().len(), 4);
+        assert_eq!(manifest["silence_intervals"].as_array().unwrap().len(), 5);
+
+        for stage in stages.iter().filter(|stage| stage["argv"][0] == "ffmpeg") {
+            let mut args: Vec<&str> = stage["argv"].as_array().unwrap()[1..]
+                .iter()
+                .map(|arg| arg.as_str().unwrap())
+                .collect();
+            let written = Path::new(args.pop().unwrap());
+            let again = dir.join(format!("again.{}", written.extension().unwrap().display()));
+            args.push(again.to_str().unwrap());
+            ffmpeg(&args);
+            assert_eq!(comparable_bytes(written), comparable_bytes(&again), "{}", stage["name"]);
+        }
+    }
+    assert_eq!(
+        engine.call(9, "stats", json!({}))["ok"]["models"],
+        json!(["dpdfnet", "silero_vad"])
+    );
+}
+
+#[test]
+fn silero_is_warmed_and_refuses_a_threshold_its_program_refused() {
+    let dir = temp_dir("pauses-silero-warm");
+    let speech = repo_path("engine/crates/neural/tests/goldens/silero_in.wav");
+    let (mut engine, _, _) = Engine::start();
+    let warmed = engine.call(1, "warm", json!({"model": "silero_vad", "post_filter": false}));
+    assert_eq!(warmed["ok"], json!({}));
+    assert_eq!(
+        engine.call(2, "stats", json!({}))["ok"]["models"],
+        json!(["silero_vad"])
+    );
+    let mut params = shorten_pauses_with_silero(&speech, &dir, "refused", false);
+    params["steps"][0]["threshold"] = json!(1.0);
+    let reply = engine.call(3, "render", params);
+    assert_eq!(reply["error"]["code"], "AQE-AUDIO-001", "{reply}");
+    let message = reply["error"]["message"].as_str().unwrap();
+    assert!(message.contains("threshold"), "{message}");
+}
+
 #[test]
 fn shorten_pauses_keeps_no_folder_of_a_source_that_is_no_audio() {
     let dir = temp_dir("pauses_invalid");
@@ -970,7 +1109,7 @@ fn a_warmed_model_stays_loaded_until_it_is_released() {
     let stats = |engine: &mut Engine, id| engine.call(id, "stats", json!({}))["ok"]["models"].clone();
     assert_eq!(stats(&mut engine, 1), json!([]));
     assert_eq!(
-        engine.call(2, "warm", json!({"algorithm": "standard", "post_filter": true}))["ok"],
+        engine.call(2, "warm", json!({"model": "standard", "post_filter": true}))["ok"],
         json!({})
     );
     assert_eq!(stats(&mut engine, 3), json!(["standard"]));

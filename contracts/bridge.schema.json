@@ -42,6 +42,7 @@
       }
     },
     "PauseThresholdDb": { "type": "number", "minimum": -100, "maximum": 0 },
+    "PauseThreshold": { "type": "number", "minimum": 0, "maximum": 1 },
     "PauseSeconds": { "type": "number", "minimum": 0.01, "maximum": 10 },
     "RemovePausesCommand": {
       "type": "object",
@@ -63,14 +64,14 @@
     },
     "WarmCommand": {
       "type": "object",
-      "description": "The Denoise popover shows this algorithm, or Shorten Pauses listens to a clip cleaned with it: the engine loads its model meanwhile (P4).",
-      "required": ["cmd", "note", "ord", "algorithm"],
+      "description": "The Denoise or Shorten Pauses popover shows a choice that needs this model: the engine loads it meanwhile (P4).",
+      "required": ["cmd", "note", "ord", "model"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "warm" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
-        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" }
+        "model": { "$ref": "common.schema.json#/$defs/NeuralModel" }
       }
     },
     "CompressCommand": {
@@ -197,6 +198,8 @@
         "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db",
         "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db",
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
+        "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
+        "pause_silero_preprocess_denoise",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
@@ -382,6 +385,8 @@
         "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db",
         "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db",
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
+        "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
+        "pause_silero_preprocess_denoise",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
@@ -403,6 +408,10 @@
         "pause_silencedetect_min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "pause_silencedetect_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "pause_silencedetect_preprocess_denoise": { "type": "boolean" },
+        "pause_silero_threshold": { "$ref": "#/$defs/PauseThreshold" },
+        "pause_silero_min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silero_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silero_preprocess_denoise": { "type": "boolean" },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },

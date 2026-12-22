@@ -1,4 +1,4 @@
-"""Shorten Pauses with the pauses looked for in a clip cleaned by DPDFNet (F-TB-13, F-OPS-10, F-OPS-11).
+"""Shorten Pauses with Silero, and with a clip cleaned by DPDFNet searched for the pauses (F-TB-13, F-OPS-10..11).
 
 Ported from the original's e2e/test_editor_deep_filter_pause_workflow.py. DPDFNet is linked into the engine, so the
 manifest names no program of its own for it.
@@ -9,18 +9,22 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tests.e2e.conftest import ffmpeg_tool
+from tests.e2e.conftest import ADDON_NUMERIC_ID, ffmpeg_tool
+from tests.e2e.cursor_helpers import real_mp3
 from tests.e2e.editor_helpers import (
     basic_audio_note,
     button_selector,
+    click_and_wait_for_new_file,
     open_editor,
     sound_filename,
     status_js,
     wait_for_generated_file,
+    wait_for_single_controls,
 )
 from tests.e2e.helpers import click_selector, generate_tone_silence_tone, wait_for_js_condition
 from tests.e2e.pause_helpers import remove_runs_of, runs_of
 from tests.e2e.playback_helpers import configure
+from tests.e2e.test_editor_processing_split_buttons_workflow import split_menu_selector, split_part, wait_for_status
 from tests.media_oracles import probe_audio
 
 
@@ -73,6 +77,45 @@ def test_shorten_pauses_uses_dpdfnet_analysis_and_retains_artifacts(anki_mw) -> 
         assert not [segment for segment in manifest["timeline"] if segment["kind"] == "pause"]
         assert all(segment["speed_factor"] == 1.0 for segment in manifest["timeline"])
         assert "atempo=" not in (run / "06_filter_complex.ffscript").read_text(encoding="utf-8")
+    finally:
+        editor.set_note(None)
+        parent.close()
+        remove_runs_of(source)
+
+
+def test_shorten_pauses_with_silero_keeps_the_spoken_word(anki_mw) -> None:
+    """Not in the original's e2e: its Linux had no Silero. The word's place is what sherpa-onnx-vad prints for it."""
+    media_dir = Path(anki_mw.col.media.dir())
+    source = real_mp3(anki_mw, "editor_silero_source.mp3")
+    note = basic_audio_note(anki_mw, source.name)
+    saved = {"pause_detection_algorithm": "silencedetect", "pause_aggressiveness": "normal"}
+    configure(anki_mw, **saved)
+    before = runs_of(source)
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        click_selector(editor.web, split_menu_selector("remove-pauses"), timeout=5.0)
+        click_selector(editor.web, split_part("remove-pauses", "pause-detection-algorithm-silero_vad"), timeout=5.0)
+        generated = click_and_wait_for_new_file(editor, note, media_dir, "remove-pauses", source.name)
+        wait_for_status(editor, "Shortened pauses with Normal level.")
+        assert 0.75 <= probe_audio(ffmpeg_tool("ffprobe"), media_dir / generated).duration_s <= 0.9
+
+        (run,) = runs_of(source) - before
+        manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+        assert [stage["name"] for stage in manifest["stages"]] == [
+            "render_working_original",
+            "prepare_silero_vad_input",
+            "silero_vad_analysis",
+            "render_final_output",
+        ]
+        assert manifest["operation"] == "silero_vad_pause_removal"
+        assert manifest["pause_preprocessing"]["enabled"] is False
+        assert manifest["config"]["pause_detection_algorithm"] == "silero_vad"
+        (word,) = json.loads((run / "04_silero_speech_intervals.json").read_text(encoding="utf-8"))
+        assert abs(word["start_ms"] - 540) <= 40 and abs(word["end_ms"] - 1342) <= 40
+        config = anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID)
+        assert {key: config[key] for key in saved} == saved
     finally:
         editor.set_note(None)
         parent.close()

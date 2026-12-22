@@ -10,3 +10,8 @@ rnnoise 0.2 https://github.com/xiph/rnnoise/releases/download/v0.2/rnnoise-0.2.t
 litert 2.1.5 https://github.com/google-ai-edge/LiteRT 9d26e89d88ef8785b6a1e54ec41ac8add215a125
 tensorflow 2.21.0-rc0 https://github.com/tensorflow/tensorflow a344c313f75bbe28d00abe63f5d49cd6f233b6d0
 dpdfnet4 0.1.0 https://huggingface.co/Ceva-IP/DPDFNet/resolve/main/dpdfnet4.tflite d544a0f9e65180b0f67d1442cb9d33cec33347076dc427af97a461a75dd19c06
+sherpa-x86_64-linux 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-linux-x64-static-no-tts-lib.tar.bz2 0288945bb30ef66b477ff6228ffd9d1a354538ebfdfd26dd593ca44f7b4aa2f8
+sherpa-aarch64-linux 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-linux-aarch64-static-lib.tar.bz2 c63ecc8be37bf8c858cb704b50777e836337797c1ee49e5aecc79cd5c77fc711
+sherpa-x86_64-darwin 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-osx-x64-static-no-tts-lib.tar.bz2 8da2dfb9d4298442ac3e9f02752f826d0b5d21799dcb7316a491ac91c89afae2
+sherpa-aarch64-darwin 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-osx-arm64-static-no-tts-lib.tar.bz2 9743b42993db4eb7dd42001ac748bf8ec3855bd42adf7177ad681c5af105a2c6
+silero 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6

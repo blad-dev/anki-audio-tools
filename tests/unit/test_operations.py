@@ -294,6 +294,28 @@ def test_shorten_pauses_tells_the_engine_its_numbers_and_notes_the_settings_it_r
     assert shorten_pauses_summary("aggressive") == "Shortened pauses with Aggressive level."
 
 
+def test_shorten_pauses_gives_silero_its_own_numbers() -> None:
+    pauses = pause_settings(
+        {
+            "pause_detection_algorithm": "silero_vad",
+            "pause_silencedetect_threshold_db": -35,
+            "pause_silero_min_silence_seconds": 0.6,
+        }
+    )
+    params = shorten_pauses_params("/m/clip.ogg", "/out", "x", pauses, {}, "/a/run", NOW, limit_db=6)
+    step = {key: value for key, value in params["steps"][0].items() if key != "artifacts"}
+    assert step == {
+        "op": "shorten_pauses",
+        "detector": "silero_vad",
+        "aggressiveness": "normal",
+        "threshold": 0.5,
+        "min_silence_seconds": 0.6,
+        "min_speech_seconds": 0.1,
+        "preprocess_denoise": False,
+        "limit_db": 6,
+    }
+
+
 def test_region_edits_render_the_current_file_in_its_own_format() -> None:
     assert region_params("/m/clip.ogg", "/out", "clip__aqe_x", 500, 1250, keep=True) == {
         "source": "/m/clip.ogg",

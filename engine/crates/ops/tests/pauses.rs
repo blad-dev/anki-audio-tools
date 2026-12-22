@@ -3,8 +3,9 @@
 
 use serde_json::Value;
 use snappy_ops::pauses::{
-    cut_pauses, filter_script, kept_so_far, pause_filter_graph, silencedetect_filter, silences_between_speech,
-    silences_found, silences_printed, Interval,
+    cut_pauses, filter_script, kept_so_far, kept_speech_so_far, pause_filter_graph, silencedetect_filter,
+    silences_between_speech, silences_found, silences_printed, silero_flags, silero_settings_printed, speech_found,
+    Interval,
 };
 use snappy_ops::Edit;
 
@@ -38,8 +39,8 @@ fn the_same_pauses_are_cut_in_the_same_way() {
         let silences = if case["kind"] == "silence" {
             silences_found(&found, duration_ms)
         } else {
-            let speech: Vec<(f64, f64)> = found.iter().map(|(start, end)| (*start, end.unwrap())).collect();
-            silences_between_speech(&speech, duration_ms)
+            let printed = found.iter().map(|(start, end)| format!("{start} -- {}", end.unwrap()));
+            silences_between_speech(&speech_found(&printed.collect::<Vec<_>>(), duration_ms), duration_ms)
         };
         assert_eq!(silences, intervals(&case["silences"]), "{case}");
 
@@ -147,4 +148,63 @@ fn what_is_kept_so_far_is_the_beginning_of_what_is_kept_in_the_end() {
         }
     }
     assert!(early * 2 > late, "too little is known early: {early} of {late}");
+}
+
+#[test]
+fn silero_gets_the_originals_flags_and_shows_its_programs_settings() {
+    let flags = [
+        "threshold=0.85",
+        "min-silence-duration=0.15",
+        "min-speech-duration=0.04",
+    ];
+    assert_eq!(
+        silero_flags(0.85, 0.15, 0.04),
+        flags.map(|flag| format!("--silero-vad-{flag}"))
+    );
+    // What sherpa-onnx-vad 1.13.2 printed.
+    let want = r#"VadModelConfig(silero_vad=SileroVadModelConfig(model="silero_vad.onnx", threshold=0.85, min_silence_duration=0.15, min_speech_duration=0.04, max_speech_duration=20, window_size=512, neg_threshold=-1), ten_vad=TenVadModelConfig(model="", threshold=0.5, min_silence_duration=0.5, min_speech_duration=0.25, max_speech_duration=20, window_size=256), sample_rate=16000, num_threads=1, provider="cpu", debug=False)"#;
+    assert_eq!(silero_settings_printed("silero_vad.onnx", 0.85, 0.15, 0.04), want);
+}
+
+/// Silero names each piece of speech when it is over.
+#[test]
+fn speech_found_so_far_keeps_the_beginning_of_what_is_kept_in_the_end() {
+    let mut seed = 11_u64;
+    let mut random = |below: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    };
+    let mut early = 0;
+    for _ in 0..2_000 {
+        let (min_silence, min_speech) = (20 + random(300), 10 + random(200));
+        let (duration, mut at) = (3_000 + random(400), random(2) * random(400));
+        let mut speech = Vec::new();
+        while at < duration {
+            let end_ms = (at + 1 + random(500)).min(duration);
+            speech.push(Interval { start_ms: at, end_ms });
+            at = end_ms + random(3) * random(300); // often at once
+        }
+        let plan = cut_pauses(
+            &silences_between_speech(&speech, duration),
+            duration,
+            min_silence,
+            min_speech,
+        );
+        for heard in 0..=speech.len() {
+            let sure = kept_speech_so_far(&speech[..heard], min_silence, min_speech);
+            for (index, part) in sure.iter().enumerate() {
+                let kept = plan.keep[index];
+                assert_eq!(part.start_ms, kept.start_ms, "{speech:?} {heard}");
+                let whole = index + 1 < sure.len();
+                assert!(
+                    part.end_ms == kept.end_ms || !whole && part.end_ms < kept.end_ms,
+                    "{speech:?} {heard}"
+                );
+            }
+            early += usize::from(!sure.is_empty() && heard < speech.len());
+        }
+    }
+    assert!(early > 5_000, "{early}");
 }

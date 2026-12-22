@@ -1230,7 +1230,7 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
   it("the popover has the engine load the model, and its Run cleans the file", async () => {
     await mounted();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
-    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, algorithm: "standard" }]);
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, model: "standard" }]);
     expect(document.querySelector(".sae-menu")!.textContent).toContain("Removes noise and sometimes music from the audio.");
     expect(part("preset-standard").getAttribute("aria-checked")).toBe("true");
     expect(part("run-denoise").title).toBe("Create a new file cleaned with Standard");
@@ -1244,7 +1244,7 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
     expect(part("preset-rnnoise").textContent).toContain("RNNoise");
     part("preset-rnnoise").click();
-    expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, algorithm: "rnnoise" });
+    expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, model: "rnnoise" });
     expect(button(0, "denoise").title).toBe("Create a new file cleaned with RNNoise");
     expect(button(2, "denoise").title).toBe("Create a new file cleaned with Standard");
     part("run-denoise").click();
@@ -1286,6 +1286,10 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
     pause_silencedetect_min_silence_seconds: 0.3,
     pause_silencedetect_min_speech_seconds: 0.1,
     pause_silencedetect_preprocess_denoise: true,
+    pause_silero_threshold: 0.5,
+    pause_silero_min_silence_seconds: 0.45,
+    pause_silero_min_speech_seconds: 0.1,
+    pause_silero_preprocess_denoise: false,
   };
   const COMMAND = { cmd: "remove-pauses", note: "n1", ord: 0, file: 0, detector: "silencedetect" };
   const NORMAL = { aggressiveness: "normal", threshold: -45, min_silence_seconds: 0.3, min_speech_seconds: 0.1, preprocess_denoise: true };
@@ -1316,7 +1320,7 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
   it("a level sets every number, for this field only (F-SPL-01)", async () => {
     await mounted();
     open(0);
-    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, algorithm: "dpdfnet" }]);
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, model: "dpdfnet" }]);
     expect(part("preset-normal").getAttribute("aria-checked")).toBe("true");
     part<HTMLInputElement>("pause-preprocess-denoise").click();
     part("preset-aggressive").click();
@@ -1362,7 +1366,56 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
     box.click();
     expect(commands()).toEqual([]);
     box.click();
-    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, algorithm: "dpdfnet" }]);
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, model: "dpdfnet" }]);
+  });
+
+  it("Pause detection picks what finds the pauses; each detector keeps its own numbers (F-TB-13)", async () => {
+    await mounted();
+    open(0);
+    const detector = (name: string) => part(`pause-detection-algorithm-${name}`);
+    const group = part("pause-detection-algorithm");
+    expect(group.parentElement!.textContent).toContain("Pause detection");
+    expect([...group.querySelectorAll("button")].map((node) => node.textContent)).toEqual(["Silencedetect", "Silero VAD"]);
+    expect(detector("silencedetect").getAttribute("aria-checked")).toBe("true");
+    set("pause-threshold", "-35");
+    part<HTMLDetailsElement>("pause-advanced-params").open = true;
+    sent.length = 0;
+
+    detector("silero_vad").click();
+    expect(detector("silero_vad").getAttribute("aria-checked")).toBe("true");
+    expect(detector("silencedetect").getAttribute("aria-checked")).toBe("false");
+    expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, model: "silero_vad" }]);
+    expect(part<HTMLDetailsElement>("pause-advanced-params").open).toBe(true);
+    expect(part("pause-advanced-params").textContent).toContain("Threshold (probability)");
+    const threshold = part<HTMLInputElement>("pause-threshold");
+    expect([threshold.value, threshold.min, threshold.max, threshold.step]).toEqual(["0.5", "0", "1", "0.01"]);
+    expect(part<HTMLInputElement>("pause-preprocess-denoise").checked).toBe(false);
+    set("pause-threshold", "7");
+    expect(part<HTMLInputElement>("pause-threshold").value).toBe("1");
+    set("pause-threshold", "0.62");
+    sent.length = 0;
+    part<HTMLInputElement>("pause-preprocess-denoise").click();
+    expect(commands()).toEqual(["silero_vad", "dpdfnet"].map((model) => ({ cmd: "warm", note: "n1", ord: 0, model })));
+
+    detector("silencedetect").click();
+    expect(part("pause-advanced-params").textContent).toContain("Threshold (dB)");
+    expect(part<HTMLInputElement>("pause-threshold").value).toBe("-35");
+    detector("silero_vad").click();
+    part("run-remove-pauses").click();
+    const numbers = { threshold: 0.62, min_silence_seconds: 0.45, min_speech_seconds: 0.1, preprocess_denoise: true };
+    expect(commands().slice(-1)[0]).toEqual({ ...COMMAND, detector: "silero_vad", aggressiveness: "normal", ...numbers });
+  });
+
+  it("a level sets the numbers of the chosen detector only", async () => {
+    await mounted();
+    open(0);
+    part("pause-detection-algorithm-silero_vad").click();
+    part("preset-aggressive").click();
+    const values = () => ["threshold", "min-silence-seconds", "min-speech-seconds"].map((name) => part<HTMLInputElement>(`pause-${name}`).value);
+    expect(values()).toEqual(["0.85", "0.15", "0.04"]);
+    expect(part<HTMLInputElement>("pause-preprocess-denoise").checked).toBe(false);
+    part("pause-detection-algorithm-silencedetect").click();
+    expect(values()).toEqual(["-45", "0.3", "0.1"]);
   });
 
   it("Promote saves the level and every number (F-SPL-04)", async () => {

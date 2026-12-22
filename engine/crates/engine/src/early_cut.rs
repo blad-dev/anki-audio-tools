@@ -1,94 +1,246 @@
-//! Shorten Pauses while DPDFNet still cleans the clip its pauses are looked for in (P4): the detector hears each piece as
-//! it comes, and the encoder gets what is sure to stay. The files' commands in the manifest give the same bytes one after
-//! the other; if this way does not end where the final plan does, they are what runs.
+//! Shorten Pauses while the models still run (P4): the detector hears DPDFNet's sound piece by piece as it comes, and the
+//! encoder gets what is sure to stay. The files' commands in the manifest give the same bytes one after the other; if
+//! this way does not end where the final plan does, they are what runs.
 
+use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
 
 use snappy_media::Reader;
-use snappy_neural::DpdfNet;
-use snappy_ops::pauses::{cut_pauses, kept_so_far, silences_found, silences_printed, Interval};
+use snappy_neural::{DpdfNet, NeuralError, Silero};
+use snappy_ops::pauses::{
+    cut_pauses, kept_so_far, kept_speech_so_far, silences_between_speech, silences_found, silences_printed,
+    speech_found, Interval,
+};
 
 use crate::denoise::{clean_for_detection, pieces_reader, wav_header, Models};
 use crate::jobs::Failure;
 
-/// What the detector's demuxer and decoder may still hold of the sound it was given.
+/// What silencedetect's demuxer and decoder may still hold of the sound it was given.
 const UNHEARD_MS: u64 = 100;
 
-pub(crate) struct Early {
-    pub(crate) clean: Vec<i16>,
-    pub(crate) model_ms: f64,
-    /// What silencedetect printed.
+/// Of the clip and of the pauses to look for, in ms.
+#[derive(Clone, Copy)]
+pub(crate) struct Lengths {
+    pub(crate) clip: u64,
+    pub(crate) min_silence: u64,
+    pub(crate) min_speech: u64,
+}
+
+impl Lengths {
+    fn keep(self, silences: &[Interval]) -> Vec<Interval> {
+        cut_pauses(silences, self.clip, self.min_silence, self.min_speech).keep
+    }
+}
+
+/// What finds the pauses.
+pub(crate) enum Detector<'a> {
+    /// silencedetect, with this filter.
+    Quiet(&'a str),
+    Speech(&'a mut Silero),
+}
+
+/// What a detector found.
+#[derive(Default)]
+pub(crate) struct Found {
+    /// The lines its program printed.
     pub(crate) printed: Vec<String>,
+    /// Silero's speech, in samples.
+    pub(crate) speech: Vec<Range<usize>>,
+    /// Silero's own time, as far as DPDFNet did not run meanwhile.
+    pub(crate) model_ms: f64,
+}
+
+pub(crate) struct Early {
+    pub(crate) found: Found,
     /// The parts of the clip the finished output holds; absent if there is none.
     pub(crate) encoded: Option<Vec<Interval>>,
 }
 
-/// Cleans the WAV `files.0` (`files.1` is a file it may use), finds its silences with `filter`, and has `encoder` write
-/// what the clip's length and the shortest silence and speech leave of it (`limits`, in ms).
+/// Has `encoder` write what `detect` hands to the cut of `wav`. `detect` returns what it found and, if the cut has all of
+/// it, the final plan.
+fn cut_while<T>(
+    wav: &Path,
+    encoder: impl FnOnce(&mut Reader<'_>) -> Result<(), Failure> + Send,
+    detect: impl FnOnce(&mut Cut) -> Result<(Found, Option<Vec<Interval>>), Failure> + Send,
+    meanwhile: impl FnOnce() -> Result<T, Failure>,
+) -> Result<(T, Early), Failure> {
+    let (parts, kept) = mpsc::channel::<Vec<u8>>();
+    let mut cut = Cut::new(std::fs::read(wav).unwrap_or_default(), parts);
+    let abandoned = AtomicBool::new(false);
+    let abandoned = &abandoned;
+    let (result, detected, encoded) = std::thread::scope(|scope| {
+        let detector = scope.spawn(move || {
+            let detected = detect(&mut cut);
+            abandoned.store(!matches!(detected, Ok((_, Some(_)))), Ordering::SeqCst);
+            detected // the cut goes here: the encoder's end of file
+        });
+        let encoder = scope.spawn(move || encoder(&mut pieces_reader(kept, abandoned)));
+        let result = meanwhile();
+        let detected = detector.join().expect("detector thread");
+        (result, detected, encoder.join().expect("encoder thread"))
+    });
+    let result = result?;
+    let (found, keep) = detected?;
+    let encoded = keep.filter(|_| encoded.is_ok());
+    Ok((result, Early { found, encoded }))
+}
+
+/// DPDFNet's sound and its own time.
+pub(crate) struct Clean {
+    pub(crate) samples: Vec<i16>,
+    pub(crate) model_ms: f64,
+}
+
+/// Cleans the WAV `files.0` (`files.1` is a file it may use), finds its pauses with `detector`, and has `encoder` write
+/// what stays of it.
 pub(crate) fn clean_detect_and_cut(
     files: (&Path, &Path),
     limit_db: f64,
     models: &Models,
-    filter: &str,
-    limits: (u64, (u64, u64)),
+    detector: Detector<'_>,
+    lengths: Lengths,
     encoder: impl FnOnce(&mut Reader<'_>) -> Result<(), Failure> + Send,
     cancel: &AtomicI32,
-) -> Result<Early, Failure> {
-    let (duration_ms, (min_silence_ms, min_speech_ms)) = limits;
+) -> Result<(Clean, Early), Failure> {
     let (pieces, queue) = mpsc::channel::<Vec<u8>>();
-    let _ = pieces.send(wav_header(DpdfNet::SAMPLE_RATE, None));
-    let (parts, kept) = mpsc::channel::<Vec<u8>>();
-    let mut cut = Cut::new(std::fs::read(files.0).unwrap_or_default(), parts);
-    let (failed, abandoned) = (AtomicBool::new(false), AtomicBool::new(false));
-    let mut clean = Vec::new();
-
-    let detect = || -> Result<(Vec<String>, Option<Vec<Interval>>), Failure> {
-        let printed = std::cell::RefCell::new(Vec::new());
-        let mut next = pieces_reader(queue, &failed);
-        let mut given = 0;
-        let mut hear = |buf: &mut [u8]| {
-            let heard_ms = given / (u64::from(DpdfNet::SAMPLE_RATE) * 2 / 1000);
-            let found = silences_printed(&printed.borrow());
-            let heard_ms = heard_ms.saturating_sub(UNHEARD_MS).min(duration_ms);
-            cut.give(&kept_so_far(&found, heard_ms, min_silence_ms, min_speech_ms));
-            let count = next(buf);
-            given += count.unwrap_or(0) as u64;
-            count
-        };
-        let mut print = |line| printed.borrow_mut().push(line);
-        let detected = snappy_media::detect_silence(files.0, Some(&mut hear), filter, &mut print, cancel);
-        let printed = printed.into_inner();
-        let silences = silences_found(&silences_printed(&printed), duration_ms);
-        let keep = cut_pauses(&silences, duration_ms, min_silence_ms, min_speech_ms).keep;
-        let whole = detected.is_ok() && cut.give(&keep);
-        abandoned.store(!whole, Ordering::SeqCst);
-        drop(cut); // the encoder's end of file
-        detected?;
-        Ok((printed, whole.then_some(keep)))
+    let failed = AtomicBool::new(false);
+    let cleaning = AtomicBool::new(true);
+    let quiet = matches!(detector, Detector::Quiet(_));
+    let detect = |cut: &mut Cut| match detector {
+        Detector::Quiet(filter) => hear_quiet(files.0, filter, queue, &failed, cut, lengths, cancel),
+        Detector::Speech(silero) => {
+            let samples = |piece: Vec<u8>| -> Vec<i16> {
+                piece
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&pair| i16::from_le_bytes(pair))
+                    .collect()
+            };
+            let result = hear_speech(silero, queue.iter().map(samples), cut, lengths, &cleaning, cancel);
+            if failed.load(Ordering::SeqCst) {
+                return Err(NeuralError::Cancelled.into()); // the cleaning's own error goes first
+            }
+            result
+        }
     };
-
-    let (model_ms, detected, encoded) = std::thread::scope(|scope| {
-        let detector = scope.spawn(detect);
-        let encoder = scope.spawn(|| encoder(&mut pieces_reader(kept, &abandoned)));
+    let clean = || {
+        if quiet {
+            let _ = pieces.send(wav_header(DpdfNet::SAMPLE_RATE, None));
+        }
+        let mut samples = Vec::new();
         let result = clean_for_detection(files.0, files.1, limit_db, models, cancel, &mut |piece| {
-            clean.extend_from_slice(piece);
+            samples.extend_from_slice(piece);
             let _ = pieces.send(piece.iter().flat_map(|s| s.to_le_bytes()).collect());
         });
         failed.store(result.is_err(), Ordering::SeqCst);
+        cleaning.store(false, Ordering::SeqCst);
         drop(pieces);
-        let detected = detector.join().expect("detector thread");
-        (result, detected, encoder.join().expect("encoder thread"))
-    });
-    let model_ms = model_ms?;
-    let (printed, keep) = detected?;
-    Ok(Early {
-        clean,
-        model_ms,
+        result.map(|model_ms| Clean { samples, model_ms })
+    };
+    cut_while(files.0, encoder, detect, clean)
+}
+
+/// Finds the speech in `samples`, the WAV `working` as Silero wants it, and has `encoder` write what stays of `working`.
+pub(crate) fn detect_and_cut(
+    working: &Path,
+    samples: &[i16],
+    silero: &mut Silero,
+    lengths: Lengths,
+    encoder: impl FnOnce(&mut Reader<'_>) -> Result<(), Failure> + Send,
+    cancel: &AtomicI32,
+) -> Result<Early, Failure> {
+    let pieces = samples.chunks(Silero::SAMPLE_RATE as usize / 10).map(<[i16]>::to_vec);
+    let alone = AtomicBool::new(false);
+    let detect = |cut: &mut Cut| hear_speech(silero, pieces, cut, lengths, &alone, cancel);
+    cut_while(working, encoder, detect, || Ok(())).map(|((), early)| early)
+}
+
+fn hear_quiet(
+    source: &Path,
+    filter: &str,
+    queue: Receiver<Vec<u8>>,
+    failed: &AtomicBool,
+    cut: &mut Cut,
+    lengths: Lengths,
+    cancel: &AtomicI32,
+) -> Result<(Found, Option<Vec<Interval>>), Failure> {
+    let printed = std::cell::RefCell::new(Vec::new());
+    let mut next = pieces_reader(queue, failed);
+    let mut given = 0;
+    let mut hear = |buf: &mut [u8]| {
+        let heard_ms = given / (u64::from(DpdfNet::SAMPLE_RATE) * 2 / 1000);
+        let found = silences_printed(&printed.borrow());
+        let heard_ms = heard_ms.saturating_sub(UNHEARD_MS).min(lengths.clip);
+        cut.give(&kept_so_far(&found, heard_ms, lengths.min_silence, lengths.min_speech));
+        let count = next(buf);
+        given += count.unwrap_or(0) as u64;
+        count
+    };
+    let mut print = |line| printed.borrow_mut().push(line);
+    snappy_media::detect_silence(source, Some(&mut hear), filter, &mut print, cancel)?;
+    let printed = printed.into_inner();
+    let keep = lengths.keep(&silences_found(&silences_printed(&printed), lengths.clip));
+    let whole = cut.give(&keep);
+    let found = Found {
         printed,
-        encoded: keep.filter(|_| encoded.is_ok()),
-    })
+        ..Found::default()
+    };
+    Ok((found, whole.then_some(keep)))
+}
+
+/// `busy` says whether another model runs, whose time is counted already.
+fn hear_speech(
+    silero: &mut Silero,
+    pieces: impl Iterator<Item = Vec<i16>>,
+    cut: &mut Cut,
+    lengths: Lengths,
+    busy: &AtomicBool,
+    cancel: &AtomicI32,
+) -> Result<(Found, Option<Vec<Interval>>), Failure> {
+    let mut model_time = Duration::ZERO;
+    let mut count = |started: Instant| {
+        if !busy.load(Ordering::SeqCst) {
+            model_time += started.elapsed();
+        }
+    };
+    let spoken = |parts: &[Range<usize>]| {
+        let printed: Vec<String> = parts.iter().map(Silero::printed).collect();
+        (speech_found(&printed, lengths.clip), printed)
+    };
+    let mut hearing = silero.hear();
+    let mut known = 0;
+    for piece in pieces {
+        if cancel.load(Ordering::Relaxed) != 0 {
+            return Err(NeuralError::Cancelled.into());
+        }
+        let started = Instant::now();
+        let parts = hearing.piece(&piece);
+        count(started);
+        if parts.len() > known {
+            known = parts.len();
+            cut.give(&kept_speech_so_far(
+                &spoken(parts).0,
+                lengths.min_silence,
+                lengths.min_speech,
+            ));
+        }
+    }
+    let started = Instant::now();
+    let speech = hearing.finish();
+    count(started);
+    let (parts, printed) = spoken(&speech);
+    let keep = lengths.keep(&silences_between_speech(&parts, lengths.clip));
+    let whole = cut.give(&keep);
+    let found = Found {
+        printed,
+        speech,
+        model_ms: model_time.as_secs_f64() * 1000.0,
+    };
+    Ok((found, whole.then_some(keep)))
 }
 
 /// A WAV of which the encoder gets more and more parts, one after the other, as a WAV without a length.

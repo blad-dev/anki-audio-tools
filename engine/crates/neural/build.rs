@@ -1,6 +1,7 @@
 //! Compiles RNNoise 0.2 as the original's build did (its default configuration, without run-time CPU detection) and
-//! links the static LiteRT that DPDFNet runs on. third_party/build_rnnoise.sh and build_litert.sh make what this needs;
-//! SNAPPY_NEURAL_DIR overrides their folder (default: third_party/build/<arch>-<os>).
+//! links the static LiteRT and sherpa-onnx that DPDFNet and Silero VAD run on. third_party/build_rnnoise.sh,
+//! build_litert.sh and build_sherpa.sh make what this needs; SNAPPY_NEURAL_DIR overrides their folder (default:
+//! third_party/build/<arch>-<os>).
 
 use std::env;
 use std::path::PathBuf;
@@ -31,16 +32,23 @@ fn main() {
     });
     println!("cargo:rerun-if-env-changed=SNAPPY_NEURAL_DIR");
 
-    let (litert, model) = (build.join("litert"), build.join("dpdfnet4.tflite"));
-    assert!(
-        litert.join("lib/liblitert_c.a").exists() && model.exists(),
-        "LiteRT not found in {}; run scripts/dev.py build-litert",
-        litert.display()
-    );
-    println!("cargo:rerun-if-changed={}", litert.join("lib/liblitert_c.a").display());
-    println!("cargo:rustc-env=SNAPPY_DPDFNET_MODEL={}", model.display());
-    println!("cargo:rustc-link-search=native={}", litert.join("lib").display());
-    println!("cargo:rustc-link-lib=static=litert_c");
+    let libraries = [
+        ("litert", "litert_c", "dpdfnet4.tflite", "SNAPPY_DPDFNET_MODEL"),
+        ("sherpa", "sherpa_c", "silero_vad.onnx", "SNAPPY_SILERO_MODEL"),
+    ];
+    for (name, library, model, variable) in libraries {
+        let (folder, model) = (build.join(name).join("lib"), build.join(model));
+        let archive = folder.join(format!("lib{library}.a"));
+        assert!(
+            archive.exists() && model.exists(),
+            "{name} not found in {}; run scripts/dev.py build-{name}",
+            build.display()
+        );
+        println!("cargo:rerun-if-changed={}", archive.display());
+        println!("cargo:rustc-env={variable}={}", model.display());
+        println!("cargo:rustc-link-search=native={}", folder.display());
+        println!("cargo:rustc-link-lib=static={library}");
+    }
     println!(
         "cargo:rustc-link-lib={}",
         if target_os == "macos" { "c++" } else { "stdc++" }

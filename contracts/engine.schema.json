@@ -148,7 +148,7 @@
         "op": { "const": "shorten_pauses" },
         "detector": { "$ref": "common.schema.json#/$defs/PauseDetector" },
         "aggressiveness": { "$ref": "common.schema.json#/$defs/PauseAggressiveness", "description": "The preset the numbers started from; only noted in the manifest." },
-        "threshold": { "type": "number", "description": "silencedetect: dB." },
+        "threshold": { "type": "number", "description": "silencedetect: dB. silero_vad: how sure it must be that it hears speech, from 0.02 to below 1." },
         "min_silence_seconds": { "type": "number", "minimum": 0 },
         "min_speech_seconds": { "type": "number", "minimum": 0 },
         "preprocess_denoise": { "type": "boolean", "description": "Whether the detector hears the clip cleaned with DPDFNet. The kept sound is never cleaned." },
@@ -253,11 +253,11 @@
     },
     "WarmParams": {
       "type": "object",
-      "description": "Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4). rnnoise has nothing to load.",
-      "required": ["algorithm", "post_filter"],
+      "description": "Loads a model ahead of its first use, so that the use does not wait for it (P4). rnnoise has nothing to load; silero_vad loads with the normal level's numbers.",
+      "required": ["model", "post_filter"],
       "additionalProperties": false,
       "properties": {
-        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
+        "model": { "$ref": "common.schema.json#/$defs/NeuralModel" },
         "post_filter": { "type": "boolean", "description": "As in DenoiseStep." }
       }
     },
@@ -294,7 +294,7 @@
       "properties": {
         "rss_bytes": { "type": "integer", "minimum": 0 },
         "jobs_running": { "type": "integer", "minimum": 0 },
-        "models": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" }, "description": "The ones loaded and not in use." }
+        "models": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/NeuralModel" }, "description": "The ones loaded and not in use." }
       }
     }
   }

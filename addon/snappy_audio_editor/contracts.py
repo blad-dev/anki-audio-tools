@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-PAUSE_DETECTOR_VALUES = ("silencedetect",)
+PAUSE_DETECTOR_VALUES = ("silencedetect", "silero_vad")
 PAUSE_AGGRESSIVENESS_VALUES = ("gentle", "normal", "aggressive")
 PAUSE_AGGRESSIVENESS_LEVELS = {
-    "gentle": {"silencedetect_threshold_db": -42.0, "silencedetect_min_silence_seconds": 0.45, "silencedetect_min_speech_seconds": 0.12},
-    "normal": {"silencedetect_threshold_db": -45.0, "silencedetect_min_silence_seconds": 0.3, "silencedetect_min_speech_seconds": 0.1},
-    "aggressive": {"silencedetect_threshold_db": -52.0, "silencedetect_min_silence_seconds": 0.14, "silencedetect_min_speech_seconds": 0.04},
+    "gentle": {"silencedetect_threshold_db": -42.0, "silencedetect_min_silence_seconds": 0.45, "silencedetect_min_speech_seconds": 0.12, "silero_threshold": 0.55, "silero_min_silence_seconds": 0.7, "silero_min_speech_seconds": 0.12},
+    "normal": {"silencedetect_threshold_db": -45.0, "silencedetect_min_silence_seconds": 0.3, "silencedetect_min_speech_seconds": 0.1, "silero_threshold": 0.5, "silero_min_silence_seconds": 0.45, "silero_min_speech_seconds": 0.1},
+    "aggressive": {"silencedetect_threshold_db": -52.0, "silencedetect_min_silence_seconds": 0.14, "silencedetect_min_speech_seconds": 0.04, "silero_threshold": 0.85, "silero_min_silence_seconds": 0.15, "silero_min_speech_seconds": 0.04},
 }
 DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise", "dpdfnet")
+NEURAL_MODEL_VALUES = ("standard", "rnnoise", "dpdfnet", "silero_vad")
 DPDFNET_ATTN_LIMIT_DB_VALUES = (6, 12, 18)
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 SIZE_REDUCTION_LEVELS = {
@@ -61,10 +62,11 @@ ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENG
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 PAUSE_THRESHOLD_DB_RANGE = (-100, 0)
+PAUSE_THRESHOLD_RANGE = (0, 1)
 PAUSE_SECONDS_RANGE = (0.01, 10)
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
@@ -72,13 +74,16 @@ TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "rem
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-    PauseDetector: TypeAlias = 'Literal["silencedetect"]'
+    PauseDetector: TypeAlias = 'Literal["silencedetect", "silero_vad"]'
 
 
     PauseAggressiveness: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
 
 
     DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet"]'
+
+
+    NeuralModel: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet", "silero_vad"]'
 
 
     DpdfnetAttnLimitDb: TypeAlias = 'Literal[6, 12, 18]'
@@ -278,9 +283,9 @@ if TYPE_CHECKING:
 
 
     class WarmParams(TypedDict):
-        """Loads a noise removal model ahead of its first use, so that the use does not wait for it (P4). rnnoise has nothing to load."""
+        """Loads a model ahead of its first use, so that the use does not wait for it (P4). rnnoise has nothing to load; silero_vad loads with the normal level's numbers."""
 
-        algorithm: DenoiseAlgorithm
+        model: NeuralModel
         post_filter: bool
 
 
@@ -306,7 +311,7 @@ if TYPE_CHECKING:
     class StatsResult(TypedDict):
         rss_bytes: int
         jobs_running: int
-        models: list[DenoiseAlgorithm]
+        models: list[NeuralModel]
 
 
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
@@ -329,6 +334,9 @@ if TYPE_CHECKING:
     PauseThresholdDb: TypeAlias = 'float'
 
 
+    PauseThreshold: TypeAlias = 'float'
+
+
     PauseSeconds: TypeAlias = 'float'
 
 
@@ -348,12 +356,12 @@ if TYPE_CHECKING:
 
 
     class WarmCommand(TypedDict):
-        """The Denoise popover shows this algorithm, or Shorten Pauses listens to a clip cleaned with it: the engine loads its model meanwhile (P4)."""
+        """The Denoise or Shorten Pauses popover shows a choice that needs this model: the engine loads it meanwhile (P4)."""
 
         cmd: Literal["warm"]
         note: str
         ord: int
-        algorithm: DenoiseAlgorithm
+        model: NeuralModel
 
 
     class CompressCommand(TypedDict):
@@ -446,7 +454,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -587,6 +595,10 @@ if TYPE_CHECKING:
         pause_silencedetect_min_silence_seconds: PauseSeconds
         pause_silencedetect_min_speech_seconds: PauseSeconds
         pause_silencedetect_preprocess_denoise: bool
+        pause_silero_threshold: PauseThreshold
+        pause_silero_min_silence_seconds: PauseSeconds
+        pause_silero_min_speech_seconds: PauseSeconds
+        pause_silero_preprocess_denoise: bool
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
