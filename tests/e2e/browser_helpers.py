@@ -6,6 +6,7 @@ Ported from the original's e2e/browser_workflow_helpers.py.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -19,6 +20,7 @@ from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_co
 
 BATCH = "Run Audio Batch Operation..."
 EXPORT = "Export Audio..."
+SETTLED_S = 0.3
 
 
 def test_id(name: str) -> str:
@@ -39,10 +41,14 @@ def open_browser(anki_mw, notes: tuple[Any, ...]) -> Any:
         message="Browser did not open with exactly the requested notes",
     )
 
+    since = [time.monotonic()]
+
     def selected() -> bool:
-        browser.table.select_all()
-        QApplication.processEvents()
-        return {int(value) for value in browser.selected_notes()} == wanted
+        """For a while, too: the browser may still search again, and then it selects one row."""
+        if {int(value) for value in browser.selected_notes()} != wanted:
+            browser.table.select_all()
+            since[0] = time.monotonic()
+        return time.monotonic() - since[0] > SETTLED_S
 
     wait_for_condition(selected, timeout=10.0, message="Browser did not select every requested note")
     return browser

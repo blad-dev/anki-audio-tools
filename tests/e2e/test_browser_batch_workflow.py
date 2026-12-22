@@ -201,7 +201,10 @@ def test_what_is_typed_in_the_browsers_editor_is_saved_before_the_window_opens(a
             return bool(opened)
 
         wait_for_condition(shown, timeout=10.0, message="the window did not open")
-        assert anki_mw.col.get_note(note.id)["Back"] == "typed just now"
+        # Anki writes it in the background; a run starts after that, as both take the collection in turn.
+        wait_for_condition(
+            lambda: anki_mw.col.get_note(note.id)["Back"] == "typed just now", timeout=5.0, message="it was not saved"
+        )
         opened[0].reject()
         wait_for_condition(host.is_ready, timeout=10.0, message="the window did not close")
     finally:

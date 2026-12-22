@@ -86,7 +86,8 @@ def add_note_in_add_window(anki_mw, audio: str) -> int:
         )
         return int(window._last_added_note.id)
     finally:
-        window.close()
+        window.close()  # it asks its page first
+        wait_for_condition(lambda: not window.isVisible(), timeout=10.0, message="the Add window did not close")
 
 
 def test_editor_edit_trigger_converts_once_across_later_text_edits(anki_mw) -> None:
