@@ -60,7 +60,8 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: |
-          find engine/third_party/build/x86_64-windows/src -type f ! -iname 'LICEN[SC]E*' ! -iname 'COPYING*' \
+          cd engine/third_party/build/x86_64-windows; mkdir -p src
+          find src -type f ! -iname 'LICEN[SC]E*' ! -iname 'COPYING*' \
             ! -iname 'NOTICE*' ! -iname 'UNLICENSE*' -delete
       - name: What failed
         if: failure()

@@ -46,7 +46,9 @@ _DIFFERENCES = """
   still.remove();
   const found = plain.flatMap((before, index) => {
     const node = nodes[Math.floor(index / 3)], after = hostile[index];
-    return names.flatMap((name, at) => before[at] === after[at] ? [] :
+    // What is folded away has no layout in Chromium 122 (Anki 25.09), which then makes up its "block-size".
+    const folded = node.closest('details:not([open])') && !node.closest('summary');
+    return names.flatMap((name, at) => before[at] === after[at] || (folded && name === 'block-size') ? [] :
       [`${node.tagName}.${node.getAttribute('class')} ${index % 3}: ${name} ${before[at]} -> ${after[at]}`]);
   });
   return { nodes: nodes.length, found: [...new Set(found)] };

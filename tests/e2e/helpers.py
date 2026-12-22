@@ -167,7 +167,7 @@ def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) 
               const clientY = (top + bottom) / 2;
               if (
                 right <= left || bottom <= top
-              ) return `viewport:${{clientX}},${{clientY}}`;
+              ) return `viewport ${{innerWidth}}x${{innerHeight}}:${{clientX}},${{clientY}}`;
               const candidates = [
                 [clientX, clientY], [left + 2, top + 2], [right - 2, top + 2],
                 [left + 2, bottom - 2], [right - 2, bottom - 2],

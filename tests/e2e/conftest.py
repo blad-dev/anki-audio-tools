@@ -227,6 +227,13 @@ def anki_app(anki_base, qapp):
         timeout_s=20.0,
         message="Anki did not finish initializing within 20s",
     )
+    # Hidden before its page knew its size, the page stays 0x0 and nothing on a card can be clicked.
+    widths: list[int] = []
+    _process_events_until(
+        lambda: aqt.mw.web.page().runJavaScript("innerWidth", widths.append) or any(widths),
+        timeout_s=20.0,
+        message="Anki's main window did not get its size within 20s",
+    )
     aqt.mw.hide()
     import_runtime_addon_module("")
     aqt.mw.addonManager.writeConfig(ADDON_NUMERIC_ID, _canonical_default_config(aqt.mw))
