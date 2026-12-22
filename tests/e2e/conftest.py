@@ -12,6 +12,7 @@ import copy
 import importlib
 import logging
 import os
+import platform
 import shutil
 import sys
 import time
@@ -23,6 +24,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 ADDON_DIR = ROOT / "addon" / "snappy_audio_editor"
 ADDON_NUMERIC_ID = "1000000003"
+EXE = ".exe" if sys.platform == "win32" else ""
 os.environ["SNAPPY_TEST_MODE"] = "1"
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -33,16 +35,17 @@ aqt = importlib.import_module("aqt")
 
 def engine_binary() -> Path:
     override = os.environ.get("SNAPPY_ENGINE_BINARY")
-    return Path(override) if override else ROOT / "engine" / "target" / "release" / "snappy-engine"
+    return Path(override) if override else ROOT / "engine" / "target" / "release" / f"snappy-engine{EXE}"
+
+
+def engine_files() -> list[Path]:
+    """The engine, and on Windows its DLLs: what a pack has beside the licenses."""
+    return [engine_binary(), *release.libraries(_target())]
 
 
 def ffmpeg_tool(name: str) -> Path:
-    machine = "aarch64" if os.uname().machine in {"arm64", "aarch64"} else os.uname().machine
-    system = "darwin" if sys.platform == "darwin" else sys.platform
-    prefix = os.environ.get("SNAPPY_FFMPEG_PREFIX") or str(
-        ROOT / "engine" / "third_party" / "build" / f"{machine}-{system}" / "prefix"
-    )
-    return Path(prefix) / "bin" / name
+    prefix = os.environ.get("SNAPPY_FFMPEG_PREFIX") or release.build_folder(_target()) / "prefix"
+    return Path(prefix) / "bin" / f"{name}{EXE}"
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -164,7 +167,8 @@ def anki_base(tmp_path_factory):
         shutil.copy2(path, addon_dir / name)
     engine_dir = addon_dir / "user_files" / "engine" / f"{_engine_version()}-{_target()}"
     engine_dir.mkdir(parents=True)
-    shutil.copy2(engine_binary(), engine_dir / "snappy-engine")
+    for path in engine_files():
+        shutil.copy2(path, engine_dir / path.name)
     compileall.compile_dir(addon_dir, quiet=1)  # as on every start after the first
     os.environ["ANKI_BASE"] = str(base)
     yield base
@@ -178,7 +182,7 @@ def _engine_version() -> str:
 
 
 def _target() -> str:
-    machine = os.uname().machine.lower()
+    machine = platform.machine().lower()
     machine = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
     return f"{machine}-{sys.platform}"
 

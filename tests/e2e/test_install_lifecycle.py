@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, import_runtime_addon_module, release
+from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, engine_binary, import_runtime_addon_module, release
 from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import basic_audio_note, click_and_wait_for_new_file, open_editor
 
@@ -50,7 +50,7 @@ def test_an_update_replaces_the_add_on_and_keeps_what_is_the_users(anki_mw, fold
         faster = click_and_wait_for_new_file(editor, note, media, "faster", clip)
         assert in_use(folder), "nothing was in use: this test would show nothing"
         mine = {path for path in (folder / "user_files").rglob("*") if path.is_file()}
-        assert any(path.name == "snappy-engine" for path in mine)
+        assert any(path.name == engine_binary().name for path in mine)
         (folder / "of_the_old_version.py").touch()
 
         files = release.addon_files() | {"web/editor-test.js": ADDON_DIR / "web" / "editor-test.js"}

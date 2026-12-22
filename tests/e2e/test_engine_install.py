@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.e2e.conftest import engine_binary, import_runtime_addon_module
+from tests.e2e.conftest import engine_binary, engine_files, import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.dialog_helpers import open_settings_dialog
 from tests.e2e.editor_helpers import (
@@ -47,10 +47,12 @@ def no_engine(anki_mw, tmp_path, monkeypatch):
     release = tmp_path / "release"
     release.mkdir()
     pack = release / "engine.zip"
-    data = engine_binary().read_bytes()
+    files = {path.name: path.read_bytes() for path in engine_files()}
     with zipfile.ZipFile(pack, "w") as made:
-        made.writestr("snappy-engine", data)
-        made.writestr("manifest.json", json.dumps({"files": {"snappy-engine": hashlib.sha256(data).hexdigest()}}))
+        for name, data in files.items():
+            made.writestr(name, data)
+        sums = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+        made.writestr("manifest.json", json.dumps({"files": sums}))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Release, directory=str(release)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     entry = {
@@ -61,7 +63,7 @@ def no_engine(anki_mw, tmp_path, monkeypatch):
     lock = runtime.ADDON_DIR / "engine.lock.json"
     before = lock.read_text(encoding="utf-8")
     lock.write_text(json.dumps({"version": runtime.ENGINE_VERSION, "packs": {runtime.target(): entry}}))
-    binary = tmp_path / "engine" / "2-x" / "snappy-engine"
+    binary = tmp_path / "engine" / "2-x" / engine_binary().name
     installed, setup = runtime._client, runtime._engine_setup
     monkeypatch.setattr(runtime, "engine_path", lambda: binary)
     runtime._client = runtime._engine_setup = None

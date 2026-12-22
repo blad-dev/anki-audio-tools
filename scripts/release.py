@@ -75,8 +75,7 @@ def pack_engine(binary: Path, target: str, out: Path) -> Path:
     version = constant("ENGINE_VERSION")
     program = "snappy-engine.exe" if target.endswith("win32") else "snappy-engine"
     files = {program: binary.read_bytes(), **{f"LICENSES/{name}": text for name, text in licenses(target).items()}}
-    if target.endswith("win32"):  # what third_party/windows/build.sh makes DLLs of
-        files |= {path.name: path.read_bytes() for path in _build(target).glob("*/lib/*.dll")}
+    files |= {path.name: path.read_bytes() for path in libraries(target)}
     files["manifest.json"] = json.dumps(
         {
             "version": version,
@@ -90,8 +89,13 @@ def pack_engine(binary: Path, target: str, out: Path) -> Path:
     return path
 
 
-def _build(target: str) -> Path:
+def build_folder(target: str) -> Path:
     return THIRD_PARTY / "build" / target.replace("win32", "windows")
+
+
+def libraries(target: str) -> list[Path]:
+    """What is not inside the program: on Windows, two DLLs (third_party/windows/build.sh)."""
+    return sorted(build_folder(target).glob("*/lib/*.dll")) if target.endswith("win32") else []
 
 
 def licenses(target: str) -> Files:
@@ -108,7 +112,7 @@ def licenses(target: str) -> Files:
     }
     for name in git("ls-files", str(THIRD_PARTY)).splitlines():
         found[f"source/{Path(name).relative_to('engine/third_party').as_posix()}"] = (ROOT / name).read_bytes()
-    build = _build(target)
+    build = build_folder(target)
     for folder in sorted((build / "src").iterdir()):
         for path in _texts(folder.rglob("*")):  # parselmouth has its libraries' below its own
             found[f"{folder.name}/{path.relative_to(folder).as_posix()}"] = path.read_bytes()
