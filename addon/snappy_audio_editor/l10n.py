@@ -1,6 +1,6 @@
 """The user's language (F-UX-01): what a user reads is looked up by its English text in `locales/`.
 
-The pages have their own build per language (`ui/l10n.mjs`), from the same catalogs. Pure but for asking Anki."""
+The pages have their own catalogs (`ui/locales/`) and a build per language (`ui/l10n.mjs`). Pure but for asking Anki."""
 
 from __future__ import annotations
 

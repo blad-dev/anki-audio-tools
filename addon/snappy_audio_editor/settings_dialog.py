@@ -13,7 +13,6 @@ from aqt import mw
 from aqt.utils import supportText
 
 from . import runtime
-from .engine_install import InstallError, StoppedError
 from .errors import AQE_FILE_REVEAL_FAILED, AQE_RUNTIME_ASSET_MISSING, AQE_SETTINGS_INVALID_PAYLOAD
 from .l10n import tr
 from .settings import changes, checked, settings_config
@@ -126,6 +125,8 @@ class SettingsController:
                 elif dialog.controller is self:
                     send({"type": "diagnostics", "job": job, "text": show(job, result)})
             except Exception as error:  # shown to the user, who is looking for an error already
+                from .engine_install import InstallError, StoppedError
+
                 if isinstance(error, InstallError | StoppedError):
                     logger.warning("%s: %s", job, error)
                 else:

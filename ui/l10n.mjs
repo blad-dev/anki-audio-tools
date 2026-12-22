@@ -1,11 +1,11 @@
-// The pages' languages (F-UX-01): each has its own build, with its texts from the add-on's `locales/` in the place of
-// the English ones that t`…` marks (src/shared/t.ts). Python picks the build (`runtime.web_url`).
+// The pages' languages (F-UX-01): each has its own build, with its texts from `locales/` in the place of the English ones
+// that t`…` marks (src/shared/t.ts). Python picks the build (`runtime.web_url`) and has catalogs of its own.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const folder = join(dirname(fileURLToPath(import.meta.url)), "..", "addon", "snappy_audio_editor", "locales");
+const folder = join(dirname(fileURLToPath(import.meta.url)), "locales");
 
 export const LANGUAGES = readdirSync(folder).map((name) => name.replace(".json", ""));
 
