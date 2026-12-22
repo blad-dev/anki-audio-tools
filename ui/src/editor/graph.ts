@@ -817,6 +817,7 @@ export class FieldGraph {
   /** The recording that began at ``startMs`` has come to ``ms``: the line is there, and after the clip's end the timeline grows with it. */
   recordTo(startMs: number, ms: number): void {
     if (!this.track) return;
+    ms = Math.round(ms); // as the view's ends, or the line is outside it for a frame
     this.recorded = { startMs, endMs: ms, runs: [], lowHz: null, highHz: null };
     this.live = true;
     this.cursorMs = ms;

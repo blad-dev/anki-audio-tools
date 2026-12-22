@@ -159,6 +159,9 @@ describe("Recording (F-REC-01)", () => {
     expect(graph()).toMatchObject({ cursorMs: 1300, durationMs: 1300, targetDurationMs: 1000 });
     expect(graph().viewportEndMs).toBe(1300);
     expect(graph().viewportStartMs).toBe(300);
+    // The page's clock has fractions; the line must not vanish for the frames in which they are rounded down.
+    pass(0.3);
+    expect(root().querySelector<HTMLElement>(".sae-graph-cursor")!.hidden).toBe(false);
   });
 
   it("Stop asks Python once and waits for the analysis; the take is then on the graph", () => {
