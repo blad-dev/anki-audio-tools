@@ -59,6 +59,9 @@ static int open_input(const char *path, AVIOContext *io, const volatile int32_t 
     ic->interrupt_callback.callback = interrupt_cb;
     ic->interrupt_callback.opaque = (void *)cancel;
     ic->pb = io;
+    // A 16-bit WAV's first 32 packets (2.7 s) are held back to see whether they hide another format. One from `io` is
+    // our own sound, and the encoder must start on it at once.
+    if (io) ic->max_probe_packets = 1;
     int ret = avformat_open_input(&ic, path, NULL, NULL);
     if (ret < 0) {
         set_err(err, errlen, "Could not open input", ret);
