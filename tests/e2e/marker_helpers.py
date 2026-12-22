@@ -110,7 +110,9 @@ def end_pass(editor, start_ms: int) -> dict:
         """
         (() => {
           const page = window.__snappyTest;
-          return { ...page.graph(0), playing: page.playing(0), atMs: page.audio(0).currentTime * 1000 };
+          return { ...page.graph(0), playing: page.playing(0), atMs: page.audio(0).currentTime * 1000,
+                   state: page.playback(0), readyState: page.audio(0).readyState,
+                   status: document.querySelector('.sae-status').textContent };
         })()
         """,
         lambda s: s["playing"] and start_ms - 5 <= s["atMs"] < start_ms + 450 and s["selection"]["startMs"] == start_ms,

@@ -84,6 +84,10 @@ def audio_probe_js(ord_: int = 0) -> str:
             currentTimeMs: Math.round(audio.currentTime * 1000),
             durationMs: Math.round(audio.duration * 1000),
             errorCode: audio.error ? audio.error.code : null,
+            readyState: audio.readyState,
+            status: document.querySelector('.sae-status')?.textContent,
+            busy: document.querySelector('.sae-controls')?.dataset.busy ?? null,
+            note: window.__snappy?.note,
           }} : null;
         }})()
     """

@@ -94,18 +94,22 @@ def wait_for_js_condition(
     """
     deadline = time.time() + timeout
     last_result: Any = None
+    answered = time.time()
     while time.time() < deadline:
         remaining = max(0.01, deadline - time.time())
         try:
             result = wait_for_js(target, expr, timeout=min(0.5, remaining))
-            last_result = result
+            last_result, answered = result, time.time()
             if predicate(result):
                 return result
         except TimeoutError:
             # Inner poll got no JS callback yet — keep the outer loop alive.
             pass
         _run_event_loop_step()
-    raise TimeoutError(f"Condition not met within {timeout}s for: {expr} (last result: {last_result!r})")
+    age = time.time() - answered  # seconds old: the page itself hangs
+    raise TimeoutError(
+        f"Condition not met within {timeout}s for: {expr} (last result, {age:.1f}s old: {last_result!r})"
+    )
 
 
 def wait_for_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) -> bool:

@@ -123,6 +123,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       QT_QPA_PLATFORM: xcb
+      # The runners have no sound card, and Chromium may block a page for seconds while it looks for one.
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-audio-output
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
