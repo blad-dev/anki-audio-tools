@@ -1,6 +1,7 @@
 //! Pure operation planning: filter chains and the output codec policy. No FFmpeg here.
 
 pub mod graph;
+pub mod pauses;
 mod policy;
 mod size_reduction;
 

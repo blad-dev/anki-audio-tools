@@ -99,9 +99,14 @@ def praat_series(orig: types.SimpleNamespace, path: Path, settings: dict[str, ob
     o = orig.settings.resolve_analysis_options(config(orig, settings))
     sound = parselmouth.Sound(str(path))
     pitch = sound.to_pitch_ac(
-        time_step=o.time_step_s, pitch_floor=o.pitch_floor_hz, max_number_of_candidates=o.max_number_of_candidates,
-        silence_threshold=o.silence_threshold, voicing_threshold=o.voicing_threshold, octave_cost=o.octave_cost,
-        octave_jump_cost=o.octave_jump_cost, voiced_unvoiced_cost=o.voiced_unvoiced_cost,
+        time_step=o.time_step_s,
+        pitch_floor=o.pitch_floor_hz,
+        max_number_of_candidates=o.max_number_of_candidates,
+        silence_threshold=o.silence_threshold,
+        voicing_threshold=o.voicing_threshold,
+        octave_cost=o.octave_cost,
+        octave_jump_cost=o.octave_jump_cost,
+        voiced_unvoiced_cost=o.voiced_unvoiced_cost,
         pitch_ceiling=o.pitch_ceiling_hz,
     )
     intensity = sound.to_intensity(minimum_pitch=o.pitch_floor_hz, time_step=o.time_step_s)
@@ -146,30 +151,73 @@ def synthetic_cases() -> list[tuple[str, dict[str, object], dict[str, list[float
     ramp = [40.0 + 2.5 * i for i in range(12)]
     return [
         ("empty", {}, {"pitch_times": [], "pitch_values": [], "intensity_times": [], "intensity_values": []}),
-        ("one frame", {}, {"pitch_times": [0.0125], "pitch_values": [123.125],
-                           "intensity_times": [0.0125], "intensity_values": [60.0]}),
-        ("all unvoiced", {}, {"pitch_times": t, "pitch_values": [0.0] * 12,
-                              "intensity_times": t, "intensity_values": ramp}),
-        ("no intensity frames", {}, {"pitch_times": t, "pitch_values": voiced,
-                                     "intensity_times": [], "intensity_values": []}),
-        ("flat intensity", {"smoothness": "smooth"}, {"pitch_times": t, "pitch_values": voiced,
-                                                      "intensity_times": t, "intensity_values": [55.0] * 12}),
+        (
+            "one frame",
+            {},
+            {
+                "pitch_times": [0.0125],
+                "pitch_values": [123.125],
+                "intensity_times": [0.0125],
+                "intensity_values": [60.0],
+            },
+        ),
+        (
+            "all unvoiced",
+            {},
+            {"pitch_times": t, "pitch_values": [0.0] * 12, "intensity_times": t, "intensity_values": ramp},
+        ),
+        (
+            "no intensity frames",
+            {},
+            {"pitch_times": t, "pitch_values": voiced, "intensity_times": [], "intensity_values": []},
+        ),
+        (
+            "flat intensity",
+            {"smoothness": "smooth"},
+            {"pitch_times": t, "pitch_values": voiced, "intensity_times": t, "intensity_values": [55.0] * 12},
+        ),
         # gaps of 30 ms (filled) and 70 ms (filled only from 70 up), edges unvoiced, window 5
-        ("gaps at 40 ms", {"smoothness": "very_smooth", "connect_short_dropouts_ms": 40},
-         {"pitch_times": t, "pitch_values": voiced, "intensity_times": t, "intensity_values": ramp}),
-        ("gaps at 70 ms", {"smoothness": "smooth", "connect_short_dropouts_ms": 70},
-         {"pitch_times": t, "pitch_values": voiced, "intensity_times": t, "intensity_values": ramp}),
-        ("leading and trailing gaps", {"connect_short_dropouts_ms": 500},
-         {"pitch_times": t, "pitch_values": [0.0, 0.0, *voiced[2:10], 0.0, 0.0],
-          "intensity_times": t, "intensity_values": ramp}),
+        (
+            "gaps at 40 ms",
+            {"smoothness": "very_smooth", "connect_short_dropouts_ms": 40},
+            {"pitch_times": t, "pitch_values": voiced, "intensity_times": t, "intensity_values": ramp},
+        ),
+        (
+            "gaps at 70 ms",
+            {"smoothness": "smooth", "connect_short_dropouts_ms": 70},
+            {"pitch_times": t, "pitch_values": voiced, "intensity_times": t, "intensity_values": ramp},
+        ),
+        (
+            "leading and trailing gaps",
+            {"connect_short_dropouts_ms": 500},
+            {
+                "pitch_times": t,
+                "pitch_values": [0.0, 0.0, *voiced[2:10], 0.0, 0.0],
+                "intensity_times": t,
+                "intensity_values": ramp,
+            },
+        ),
         # halfway times (round half to even), intensity frames halfway between pitch frames (first wins)
-        ("ties", {"smoothness": "smooth"},
-         {"pitch_times": [0.0005, 0.0015, 0.0025, 0.0035, 0.0045, 0.0055],
-          "pitch_values": [100.125, 100.375, 0.0, 200.625, 200.875, 201.0],
-          "intensity_times": [0.0, 0.001, 0.002, 0.003, 0.004, 0.005, 0.006],
-          "intensity_values": [30.0, 31.0, 35.0, 33.0, 80.0, 81.0, 20.0]}),
-        ("unsorted intensities", {}, {"pitch_times": t[:6], "pitch_values": voiced[:6],
-                                      "intensity_times": t[:6], "intensity_values": [70.0, 50.0, 90.0, 20.0, 60.0, 65.0]}),
+        (
+            "ties",
+            {"smoothness": "smooth"},
+            {
+                "pitch_times": [0.0005, 0.0015, 0.0025, 0.0035, 0.0045, 0.0055],
+                "pitch_values": [100.125, 100.375, 0.0, 200.625, 200.875, 201.0],
+                "intensity_times": [0.0, 0.001, 0.002, 0.003, 0.004, 0.005, 0.006],
+                "intensity_values": [30.0, 31.0, 35.0, 33.0, 80.0, 81.0, 20.0],
+            },
+        ),
+        (
+            "unsorted intensities",
+            {},
+            {
+                "pitch_times": t[:6],
+                "pitch_values": voiced[:6],
+                "intensity_times": t[:6],
+                "intensity_values": [70.0, 50.0, 90.0, 20.0, 60.0, 65.0],
+            },
+        ),
     ]
 
 
