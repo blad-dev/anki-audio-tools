@@ -411,6 +411,9 @@ pub(crate) fn encode(
     result
 }
 
+/// Convert and Compress take the whole clip as it is (F-OPS-17, F-OPS-18); an ffmpeg without `-filter:a` does this.
+const UNFILTERED: &str = "anull";
+
 pub(crate) fn render(
     id: u64,
     lane: Lane,
@@ -486,7 +489,8 @@ pub(crate) fn render(
     let compressing = compress.is_some();
     let duration_ms = probed.result.duration_ms;
     let (policy, filters) = match (compress, p.steps.as_slice()) {
-        (Some(policy), _) => (policy, edit_filter_chain(duration_ms, &Edit::default())),
+        (Some(policy), _) => (policy, UNFILTERED.to_owned()),
+        (None, []) => (resolve_output_policy(p.format, &probed.meta), UNFILTERED.to_owned()),
         (None, [Step::Region { start_ms, end_ms, keep }]) => (
             resolve_output_policy(p.format, &probed.meta),
             region_filter_graph(duration_ms, *start_ms, *end_ms, *keep)
@@ -498,9 +502,10 @@ pub(crate) fn render(
         ),
     };
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
-    let mut argv: Vec<String> = ["ffmpeg", "-y", "-i", &p.source, "-vn", "-filter:a", &filters]
-        .map(String::from)
-        .to_vec();
+    let mut argv = ["ffmpeg", "-y", "-i", &p.source, "-vn"].map(String::from).to_vec();
+    if filters != UNFILTERED {
+        argv.extend(["-filter:a".to_owned(), filters.clone()]);
+    }
     argv.extend(policy.codec_args.iter().cloned());
     argv.push(output.to_string_lossy().into_owned());
     emit_progress(id, json!({ "ffmpeg_equivalent": argv }));

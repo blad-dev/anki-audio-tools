@@ -420,9 +420,9 @@ fn compress_writes_a_smaller_mp3_with_the_same_bytes_as_its_command_line() {
     assert_eq!(ok["format"], "mp3", "{reply}");
     let output = PathBuf::from(ok["output"].as_str().unwrap());
     let argv: Vec<String> = serde_json::from_value(ok["ffmpeg_equivalent"].clone()).unwrap();
-    let codec = argv.iter().position(|a| a == "-codec:a").unwrap();
+    assert_eq!(argv[..5], ["ffmpeg", "-y", "-i", source.to_str().unwrap(), "-vn"]);
     assert_eq!(
-        argv[codec..argv.len() - 1],
+        argv[5..argv.len() - 1],
         ["-codec:a", "libmp3lame", "-b:a", "64k", "-ar", "32000", "-ac", "1"]
     );
     let reference = dir.join("reference.mp3");
@@ -435,6 +435,33 @@ fn compress_writes_a_smaller_mp3_with_the_same_bytes_as_its_command_line() {
         argv.join(" ")
     );
     assert!(std::fs::metadata(&output).unwrap().len() < std::fs::metadata(&source).unwrap().len());
+}
+
+#[test]
+fn convert_takes_the_whole_clip() {
+    // F-OPS-17: no filter, as in the original. 1.0004 s are 48019 samples; a cut at the duration in ms loses 19.
+    let dir = temp_dir("render-convert");
+    let source = tone(&dir, "clip.wav", 1.0004, &["-ac", "1", "-ar", "48000"]);
+    let (mut engine, _, _) = Engine::start();
+    let reply = engine.call(
+        1,
+        "render",
+        json!({"source": source, "output_dir": dir, "output_stem": "converted", "format": "flac", "steps": []}),
+    );
+    let argv: Vec<String> = serde_json::from_value(reply["ok"]["ffmpeg_equivalent"].clone()).unwrap();
+    assert_eq!(
+        argv[..6],
+        ["ffmpeg", "-y", "-i", source.to_str().unwrap(), "-vn", "-codec:a"]
+    );
+    let samples = |path: &str| {
+        let wav = dir.join("decoded.wav");
+        ffmpeg(&["-y", "-i", path, "-bitexact", wav.to_str().unwrap()]);
+        std::fs::metadata(&wav).unwrap().len()
+    };
+    assert_eq!(
+        samples(reply["ok"]["output"].as_str().unwrap()),
+        samples(source.to_str().unwrap())
+    );
 }
 
 #[test]

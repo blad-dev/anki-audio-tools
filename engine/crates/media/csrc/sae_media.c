@@ -286,6 +286,7 @@ typedef struct Render {
     int64_t ts_offset;
     int64_t samples_out;
     AVIOContext *io;     // spec->read's
+    int64_t last_dts;  // of the packets written
     int filters_done;  // the filters take no more input
     int dec_bits_per_raw_sample;
 } Render;
@@ -569,11 +570,26 @@ static int open_encoder_and_muxer(Render *r, const AVCodec *codec, char *err, in
     return ret;
 }
 
+// A damaged source can go back in time, which muxers refuse: such a packet follows the last one (fftools
+// mux_fixup_ts).
+static void repair_ts(Render *r) {
+    AVPacket *pkt = r->pkt;
+    if (pkt->dts != AV_NOPTS_VALUE && r->last_dts != AV_NOPTS_VALUE) {
+        int64_t next = r->last_dts + !(r->oc->oformat->flags & AVFMT_TS_NONSTRICT);
+        if (pkt->dts < next) {
+            if (pkt->pts >= pkt->dts) pkt->pts = FFMAX(pkt->pts, next);
+            pkt->dts = next;
+        }
+    }
+    r->last_dts = pkt->dts;
+}
+
 static int write_packets(Render *r) {
     int ret;
     while ((ret = avcodec_receive_packet(r->enc, r->pkt)) >= 0) {
         r->pkt->stream_index = r->ost->index;
         av_packet_rescale_ts(r->pkt, r->enc->time_base, r->ost->time_base);
+        repair_ts(r);
         ret = av_interleaved_write_frame(r->oc, r->pkt);
         if (ret < 0) return ret;
     }
@@ -643,6 +659,7 @@ int sae_render(const SaeRenderSpec *spec, SaeRenderOut *out, char *err, int errl
     int ret;
     r.spec = spec;
     r.last_frame_tb = (AVRational){1, 1};
+    r.last_dts = AV_NOPTS_VALUE;
     r.last_frame_pts = AV_NOPTS_VALUE;
     r.last_filter_in_rescale_delta = AV_NOPTS_VALUE;
     memset(out, 0, sizeof(*out));
