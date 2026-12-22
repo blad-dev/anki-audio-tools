@@ -39,7 +39,8 @@ def test_audible_replacing_selection_during_repeat_cancels_the_old_region(anki_m
         wait_for_audio(editor, lambda value: value["playCalls"] == 2 and value["state"]["state"] == "stopped")
         expect_heard(
             finish_audible_capture(editor),
-            [segment(2000, 2500, 80, 180), segment(6000, 7000, 90, 130)],
+            # The old pass is stopped before the new one starts: a slow machine can hear a gap between them.
+            [segment(2000, 2500, 80, 180), silence(0, 40), segment(6000, 7000, 90, 130)],
             durationToleranceMs=190,
             maxTransitionMs=250,
             sourcePositionToleranceMs=80,

@@ -129,6 +129,7 @@ def test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history(a
             oracle={"transitionMaxMs": 40},
             durationToleranceMs=180,
             maxLeadingSilenceMs=250,
+            maxTransitionMs=40,
             sourcePositionToleranceMs=80,
         )
         assert anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID)["output_format"] == "flac"

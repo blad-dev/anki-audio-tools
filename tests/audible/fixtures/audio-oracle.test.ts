@@ -330,6 +330,29 @@ describe("the first windows of a sound after silence", () => {
   });
 });
 
+describe("a silence that may be missing (minMs 0)", () => {
+  const verdict = (gapMs: number, minMs = 0) => {
+    const played = concatenate(slice(reference, 2_000, 2_500), silence(gapMs), slice(reference, 6_000, 6_500));
+    const contract: AudibleExpectation[] = [
+      { kind: "segment", source: SOURCE, startMs: 2_000, endMs: 2_500 },
+      { kind: "silence", minMs, maxMs: 60 },
+      { kind: "segment", source: SOURCE, startMs: 6_000, endMs: 6_500 },
+    ];
+    const analysis = analyzeAudioCapture({ capture: pcm(played), references: [reference] });
+    return evaluateAudibleContract(analysis, contract, { maxTransitionMs: 60, sourcePositionToleranceMs: 80 });
+  };
+
+  it("passes without it, and up to its longest", () => {
+    expect(verdict(0).failures).toEqual([]);
+    expect(verdict(40).failures).toEqual([]);
+  });
+
+  it("fails when it lasts longer, or when some silence must be heard", () => {
+    expect(verdict(120).failures.map((failure) => failure.code)).toEqual(["duration"]);
+    expect(verdict(0, 10).failures.map((failure) => failure.code)).toContain("missing_silence");
+  });
+});
+
 function concatenate(...chunks: Float32Array[]): Float32Array {
   const result = new Float32Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
   let offset = 0;
