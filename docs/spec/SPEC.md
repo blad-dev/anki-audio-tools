@@ -383,7 +383,7 @@ Older engine versions are deleted after a new one passes `health`.
 
 | Dimension | Values |
 |---|---|
-| Systems | ubuntu-24.04, windows-latest, macos-14 (arm64), macos-15-intel (x86_64) |
+| Systems | ubuntu-24.04, windows-latest, macos-15 (arm64; GitHub no longer has macos-14), macos-15-intel (x86_64) |
 | Anki versions (§8.4 #14) | 25.09 (the minimum), latest stable, latest beta; installed with pip as `aqt[qt6]` |
 
 The full matrix runs nightly and before a release. Pushes run Linux on all Anki versions, plus the other systems on latest stable.
@@ -392,7 +392,7 @@ The full matrix runs nightly and before a release. Pushes run Linux on all Anki 
 
 **Corpus:**
 - `tests/corpus/manifest.json` lists every clip with its source, license and sha256.
-- Small clips live in the repo, including the original's `e2e/fixtures/audio/`. Large ones are a GitHub release asset, `corpus-v<n>`, fetched by `scripts/dev.py corpus`.
+- A few real recordings live in the repo, including the original's `e2e/fixtures/audio/`. `tests/corpus/build.py` makes every other clip from them with our FFmpeg, by the manifest's recipes, so nothing large is stored.
 - What the corpus covers:
   - every extension of F-FLD-01;
   - mono and stereo;
@@ -404,9 +404,9 @@ The full matrix runs nightly and before a release. Pushes run Linux on all Anki 
   - names with Unicode, `]`, spaces and HTML entities.
 
 **Goldens:**
-- `scripts/dev.py golden` runs the original's own processing code from a `main` worktree, with its pinned tools, on every corpus clip × every operation × every parameter preset.
+- `scripts/dev.py diff` runs the original's own processing code, from its last commit, beside the engine on every corpus clip × every operation × every parameter preset, with the same FFmpeg version. So these goldens need no storage.
 - The neural goldens are produced on macOS or Windows CI runners, because the original has no Linux tools.
-- What is stored: output files (as a release asset), plus metrics and hashes (in the repo).
+- They are stored with the engine's tests, made by the `make_*_goldens` scripts there.
 
 **Pass criteria:**
 
@@ -535,7 +535,7 @@ addon/snappy_audio_editor/   the Python package Anki loads
 ui/                    TypeScript: src/editor, src/dialogs, src/shared
 contracts/             JSON Schemas and code generators
 tests/                 unit/, e2e/ (real Anki), perf/, corpus/, diff/, upgrade/
-scripts/dev.py         the one task runner: setup, build, check, test-e2e, perf, corpus, golden, diff, acceptance-status, pack-engine, pack-addon
+scripts/dev.py         the one task runner: setup, build, check, test-e2e, perf, diff, fuzz, acceptance-status, pack-engine, pack-addon
 docs/spec/             this specification
 .github/workflows/     ci.yml (push), nightly.yml, release.yml
 ```

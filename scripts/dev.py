@@ -15,6 +15,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   test               Python unit tests, cargo tests, vitest
   test-e2e           acceptance scenarios in real Anki (pytest args pass through)
   perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
+  diff               suite #1: the original's own code and the engine on every clip of tests/corpus (SPEC §8.3)
   fuzz               suite #6 with cargo-fuzz: --seconds N for each target (needs `cargo install cargo-fuzz`)
   pack-engine        dist/snappy-engine-<version>-<target>.zip from the release engine, with every license (SPEC §7)
   pack-addon         dist/*.ankiaddon; the engine packs it downloads are those in dist/ or, with --lock, another file's
@@ -206,6 +207,10 @@ def acceptance_status(_: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def diff(args: argparse.Namespace) -> None:
+    run(sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-W", "ignore", "tests/diff", *args.rest)
+
+
 FUZZ_EXTENSIONS = ("mp3", "wav", "ogg", "opus", "flac", "m4a", "webm", "mp4")  # as in fuzz_targets/media.rs
 FUZZ_SEEDS = {
     "protocol": [
@@ -281,6 +286,9 @@ def main() -> None:
         ("acceptance-status", acceptance_status),
     ]:
         commands.add_parser(name).set_defaults(func=func)
+    sub = commands.add_parser("diff")
+    sub.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.set_defaults(func=diff)
     sub = commands.add_parser("fuzz")
     sub.add_argument("--seconds", type=int, default=600)
     sub.set_defaults(func=fuzz)

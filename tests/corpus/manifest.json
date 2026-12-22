@@ -1,0 +1,69 @@
+{
+  "sources": {
+    "speech": {
+      "path": "tests/e2e/fixtures/audio/forvo_Vertrag.ogg",
+      "source": "a Forvo recording from the original add-on's e2e/fixtures/audio",
+      "license": "as in the original's repository",
+      "sha256": "2385f659bd852aef05878f35fe2959d0bda349b11ac8e362ab69da6c630a7a6d"
+    },
+    "noisy": {
+      "path": "tests/e2e/fixtures/audio/3d8ca69aee6_input_48k_mono.wav",
+      "source": "a card's recording from the original add-on's e2e/fixtures/audio",
+      "license": "as in the original's repository",
+      "sha256": "e752da1fdb78b36702d8dada9ee2496e22cef7688dcf7794c4f614277d8b3311"
+    },
+    "card": {
+      "path": "tests/e2e/fixtures/audio/59ee74246d5fa0664820df3d6f5fc8bfb4bf79dd.m4a",
+      "source": "a card's recording from the original add-on's e2e/fixtures/audio",
+      "license": "as in the original's repository",
+      "sha256": "f544a8ca092c9ddad4834b1858dc6cb5a33e3a2e1634f94b77418e99d30a1ed8"
+    },
+    "video": {
+      "path": "tests/corpus/clips/video.webm",
+      "source": "FFmpeg's testsrc (VP8) with the first 3 s of 'speech' (Vorbis)",
+      "license": "as 'speech'",
+      "sha256": "509e1075157fe34963efe02b3681d2dc8f031a11d620e6a18f6028ff01ce49bc"
+    }
+  },
+  "clips": {
+    "speech.ogg": { "copy": "speech" },
+    "noisy.wav": { "copy": "noisy" },
+    "card.m4a": { "copy": "card" },
+    "video.webm": { "copy": "video" },
+
+    "8k_mono.wav": { "from": "speech", "encode": "-ar 8000 -ac 1 -c:a pcm_s16le" },
+    "48k_stereo_24bit.wav": { "from": "speech", "encode": "-ar 48000 -ac 2 -c:a pcm_s24le" },
+    "22k_stereo.flac": { "from": "speech", "encode": "-ar 22050 -ac 2 -c:a flac" },
+    "44k_24bit.flac": { "from": "speech", "encode": "-ar 44100 -ac 1 -c:a flac -sample_fmt s32" },
+    "44k_stereo_96k.mp3": { "from": "speech", "encode": "-ar 44100 -ac 2 -c:a libmp3lame -b:a 96k" },
+    "vbr.mp3": { "from": "noisy", "encode": "-c:a libmp3lame -q:a 4" },
+    "16k_mono_32k.mp3": { "from": "speech", "encode": "-ar 16000 -ac 1 -c:a libmp3lame -b:a 32k" },
+    "adts.aac": { "from": "speech", "encode": "-ar 44100 -ac 1 -c:a aac -b:a 64k" },
+    "stereo.m4a": { "from": "noisy", "encode": "-ar 48000 -ac 2 -c:a aac -b:a 128k" },
+    "vorbis.oga": { "from": "noisy", "encode": "-ar 32000 -ac 1 -c:a libvorbis -q:a 3" },
+    "opus.ogg": { "from": "speech", "encode": "-ar 48000 -c:a libopus -b:a 48k" },
+    "speech.opus": { "from": "noisy", "encode": "-ar 24000 -ac 1 -c:a libopus -b:a 24k" },
+    "sound_only.webm": { "from": "speech", "encode": "-ar 48000 -c:a libopus -b:a 64k" },
+
+    "short_100ms.wav": { "from": "speech", "shape": "short", "encode": "-c:a pcm_s16le" },
+    "short_100ms.mp3": { "from": "speech", "shape": "short", "encode": "-c:a libmp3lame -b:a 64k" },
+    "ten_minutes.mp3": { "from": "noisy", "shape": "ten_minutes", "encode": "-ar 24000 -c:a libmp3lame -b:a 48k" },
+    "silent.wav": { "from": "speech", "shape": "silent", "encode": "-c:a pcm_s16le" },
+    "silent.mp3": { "from": "speech", "shape": "silent", "encode": "-c:a libmp3lame -b:a 64k" },
+    "clipped.wav": { "from": "speech", "shape": "clipped", "encode": "-c:a pcm_s16le" },
+    "white_noise.flac": { "from": "speech", "shape": "white_noise", "encode": "-c:a flac" },
+    "music_under_speech.mp3": { "from": "speech", "shape": "music", "encode": "-c:a libmp3lame -b:a 128k" },
+    "tones_mandarin.wav": { "shape": "tones", "encode": "-c:a pcm_s16le" },
+
+    "names/ünï [1] 発音 a&amp;b.mp3": { "from": "speech", "encode": "-c:a libmp3lame -b:a 64k" },
+
+    "damaged/empty.mp3": { "bytes": "empty" },
+    "damaged/text.mp3": { "bytes": "text" },
+    "damaged/truncated.wav": { "damage": "8k_mono.wav", "how": "truncated" },
+    "damaged/truncated.mp3": { "damage": "44k_stereo_96k.mp3", "how": "truncated" },
+    "damaged/truncated.m4a": { "damage": "stereo.m4a", "how": "truncated" },
+    "damaged/truncated.ogg": { "damage": "opus.ogg", "how": "truncated" },
+    "damaged/flipped.mp3": { "damage": "44k_stereo_96k.mp3", "how": "flipped" },
+    "damaged/flipped.flac": { "damage": "22k_stereo.flac", "how": "flipped" }
+  }
+}
