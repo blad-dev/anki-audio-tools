@@ -18,6 +18,8 @@ behaviour is reproduced, not fixed.
 
 ## DeepFilterNet (`deep-filter -D [--pf]`, git tag v0.5.6; crates.io stops at 0.2.5)
 
+Built and checked against the program itself: `src/deep_filter.rs`, `tests/deep_filter.rs`.
+
 - Library features: `tract,default-model,transforms`. The model is compiled in. tract is locked at 0.19.16.
 - The binary's defaults (`libDF/src/bin/enhance_wav.rs`): attenuation limit 100 dB (none); thresholds −15 / 35 / 35, not
   the library's −10 / 30 / 20; post-filter beta 0.02.
@@ -50,5 +52,5 @@ behaviour is reproduced, not fixed.
 
 ## To verify
 
-- tract 0.19.16 builds with our Rust toolchain; the Windows, macOS and aarch64 archives' contents.
+- The Windows, macOS and aarch64 archives' contents.
 - The flags of the original's Windows RNNoise binary; the preset thresholds the add-on passes to Silero (F-OPS-10).

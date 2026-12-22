@@ -1,0 +1,13 @@
+[package]
+name = "snappy-neural"
+description = "The neural models: noise removal, voice activity and voice separation (F-OPS-10, F-OPS-12..15)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The original's `deep-filter` program is this library at this tag, with its default model compiled in (SPEC D6).
+# crates.io stops at 0.2.5. Its dependencies stay at the versions of the tag's own Cargo.lock: see Cargo.lock.
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6", default-features = false, features = ["tract", "default-model", "transforms"] }
+ndarray = "0.15"
