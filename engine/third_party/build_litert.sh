@@ -44,8 +44,10 @@ litert="$(clone litert)"
 tensorflow="$(clone tensorflow)"
 mkdir -p "$OUT/lib"
 GENERATOR=(); command -v ninja >/dev/null && GENERATOR=(-G Ninja)
-cmake -S "$HERE/litert" -B "$OUT/cmake" "${GENERATOR[@]}" -DCMAKE_BUILD_TYPE=Release -DLITERT_DIR="$litert" \
-  -DTENSORFLOW_SOURCE_DIR="$tensorflow" >"$OUT/configure.log" 2>&1 || { tail -n 40 "$OUT/configure.log" >&2; exit 1; }
+# The policy version: CMake 4 refuses the old files of LiteRT's dependencies without it.
+cmake -S "$HERE/litert" -B "$OUT/cmake" ${GENERATOR[@]+"${GENERATOR[@]}"} -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLITERT_DIR="$litert" -DTENSORFLOW_SOURCE_DIR="$tensorflow" \
+  >"$OUT/configure.log" 2>&1 || { tail -n 40 "$OUT/configure.log" >&2; exit 1; }
 cmake --build "$OUT/cmake" --target litert_c -j "$(jobs)" >"$OUT/build.log" 2>&1 \
   || { tail -n 40 "$OUT/build.log" >&2; exit 1; }
 
