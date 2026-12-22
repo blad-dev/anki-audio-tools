@@ -67,10 +67,10 @@ PAUSE_THRESHOLD_RANGE = (0, 1)
 PAUSE_SECONDS_RANGE = (0.01, 10)
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -329,7 +329,25 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | RecordCommand | RecordStopCommand'
+
+
+    class RecordCommand(TypedDict):
+        """Record the user's voice for the field's graph (F-REC-01); the take is analyzed with these settings, the field's own. Python answers with recording events, then a take or an error status."""
+
+        cmd: Literal["record"]
+        note: str
+        ord: int
+        file: int
+        settings: GraphSettings
+
+
+    class RecordStopCommand(TypedDict):
+        """Stop the field's running recording and analyze the take (F-TB-21)."""
+
+        cmd: Literal["record-stop"]
+        note: str
+        ord: int
 
 
     class PitchHumCommand(TypedDict):
@@ -441,6 +459,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        take: NotRequired[bool]
         target: ShareTarget
 
 
@@ -465,6 +484,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        take: NotRequired[bool]
 
 
     class EditCommand(TypedDict):
@@ -476,7 +496,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -505,7 +525,30 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent'
+
+
+    class RecordingEvent(TypedDict):
+        """The recording the page asked for runs, or was stopped and is being analyzed (F-REC-01). A failure arrives as a status event with its code (AQE-RECORDING-001)."""
+
+        type: Literal["recording"]
+        note: str
+        ord: int
+        state: Literal["recording", "analyzing"]
+
+
+    class TakeEvent(TypedDict):
+        """The finished recording: its file in the media folder and its pitch, drawn over the field's graph (F-REC-03, F-GRA-02)."""
+
+        type: Literal["take"]
+        note: str
+        ord: int
+        filename: str
+        duration_ms: int
+        pitch_min_hz: float | None
+        pitch_max_hz: float | None
+        times_ms: list[int]
+        pitch_hz: list[float | None]
 
 
     class StatusEvent(TypedDict):
@@ -624,6 +667,7 @@ if TYPE_CHECKING:
         pitch_hum_mode: PitchHumMode
         chorusing_auto_advance_by_default: bool
         chorusing_auto_advance_repeats: int
+        voice_recording_countdown_seconds: int
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
@@ -631,7 +675,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):

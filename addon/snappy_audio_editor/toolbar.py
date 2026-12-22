@@ -95,6 +95,10 @@ DEFAULT_EDITOR_BUTTON_MODES = {
         "aqe:settings",
     )
 }
+# One panel: any of them shows all four (F-TB-21..24).
+RECORDING_BUTTONS = frozenset(
+    {"aqe:record-voice", "aqe:play-recording", "aqe:share-recording", "aqe:show-recording-file"}
+)
 _MODES = frozenset({"text", "icon"})
 # The original's ids where they differ; its two marker commands are named the wrong way round (SPEC C2).
 _CONFIG_IDS = {
@@ -115,6 +119,8 @@ def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
         shown = {item for item in visible if isinstance(item, str)}
     else:
         shown = set(DEFAULT_VISIBLE_EDITOR_BUTTONS)
+    if shown & RECORDING_BUTTONS:
+        shown |= RECORDING_BUTTONS
     modes = config.get("editor_button_modes")
     if not isinstance(modes, dict):
         modes = {}
@@ -143,7 +149,8 @@ _CHOICES = {
 }
 LIMIT = "dpdfnet_attn_limit_db"
 AUTO_ADVANCE = "chorusing_auto_advance_by_default"
-ADVANCE_AFTER = "chorusing_auto_advance_repeats"
+# Whole numbers: lowest, highest and default.
+_WHOLE = {"chorusing_auto_advance_repeats": (1, 20, 3), "voice_recording_countdown_seconds": (0, 10, 0)}
 # Whether a detector hears a cleaned clip unless the config says otherwise.
 _PREPROCESS = {"pause_silencedetect_preprocess_denoise": True, "pause_silero_preprocess_denoise": False}
 DROPOUTS = "graph_connect_short_dropouts_ms"
@@ -195,10 +202,11 @@ def quick_value(key: str, value: object) -> float | str | bool | None:
         return min(DPDFNET_ATTN_LIMIT_DB_VALUES, key=lambda limit: (abs(limit - value), -limit))
     if key in _PREPROCESS or key == AUTO_ADVANCE:
         return value if isinstance(value, bool) else None
-    if key == ADVANCE_AFTER:
+    if key in _WHOLE:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
-        return max(1, min(20, round(value)))
+        lowest, highest, _default = _WHOLE[key]
+        return max(lowest, min(highest, round(value)))
     if key in _PAUSE_RANGES:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
@@ -230,10 +238,15 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         **pause_settings(config),
         "pitch_hum_mode": quick_value("pitch_hum_mode", config.get("pitch_hum_mode")) or "direct",
         AUTO_ADVANCE: config.get(AUTO_ADVANCE) is True,
-        ADVANCE_AFTER: quick_value(ADVANCE_AFTER, config.get(ADVANCE_AFTER)) or 3,
+        **_whole_numbers(config),
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)
+
+
+def _whole_numbers(config: dict[str, Any]) -> dict[str, Any]:
+    values = {key: quick_value(key, config.get(key)) for key in _WHOLE}
+    return {key: _WHOLE[key][2] if value is None else value for key, value in values.items()}
 
 
 def pause_settings(config: dict[str, Any]) -> dict[str, Any]:

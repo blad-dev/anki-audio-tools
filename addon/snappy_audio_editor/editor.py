@@ -9,11 +9,11 @@ import weakref
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from aqt import mw
 
-from . import file_reveal, file_sharing, runtime
+from . import file_reveal, file_sharing, recording, runtime
 from .contracts import CONVERT_FORMAT_VALUES, NEURAL_MODEL_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
@@ -23,6 +23,7 @@ from .errors import (
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
     AQE_MEDIA_REFERENCED_AUDIO_MISSING,
     AQE_PERSISTENT_UNDO_UNAVAILABLE,
+    AQE_RECORDING_FAILED,
     AQE_SETTINGS_INVALID_PAYLOAD,
     AQE_SHARE_FAILED,
 )
@@ -62,7 +63,16 @@ from .sound_refs import SoundReference, replace_sound_reference, supported_sound
 from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
-    from .contracts import BridgeEvent, FieldEvent, GraphEvent, HistoryEvent, SourceEvent, StatusKind
+    from .contracts import (
+        BridgeEvent,
+        FieldEvent,
+        GraphEvent,
+        GraphSettings,
+        HistoryEvent,
+        SourceEvent,
+        StatusKind,
+        TakeEvent,
+    )
 
 log = logging.getLogger(__name__)
 _tokens = itertools.count(1)
@@ -82,6 +92,7 @@ SHARE_INVALID_TARGET = "Unsupported share target."
 SOURCE_INFO_FAILED = "Could not inspect source info."
 COMMAND_FAILED = "Audio processing failed."
 GRAPH_FAILED = "Audio visualization failed."
+NO_RECORDING = "No voice recording is active."
 CANCELLED = "AQE-ENGINE-CANCELLED"
 PROCESSING_LABEL = "Processing with ffmpeg"
 COMMANDS = frozenset(
@@ -100,10 +111,13 @@ COMMANDS = frozenset(
         "remove-pauses",
         "pitch-hum",
         "warm",
+        "record",
+        "record-stop",
     }
 )
 # What a graph event carries of the engine's analyze result (F-GRA-01).
 GRAPH_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder")
+TAKE_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz")
 # CompressCommand's fields and the quick settings they come from (F-TB-12)
 COMPRESS_FIELDS = {
     "mode": "size_reduction_mode",
@@ -113,10 +127,18 @@ COMPRESS_FIELDS = {
 }
 
 
+class Take(NamedTuple):
+    """A recording of the user's voice for a field's graph, until its pitch is on the page (F-REC-01)."""
+
+    ord: int
+    settings: GraphSettings
+    recording: recording.Recording
+
+
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "token")
+    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "take", "takes", "token")
 
     def __init__(self, token: str, fields: dict[int, list[FieldSession]]) -> None:
         self.token = token
@@ -125,12 +147,14 @@ class EditorSession:
         self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
         self.restoring = False  # a persistent undo is being checked on the worker thread
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
+        self.take: Take | None = None  # being recorded, written or analyzed
+        self.takes: dict[int, Path] = {}  # each field's latest finished one
 
     @property
     def busy(self) -> bool:
         """One operation at a time in the whole editor (F-OPS-22)."""
         files = (fs for each in self.fields.values() for fs in each)
-        return self.restoring or self.sharing or any(fs.busy for fs in files)
+        return self.restoring or self.sharing or self.take is not None or any(fs.busy for fs in files)
 
 
 SESSIONS: weakref.WeakKeyDictionary[Any, EditorSession] = weakref.WeakKeyDictionary()
@@ -160,6 +184,8 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
         for files in previous.fields.values():
             for fs in files:
                 fs.cancel()  # a result already back is neither copied into media nor shown (F-OPS-22)
+        if previous.take is not None:
+            previous.take.recording.cancel()
         if previous.requests and runtime._client is not None:
             for request_id in previous.requests.values():
                 runtime._client.cancel(request_id)
@@ -314,6 +340,9 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     if command["cmd"] == "warm":
         _warm(command.get("model"))
         return
+    if command["cmd"] == "record-stop":
+        _stop_recording(editor, session, ord_)
+        return
     if not _is_index(index):
         return
     assert isinstance(index, int)
@@ -337,9 +366,9 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     elif command["cmd"] == "convert":
         _convert(editor, session, fs, command.get("format"), command.get("source"))
     elif command["cmd"] == "reveal":
-        _reveal(editor, session, fs)
+        _reveal(editor, session, fs, _file_of(session, fs, command))
     elif command["cmd"] == "share":
-        _share(editor, session, fs, command.get("target"))
+        _share(editor, session, fs, _file_of(session, fs, command), command.get("target"))
     elif command["cmd"] == "compress":
         _compress(editor, session, fs, command)
     elif command["cmd"] == "region":
@@ -354,6 +383,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
         _analyze(editor, session, fs, command.get("settings"))
+    elif command["cmd"] == "record":
+        _record(editor, session, fs, command.get("settings"))
 
 
 def _is_index(value: object) -> bool:
@@ -782,45 +813,138 @@ def _analyze(editor: Any, session: EditorSession, fs: FieldSession, requested: o
     does not hold the editor's one-operation lock: the page locks its toolbar while the user waits, and drops
     a graph for a file its field no longer shows. A newer analysis of the field cancels the older one.
     """
-    settings = graph_settings(_config(), requested)
+    config = _config()
     _drop_prefetch(editor, fs)  # one already computing still ends in the engine's cache, where this request finds it
-    token, key = session.token, f"graph:{fs.ord}"
-    event = {"type": "graph", "note": token, "ord": fs.ord, "file": fs.index, "filename": fs.current_filename}
+    if any(button["command"] == "record-voice" for button in toolbar_buttons(config)):
+        recording.warm_up()  # Record needs a graph first
+    event = {"type": "graph", "note": session.token, "ord": fs.ord, "file": fs.index, "filename": fs.current_filename}
+
+    def done(editor: Any | None, error: dict[str, Any] | None) -> None:
+        if editor is None or error is None or error.get("code") == CANCELLED:
+            return
+        message = str(error.get("message") or GRAPH_FAILED)
+        _send_error(editor, session.token, fs.ord, message, str(error.get("code") or AQE_GRAPH_ANALYSIS_FAILED))
+
+    settings = graph_settings(config, requested)
+    _request_series(editor, session, f"graph:{fs.ord}", analysis_source(fs), settings, (event, GRAPH_FIELDS), done)
+
+
+def _request_series(
+    editor: Any,
+    session: EditorSession,
+    key: str,
+    path: Path,
+    settings: GraphSettings,
+    event: tuple[dict[str, Any], tuple[str, ...]],
+    done: Callable[[Any | None, dict[str, Any] | None], None],
+) -> None:
+    """Analyze ``path`` and send the page ``event``: what it starts as, and the result's fields it carries.
+
+    It is encoded on the reader thread. ``done`` runs once the page has it, with the editor (None: it moved on, and the
+    page got nothing) and the engine's error, if any.
+    """
+    start, fields = event
     editor_ref = weakref.ref(editor)
 
     def encode(reply: dict[str, Any]) -> dict[str, Any]:  # reader thread
         result = reply.get("ok")
         if not isinstance(result, dict):
             return reply
-        graph = cast("GraphEvent", {**event, **{name: result.get(name) for name in GRAPH_FIELDS}})
-        return {"script": _events_script([graph])}
+        series = cast("GraphEvent | TakeEvent", {**start, **{name: result.get(name) for name in fields}})
+        return {"script": _events_script([series])}
 
-    def done(reply: dict[str, Any]) -> None:
+    def answered(reply: dict[str, Any]) -> None:
         if session.requests.get(key) == request_id:
             session.requests.pop(key)
         editor = editor_ref()
         if editor is None or _session(editor) is not session:
+            done(None, None)
             return
         script = reply.get("script")
         if isinstance(script, str):
             editor.web.eval(script)
-            return
-        error = reply.get("error", {})
-        if error.get("code") == CANCELLED:
-            return
-        message = str(error.get("message") or GRAPH_FAILED)
-        _send_error(editor, token, fs.ord, message, str(error.get("code") or AQE_GRAPH_ANALYSIS_FAILED))
+            done(editor, None)
+        else:
+            done(editor, reply.get("error", {}))
 
-    params = {"path": str(analysis_source(fs)), "settings": settings}
-    request_id = runtime.client().request("analyze", params, callback=done, key=f"{token}:{key}", on_reply=encode)
+    params = {"path": str(path), "settings": settings}
+    lane_key = f"{session.token}:{key}"
+    request_id = runtime.client().request("analyze", params, callback=answered, key=lane_key, on_reply=encode)
     session.requests[key] = request_id
 
 
-def _reveal(editor: Any, session: EditorSession, fs: FieldSession) -> None:
-    """Show the field's current file in the file manager (F-TB-08)."""
-    name = fs.current_filename
+def _record(editor: Any, session: EditorSession, fs: FieldSession, requested: object) -> None:
+    """Record the user's voice until the page's Stop (F-REC-01, F-REC-02); the editor stays busy until its pitch is
+    drawn."""
+    if recording.active() is not None:  # for another editor
+        _send_status(editor, session.token, fs.ord, "info", STILL_PROCESSING)
+        return
+    editor_ref = weakref.ref(editor)
+    path = _media_dir() / recording.take_name(fs.current_filename)
+    session.takes.pop(fs.ord, None)
     try:
-        file_reveal.reveal(_media_dir() / name)
+        started = recording.start(path, lambda: _session(editor_ref()) is session)
+    except recording.RecordingError as exc:
+        _send_error(editor, session.token, fs.ord, str(exc), AQE_RECORDING_FAILED)
+        return
+    session.take = Take(fs.ord, graph_settings(_config(), requested), started)
+    _send(editor, {"type": "recording", "note": session.token, "ord": fs.ord, "state": "recording"})
+
+
+def _stop_recording(editor: Any, session: EditorSession, ord_: int) -> None:
+    take = session.take
+    if take is None or take.ord != ord_:
+        _send_error(editor, session.token, ord_, NO_RECORDING, AQE_RECORDING_FAILED)
+        return
+    editor_ref = weakref.ref(editor)
+
+    def done(error: str | None) -> None:
+        editor = editor_ref()
+        if editor is None or _session(editor) is not session:
+            take.recording.cancel()
+        elif error is not None:
+            _drop_take(editor, session, take, error)
+        else:
+            _send(editor, {"type": "recording", "note": session.token, "ord": ord_, "state": "analyzing"})
+            _analyze_take(editor, session, take)
+
+    take.recording.stop(done)
+
+
+def _drop_take(editor: Any, session: EditorSession, take: Take, error: str) -> None:
+    session.take = None
+    take.recording.cancel()
+    _send_error(editor, session.token, take.ord, error, AQE_RECORDING_FAILED)
+
+
+def _analyze_take(editor: Any, session: EditorSession, take: Take) -> None:
+    """Find the take's pitch as the field's graph found the clip's, to draw over it (F-REC-03, F-GRA-02)."""
+    path = take.recording.path
+    event = {"type": "take", "note": session.token, "ord": take.ord, "filename": path.name}
+
+    def done(editor: Any | None, error: dict[str, Any] | None) -> None:
+        if editor is None:
+            take.recording.cancel()  # nobody will hear it
+        elif error is not None:
+            _drop_take(editor, session, take, str(error.get("message") or GRAPH_FAILED))
+        else:
+            session.take = None
+            session.takes[take.ord] = path
+
+    _request_series(editor, session, f"take:{take.ord}", path, take.settings, (event, TAKE_FIELDS), done)
+
+
+def _file_of(session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> Path:
+    """What Folder and Share are about: the field's current file, or its latest recording (F-TB-23, F-TB-24)."""
+    take = session.takes.get(fs.ord) if command.get("take") is True else None
+    return take or _media_dir() / fs.current_filename
+
+
+def _reveal(editor: Any, session: EditorSession, fs: FieldSession, path: Path) -> None:
+    """Show ``path``, a file of the field's, in the file manager (F-TB-08)."""
+    name = path.name
+    try:
+        file_reveal.reveal(path)
     except FileNotFoundError:
         _send_error(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
     except file_reveal.RevealError as exc:
@@ -829,13 +953,12 @@ def _reveal(editor: Any, session: EditorSession, fs: FieldSession) -> None:
         _send_status(editor, session.token, fs.ord, "info", f"Showing {name} in folder")
 
 
-def _share(editor: Any, session: EditorSession, fs: FieldSession, target: object) -> None:
-    """Upload the field's current file on a worker thread, then copy the link (F-TB-09). The note is unchanged."""
+def _share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, target: object) -> None:
+    """Upload ``path``, a file of the field's, on a worker thread, then copy the link (F-TB-09)."""
     assert mw is not None
     if not isinstance(target, str) or target not in SHARE_TARGET_VALUES:
         _send_error(editor, session.token, fs.ord, SHARE_INVALID_TARGET, AQE_SHARE_FAILED)
         return
-    path = _media_dir() / fs.current_filename
     if not path.is_file():
         _send_error(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
         return

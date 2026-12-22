@@ -1,0 +1,320 @@
+"""Recording the user's voice to a WAV file (F-REC-02): with Qt, or with Anki's own recorder on Apple silicon.
+
+``start`` begins the one recording the whole app may have; everything here runs on the main thread except writing the
+file. Qt is imported on first use: the rest is unit tested without it.
+"""
+
+from __future__ import annotations
+
+import array
+import contextlib
+import ctypes
+import importlib
+import logging
+import platform
+import re
+import sys
+import threading
+import time
+import wave
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, NamedTuple, Protocol, cast
+
+from .errors import AudioEditorError
+
+log = logging.getLogger(__name__)
+
+LEAD_IN_S = 0.3  # left out of the take: the click on Record, and the noise devices make as they start
+PADDING_MS = 500  # goes on after Stop, so that the last word is whole
+WATCH_MS = 250
+FLOATS_AT_ONCE = 4096  # converted without letting the main thread run
+
+Done = Callable[[str | None], None]  # gets why the recording failed, or None
+
+
+class RecordingError(AudioEditorError):
+    """The recording could not start; the text is for the user."""
+
+
+class Format(NamedTuple):
+    rate: int
+    channels: int
+    sample_bytes: int
+    is_float: bool
+
+
+class Recorder(Protocol):
+    """Writes what the microphone hears to the path it was made with."""
+
+    def start(self) -> None: ...
+    def stop(self, done: Done) -> None: ...
+    def cancel(self) -> None: ...
+
+
+class Timer(Protocol):
+    def start(self) -> None: ...
+    def stop(self) -> None: ...
+
+
+def take_name(filename: str, now_ns: int | None = None) -> str:
+    """The media file of a new take on ``filename``'s graph."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(filename).stem).strip("._") or "recording"
+    return f"{stem[:48]}__aqe_voice_{time.time_ns() if now_ns is None else now_ns}.wav"
+
+
+def write_wav(path: Path, sound: bytes | bytearray, fmt: Format) -> None:
+    """Write the take without its lead-in; float samples become 16-bit ones."""
+    frame = fmt.channels * fmt.sample_bytes
+    start = int(fmt.rate * LEAD_IN_S) * frame
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(fmt.channels)
+        wav.setsampwidth(2 if fmt.is_float else fmt.sample_bytes)
+        wav.setframerate(fmt.rate)
+        if not fmt.is_float:
+            wav.writeframes(memoryview(sound)[start:])
+            return
+        for at in range(start, len(sound) - 3, 4 * FLOATS_AT_ONCE):
+            floats = array.array("f", bytes(sound[at : at + 4 * FLOATS_AT_ONCE]))
+            wav.writeframes(array.array("h", [int(max(-1.0, min(1.0, value)) * 32767) for value in floats]))
+
+
+class Recording:
+    """The running recording: the microphone has one at a time, whatever editor it is for."""
+
+    def __init__(self, path: Path, recorder: Recorder, timer: Timer, wanted: Callable[[], bool]) -> None:
+        global _active
+        self.path = path
+        self._recorder = recorder
+        self._timer = timer  # calls ``watch``
+        self._wanted = wanted
+        self._stopping = self._finished = self._cancelled = False
+        recorder.start()
+        timer.start()
+        _active = self
+
+    def watch(self) -> None:
+        """An editor that closed says nothing: its recording must not go on."""
+        if not self._wanted():
+            self.cancel()
+
+    def stop(self, done: Done) -> None:
+        """End the recording; ``done`` runs on the main thread once the file is there, or never if it is cancelled."""
+        if self._stopping or self._cancelled:
+            return
+        self._stopping = True
+
+        def finished(error: str | None) -> None:
+            if self._cancelled:
+                self._remove()  # it was being written
+                return
+            self._finished = True
+            self._release()
+            done(error)
+
+        self._recorder.stop(finished)
+
+    def cancel(self) -> None:
+        """Nobody will see this take: end it if it still runs and leave no file."""
+        if self._cancelled:
+            return
+        self._cancelled = True
+        if not self._finished:
+            self._recorder.cancel()
+            self._release()
+        self._remove()
+
+    def _release(self) -> None:
+        global _active
+        self._timer.stop()
+        if _active is self:
+            _active = None
+
+    def _remove(self) -> None:
+        with contextlib.suppress(OSError):
+            self.path.unlink(missing_ok=True)
+
+
+_active: Recording | None = None
+_warm = False
+
+
+def active() -> Recording | None:
+    return _active
+
+
+def shutdown() -> None:
+    if _active is not None:
+        _active.cancel()
+
+
+def start(path: Path, wanted: Callable[[], bool]) -> Recording:
+    """Record to ``path`` while ``wanted`` says so; raises RecordingError with the reason when it cannot."""
+    from aqt.qt import QTimer, qconnect
+
+    from .runtime import main_thread_work
+
+    timer = QTimer()
+    timer.setInterval(WATCH_MS)
+    recording = Recording(path, new_recorder(path), timer, wanted)
+    qconnect(timer.timeout, main_thread_work("recording-watch")(recording.watch))
+    return recording
+
+
+def warm_up() -> None:
+    """Have Qt look for the microphone before Record needs it, once.
+
+    Its first look also probes the video hardware, which would hold the page 300 to 400 ms after the click on Record.
+    PyQt keeps the GIL meanwhile, so on a worker thread it would hold it as well; ctypes lets go of it. Qt has no public
+    call for this: where its own names differ, or on another system, Record waits as it did in the original.
+    """
+    global _warm
+    if _warm or sys.platform != "linux":
+        return
+    _warm = True
+    threading.Thread(target=_find_microphone, name="snappy-microphone", daemon=True).start()
+
+
+def _find_microphone() -> None:
+    try:
+        import PyQt6
+        from PyQt6 import sip
+        from PyQt6.QtCore import QCoreApplication, QObject, QThread
+
+        folder = Path(PyQt6.__file__).parent / "Qt6" / "lib"
+        library = ctypes.CDLL(str(folder / "libQt6Multimedia.so.6"))
+        integration = library._ZN25QPlatformMediaIntegration8instanceEv
+        integration.restype, integration.argtypes = ctypes.c_void_p, []
+        devices = library._ZN25QPlatformMediaIntegration12audioDevicesEv
+        devices.restype, devices.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        app = QCoreApplication.instance()
+        found = integration()
+        for pointer in (found, devices(found)):
+            made: Any = sip.wrapinstance(pointer, cast("Any", QObject))
+            # Made here, it would belong to this thread, which ends now.
+            if app is not None and made.thread() is QThread.currentThread():
+                made.moveToThread(app.thread())
+        importlib.import_module("PyQt6.QtMultimedia")
+    except Exception:  # Record then finds the microphone itself
+        log.info("could not look for the microphone ahead", exc_info=True)
+
+
+def new_recorder(path: Path) -> Recorder:
+    helper = _macos_helper() if platform.machine() == "arm64" else None
+    return QtRecorder(path) if helper is None else MacRecorder(path, helper)
+
+
+def _macos_helper() -> Any | None:
+    try:
+        from aqt._macos_helper import macos_helper
+    except ImportError:
+        return None
+    return macos_helper
+
+
+class QtRecorder:
+    """Keeps what Qt's audio input delivers, and writes it when the recording ends."""
+
+    def __init__(self, path: Path) -> None:
+        try:
+            from PyQt6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
+        except ImportError as exc:
+            raise RecordingError(f"Unable to initialize voice recorder: {exc}") from exc
+        device = QMediaDevices.defaultAudioInput()
+        if device.isNull():
+            raise RecordingError("Unable to initialize voice recorder: No audio input device is available.")
+        wanted = QAudioFormat(device.preferredFormat())
+        wanted.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        if not device.isFormatSupported(wanted):
+            wanted = device.preferredFormat()
+        self._path = path
+        self._source = QAudioSource(device, wanted)
+        self._sound = bytearray()
+        self._device: Any | None = None
+        self._padding: Any | None = None
+        got = self._source.format()
+        is_float = got.sampleFormat() == QAudioFormat.SampleFormat.Float
+        self._format = Format(got.sampleRate(), got.channelCount(), got.bytesPerSample(), is_float)
+
+    def start(self) -> None:
+        from .runtime import main_thread_work
+
+        self._device = self._source.start()
+        if self._device is None:
+            raise RecordingError("Unable to start audio input.")
+        self._device.readyRead.connect(main_thread_work("recording-read")(self._read))
+
+    def _read(self) -> None:
+        if self._device is not None:
+            self._sound += self._device.readAll().data()
+
+    def stop(self, done: Done) -> None:
+        from aqt.qt import QTimer, qconnect
+
+        from .runtime import main_thread_work
+
+        self._padding = QTimer()
+        self._padding.setSingleShot(True)
+        qconnect(self._padding.timeout, main_thread_work("recording-end")(lambda: self._end(done)))
+        self._padding.start(PADDING_MS)
+
+    def _end(self, done: Done) -> None:
+        from aqt import mw
+        from PyQt6.QtMultimedia import QAudio
+
+        self._read()
+        self._device = None
+        self._source.stop()
+        error = self._source.error()
+        if error != QAudio.Error.NoError:
+            done(f"Voice recording failed: {error.name}")
+            return
+        assert mw is not None
+
+        def written(future: Any) -> None:
+            exc = future.exception()
+            if exc is not None:
+                log.warning("writing the recording failed", exc_info=exc)
+            done(None if exc is None else f"Unable to write voice recording: {exc}")
+
+        mw.taskman.run_in_background(
+            lambda: write_wav(self._path, self._sound, self._format), written, uses_collection=False
+        )
+
+    def cancel(self) -> None:
+        if self._padding is not None:
+            self._padding.stop()
+        self._device = None
+        self._source.stop()
+
+
+class MacRecorder:
+    """Anki's recorder for Apple silicon, which writes the file itself."""
+
+    def __init__(self, path: Path, helper: Any) -> None:
+        self._path = path
+        self._helper = helper
+        self._error: str | None = None
+
+    def _failed(self, message: str) -> None:
+        self._error = message
+
+    def start(self) -> None:
+        try:
+            self._helper.start_wav_record(str(self._path), self._failed)
+        except (OSError, RuntimeError) as exc:
+            raise RecordingError(f"Unable to start voice recorder: {exc}") from exc
+        if self._error is not None:
+            raise RecordingError(self._error)
+
+    def stop(self, done: Done) -> None:
+        try:
+            self._helper.end_wav_record()
+        except (OSError, RuntimeError) as exc:
+            done(f"Unable to stop voice recorder: {exc}")
+        else:
+            done(self._error)
+
+    def cancel(self) -> None:
+        with contextlib.suppress(OSError, RuntimeError):
+            self._helper.end_wav_record()

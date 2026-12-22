@@ -5,9 +5,13 @@ import type {
   ConvertFormat,
   EditOp,
   GraphEvent,
+  GraphSettings,
   HistoryDirection,
   QuickKey,
   QuickSettings,
+  RecordingEvent,
+  StatusKind,
+  TakeEvent,
   DenoiseAlgorithm,
   SizeReductionMode,
   SourceInfoEvent,
@@ -20,7 +24,8 @@ import type { Range } from "./region";
 export type { Range };
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise" | "remove-pauses" | "pitch-hum";
-export type MenuKind = HistoryDirection | "play" | "file" | "graph" | QuickKind | ChoiceKind;
+export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | QuickKind | ChoiceKind;
+export type TakeCommand = Extract<ToolbarCommand, "record-voice" | "play-recording" | "share-recording" | "show-recording-file">;
 export type PlayState = "stopped" | "playing" | "paused";
 
 // What the user placed on a file's graph (F-GRA-05, F-GRA-06): kept by file name, so each file of a field has its own.
@@ -86,6 +91,8 @@ export interface RegionButton {
 // What the menus may ask of the runtime in editor-core.js.
 export interface MenuHost {
   readonly note: string;
+  /** The field whose command runs: every toolbar is locked until it ends (F-OPS-22). */
+  readonly busy: FieldControls | null;
   /** The delete buttons the settings show in the graph's selection toolbar. */
   readonly regionButtons: readonly RegionButton[];
   /** How far apart the graph's markers start; null while nothing uses markers. */
@@ -124,6 +131,16 @@ export interface MenuHost {
   resume(field: FieldControls): void;
   /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
   analyze(field: FieldControls, wait: boolean): void;
+  graphSettings(ord: number): GraphSettings;
+  /** Uploads the field's file, or its latest recording. */
+  share(field: FieldControls, take?: boolean): void;
+  /** Every field falls silent. */
+  quiet(): void;
+  /** ``field``'s command begins: silence, and no other command until ``unlock``. showLock() disables the controls. */
+  hold(field: FieldControls): void;
+  showLock(): void;
+  unlock(field: FieldControls): void;
+  setStatus(field: FieldControls, kind: StatusKind, text: string, more?: { code?: string; title?: string; spin?: boolean }): void;
 }
 
 // The split buttons' menus and popovers, from editor-lazy.js.
@@ -155,18 +172,34 @@ export interface Menus {
   setViewport(field: FieldControls, startMs: number, endMs: number): void;
   /** Back or Forward (F-CHO-03). */
   step(field: FieldControls, direction: "previous" | "next"): void;
-  /** Enables Back and Forward as far as the markers allow. */
-  syncSteps(field: FieldControls): void;
+  /** The buttons with reasons of their own to be disabled: Back, Forward and the recording panel's. */
+  syncButtons(field: FieldControls): void;
   /** Auto-advance: the selection goes back a marker; false when none is left. */
   advance(field: FieldControls): boolean;
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null;
+  /** A press in the recording panel (F-TB-21..24), what Python says of the recording, and silence for the take. */
+  record(field: FieldControls, command: TakeCommand): void;
+  recording(field: FieldControls, event: RecordingEvent | TakeEvent): void;
+  stopTake(field: FieldControls): void;
+}
+
+/** The field's recording (F-REC-01): its phase, and its place on the graph's timeline. */
+export interface TakeState {
+  phase: "counting" | "recording" | "stopping" | "analyzing" | "ready";
+  startMs: number;
+  endMs: number;
+  pitchPaths: number;
+  playback: PlayState;
+  src: string | null;
 }
 
 // What the test API reads of a drawn graph (editor-lazy.js's graph.ts fills it).
 export interface GraphState {
   hidden: boolean;
   hasTrack: boolean;
-  durationMs: number;
+  durationMs: number; // the timeline: the clip, or as long as a recording that goes on after it
+  targetDurationMs: number; // the clip
+  take: TakeState | null;
   sourceFilename: string | null;
   decoder: string | null;
   pitchPaths: number;
@@ -242,6 +275,7 @@ export function isMenuKind(kind: string | undefined): kind is MenuKind {
     kind === "play" ||
     kind === "file" ||
     kind === "graph" ||
+    kind === "record-voice" ||
     kind === "speed" ||
     kind === "volume" ||
     isChoice(kind)

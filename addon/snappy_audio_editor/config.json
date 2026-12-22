@@ -35,6 +35,7 @@
   "chorusing_marker_interval_ms": 500,
   "chorusing_auto_advance_by_default": false,
   "chorusing_auto_advance_repeats": 3,
+  "voice_recording_countdown_seconds": 0,
   "visible_editor_buttons": [
     "aqe:play",
     "aqe:analyze",

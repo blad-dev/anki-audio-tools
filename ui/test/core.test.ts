@@ -95,6 +95,10 @@ describe("mounting", () => {
       ["volume-up", "Volume +"],
       ["chorusing-back", "Back"],
       ["chorusing-forward", "Forward"],
+      ["record-voice", "Record"],
+      ["play-recording", "Play yours"],
+      ["share-recording", "Share yours"],
+      ["show-recording-file", "Show yours"],
       ["pitch-hum", "Pitch Hum"],
       ["convert", "Convert"],
       ["reduce-size", "Compress Audio"],
@@ -1036,7 +1040,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Back", "Forward", "Record", "Play yours", "Share yours", "Show yours", "Options", "Pitch Hum", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });

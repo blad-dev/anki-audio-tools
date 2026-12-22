@@ -40,6 +40,7 @@ EDITOR_MODULES = (
     "file_reveal",
     "file_sharing",
     "persistent_undo",
+    "recording",
     "editor",
 )
 DIALOG_HOST_DELAY_MS = 3000
@@ -195,6 +196,9 @@ def _prepare_dialog_host() -> None:
 
 def shutdown() -> None:
     global _client, _persistent_undo
+    recording = sys.modules.get(f"{__package__}.recording")
+    if recording is not None:
+        recording.shutdown()
     if _persistent_undo is not None:
         _persistent_undo.close()
         _persistent_undo = None

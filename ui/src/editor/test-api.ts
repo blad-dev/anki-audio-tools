@@ -44,6 +44,8 @@ const NO_GRAPH: GraphState = {
   hidden: true,
   hasTrack: false,
   durationMs: 0,
+  targetDurationMs: 0,
+  take: null,
   sourceFilename: null,
   decoder: null,
   pitchPaths: 0,

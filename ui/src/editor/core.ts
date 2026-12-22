@@ -44,6 +44,7 @@ import {
   QUICK_OF,
   type RegionButton,
   type RegionOp,
+  type TakeCommand,
   SHARE_TITLE,
   TITLES,
   compressTitle,
@@ -107,6 +108,10 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
   "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
   "chorusing-back": ["Back", "Move the selection start to the previous marker.", "skip-back"],
   "chorusing-forward": ["Forward", "Move the selection start to the next marker.", "skip-forward"],
+  "record-voice": ["Record", "Record your voice for this graph", "circle"],
+  "play-recording": ["Play yours", "Play your latest recording", "play"],
+  "share-recording": ["Share yours", "Share your latest recording and copy the link to the clipboard", "share"],
+  "show-recording-file": ["Show yours", "Show your latest recording in its folder", "folder-open"],
   "pitch-hum": ["Pitch Hum", HUM_TITLE, "waves"],
   convert: ["Convert", convertTitle("source"), "file-audio"],
   "reduce-size": ["Compress Audio", compressTitle("normal"), "minimize-2"],
@@ -115,6 +120,7 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
 };
 const BACK = "chorusing-back";
 const FORWARD = "chorusing-forward";
+const RECORD = "record-voice";
 const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "delete-selection" as const, "delete-rest" as const].map(
   (command) => ({ command, mode: "text" }),
 );
@@ -149,6 +155,7 @@ const DEFAULT_QUICK: QuickSettings = {
   pitch_hum_mode: "direct",
   chorusing_auto_advance_by_default: false,
   chorusing_auto_advance_repeats: 3,
+  voice_recording_countdown_seconds: 0,
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -190,7 +197,8 @@ const MAX_COPY_MS = 300_000; // a mono copy of 5 minutes takes 29 MB
 
 // The buttons that are disabled for reasons of their own, not only by the lock.
 const isStep = (command: string | undefined): command is typeof BACK | typeof FORWARD => command === BACK || command === FORWARD;
-const isOwn = (command: string | undefined): boolean => command === "undo" || command === "redo" || isStep(command);
+const isTake = (command: string | undefined): command is TakeCommand => command !== undefined && command.includes("record");
+const isOwn = (command: string | undefined): boolean => command === "undo" || command === "redo" || isStep(command) || isTake(command);
 
 // Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
 // icon with the label as its accessible name.
@@ -210,6 +218,14 @@ function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: strin
   );
 }
 
+function split(name: string, buttons: string, toggle: string): string {
+  return `<span class="sae-split" data-sae-split="${name}">${buttons}${toggle}</span>`;
+}
+
+function panel(label: string, title: string, body: string): string {
+  return `<span class="sae-panel" role="group" aria-label="${label}"><span aria-hidden="true" title="${title}">${label}</span>${body}</span>`;
+}
+
 // One template per toolbar configuration; every mount clones it (P1). The file picker (SPEC C8) is in every
 // toolbar, first and hidden until a field has two files: showing it costs a third of inserting it (P1). Slower+Faster and Volume -/+ share a
 // popover (F-TB-16, F-TB-17); Play, Undo and Redo are split buttons of their own (F-TB-06, F-TB-19).
@@ -225,18 +241,23 @@ function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
         index += 1;
         group += commandButton(toolbar[index]);
       }
-      html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${TITLES[kind]} quick settings`)}</span>`;
+      html += split(kind, group, toggleButton(kind, "dialog", `${TITLES[kind]} quick settings`));
     } else if (command === BACK && toolbar[index + 1]?.command === FORWARD) {
       // The Markers panel (F-CHO-03): both buttons or, as single buttons, one.
-      html +=
-        `<span class="sae-panel" role="group" aria-label="Markers"><span aria-hidden="true" title="Move the selected region between practice markers.">Markers</span>` +
-        `${commandButton(item)}${commandButton(toolbar[(index += 1)])}</span>`;
+      const both = commandButton(item) + commandButton(toolbar[(index += 1)]);
+      html += panel("Markers", "Move the selected region between practice markers.", both);
+    } else if (command === RECORD) {
+      // Python shows the recording panel's four buttons or none (F-TB-21..24).
+      const four = toolbar.slice(index, index + 4).map(commandButton).join("");
+      index += 3;
+      const about = "Record your voice for the current graph, then play, share, or show your latest recording.";
+      html += panel("Record / Play yours", about, split(RECORD, four, toggleButton(RECORD, "dialog", "Record quick settings")));
     } else if (command === "show-file" || isStep(command)) {
       html += commandButton(item);
     } else {
       const history = command === "undo" || command === "redo";
       const label = `${BUTTONS[command][0]} ${history ? "history" : "quick settings"}`;
-      html += `<span class="sae-split" data-sae-split="${command}">${commandButton(item)}${toggleButton(command, history ? "menu" : "dialog", label)}</span>`;
+      html += split(command, commandButton(item), toggleButton(command as MenuKind, history ? "menu" : "dialog", label));
     }
   }
   const template = document.createElement("template");
@@ -307,7 +328,7 @@ class Runtime implements MenuHost {
   private lazy: HTMLScriptElement | null = null;
   private pending: { field: FieldControls; kind: MenuKind | "help" } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
-  private busy: FieldControls | null = null;
+  busy: FieldControls | null = null;
   // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
   private analyzing: FieldControls | null = null;
   // F-GRA-09: the fields whose graphs are still to be drawn by themselves, and the one being analyzed for it.
@@ -390,6 +411,8 @@ class Runtime implements MenuHost {
       if (event.file === field.file) this.menus?.sourceInfo(field, event);
     } else if (event.type === "graph") {
       this.applyGraph(field, event);
+    } else if (event.type === "recording" || event.type === "take") {
+      this.menus?.recording(field, event);
     } else {
       this.applyStatus(field, event);
     }
@@ -712,7 +735,8 @@ class Runtime implements MenuHost {
       this.toggleHelp(field);
       return;
     }
-    if (!field || button.disabled || this.busy) return;
+    const command = button.dataset.saeCommand;
+    if (!field || button.disabled || (this.busy && command !== RECORD)) return; // Record is Stop meanwhile
     event.preventDefault();
     const menuKind = button.dataset.saeMenu;
     if (menuKind !== undefined) {
@@ -730,7 +754,6 @@ class Runtime implements MenuHost {
       this.startConvert(field, "mp3", button.dataset.saeRecover);
       return;
     }
-    const command = button.dataset.saeCommand;
     if (command === "undo" || command === "redo") {
       this.sendHistory(field, command, 1);
     } else if (command === "play") {
@@ -743,6 +766,8 @@ class Runtime implements MenuHost {
       this.send({ cmd: "reveal", note: this.note, ord: field.ord, file: field.file });
     } else if (isStep(command)) {
       this.menus?.step(field, command === BACK ? "previous" : "next");
+    } else if (isTake(command)) {
+      this.menus?.record(field, command);
     } else if (command === "graph") {
       this.analyze(field, true);
     } else if (command === "delete-selection" || command === "delete-rest") {
@@ -810,7 +835,7 @@ class Runtime implements MenuHost {
     }, SHOW_ANALYZING_MS);
   }
 
-  private graphSettings(ord: number): GraphSettings {
+  graphSettings(ord: number): GraphSettings {
     return {
       voice_range: this.quickValue(ord, "graph_voice_range"),
       recording_condition: this.quickValue(ord, "graph_recording_condition"),
@@ -891,6 +916,7 @@ class Runtime implements MenuHost {
   }
 
   suspend(field: FieldControls): boolean {
+    this.menus?.stopTake(field);
     if (field.state !== "playing") return false;
     field.audio?.pause();
     return true;
@@ -1014,10 +1040,14 @@ class Runtime implements MenuHost {
       });
       return;
     }
+    this.share(field);
+  }
+
+  share(field: FieldControls, take = false): void {
     const target = this.quickValue(field.ord, "share_target");
     this.lock(field);
     this.setStatus(field, "processing", `Sharing to ${SHARE_NAMES[target]}...`);
-    this.send({ cmd: "share", note: this.note, ord: field.ord, file: field.file, target });
+    this.send({ cmd: "share", note: this.note, ord: field.ord, file: field.file, target, ...(take && { take }) });
   }
 
   // Python cuts nothing if the field's file is no longer the one the selection was made on (F-OPS-21).
@@ -1074,7 +1104,7 @@ class Runtime implements MenuHost {
     this.syncPicker(field);
     this.updateHistoryButtons(field);
     this.menus?.historyChanged(field);
-    this.menus?.syncSteps(field);
+    this.menus?.syncButtons(field);
   }
 
   // A shown graph follows the field to its new file (F-GRA-08), as the original's resetGraphAfterEdit.
@@ -1109,18 +1139,22 @@ class Runtime implements MenuHost {
   }
 
   // The lock itself: no command runs until ``field``'s result. showLock() disables the controls.
-  private hold(field: FieldControls): void {
+  hold(field: FieldControls): void {
     this.busy = field;
     this.closeMenus();
+    this.quiet();
+  }
+
+  quiet(): void {
     for (const each of this.fields.values()) this.stopPlayback(each);
   }
 
-  private showLock(): void {
+  showLock(): void {
     for (const each of this.fields.values()) this.setLocked(each, true);
   }
 
   // Only the busy field's result or final status ends the lock.
-  private unlock(field: FieldControls): void {
+  unlock(field: FieldControls): void {
     if (this.busy !== field) return;
     this.busy = null;
     for (const each of this.fields.values()) this.setLocked(each, false);
@@ -1142,7 +1176,7 @@ class Runtime implements MenuHost {
     });
     if (locked) return;
     this.updateHistoryButtons(field);
-    this.menus?.syncSteps(field);
+    this.menus?.syncButtons(field);
   }
 
   private updateHistoryButtons(field: FieldControls): void {
@@ -1270,7 +1304,9 @@ class Runtime implements MenuHost {
     this.setPlayState(field, "stopped");
   }
 
+  // Every start, pause and stop of a field's playback comes through here, so its recording falls silent here too.
   private clearWait(field: FieldControls): void {
+    this.menus?.stopTake(field);
     if (field.wait !== null) {
       clearTimeout(field.wait);
       this.menus?.countdown(field, 0);
@@ -1350,7 +1386,7 @@ class Runtime implements MenuHost {
 
   // The status line (F-STA-01): a coded error links to its help page; ``spin`` is the spinner the original showed while
   // it analyzed (F-TB-07).
-  private setStatus(field: FieldControls, kind: StatusKind, text: string, more: { code?: string; title?: string; spin?: boolean } = {}): void {
+  setStatus(field: FieldControls, kind: StatusKind, text: string, more: { code?: string; title?: string; spin?: boolean } = {}): void {
     const { code, title = "", spin = false } = more;
     field.status.classList.toggle("sae-spin", spin);
     field.status.dataset.kind = kind;

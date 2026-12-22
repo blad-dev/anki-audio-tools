@@ -1,0 +1,347 @@
+// Recording the user's voice over the graph: the Record / Play yours panel, the countdown, the running timeline, the
+// take's pitch line and its playback (F-REC-01, F-REC-03, F-TB-21..24, F-GRA-02).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { MountData } from "../src/shared/contracts";
+
+type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
+type Take = { phase: string; startMs: number; endMs: number; pitchPaths: number; playback: string; src: string | null };
+type Graph = Record<string, unknown> & { take: Take | null; status: string; cursorMs: number; durationMs: number; targetDurationMs: number };
+
+const RECORDING = ["record-voice", "play-recording", "share-recording", "show-recording-file"];
+let runtime: Runtime;
+let sent: Array<Record<string, unknown>>;
+let frames: Array<() => void>;
+let now: number;
+
+const page = () => (window as unknown as { __snappyTest: { graph(ord: number): Graph; setCursor(ord: number, ms: number): void } }).__snappyTest;
+const graph = (ord = 0) => page().graph(ord);
+const root = (ord = 0) => document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"]`)!;
+const button = (command: string, ord = 0) => root(ord).querySelector<HTMLButtonElement>(`.sae-button[data-sae-command="${command}"]`)!;
+const enabled = (ord = 0) => RECORDING.filter((command) => !button(command, ord).disabled);
+const commands = (cmd: string) => sent.filter((command) => command.cmd === cmd);
+const receive = (event: Record<string, unknown>) => runtime.receive({ note: "n1", ord: 0, ...event });
+
+/** The clock moves on by ``ms`` and the page paints a frame. */
+function pass(ms: number): void {
+  now += ms;
+  for (const frame of frames.splice(0)) frame();
+}
+
+function drawn(filename = "a.wav", ord = 0): void {
+  root(ord).querySelector<HTMLButtonElement>('[data-sae-command="graph"]')!.click();
+  receive({
+    type: "graph", ord, file: 0, filename, duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300,
+    times_ms: [0, 10, 20, 30], pitch_hz: [100, 150, 200, 300], intensity: [0, 0.5, 1, 0.5], decoder: "praat",
+  });
+}
+
+const take = (extra: Record<string, unknown> = {}) =>
+  receive({
+    type: "take", filename: "a__aqe_voice_1.wav", duration_ms: 1600, pitch_min_hz: 80, pitch_max_hz: 250,
+    times_ms: [0, 10, 20, 30, 40, 50], pitch_hz: [80, 90, null, 200, 250, null], ...extra,
+  });
+
+/** A finished take that starts at ``startMs``. */
+function recorded(startMs = 900): void {
+  page().setCursor(0, startMs);
+  button("record-voice").click();
+  receive({ type: "recording", state: "recording" });
+  button("record-voice").click();
+  receive({ type: "recording", state: "analyzing" });
+  take();
+}
+
+async function mount(extra: Partial<MountData> = {}, lazy = true): Promise<void> {
+  vi.resetModules();
+  for (const name of ["__snappy", "__snappyLazy", "__snappyTest"]) delete (window as unknown as Record<string, unknown>)[name];
+  document.head.querySelectorAll("script").forEach((node) => node.remove());
+  if (lazy) await import("../src/editor/lazy");
+  await import("../src/editor/test-api");
+  await import("../src/editor/core");
+  runtime = (window as unknown as { __snappy: Runtime }).__snappy;
+  runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 1, files: ["b.wav"] }], test: true, ...extra });
+}
+
+beforeEach(async () => {
+  sent = [];
+  frames = [];
+  now = 1000;
+  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(JSON.parse(message.slice("snappy:".length)));
+  document.body.innerHTML = '<div class="fields"><div class="field-container" data-index="0"></div><div class="field-container" data-index="1"></div></div>';
+  vi.spyOn(window.HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
+  vi.spyOn(window.HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => frames.push(() => frame(now)));
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => void (frames[id - 1] = () => undefined));
+  await mount();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("The Record / Play yours panel", () => {
+  it("is one split group in a named panel, after the markers and before Pitch Hum", () => {
+    const panel = button("record-voice").closest<HTMLElement>(".sae-panel")!;
+    expect([panel.getAttribute("role"), panel.getAttribute("aria-label")]).toEqual(["group", "Record / Play yours"]);
+    expect(panel.firstElementChild!.textContent).toBe("Record / Play yours");
+    expect((panel.firstElementChild as HTMLElement).title).toBe("Record your voice for the current graph, then play, share, or show your latest recording.");
+    const split = panel.querySelector<HTMLElement>(".sae-split")!;
+    expect(Array.from(split.querySelectorAll("button"), (node) => node.dataset.saeCommand ?? node.dataset.saeMenu)).toEqual([...RECORDING, "record-voice"]);
+    expect(RECORDING.map((command) => [button(command).textContent, button(command).title])).toEqual([
+      ["Record", "Record your voice for this graph"],
+      ["Play yours", "Play your latest recording"],
+      ["Share yours", "Share your latest recording and copy the link to the clipboard"],
+      ["Show yours", "Show your latest recording in its folder"],
+    ]);
+    const order = Array.from(root().querySelectorAll<HTMLElement>("[data-sae-command]"), (node) => node.dataset.saeCommand);
+    expect(order.slice(order.indexOf("chorusing-forward"), order.indexOf("pitch-hum") + 1)).toEqual(["chorusing-forward", ...RECORDING, "pitch-hum"]);
+  });
+
+  it("Record waits for the graph, the others for a take", () => {
+    expect(enabled()).toEqual([]);
+    drawn();
+    expect(enabled()).toEqual(["record-voice"]);
+    expect(enabled(1)).toEqual([]);
+    recorded();
+    expect(enabled()).toEqual(RECORDING);
+  });
+
+  it("a take the page cannot play says so and stays usable", async () => {
+    drawn();
+    recorded();
+    vi.mocked(window.HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException("gone", "NotSupportedError"));
+    button("play-recording").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(graph()).toMatchObject({ status: "Browser audio is unavailable.", take: { phase: "ready", playback: "stopped" } });
+    expect(enabled()).toEqual(RECORDING);
+  });
+
+  it("Record is ready too when the menus arrive after the analysis", async () => {
+    await mount({}, false);
+    drawn();
+    expect(enabled()).toEqual([]);
+    const script = document.head.querySelector<HTMLScriptElement>("script")!;
+    await import("../src/editor/lazy");
+    script.dispatchEvent(new Event("load"));
+    expect(enabled()).toEqual(["record-voice"]);
+  });
+});
+
+describe("Recording (F-REC-01)", () => {
+  beforeEach(() => drawn());
+
+  it("records with the field's graph settings from the cursor, with only Stop left to press", () => {
+    page().setCursor(0, 900);
+    button("record-voice").click();
+    expect(commands("record")).toEqual([
+      { cmd: "record", note: "n1", ord: 0, file: 0, settings: { voice_range: "general", recording_condition: "auto", smoothness: "very_smooth", voice_lock: "balanced", connect_short_dropouts_ms: 240 } },
+    ]);
+    expect(document.querySelectorAll(".sae-controls :is(button:not(.sae-help),select,input):enabled")).toHaveLength(0);
+    receive({ type: "recording", state: "recording" });
+    expect(graph()).toMatchObject({ status: "Recording...", take: { phase: "recording", startMs: 900 } });
+    const left = Array.from(document.querySelectorAll<HTMLElement>(".sae-controls :is(button:not(.sae-help),select,input):enabled"));
+    expect(left).toEqual([button("record-voice")]);
+    expect([left[0].textContent, left[0].title]).toEqual(["Stop", "Stop recording your voice"]);
+  });
+
+  it("the line runs from the cursor on, past the clip's end, and the timeline grows with it", () => {
+    page().setCursor(0, 900);
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    pass(50);
+    expect(graph()).toMatchObject({ cursorMs: 950, durationMs: 1000 });
+    pass(350);
+    expect(graph()).toMatchObject({ cursorMs: 1300, durationMs: 1300, targetDurationMs: 1000 });
+    expect(graph().viewportEndMs).toBe(1300);
+    expect(graph().viewportStartMs).toBe(300);
+  });
+
+  it("Stop asks Python once and waits for the analysis; the take is then on the graph", () => {
+    page().setCursor(0, 900);
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    pass(1700);
+    button("record-voice").click();
+    button("record-voice").click();
+    expect(commands("record-stop")).toEqual([{ cmd: "record-stop", note: "n1", ord: 0 }]);
+    expect(graph().status).toBe("Stopping recording...");
+    expect(button("record-voice").disabled).toBe(true);
+    receive({ type: "recording", state: "analyzing" });
+    expect(graph().status).toBe("Analyzing...");
+    expect(root().querySelector(".sae-status")!.classList.contains("sae-spin")).toBe(true);
+    take();
+    expect(graph()).toMatchObject({
+      status: "",
+      durationMs: 2500,
+      targetDurationMs: 1000,
+      viewportStartMs: 0,
+      viewportEndMs: 2500,
+      cursorMs: 900,
+      yAxisLabels: ["300 Hz", "80 Hz"], // both voices share the axis
+      take: { phase: "ready", startMs: 900, endMs: 2500, pitchPaths: 2, playback: "stopped", src: "a__aqe_voice_1.wav" },
+    });
+    expect(button("record-voice").textContent).toBe("Record");
+    expect(button("slower").disabled).toBe(false);
+  });
+
+  it("a take shorter than the rest of the clip leaves the timeline as it was", () => {
+    page().setCursor(0, 100);
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    take({ duration_ms: 500 });
+    expect(graph()).toMatchObject({ durationMs: 1000, viewportEndMs: 1000, take: { startMs: 100, endMs: 600 } });
+  });
+
+  it("a recording that fails says why, unlocks and leaves the graph as it was", () => {
+    page().setCursor(0, 900);
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    pass(800);
+    receive({ type: "status", kind: "error", text: "Unable to start audio input.", code: "AQE-RECORDING-001" });
+    expect(graph()).toMatchObject({ status: "AQE-RECORDING-001: Unable to start audio input.", take: null, durationMs: 1000, viewportEndMs: 1000, cursorMs: 900 });
+    expect(enabled()).toEqual(["record-voice"]);
+    pass(100);
+    expect(graph().cursorMs).toBe(900);
+  });
+
+  it("a new recording, Redraw and an edit each take the last one away", () => {
+    recorded();
+    button("record-voice").click();
+    expect(graph()).toMatchObject({ durationMs: 1000 });
+    expect(graph().take?.phase).not.toBe("ready");
+    receive({ type: "recording", state: "recording" });
+    take();
+    drawn();
+    expect(graph()).toMatchObject({ take: null, durationMs: 1000 });
+    expect(enabled()).toEqual(["record-voice"]);
+    recorded();
+    button("slower").click();
+    receive({ type: "field", file: 0, filename: "a2.wav", html: "[sound:a2.wav]" });
+    expect(enabled()).toEqual([]);
+    receive({ type: "graph", file: 0, filename: "a2.wav", duration_ms: 1500, pitch_min_hz: null, pitch_max_hz: null, times_ms: [0], pitch_hz: [null], intensity: [0], decoder: "praat" });
+    expect(graph()).toMatchObject({ take: null, durationMs: 1500 });
+    expect(enabled()).toEqual(["record-voice"]);
+  });
+
+  it("an analysis asked for before Record that comes back during it does not end the recording", () => {
+    page().setCursor(0, 500);
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    pass(800);
+    receive({ type: "graph", file: 0, filename: "a.wav", duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300, times_ms: [0, 10], pitch_hz: [100, 300], intensity: [0, 1], decoder: "praat" });
+    pass(100);
+    expect(graph()).toMatchObject({ cursorMs: 1400, durationMs: 1400, take: { phase: "recording" } });
+    button("record-voice").click();
+    take();
+    expect(graph()).toMatchObject({ durationMs: 2100, take: { phase: "ready" } });
+  });
+
+  it("the next note starts without a take, in a toolbar like a new one", () => {
+    const panel = button("record-voice").closest(".sae-panel")!;
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.wav"] }], test: true });
+    expect(button("record-voice").closest(".sae-panel")).toBe(panel);
+    expect(button("record-voice").outerHTML).toBe(
+      '<button type="button" class="sae-button" data-sae-command="record-voice" title="Record your voice for this graph" disabled="">Record</button>',
+    );
+    pass(100);
+    expect(graph().take).toBeNull();
+  });
+});
+
+describe("The countdown before a recording (F-TB-21)", () => {
+  it("counts down over the graph and in the status line, then records", () => {
+    drawn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    root().querySelector<HTMLButtonElement>('[data-sae-menu="record-voice"]')!.click();
+    const menu = root().querySelector<HTMLElement>(".sae-popover")!;
+    expect(menu.querySelector("strong")!.textContent).toBe("Voice recording countdown (s)");
+    expect(menu.querySelector(".sae-pop-desc")!.textContent).toBe("Choose how many seconds to count down before recording starts. See video");
+    expect(Array.from(menu.querySelectorAll("[data-sae-preset]"), (node) => node.textContent)).toEqual(["0s", "3s", "5s"]);
+    expect(Array.from(menu.querySelectorAll(".sae-pop-range span"), (node) => node.textContent)).toEqual(["0s", "10s"]);
+    expect(menu.querySelector(".sae-pop-run")).toBeNull();
+    menu.querySelector<HTMLButtonElement>('[data-sae-preset="3"]')!.click();
+    menu.querySelector<HTMLButtonElement>("[data-sae-save]")!.click();
+    expect(commands("defaults")[0].values).toEqual({ voice_recording_countdown_seconds: 3 });
+    button("record-voice").click(); // closes the menu
+    const number = () => root().querySelector<HTMLElement>(".sae-graph-countdown");
+    for (const left of [3, 2, 1]) {
+      expect([number()!.textContent, number()!.getAttribute("aria-label")]).toEqual([String(left), `Recording starts in ${left}s`]);
+      expect(graph().status).toBe(`Recording starts in ${left}s`);
+      expect(commands("record")).toEqual([]);
+      expect(button("record-voice").disabled).toBe(true);
+      vi.advanceTimersByTime(1000);
+    }
+    expect(number()).toBeNull();
+    expect(commands("record")).toHaveLength(1);
+  });
+
+  it("another note ends it", () => {
+    drawn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { voice_recording_countdown_seconds: 2 }, play: { repeat: false, pause: 0 } });
+    button("record-voice").click();
+    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.wav"] }], test: true });
+    vi.advanceTimersByTime(5000);
+    expect(commands("record")).toEqual([]);
+  });
+});
+
+describe("Play yours, Share yours and Show yours (F-TB-22..24)", () => {
+  const audio = () => vi.mocked(window.HTMLMediaElement.prototype.play).mock.contexts.slice(-1)[0] as HTMLAudioElement;
+  beforeEach(() => {
+    drawn();
+    recorded();
+  });
+
+  it("plays and pauses the take, the line running from where it was recorded", () => {
+    const { play, pause } = window.HTMLMediaElement.prototype;
+    button("play-recording").click();
+    expect(audio().getAttribute("src")).toBe("a__aqe_voice_1.wav");
+    expect([button("play-recording").textContent, button("play-recording").title]).toEqual(["Pause yours", "Pause your recording"]);
+    vi.spyOn(audio(), "currentTime", "get").mockReturnValue(0.4);
+    vi.spyOn(audio(), "paused", "get").mockReturnValue(false);
+    pass(16);
+    expect(graph()).toMatchObject({ cursorMs: 1300, take: { playback: "playing" } });
+    vi.mocked(pause).mockClear();
+    button("play-recording").click();
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(graph()).toMatchObject({ cursorMs: 1300, take: { playback: "paused" } });
+    expect(button("play-recording").textContent).toBe("Play yours");
+    button("play-recording").click();
+    expect(play).toHaveBeenCalledTimes(2);
+    audio().dispatchEvent(new Event("ended"));
+    expect(graph()).toMatchObject({ cursorMs: 900, take: { playback: "stopped" } });
+    expect(button("play-recording").textContent).toBe("Play yours");
+  });
+
+  it("only one of the two voices plays at a time", () => {
+    button("play-recording").click();
+    const mine = audio();
+    button("play").click();
+    expect(audio()).not.toBe(mine);
+    expect(graph().take?.playback).toBe("stopped");
+    button("play-recording").click();
+    expect(button("play").textContent).toBe("Play");
+    expect(graph().take?.playback).toBe("playing");
+    button("slower").click();
+    expect(graph().take?.playback).toBe("stopped");
+  });
+
+  it("shares and shows the take, with the field's own share target", () => {
+    button("show-recording-file").click();
+    expect(commands("reveal")).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 0, take: true }]);
+    button("share-recording").click();
+    expect(commands("share")).toEqual([{ cmd: "share", note: "n1", ord: 0, file: 0, target: "litterbox", take: true }]);
+    expect(graph().status).toBe("Sharing to Litterbox...");
+    expect(button("slower").disabled).toBe(true);
+    receive({ type: "status", kind: "info", text: "Copied Litterbox link for a__aqe_voice_1.wav: x" });
+    expect(enabled()).toEqual(RECORDING); // the take is still there
+  });
+});

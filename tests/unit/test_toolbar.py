@@ -39,6 +39,7 @@ PAUSE_DEFAULTS = {
     "pitch_hum_mode": "direct",
     "chorusing_auto_advance_by_default": False,
     "chorusing_auto_advance_repeats": 3,
+    "voice_recording_countdown_seconds": 0,
 }
 
 
@@ -364,3 +365,25 @@ def test_auto_advance_is_on_only_when_the_config_says_true() -> None:
         for value in (True, 1, "yes")
     ] == [True, False, False]
     assert [quick_value("chorusing_auto_advance_by_default", value) for value in (False, 1)] == [False, None]
+
+
+@pytest.mark.parametrize(
+    ("value", "saved"), [(0, 0), (3, 3), (2.6, 3), (-1, 0), (99, 10), (False, None), ("3", None), (None, None)]
+)
+def test_the_recording_countdown_stays_between_0_and_10_seconds(value: object, saved: int | None) -> None:
+    key = "voice_recording_countdown_seconds"
+    assert quick_value(key, value) == saved
+    assert quick_settings({key: value})[key] == (saved or 0)  # type: ignore[literal-required]
+
+
+@pytest.mark.parametrize("one", ["record-voice", "play-recording", "share-recording", "show-recording-file"])
+def test_any_recording_button_shows_the_whole_recording_panel(one: str) -> None:
+    config = {"visible_editor_buttons": ["aqe:pitch-hum", f"aqe:{one}", "aqe:chorusing-previous"]}
+    assert [button["command"] for button in toolbar_buttons(config)] == [
+        "chorusing-forward",
+        "record-voice",
+        "play-recording",
+        "share-recording",
+        "show-recording-file",
+        "pitch-hum",
+    ]

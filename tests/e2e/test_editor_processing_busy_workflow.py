@@ -22,6 +22,7 @@ from tests.e2e.editor_helpers import (
     three_audio_field_note,
     wait_for_generated_file,
 )
+from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import (
     click_selector,
     generate_tone,
@@ -29,7 +30,10 @@ from tests.e2e.helpers import (
     wait_for_js_condition,
     wait_for_selector,
 )
+from tests.e2e.playback_helpers import configure
 from tests.e2e.race_helpers import HeldReplies
+
+BUTTONS = ("aqe:play", "aqe:analyze", "aqe:faster", "aqe:volume-up", "aqe:undo")
 
 
 def _pycmd(editor, command: dict[str, object]) -> None:
@@ -143,10 +147,13 @@ def test_processing_command_locks_playback_recording_history_graph_and_modificat
     for source in sources:
         generate_tone(source, 2.0)
     note = three_audio_field_note(anki_mw, tuple(source.name for source in sources))
+    configure(anki_mw, visible_editor_buttons=[*BUTTONS, "aqe:record-voice"])
 
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_selector(editor.web, button_selector("faster", 0), timeout=10.0)
+        for ord_ in (0, 1):
+            click_graph_and_wait(editor, lambda state: state["hasTrack"], ord_)
         # The original seeds field 0's history; here one real edit gives it an undo step.
         first = click_and_wait_for_new_file(editor, note, media_dir, "faster", sources[0].name)
         wait_for_js_condition(
@@ -162,6 +169,8 @@ def test_processing_command_locks_playback_recording_history_graph_and_modificat
               return {
                 field0Playback: button(0, "play")?.disabled,
                 field1Playback: button(1, "play")?.disabled,
+                field1Recording: button(1, "record-voice")?.disabled,
+                field1Graph: button(1, "graph")?.disabled,
                 field0History: button(0, "undo")?.disabled,
                 field2Modification: button(2, "volume-up")?.disabled,
               };
@@ -185,6 +194,8 @@ def test_processing_command_locks_playback_recording_history_graph_and_modificat
         assert locked == {
             "field0Playback": True,
             "field1Playback": True,
+            "field1Recording": True,
+            "field1Graph": True,
             "field0History": True,
             "field2Modification": True,
         }

@@ -11,8 +11,10 @@ import type {
   PauseDetector,
   QuickKey,
   QuickSettings,
+  RecordingEvent,
   SizeReductionMode,
   SourceInfoEvent,
+  TakeEvent,
 } from "../shared/contracts";
 import {
   PAUSE_AGGRESSIVENESS_LEVELS,
@@ -31,6 +33,7 @@ import { icon } from "./icons";
 import { VIDEOS } from "./links";
 import { POPOVER_STYLE, button, h, link, placePopover, slider, syncPin } from "./popover";
 import { MARKERS_STYLE } from "./markers";
+import { RECORDING_STYLE, Voices } from "./recording";
 import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
@@ -43,6 +46,7 @@ import {
   type Menus,
   type MenusFactory,
   type QuickKind,
+  type TakeCommand,
   HUM_TITLE,
   PAUSES_TITLE,
   PAUSE_KEYS,
@@ -256,8 +260,8 @@ const LIMITS: ReadonlyArray<readonly [QuickSettings[typeof LIMIT], SizeReduction
 ];
 
 // The popovers with a number: Speed and Volume (F-TB-16, F-TB-17) with the ranges of the original's Settings fields, and
-// Play's pause between repeats (F-TB-06).
-type NumberKind = QuickKind | "play";
+// Play's pause between repeats (F-TB-06), and Record's countdown (F-TB-21).
+type NumberKind = QuickKind | "play" | "record-voice";
 interface NumberSpec {
   label: string;
   min: number;
@@ -272,7 +276,10 @@ const NUMBERS: Readonly<Record<NumberKind, NumberSpec>> = {
   speed: { label: "Speed factor", min: 1.01, max: 5, step: 0.01, decimals: 2, presets: [1.25, 1.5, 2, 3, 5], unit: ["x", ""], format: (value) => `x${value}` },
   volume: { label: "Volume step (dB)", min: 1, max: 40, step: 0.5, decimals: 2, presets: [3, 6, 15, 24, 40], unit: ["", "dB"], format: (value) => `${value} dB` },
   play: { label: TEXT.repeatPause, min: 0, max: 10, step: 0.1, decimals: 1, presets: [0, 0.5, 2, 10], unit: ["", "s"], format: (value) => `${value} s` },
+  "record-voice": { label: "Voice recording countdown (s)", min: 0, max: 10, step: 1, decimals: 0, presets: [0, 3, 5], unit: ["", "s"], format: (value) => `${value}s` },
 };
+const COUNTDOWN = "voice_recording_countdown_seconds";
+const numberKey = (kind: QuickKind | "record-voice") => (kind === "record-voice" ? COUNTDOWN : QUICK_KEY[kind]);
 const ADVANCE = "chorusing_auto_advance_by_default";
 const AFTER = "chorusing_auto_advance_repeats";
 interface QuickSpec {
@@ -304,10 +311,10 @@ function clampNumber(spec: NumberSpec, value: number): number {
 }
 
 function isNumberKind(kind: MenuKind): kind is NumberKind {
-  return kind === "speed" || kind === "volume" || kind === "play";
+  return kind === "speed" || kind === "volume" || kind === "play" || kind === "record-voice";
 }
 
-const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE + SELECTION_TOOLBAR_STYLE + MARKERS_STYLE;
+const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE + SELECTION_TOOLBAR_STYLE + MARKERS_STYLE + RECORDING_STYLE;
 
 interface OpenMenu {
   field: FieldControls;
@@ -330,6 +337,7 @@ class SplitMenus implements Menus {
   private info = new WeakMap<FieldControls, SourceInfo>();
   // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
   private graphs = new Map<FieldControls, FieldGraph>();
+  private readonly voices: Voices;
   private prepared: { field: FieldControls; graph: FieldGraph } | null = null;
   private resized =
     typeof ResizeObserver === "undefined"
@@ -343,6 +351,7 @@ class SplitMenus implements Menus {
         });
 
   constructor(private readonly host: MenuHost) {
+    this.voices = new Voices(host, (field) => this.graphs.get(field));
     // Anki switches its theme by these attributes; the canvas has the old theme's colour until it is painted again.
     const themed = new MutationObserver(() => {
       for (const graph of this.graphs.values()) graph.draw(true);
@@ -372,6 +381,8 @@ class SplitMenus implements Menus {
     if (node.closest(".sae-selection-toolbar") && command === "play") title = field?.state === "playing" ? TEXT.pausePart : TEXT.playPart;
     else if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
     if (!(node as HTMLButtonElement).disabled) return [title, ""];
+    const why = this.voices.reason(command);
+    if (why) return [title, why];
     if (field?.root.dataset.busy === "true") return [title, TEXT.busy];
     if (command === "chorusing-back") return [title, TEXT.noBack];
     if (command === "chorusing-forward") return [title, TEXT.noForward];
@@ -546,11 +557,13 @@ class SplitMenus implements Menus {
       this.graphs.set(field, graph);
       this.resized?.observe(graph.node);
     }
+    this.voices.redrawn(field);
     if (field.track) graph.show(field.track);
     else graph.clear();
   }
 
   dropGraph(field: FieldControls): void {
+    this.voices.drop(field);
     if (this.prepared?.field === field) this.prepared = null;
     const graph = this.graphs.get(field);
     if (!graph) return;
@@ -561,7 +574,8 @@ class SplitMenus implements Menus {
   }
 
   graphState(field: FieldControls): GraphState | null {
-    return this.graphs.get(field)?.state() ?? null;
+    const state = this.graphs.get(field)?.state();
+    return state ? { ...state, take: this.voices.state(field) } : null;
   }
 
   setCursor(field: FieldControls, ms: number): void {
@@ -588,10 +602,23 @@ class SplitMenus implements Menus {
     this.graphs.get(field)?.step(direction);
   }
 
-  syncSteps(field: FieldControls): void {
+  syncButtons(field: FieldControls): void {
+    this.voices.sync(field);
     const graph = this.graphs.get(field);
     if (graph) graph.syncSteps();
     else field.root.querySelectorAll<HTMLButtonElement>('[data-sae-command^="chorusing-"]:enabled').forEach((node) => (node.disabled = true));
+  }
+
+  record(field: FieldControls, command: TakeCommand): void {
+    this.voices.press(field, command);
+  }
+
+  recording(field: FieldControls, event: RecordingEvent | TakeEvent): void {
+    this.voices.receive(field, event);
+  }
+
+  stopTake(field: FieldControls): void {
+    this.voices.stopTake(field);
   }
 
   advance(field: FieldControls): boolean {
@@ -634,6 +661,14 @@ class SplitMenus implements Menus {
       this.fillGraph(menu);
     } else if (kind === "play") {
       this.fillPlay(menu);
+    } else if (kind === "record-voice") {
+      const { field: number, scale } = this.numberParts(menu, kind);
+      menu.node.replaceChildren(
+        this.head(NUMBERS[kind].label, `sae-split-${field.ord}-${kind}-save-default`, number),
+        this.description("Choose how many seconds to count down before recording starts.", VIDEOS.recordVoice),
+        ...scale,
+      );
+      this.syncNumber(menu);
     } else if (kind === "file") {
       // The picker (SPEC C8): each file with its position; the picked one is checked.
       const files = field.files.map((name, index) => {
@@ -954,7 +989,7 @@ class SplitMenus implements Menus {
       return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause, [ADVANCE]: advance, [AFTER]: this.host.quickValue(field.ord, AFTER) };
     }
     const keys: readonly QuickKey[] =
-      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ALL_PAUSE_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
+      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ALL_PAUSE_KEYS : [isChoice(kind) ? CHOICES[kind].key : numberKey(kind as QuickKind)];
     return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
   }
 
@@ -1008,7 +1043,7 @@ class SplitMenus implements Menus {
   }
 
   private numberOf(menu: OpenMenu): number {
-    return menu.kind === "play" ? menu.field.pause : this.host.quickValue(menu.field.ord, QUICK_KEY[menu.kind as QuickKind]);
+    return menu.kind === "play" ? menu.field.pause : this.host.quickValue(menu.field.ord, numberKey(menu.kind as QuickKind));
   }
 
   // Shows the field's value in the popover's controls, except ``typing``, which keeps what the user typed.
@@ -1028,7 +1063,7 @@ class SplitMenus implements Menus {
     const kind = menu.kind as NumberKind;
     const value = clampNumber(NUMBERS[kind], raw);
     if (kind === "play") this.host.setPause(menu.field, value);
-    else this.host.setLocal(menu.field.ord, QUICK_KEY[kind], value);
+    else this.host.setLocal(menu.field.ord, numberKey(kind), value);
     this.syncNumber(menu, typing);
   }
 

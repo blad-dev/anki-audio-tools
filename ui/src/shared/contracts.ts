@@ -299,7 +299,23 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | RecordCommand | RecordStopCommand;
+
+/** Record the user's voice for the field's graph (F-REC-01); the take is analyzed with these settings, the field's own. Python answers with recording events, then a take or an error status. */
+export interface RecordCommand {
+  cmd: "record";
+  note: string;
+  ord: number;
+  file: number;
+  settings: GraphSettings;
+}
+
+/** Stop the field's running recording and analyze the take (F-TB-21). */
+export interface RecordStopCommand {
+  cmd: "record-stop";
+  note: string;
+  ord: number;
+}
 
 /** Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it. */
 export interface PitchHumCommand {
@@ -405,6 +421,7 @@ export interface ShareCommand {
   note: string;
   ord: number;
   file: number;
+  take?: boolean;
   target: ShareTarget;
 }
 
@@ -428,6 +445,7 @@ export interface RevealCommand {
   note: string;
   ord: number;
   file: number;
+  take?: boolean;
 }
 
 export interface EditCommand {
@@ -439,9 +457,9 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
 
-export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
+export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
 
 /** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
@@ -469,7 +487,28 @@ export type StatusKind = "idle" | "processing" | "info" | "error";
 
 export const STATUS_KIND_VALUES = ["idle", "processing", "info", "error"] as const;
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent;
+
+/** The recording the page asked for runs, or was stopped and is being analyzed (F-REC-01). A failure arrives as a status event with its code (AQE-RECORDING-001). */
+export interface RecordingEvent {
+  type: "recording";
+  note: string;
+  ord: number;
+  state: "recording" | "analyzing";
+}
+
+/** The finished recording: its file in the media folder and its pitch, drawn over the field's graph (F-REC-03, F-GRA-02). */
+export interface TakeEvent {
+  type: "take";
+  note: string;
+  ord: number;
+  filename: string;
+  duration_ms: number;
+  pitch_min_hz: number | null;
+  pitch_max_hz: number | null;
+  times_ms: Array<number>;
+  pitch_hz: Array<number | null>;
+}
 
 export interface StatusEvent {
   type: "status";
@@ -580,6 +619,7 @@ export interface QuickSettings {
   pitch_hum_mode: PitchHumMode;
   chorusing_auto_advance_by_default: boolean;
   chorusing_auto_advance_repeats: number;
+  voice_recording_countdown_seconds: number;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
   graph_smoothness: GraphSmoothness;
@@ -587,9 +627,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;

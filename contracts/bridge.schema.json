@@ -25,8 +25,34 @@
         { "$ref": "#/$defs/DenoiseCommand" },
         { "$ref": "#/$defs/WarmCommand" },
         { "$ref": "#/$defs/RemovePausesCommand" },
-        { "$ref": "#/$defs/PitchHumCommand" }
+        { "$ref": "#/$defs/PitchHumCommand" },
+        { "$ref": "#/$defs/RecordCommand" },
+        { "$ref": "#/$defs/RecordStopCommand" }
       ]
+    },
+    "RecordCommand": {
+      "type": "object",
+      "description": "Record the user's voice for the field's graph (F-REC-01); the take is analyzed with these settings, the field's own. Python answers with recording events, then a take or an error status.",
+      "required": ["cmd", "note", "ord", "file", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "record" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" }
+      }
+    },
+    "RecordStopCommand": {
+      "type": "object",
+      "description": "Stop the field's running recording and analyze the take (F-TB-21).",
+      "required": ["cmd", "note", "ord"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "record-stop" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 }
+      }
     },
     "PitchHumCommand": {
       "type": "object",
@@ -156,6 +182,7 @@
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
         "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "take": { "type": "boolean", "description": "The field's latest recording instead (F-TB-23, F-TB-24)." },
         "target": { "$ref": "#/$defs/ShareTarget" }
       }
     },
@@ -186,7 +213,8 @@
         "cmd": { "const": "reveal" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
-        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." }
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "take": { "type": "boolean", "description": "The field's latest recording instead (F-TB-23, F-TB-24)." }
       }
     },
     "EditCommand": {
@@ -214,7 +242,7 @@
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
         "pause_silero_preprocess_denoise", "pitch_hum_mode",
-        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats",
+        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
@@ -260,8 +288,39 @@
         { "$ref": "#/$defs/SourceEvent" },
         { "$ref": "#/$defs/DefaultsEvent" },
         { "$ref": "#/$defs/SourceInfoEvent" },
-        { "$ref": "#/$defs/GraphEvent" }
+        { "$ref": "#/$defs/GraphEvent" },
+        { "$ref": "#/$defs/RecordingEvent" },
+        { "$ref": "#/$defs/TakeEvent" }
       ]
+    },
+    "RecordingEvent": {
+      "type": "object",
+      "description": "The recording the page asked for runs, or was stopped and is being analyzed (F-REC-01). A failure arrives as a status event with its code (AQE-RECORDING-001).",
+      "required": ["type", "note", "ord", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "recording" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "state": { "type": "string", "enum": ["recording", "analyzing"] }
+      }
+    },
+    "TakeEvent": {
+      "type": "object",
+      "description": "The finished recording: its file in the media folder and its pitch, drawn over the field's graph (F-REC-03, F-GRA-02).",
+      "required": ["type", "note", "ord", "filename", "duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "take" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "filename": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "pitch_min_hz": { "type": ["number", "null"] },
+        "pitch_max_hz": { "type": ["number", "null"] },
+        "times_ms": { "type": "array", "items": { "type": "integer" } },
+        "pitch_hz": { "type": "array", "items": { "type": ["number", "null"] }, "description": "null: unvoiced." }
+      }
     },
     "StatusEvent": {
       "type": "object",
@@ -402,7 +461,7 @@
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
         "pause_silero_preprocess_denoise", "pitch_hum_mode",
-        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats",
+        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
@@ -431,6 +490,7 @@
         "pitch_hum_mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
         "chorusing_auto_advance_by_default": { "type": "boolean", "description": "A repeated selection moves to the marker before it by itself (F-CHO-04)." },
         "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
+        "voice_recording_countdown_seconds": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Counted down before a recording starts (F-TB-21)." },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -441,7 +501,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",

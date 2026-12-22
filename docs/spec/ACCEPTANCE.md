@@ -87,7 +87,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
 - **`editor_processing_busy_workflow`**: F-OPS-22, F-STA-02
   - [x] `test_fast_clicks_are_ignored_while_processing`
   - [x] `test_three_audio_fields_fast_cross_clicks_lock_globally_and_do_not_corrupt_fields`
-  - [ ] `test_processing_command_locks_playback_recording_history_graph_and_modification_controls`
+  - [x] `test_processing_command_locks_playback_recording_history_graph_and_modification_controls`
   - [x] `test_still_processing_status_is_replaced_after_mid_render_undo_request`
 - **`editor_processing_split_buttons_parameter_workflow`**: F-SPL
   - [x] `test_grouped_volume_and_speed_split_buttons_apply_local_values_without_changing_settings`
@@ -260,7 +260,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_chorusing_auto_advance_uses_live_html_progress_boundaries`
   - [x] `test_chorusing_auto_advance_handles_navigation_and_marker_edits`
 - **`editor_voice_recording_comparison_workflow`**: F-REC
-  - [ ] `test_editor_voice_recording_comparison_workflow`
+  - [x] `test_editor_voice_recording_comparison_workflow`
 
 ## M5
 

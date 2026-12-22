@@ -238,8 +238,8 @@ export function clampDropouts(raw: number): number {
 
 export const GRAPH_STYLE =
   ".sae-graph{flex:1 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'actions graph zoom' '. scroll zoom' '. settings zoom';" +
-  "gap:0 10px;align-items:start;color:var(--fg,inherit);--sae-accent:#1d4ed8;--sae-progress:#7a1600}" +
-  ":is(html.night-mode,body.nightMode,[data-bs-theme=dark]) .sae-graph{--sae-accent:#8ab4ff;--sae-progress:#ff8a80}" +
+  "gap:0 10px;align-items:start;color:var(--fg,inherit);--sae-accent:#1d4ed8;--sae-progress:#7a1600;--sae-voice:#0f766edb}" +
+  ":is(html.night-mode,body.nightMode,[data-bs-theme=dark]) .sae-graph{--sae-accent:#8ab4ff;--sae-progress:#ff8a80;--sae-voice:#facc15f0}" +
   "@media (max-width:680px){.sae-graph{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'actions zoom' 'graph graph' 'scroll scroll' 'settings settings'}" +
   ".sae-graph .sae-graph-zoom{flex-direction:row;justify-self:end}.sae-graph .sae-graph-actions{min-width:0;padding-bottom:0}.sae-graph .sae-graph-settings>label{flex:1 1 180px}}" +
   ".sae-graph-actions{grid-area:actions;align-self:stretch;display:grid;place-content:center;min-width:58px;padding-bottom:10px}.sae-graph-plot{grid-area:graph;position:relative;min-width:0}" +
@@ -263,12 +263,12 @@ export const GRAPH_STYLE =
   ".sae-graph .sae-selection-handle{display:flex;padding:0;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:var(--button-bg,ButtonFace);color:var(--fg,ButtonText);" +
   "border:1px solid var(--border-subtle,var(--sae-border));border-radius:5px;cursor:col-resize;touch-action:none}.sae-selection-handle>span{display:block;width:6px;border-top:1px solid currentColor}" +
   ".sae-graph .sae-selection-handle:is(:hover,.dragging){box-shadow:0 0 5px currentColor}" +
-  ".sae-graph-cursor{position:absolute;left:0;top:0;width:1.5px;opacity:.95;background:var(--sae-progress);pointer-events:none;will-change:transform}" +
-  `.sae-graph-flag{position:absolute;left:0;top:0;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:10px;font-weight:700;` +
+  ".sae-graph-cursor{position:absolute;left:0;top:0;z-index:9;width:1.5px;opacity:.95;background:var(--sae-progress);pointer-events:none;will-change:transform}" +
+  `.sae-graph-flag{position:absolute;left:0;top:0;z-index:9;width:${FLAG_WIDTH}px;height:${FLAG_HEIGHT}px;box-sizing:border-box;font-size:10px;font-weight:700;` +
   "line-height:18px;text-align:center;white-space:nowrap;border:1px solid var(--sae-progress);color:var(--sae-progress);border-radius:4px;pointer-events:none;" +
   "background:var(--canvas,Canvas)}.sae-graph-flag>span{font-weight:600;opacity:.62}" +
   // Two backgrounds: Chromium before 111 has no color-mix() and keeps the first.
-  ".sae-graph-countdown{position:absolute;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none;border-radius:8px;font-size:72px;font-weight:700;" +
+  ".sae-graph-countdown{position:absolute;inset:0;z-index:3;display:grid;place-items:center;box-sizing:border-box;pointer-events:none;border:1px solid var(--sae-border);border-radius:8px;font-size:72px;font-weight:700;" +
   "line-height:1;background:rgb(128 128 128/25%);background:color-mix(in srgb,var(--canvas,Canvas) 84%,transparent)}" +
   ".sae-graph-settings{grid-area:settings;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;padding-top:10px}" +
   ".sae-graph-settings>label{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-height:32px;padding:3px 8px;border:1px solid var(--sae-border);border-radius:7px;" +
@@ -364,7 +364,8 @@ export function columnPeaks(
   return peaks;
 }
 
-export function graphModel(track: GraphEvent): GraphModel {
+/** The pitch line's pieces: a run of voiced frames each. */
+export function pitchRuns(track: Pick<GraphEvent, "times_ms" | "pitch_hz">): GraphModel["paths"] {
   const paths: GraphModel["paths"] = [];
   let run: Array<readonly [number, number]> = [];
   const close = () => {
@@ -377,6 +378,11 @@ export function graphModel(track: GraphEvent): GraphModel {
     else run.push([ms, hz]);
   });
   close();
+  return paths;
+}
+
+export function graphModel(track: GraphEvent): GraphModel {
+  const paths = pitchRuns(track);
   return {
     paths,
     pitchPoints: paths.reduce((sum, path) => sum + path.length, 0),
@@ -384,10 +390,19 @@ export function graphModel(track: GraphEvent): GraphModel {
   };
 }
 
-/** Where a pitch goes on the plot: Hz linear between the clip's own bounds. */
-function pitchScale(track: GraphEvent): (hz: number) => number {
-  const low = track.pitch_min_hz ?? 0;
-  const range = (track.pitch_max_hz ?? low) - low;
+/** A recording over the graph (F-GRA-02): its place on the timeline, and its pitch once it is known. */
+export interface Voice {
+  startMs: number;
+  endMs: number;
+  runs: GraphModel["paths"];
+  lowHz: number | null;
+  highHz: number | null;
+}
+
+/** Where a pitch goes on the plot: Hz linear between the lowest and the highest shown. */
+function pitchScale([lowest, highest]: readonly [number | null, number | null]): (hz: number) => number {
+  const low = lowest ?? 0;
+  const range = (highest ?? low) - low;
   return (hz) => (range > 0 ? BASE - ((hz - low) / range) * (BASE - TOP) : (BASE + TOP) / 2);
 }
 
@@ -402,6 +417,7 @@ export class FieldGraph {
   private readonly flagPitch = document.createElement("span");
   private track: GraphEvent | null = null;
   private model: GraphModel | null = null;
+  private recorded: Voice | null = null;
   private live = false; // the audio plays or is paused: the line is its position
   private cursorMs = 0; // the line: where the audio is while it plays or is paused, else the anchor
   private anchorMs = 0; // where the user placed the cursor
@@ -415,7 +431,8 @@ export class FieldGraph {
   private toolbar: SelectionToolbar | null = null;
   private color = "";
   private ratio = 0; // the screen's, which moving the window to another one changes
-  private counting: { node: HTMLElement; timer: number } | null = null;
+  private counter: HTMLElement | null = null; // the seconds left over the plot
+  private countTimer = 0;
   private redrawnAt = 0;
   private paintedAt = 0;
   private drawMs = 0;
@@ -677,7 +694,7 @@ export class FieldGraph {
     place(this.band, start, Math.max(0, end - start), !outside);
     this.band.classList.toggle("draft", this.draft !== null);
     place(this.shades[0], left, start - left, !outside && !whole && start > left);
-    place(this.shades[1], end, right - end, !outside && !whole && end < right);
+    place(this.shades[1], end, right - end, !outside && (!whole || this.totalMs > track.duration_ms) && end < right);
     const edges = [
       [this.handles.start, range.startMs, start],
       [this.handles.end, range.endMs, end],
@@ -773,6 +790,42 @@ export class FieldGraph {
     this.nameVoice();
   }
 
+  /** The timeline: the clip, or as long as a recording that goes on after it. */
+  private get totalMs(): number {
+    return Math.max(this.track?.duration_ms ?? 0, this.recorded?.endMs ?? 0);
+  }
+
+  // The clip's and the recording's pitch share the axis.
+  private pitchBounds(): readonly [number | null, number | null] {
+    const { track, recorded } = this;
+    const known = (...values: Array<number | null | undefined>): number[] => values.filter((hz) => typeof hz === "number");
+    const lows = known(track?.pitch_min_hz, recorded?.lowHz);
+    const highs = known(track?.pitch_max_hz, recorded?.highHz);
+    return lows.length && highs.length ? [Math.min(...lows), Math.max(...highs)] : [null, null];
+  }
+
+  /** The finished recording drawn over the clip, or none; the line is back at the placed cursor, and a timeline whose length changed is in view whole. */
+  setVoice(voice: Voice | null): void {
+    if (!voice && !this.recorded) return;
+    this.recorded = voice;
+    this.live = false;
+    this.cursorMs = this.anchorMs;
+    if (this.view.durationMs !== this.totalMs) this.resetView(this.totalMs);
+    this.draw(true);
+  }
+
+  /** The recording that began at ``startMs`` has come to ``ms``: the line is there, and after the clip's end the timeline grows with it. */
+  recordTo(startMs: number, ms: number): void {
+    if (!this.track) return;
+    this.recorded = { startMs, endMs: ms, runs: [], lowHz: null, highHz: null };
+    this.live = true;
+    this.cursorMs = ms;
+    const view = { ...this.view, durationMs: this.totalMs };
+    const next = playbackFollow(view, ms) ?? view;
+    if (sameViewport(next, this.view)) this.placeCursor();
+    else this.setView(next);
+  }
+
   /** No graph while a new one is analyzed; the layout is done now, not when the analysis arrives (P5). */
   clear(): void {
     this.track = this.model = null;
@@ -796,7 +849,7 @@ export class FieldGraph {
     this.markers?.show(track.filename, track.duration_ms);
     this.cursorMs = this.anchorMs = Math.min(track.duration_ms, mark.cursorMs);
     this.draft = null;
-    this.resetView(track.duration_ms);
+    this.resetView(this.totalMs);
     this.cursor.hidden = this.flag.hidden = false;
     this.width = -1;
     this.draw();
@@ -884,22 +937,10 @@ export class FieldGraph {
       context.fill();
     }
     // Pitch: each voiced run as one line.
-    const y = pitchScale(track);
+    const y = pitchScale(this.pitchBounds());
     // The original's drop shadow (1 px down, 18 % black) as a stroke of its own: a blurred canvas shadow
     // costs a long clip tens of ms to raster without a GPU (P5).
-    const line = new Path2D();
-    for (const path of model.paths) {
-      if (path[path.length - 1][0] < view.startMs || path[0][0] > view.endMs) continue;
-      let from = 0;
-      while (from < path.length - 1 && path[from + 1][0] < view.startMs) from++;
-      let to = from;
-      while (to < path.length - 1 && path[to][0] <= view.endMs) to++;
-      for (let index = from; index <= to; index++) {
-        const [ms, hz] = path[index];
-        if (index === from) line.moveTo(this.x(ms), y(hz));
-        else line.lineTo(this.x(ms), y(hz));
-      }
-    }
+    const line = this.pitchLine(model.paths, 0, y);
     context.lineWidth = 3;
     context.lineCap = context.lineJoin = "round";
     context.globalAlpha = 0.18;
@@ -910,13 +951,20 @@ export class FieldGraph {
     context.globalAlpha = 0.9;
     context.strokeStyle = this.color;
     context.stroke(line);
+    const { recorded } = this;
+    if (recorded?.runs.length) {
+      context.globalAlpha = 1; // the colour has its own
+      context.lineWidth = 2.5;
+      context.strokeStyle = getComputedStyle(this.node).getPropertyValue("--sae-voice");
+      context.stroke(this.pitchLine(recorded.runs, recorded.startMs, y));
+    }
     if (zoomed) context.restore();
     // The time axis: three ticks with their labels.
     context.globalAlpha = 0.8;
     context.strokeStyle = this.color;
     context.lineWidth = 1;
     context.font = "11px sans-serif";
-    const ticks = axisTicks(track.duration_ms, view.startMs, view.endMs);
+    const ticks = axisTicks(this.totalMs, view.startMs, view.endMs);
     ticks.forEach(([ms, label], index) => {
       const x = this.x(ms);
       context.beginPath();
@@ -933,13 +981,33 @@ export class FieldGraph {
     });
     // The pitch axis: the highest and lowest Hz at the left edge, which is the same at every zoom. They start right of
     // the line a cursor at the clip's start makes, so that line does not strike through them.
-    const hz = pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null);
+    const hz = pitchAxisLabels(...this.pitchBounds());
     if (hz.length) {
       context.textAlign = "left";
       context.fillText(hz[0], SIDE + 4, TOP + 9);
       context.fillText(hz[1], SIDE + 4, BASE - 3);
     }
     context.globalAlpha = 1;
+  }
+
+  // The runs in view as one path, ``startMs`` after the timeline's start.
+  private pitchLine(runs: GraphModel["paths"], startMs: number, y: (hz: number) => number): Path2D {
+    const line = new Path2D();
+    const first = this.view.startMs - startMs;
+    const last = this.view.endMs - startMs;
+    for (const path of runs) {
+      if (path[path.length - 1][0] < first || path[0][0] > last) continue;
+      let from = 0;
+      while (from < path.length - 1 && path[from + 1][0] < first) from++;
+      let to = from;
+      while (to < path.length - 1 && path[to][0] <= last) to++;
+      for (let index = from; index <= to; index++) {
+        const [ms, hz] = path[index];
+        if (index === from) line.moveTo(this.x(startMs + ms), y(hz));
+        else line.lineTo(this.x(startMs + ms), y(hz));
+      }
+    }
+    return line;
   }
 
   /** The cursor placed at ``ms``, as a click does: the line and the anchor it returns to after playback. */
@@ -965,34 +1033,37 @@ export class FieldGraph {
     else this.placeCursor();
   }
 
-  /** Counts ``seconds`` down over the plot, a second at a time; 0 takes the number away. */
+  /** Counts ``seconds`` down over the plot until playback repeats, a second at a time; 0 takes the number away. */
   countdown(seconds: number): void {
-    if (this.counting) {
-      clearTimeout(this.counting.timer);
-      this.counting.node.remove();
-      this.counting = null;
-    }
-    if (!(seconds > 0)) return;
-    const node = document.createElement("div");
-    node.className = "sae-graph-countdown";
-    node.dataset.testid = `sae-graph-countdown-${this.field.ord}`;
-    node.setAttribute("role", "timer");
-    const counting = (this.counting = { node, timer: 0 });
-    const tick = (left: number): void => {
-      if (left <= 0) return this.countdown(0);
-      node.textContent = String(left);
-      node.setAttribute("aria-label", GRAPH_TEXT.repeating(left));
-      counting.timer = window.setTimeout(() => tick(left - 1), 1000);
-    };
-    tick(Math.ceil(seconds));
-    this.plot.append(node);
+    clearTimeout(this.countTimer);
+    const left = Math.max(0, Math.ceil(seconds));
+    this.count(left, GRAPH_TEXT.repeating(left));
+    if (left > 0) this.countTimer = window.setTimeout(() => this.countdown(left - 1), 1000);
   }
 
-  /** The time ``clientX`` is at on the plot, as it shows now. */
+  /** The number over the plot, with what it counts for screen readers; 0 takes it away. */
+  count(left: number, label = ""): void {
+    if (left <= 0) {
+      this.counter?.remove();
+      this.counter = null;
+      return;
+    }
+    if (!this.counter) {
+      this.counter = document.createElement("div");
+      this.counter.className = "sae-graph-countdown";
+      this.counter.dataset.testid = `sae-graph-countdown-${this.field.ord}`;
+      this.counter.setAttribute("role", "timer");
+      this.plot.append(this.counter);
+    }
+    this.counter.textContent = String(left);
+    this.counter.setAttribute("aria-label", label);
+  }
+
+  /** The time in the clip ``clientX`` is at on the plot, as it shows now. */
   private msAt(clientX: number): number {
     const { left, width } = this.plotBox();
     const ratio = width > 0 ? Math.max(0, Math.min(1, (clientX - left) / width)) : 0;
-    return this.view.startMs + ratio * spanOf(this.view);
+    return Math.min(this.track?.duration_ms ?? 0, this.view.startMs + ratio * spanOf(this.view));
   }
 
   // One pointer gesture at a time, tracked on the window: a move, an end, and a cancel (Escape or the system's).
@@ -1188,7 +1259,7 @@ export class FieldGraph {
     const track = this.track;
     if (!track) return ["", ""];
     const hz = pitchAt(track, this.cursorMs);
-    return [formatTime(this.cursorMs, track.duration_ms), `/ ${hz === null ? "--" : Math.round(hz)} Hz`];
+    return [formatTime(this.cursorMs, this.totalMs), `/ ${hz === null ? "--" : Math.round(hz)} Hz`];
   }
 
   private placeCursor(): void {
@@ -1256,7 +1327,7 @@ export class FieldGraph {
 
   /** The view ``startMs``..``endMs``, kept inside the clip and at least 250 ms wide. */
   setViewport(startMs: number, endMs: number): void {
-    if (this.track) this.setView(normalizeViewport(startMs, endMs, this.track.duration_ms));
+    if (this.track) this.setView(normalizeViewport(startMs, endMs, this.totalMs));
   }
 
   private zoomBy(factor: number): void {
@@ -1264,12 +1335,12 @@ export class FieldGraph {
   }
 
   fit(): void {
-    if (this.track) this.setView(fullViewport(this.track.duration_ms));
+    if (this.track) this.setView(fullViewport(this.totalMs));
   }
 
   /** The view that fits ``startMs``..``endMs`` with 10 % of padding. */
   zoomToRange(startMs: number, endMs: number): void {
-    if (this.track) this.setView(zoomToRange(startMs, endMs, this.track.duration_ms, this.limits()));
+    if (this.track) this.setView(zoomToRange(startMs, endMs, this.totalMs, this.limits()));
   }
 
   private zoomToSelection(): void {
@@ -1368,12 +1439,14 @@ export class FieldGraph {
   state(): GraphState {
     const track = this.track;
     const model = this.model;
-    const scale = track && pitchScale(track);
+    const scale = track && pitchScale(this.pitchBounds());
     const box = this.plotBox();
     return {
       hidden: this.node.hidden !== false || !this.node.isConnected,
       hasTrack: track !== null,
-      durationMs: track?.duration_ms ?? 0,
+      durationMs: this.totalMs,
+      targetDurationMs: track?.duration_ms ?? 0,
+      take: null, // recording.ts's
       sourceFilename: track?.filename ?? null,
       decoder: track?.decoder ?? null,
       pitchPaths: model?.paths.length ?? 0,
@@ -1388,8 +1461,8 @@ export class FieldGraph {
       flag: this.flagText().join(" "),
       viewportStartMs: this.view.startMs,
       viewportEndMs: this.view.endMs,
-      xAxisLabels: track ? axisLabels(track.duration_ms, this.view.startMs, this.view.endMs) : [],
-      yAxisLabels: track ? pitchAxisLabels(track.pitch_min_hz ?? null, track.pitch_max_hz ?? null) : [],
+      xAxisLabels: track ? axisLabels(this.totalMs, this.view.startMs, this.view.endMs) : [],
+      yAxisLabels: track ? pitchAxisLabels(...this.pitchBounds()) : [],
       selection: track ? this.selection : null,
       markersMs: (track && this.host.mark(this.field).markers) ?? [],
       draft: this.draft,

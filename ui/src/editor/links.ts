@@ -14,6 +14,7 @@ export const VIDEOS = {
   hum: video("pitch-hum"),
   speed: video("speed"),
   volume: video("volume"),
+  recordVoice: video("record-voice"),
 } as const;
 
 // The errors that have a help page there; the codes this version added have none.
