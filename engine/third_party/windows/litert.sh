@@ -17,7 +17,7 @@ for name in litert tensorflow; do
 done
 quiet "$out/configure.log" cmake -S "$(native "$HERE/litert")" -B "$(native "$out/cmake")" "${STATIC[@]}" \
   -DLITERT_DIR="$(native "$WORK/src/litert")" -DTENSORFLOW_SOURCE_DIR="$(native "$WORK/src/tensorflow")" \
-  -DCMAKE_CXX_FLAGS="-EHsc -DNOMINMAX"
+  -DABSL_MSVC_STATIC_RUNTIME=ON -DCMAKE_CXX_FLAGS="-EHsc -DNOMINMAX"
 quiet "$out/build.log" cmake --build "$(native "$out/cmake")" --target litert_c -j "$(jobs)"
 archives=()
 while IFS= read -r archive; do archives+=("$(native "$archive")"); done < <(find "$out/cmake" -name '*.lib')
