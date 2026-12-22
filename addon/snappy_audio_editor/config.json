@@ -1,6 +1,7 @@
 {
   "_config_version": 3,
   "enable_reviewer_editor": false,
+  "debug_logging": true,
   "output_format": "source",
   "share_target": "litterbox",
   "size_reduction_mode": "normal",
@@ -33,6 +34,11 @@
   "repeat_pause_seconds": 0.0,
   "show_graph_by_default": false,
   "selection_marker_shift_buttons_enabled": false,
+  "graph_voice_range": "general",
+  "graph_recording_condition": "auto",
+  "graph_smoothness": "very_smooth",
+  "graph_connect_short_dropouts_ms": 240,
+  "graph_voice_lock": "balanced",
   "chorusing_marker_interval_ms": 500,
   "chorusing_auto_advance_by_default": false,
   "chorusing_auto_advance_repeats": 3,
@@ -126,5 +132,6 @@
         }
       }
     }
-  ]
+  ],
+  "audio_trigger_rules": []
 }

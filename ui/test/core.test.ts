@@ -105,6 +105,7 @@ describe("mounting", () => {
       ["reduce-size", "Compress Audio"],
       ["undo", "Undo"],
       ["redo", "Redo"],
+      ["settings", "Settings"],
     ]);
     expect(button(0, "slower").title).toBe("Create a new file with slower audio");
     expect(button(0, "faster").title).toBe("Create a new file with faster audio");
@@ -1042,7 +1043,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
       "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Preset", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Back", "Forward", "Record", "Play yours", "Share yours", "Show yours", "Options", "Pitch Hum", "Options", "Convert", "Options",
-      "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
+      "Compress Audio", "Options", "Undo", "Options", "Redo", "Options", "Settings",
     ]);
   });
 });
@@ -1505,7 +1506,7 @@ describe("Pitch Hum (F-TB-15, F-OPS-19)", () => {
 });
 
 describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
-  const TOOLBAR = ["play", "show-file", "convert", "undo"].map((command) => ({ command, mode: "text" }));
+  const TOOLBAR = ["play", "show-file", "convert", "undo", "settings"].map((command) => ({ command, mode: "text" }));
   const QUICK = { speed_step: 1.5, volume_step_db: 15, output_format: "mp3" };
 
   function commands(): Record<string, unknown>[] {
@@ -1532,6 +1533,15 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     expect(button(0, "show-file").title).toBe("Show the current audio file in its folder");
     button(0, "show-file").click();
     expect(commands()).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 0 }]);
+    expect(button(0, "convert").disabled).toBe(false);
+  });
+
+  it("Settings asks Python for its window and leaves the toolbar usable (F-TB-20)", async () => {
+    await mounted();
+    expect([button(0, "settings").textContent, button(0, "settings").title]).toEqual(["Settings", "Open Snappy Audio Editor settings"]);
+    expect(button(0, "settings").closest(".sae-split")).toBeNull();
+    button(0, "settings").click();
+    expect(commands()).toEqual([{ cmd: "settings", note: "n1", ord: 0 }]);
     expect(button(0, "convert").disabled).toBe(false);
   });
 

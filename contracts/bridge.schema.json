@@ -31,8 +31,20 @@
         { "$ref": "#/$defs/PitchHumCommand" },
         { "$ref": "#/$defs/PresetCommand" },
         { "$ref": "#/$defs/RecordCommand" },
-        { "$ref": "#/$defs/RecordStopCommand" }
+        { "$ref": "#/$defs/RecordStopCommand" },
+        { "$ref": "#/$defs/SettingsCommand" }
       ]
+    },
+    "SettingsCommand": {
+      "type": "object",
+      "description": "Open the Settings window (F-TB-20).",
+      "required": ["cmd", "note", "ord"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "settings" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 }
+      }
     },
     "RecordCommand": {
       "type": "object",
@@ -537,7 +549,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",
@@ -595,7 +607,149 @@
         "chosen": { "type": "array", "items": { "$ref": "#/$defs/FieldGroup" } }
       }
     },
-    "DialogView": { "oneOf": [{ "$ref": "#/$defs/BatchView" }, { "$ref": "#/$defs/ExportView" }] },
+    "PresetStepConfig": {
+      "type": "object",
+      "description": "A step of a preset as the config keeps it (F-PRE-01).",
+      "required": ["id", "operation", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "operation": { "$ref": "#/$defs/BatchOperation" },
+        "parameters": { "type": "object" }
+      }
+    },
+    "PresetGraphConfig": {
+      "type": "object",
+      "required": ["enabled", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "parameters": { "type": "object" }
+      }
+    },
+    "PresetConfig": {
+      "type": "object",
+      "required": ["id", "name", "steps", "graph"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/PresetStepConfig" } },
+        "graph": { "$ref": "#/$defs/PresetGraphConfig" }
+      }
+    },
+    "TriggerNoteType": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": ["integer", "null"] },
+        "name": { "type": "string" }
+      }
+    },
+    "TriggerConfig": {
+      "type": "object",
+      "description": "A trigger rule as the config keeps it (F-TRG-01).",
+      "required": ["id", "name", "enabled", "event", "note_type", "source_field", "action_type", "operation", "preset_id", "target_field", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "event": { "type": "string", "enum": ["add", "edit"] },
+        "note_type": { "$ref": "#/$defs/TriggerNoteType" },
+        "source_field": { "type": "string" },
+        "action_type": { "type": "string", "enum": ["operation", "preset"] },
+        "operation": { "type": ["string", "null"] },
+        "preset_id": { "type": ["string", "null"] },
+        "target_field": { "type": ["string", "null"] },
+        "parameters": { "type": "object" }
+      }
+    },
+    "SettingsConfig": {
+      "type": "object",
+      "description": "Every setting the Settings window edits (F-SET-02..05), by its key in the config.",
+      "required": ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms", "deep_filter_post_filter", "min_speed", "max_speed", "min_volume_db", "max_volume_db", "repeat_playback_by_default", "repeat_pause_seconds", "show_graph_by_default", "selection_marker_shift_buttons_enabled", "chorusing_marker_interval_ms", "editor_history_size", "enable_reviewer_editor", "debug_logging", "show_ffmpeg_commands", "visible_editor_buttons", "editor_button_modes", "audio_processing_presets", "audio_trigger_rules"],
+      "additionalProperties": false,
+      "properties": {
+        "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
+        "volume_step_db": { "type": "number", "minimum": 1, "maximum": 40 },
+        "output_format": { "$ref": "#/$defs/ConvertFormat" },
+        "share_target": { "$ref": "#/$defs/ShareTarget" },
+        "size_reduction_mode": { "$ref": "common.schema.json#/$defs/SizeReductionMode" },
+        "size_reduction_bitrate_kbps": { "$ref": "common.schema.json#/$defs/SizeReductionBitrateKbps" },
+        "size_reduction_sample_rate_hz": { "$ref": "common.schema.json#/$defs/SizeReductionSampleRateHz" },
+        "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" },
+        "denoise_algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
+        "dpdfnet_attn_limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb" },
+        "pause_aggressiveness": { "$ref": "common.schema.json#/$defs/PauseAggressiveness" },
+        "pause_detection_algorithm": { "$ref": "common.schema.json#/$defs/PauseDetector" },
+        "pause_silencedetect_threshold_db": { "$ref": "#/$defs/PauseThresholdDb" },
+        "pause_silencedetect_min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silencedetect_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silencedetect_preprocess_denoise": { "type": "boolean" },
+        "pause_silero_threshold": { "$ref": "#/$defs/PauseThreshold" },
+        "pause_silero_min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silero_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
+        "pause_silero_preprocess_denoise": { "type": "boolean" },
+        "pitch_hum_mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
+        "chorusing_auto_advance_by_default": { "type": "boolean", "description": "A repeated selection moves to the marker before it by itself (F-CHO-04)." },
+        "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
+        "voice_recording_countdown_seconds": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Counted down before a recording starts (F-TB-21)." },
+        "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
+        "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
+        "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
+        "graph_voice_lock": { "$ref": "common.schema.json#/$defs/GraphVoiceLock" },
+        "graph_connect_short_dropouts_ms": { "$ref": "common.schema.json#/$defs/GraphConnectShortDropoutsMs" },
+        "deep_filter_post_filter": { "type": "boolean" },
+        "min_speed": { "type": "number", "minimum": 0.2, "maximum": 5 },
+        "max_speed": { "type": "number", "minimum": 0.2, "maximum": 5 },
+        "min_volume_db": { "type": "number", "minimum": -40, "maximum": 40 },
+        "max_volume_db": { "type": "number", "minimum": -40, "maximum": 40 },
+        "repeat_playback_by_default": { "type": "boolean" },
+        "repeat_pause_seconds": { "type": "number", "minimum": 0, "maximum": 10 },
+        "show_graph_by_default": { "type": "boolean" },
+        "selection_marker_shift_buttons_enabled": { "type": "boolean" },
+        "chorusing_marker_interval_ms": { "type": "integer", "minimum": 50, "maximum": 10000 },
+        "editor_history_size": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "enable_reviewer_editor": { "type": "boolean" },
+        "debug_logging": { "type": "boolean" },
+        "show_ffmpeg_commands": { "type": "boolean" },
+        "visible_editor_buttons": { "type": "array", "items": { "type": "string" } },
+        "editor_button_modes": { "type": "object" },
+        "audio_processing_presets": { "type": "array", "items": { "$ref": "#/$defs/PresetConfig" } },
+        "audio_trigger_rules": { "type": "array", "items": { "$ref": "#/$defs/TriggerConfig" } }
+      }
+    },
+    "SettingsAbout": {
+      "type": "object",
+      "description": "What the Diagnostics & About tab tells (F-SET-05).",
+      "required": ["version", "addon_id", "collection", "folder", "log_file", "commit", "commit_message", "platform", "engine_folder"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "string" },
+        "addon_id": { "type": "string" },
+        "collection": { "type": "boolean" },
+        "folder": { "type": "string" },
+        "log_file": { "type": "string" },
+        "commit": { "type": "string" },
+        "commit_message": { "type": "string" },
+        "platform": { "type": "string" },
+        "engine_folder": { "type": "string" }
+      }
+    },
+    "SettingsView": {
+      "type": "object",
+      "description": "What the Settings window opens with (F-SET-01).",
+      "required": ["view", "config", "about"],
+      "additionalProperties": false,
+      "properties": {
+        "view": { "const": "settings" },
+        "config": { "$ref": "#/$defs/SettingsConfig" },
+        "about": { "$ref": "#/$defs/SettingsAbout" }
+      }
+    },
+    "DialogView": { "oneOf": [{ "$ref": "#/$defs/BatchView" }, { "$ref": "#/$defs/ExportView" }, { "$ref": "#/$defs/SettingsView" }] },
     "BatchStartCommand": {
       "type": "object",
       "description": "Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses.",
@@ -645,12 +799,32 @@
       "additionalProperties": false,
       "properties": { "cmd": { "enum": ["cancel", "close", "copy-log"] } }
     },
+    "SettingsSaveCommand": {
+      "type": "object",
+      "required": ["cmd", "config"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "settings-save" },
+        "config": { "$ref": "#/$defs/SettingsConfig" }
+      }
+    },
+    "SettingsActionCommand": {
+      "type": "object",
+      "description": "note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons.",
+      "required": ["cmd"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "enum": ["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "support-report", "show-log"] }
+      }
+    },
     "DialogCommand": {
       "oneOf": [
         { "$ref": "#/$defs/BatchStartCommand" },
         { "$ref": "#/$defs/ExportStartCommand" },
         { "$ref": "#/$defs/ChooseDestinationCommand" },
-        { "$ref": "#/$defs/DialogActionCommand" }
+        { "$ref": "#/$defs/DialogActionCommand" },
+        { "$ref": "#/$defs/SettingsSaveCommand" },
+        { "$ref": "#/$defs/SettingsActionCommand" }
       ]
     },
     "RunProgressEvent": {
@@ -679,11 +853,69 @@
         "again": { "type": "boolean" }
       }
     },
+    "NoteTypeFields": {
+      "type": "object",
+      "required": ["id", "name", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string" },
+        "fields": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "NoteTypesEvent": {
+      "type": "object",
+      "description": "The collection's note types, for the Triggers tab.",
+      "required": ["type", "note_types"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "note-types" },
+        "note_types": { "type": "array", "items": { "$ref": "#/$defs/NoteTypeFields" } }
+      }
+    },
+    "SettingsErrorEvent": {
+      "type": "object",
+      "description": "The settings could not be saved, and why.",
+      "required": ["type", "text", "code"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "settings-error" },
+        "text": { "type": "string" },
+        "code": { "type": "string" }
+      }
+    },
+    "EngineStatusEvent": {
+      "type": "object",
+      "description": "The engine's state in a few words, for Runtime status.",
+      "required": ["type", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "engine-status" },
+        "text": { "type": "string" }
+      }
+    },
+    "DiagnosticsEvent": {
+      "type": "object",
+      "description": "How a Diagnostics button's job stands; percent while it runs, report from the health check.",
+      "required": ["type", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "diagnostics" },
+        "text": { "type": "string" },
+        "code": { "type": "string" },
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "report": { "type": "object" }
+      }
+    },
     "DialogEvent": {
       "oneOf": [
         { "$ref": "#/$defs/RunProgressEvent" },
         { "$ref": "#/$defs/RunEndEvent" },
-        { "$ref": "#/$defs/DestinationEvent" }
+        { "$ref": "#/$defs/DestinationEvent" },
+        { "$ref": "#/$defs/NoteTypesEvent" },
+        { "$ref": "#/$defs/SettingsErrorEvent" },
+        { "$ref": "#/$defs/EngineStatusEvent" },
+        { "$ref": "#/$defs/DiagnosticsEvent" }
       ]
     },
     "MountData": {

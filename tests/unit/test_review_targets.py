@@ -45,6 +45,7 @@ def test_audio_left_in_the_text_counts_when_anki_plays_none() -> None:
 def test_a_file_in_two_fields_belongs_to_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fields_on_side(audio_fields(["[sound:a.mp3]", "[sound:a.mp3]"]), "", ["a.mp3"]) == {0}
     two = audio_fields(["[sound:A.mp3]", "[sound:a.mp3]"])
+    monkeypatch.setattr(sound_refs.platform, "system", lambda: "Linux")
     assert fields_on_side(two, "", ["A.mp3", "a.mp3"]) == {0, 1}
     monkeypatch.setattr(sound_refs.platform, "system", lambda: "Windows")
     assert fields_on_side(two, "", ["a.MP3"]) == {0}

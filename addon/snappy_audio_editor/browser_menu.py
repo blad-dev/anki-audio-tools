@@ -39,6 +39,8 @@ def _after_saving(browser: Any, opened: Callable[[Any], None], retries: int = RE
 
     if browser.editor is None:
         open_now()
+    elif browser.editor.web is None:
+        logger.info("the browser was closed before its editor got ready")
     else:
         browser.editor.web.evalWithCallback("typeof saveNow === 'function'", when_known)
 

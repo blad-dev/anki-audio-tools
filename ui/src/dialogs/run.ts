@@ -100,6 +100,7 @@ export class RunDialog {
       if (event.text) this.status.textContent = event.text;
       return;
     }
+    if (event.type !== "end") return;
     this.state = event.again ? "ready" : "finished";
     this.write(event.text);
     this.say(event.text, event.code);
@@ -151,7 +152,7 @@ function iconLink(text: string, url: string, shapes: string): HTMLElement {
   return node;
 }
 
-const ACCENT_DARK =
+export const ACCENT_DARK =
   "{--accent-bg:rgb(56 105 255/24%);--accent-strong:rgb(83 133 255/34%);--accent-border:rgb(145 181 255/82%);--accent-focus:rgb(145 181 255/48%);--accent-text:rgb(225 236 255)}";
 export const RUN_STYLE =
   "body{background:var(--canvas,Canvas);color:var(--fg,CanvasText);color-scheme:light dark;font-family:inherit;margin:0}" +
@@ -169,7 +170,7 @@ export const RUN_STYLE =
   ".sae-run select{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;font-size:11px;font-weight:400;min-height:30px;padding:4px 8px;width:100%}" +
   ".sae-run select:disabled{opacity:.7}.sae-choices{display:inline-flex;flex-wrap:nowrap;gap:5px;min-width:0}.sae-choices.sae-wrap{flex-wrap:wrap}" +
   ".sae-run .sae-choice{background:color-mix(in srgb,var(--canvas-elevated,ButtonFace) 88%,transparent);border:1px solid color-mix(in srgb,var(--border,ButtonBorder) 86%,transparent)}" +
-  ".sae-field:not(.sae-plain) .sae-choice{align-items:center;appearance:none;border-radius:7px;color:var(--fg,ButtonText);cursor:pointer;display:inline-flex;font:inherit;font-size:11px;font-weight:400;min-height:24px;padding:3px 6px}.sae-field:not(.sae-plain) .sae-choice:disabled{cursor:not-allowed;opacity:.7}" +
+  ".sae-run .sae-run .sae-field:not(.sae-plain) .sae-choice{align-items:center;appearance:none;border-radius:7px;color:var(--fg,ButtonText);cursor:pointer;display:inline-flex;font:inherit;font-size:11px;font-weight:400;min-height:24px;padding:3px 6px}.sae-field:not(.sae-plain) .sae-choice:disabled{cursor:not-allowed;opacity:.7}" +
   // Compress's levels have only the colours in the original.
   ".sae-run .sae-plain{display:block}.sae-grid .sae-plain span{color:inherit;font-size:inherit;font-weight:400}.sae-plain .sae-choices{display:block}.sae-plain .sae-choices>span{display:inline-flex}" +
   ".sae-run .sae-choice:hover:not(:disabled){background:var(--accent-bg);border-color:var(--accent-border)}" +

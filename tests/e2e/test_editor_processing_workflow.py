@@ -30,28 +30,13 @@ FINAL_STATUS = {
     "pitch-hum": "Rendered pitch hum with Pitch-to-hum mode.",
 }
 
-# The original's toolbar under its e2e config. Labels of features v2 has not built yet are left out until they
-# land; the scenario is ticked once NOT_YET_BUILT is empty.
+# The original's toolbar under its e2e config.
 SHIPPED_TOOLBAR_LABELS = [
     "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options",
     "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options",
     "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options", "Compress Audio", "Options",
     "Undo", "Options", "Redo", "Options", "Settings",
 ]  # fmt: skip
-NOT_YET_BUILT = {"Settings"}
-
-
-def _built_labels(labels: list[str]) -> list[str]:
-    """The shipped labels without the unbuilt buttons and the Options toggle each of them has."""
-    built: list[str] = []
-    skipped = False
-    for label in labels:
-        if label in NOT_YET_BUILT or (label == "Options" and skipped):
-            skipped = label != "Options"
-            continue
-        skipped = False
-        built.append(label)
-    return built
 
 
 def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> None:
@@ -82,7 +67,7 @@ def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> N
             lambda value: isinstance(value, dict) and len(value["labels"]) > 0,
             timeout=5.0,
         )
-        assert state["labels"] == _built_labels(SHIPPED_TOOLBAR_LABELS)
+        assert state["labels"] == SHIPPED_TOOLBAR_LABELS
         assert state["iconsPerButton"] == [1 if label == "Options" else 0 for label in state["labels"]]
         assert state["strokes"] and all(stroke == "currentColor" for stroke in state["strokes"])
         assert source.read_bytes() == original_bytes

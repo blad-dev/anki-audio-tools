@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from .contracts import DialogCommand, DialogEvent, DialogView
 
 
+SIZE = (720, 560)
+
+
 class Controller(Protocol):
     """Answers a view's commands."""
 
@@ -41,7 +44,7 @@ class HostDialog(QDialog):
     def __init__(self, *, pre_show: bool = False) -> None:
         super().__init__(mw)
         self.setWindowTitle("Snappy Audio Editor")
-        self.resize(720, 560)
+        self.resize(*SIZE)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self.web: AnkiWebView | None = None
@@ -190,8 +193,10 @@ class DialogHost:
         controller: Controller | None = None,
         *,
         over: Any = None,
+        size: tuple[int, int] | None = None,
     ) -> HostDialog:
-        """Show the window. ``over``: the window it stands over and blocks, with all the others, until it is closed."""
+        """Show the window. ``over``: the window it stands over and blocks, with all the others, until it is closed.
+        ``size``: the least it may have, for a view that needs more than the others."""
         dialog = self._kept
         if dialog is None or dialog.in_use:
             # cold: shown now, its page follows in idle steps (≤ 150 ms)
@@ -203,6 +208,8 @@ class DialogHost:
         dialog.in_use = True
         dialog.opened_at = time.perf_counter()
         dialog.setWindowTitle(title)
+        dialog.setMinimumSize(*(size or (0, 0)))
+        dialog.resize(*(size or SIZE))
         dialog.setWindowModality(Qt.WindowModality.NonModal if over is None else Qt.WindowModality.ApplicationModal)
         if view is not None and controller is not None:
             dialog.show_view(view, controller)

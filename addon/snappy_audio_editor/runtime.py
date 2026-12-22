@@ -53,6 +53,8 @@ EDITOR_MODULES = (
     "export_dialog",
     "triggers",
     "trigger_hooks",
+    "settings",
+    "settings_dialog",
 )
 DIALOG_HOST_DELAY_MS = 3000
 CLEAN_UP_DELAY_MS = 10_000
@@ -108,6 +110,10 @@ def config() -> dict[str, Any]:
 def web_url(name: str) -> str:
     assert mw is not None
     return f"/_addons/{mw.addonManager.addonFromModule(__name__)}/web/{name}"
+
+
+def log_path() -> Path:
+    return ADDON_DIR / "snappy_audio_editor.log"
 
 
 def output_dir() -> Path:
@@ -225,15 +231,16 @@ def _add_tools_menu() -> None:
     menu.addSeparator()
     action = menu.addAction("Settings")
     assert action is not None
-    action.triggered.connect(lambda: open_dialog("Settings"))
+    action.triggered.connect(lambda: open_settings())
     mw.form.menuTools.addMenu(menu)
+    mw.addonManager.setConfigAction(__name__, open_settings)
 
 
-@main_thread_work("open_dialog")
-def open_dialog(view: str) -> Any:
-    from . import dialog_host
+def open_settings() -> bool:
+    from .settings_dialog import open_settings
 
-    return dialog_host.host().open(f"Snappy Audio Editor — {view}")
+    open_settings()
+    return True  # to Anki's Config button (F-ENT-03): done, no JSON editor
 
 
 @main_thread_work("dialog_host.prepare")

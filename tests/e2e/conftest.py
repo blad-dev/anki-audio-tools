@@ -98,7 +98,6 @@ def _canonical_default_config(mw) -> dict[str, object]:
 
 
 def _save_config_through_runtime_path(config: dict[str, object]) -> None:
-    # M7 brings the Settings save path; until then config goes through Anki's add-on manager.
     aqt.mw.addonManager.writeConfig(ADDON_NUMERIC_ID, copy.deepcopy(config))
 
 

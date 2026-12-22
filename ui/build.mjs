@@ -1,6 +1,6 @@
 // Builds the web bundles into addon/snappy_audio_editor/web/ (SPEC §5.3) and reports their sizes.
 import { build } from "esbuild";
-import { statSync } from "node:fs";
+import { cpSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,6 +18,7 @@ await build({
   legalComments: "none",
   logLevel: "warning",
 });
+cpSync(join(here, "assets"), outdir, { recursive: true }); // the Settings window's pictures
 for (const name of Object.keys(bundles)) {
   console.log(`${name}.js ${statSync(join(outdir, `${name}.js`)).size} bytes`);
 }

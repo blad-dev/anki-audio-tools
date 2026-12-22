@@ -314,7 +314,14 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
+
+/** Open the Settings window (F-TB-20). */
+export interface SettingsCommand {
+  cmd: "settings";
+  note: string;
+  ord: number;
+}
 
 /** Record the user's voice for the field's graph (F-REC-01); the take is analyzed with these settings, the field's own. Python answers with recording events, then a take or an error status. */
 export interface RecordCommand {
@@ -664,9 +671,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "settings" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;
@@ -710,7 +717,117 @@ export interface ExportView {
   chosen: Array<FieldGroup>;
 }
 
-export type DialogView = BatchView | ExportView;
+/** A step of a preset as the config keeps it (F-PRE-01). */
+export interface PresetStepConfig {
+  id: string;
+  operation: BatchOperation;
+  parameters: Record<string, unknown>;
+}
+
+export interface PresetGraphConfig {
+  enabled: boolean;
+  parameters: Record<string, unknown>;
+}
+
+export interface PresetConfig {
+  id: string;
+  name: string;
+  steps: Array<PresetStepConfig>;
+  graph: PresetGraphConfig;
+}
+
+export interface TriggerNoteType {
+  id: number | null;
+  name: string;
+}
+
+/** A trigger rule as the config keeps it (F-TRG-01). */
+export interface TriggerConfig {
+  id: string;
+  name: string;
+  enabled: boolean;
+  event: "add" | "edit";
+  note_type: TriggerNoteType;
+  source_field: string;
+  action_type: "operation" | "preset";
+  operation: string | null;
+  preset_id: string | null;
+  target_field: string | null;
+  parameters: Record<string, unknown>;
+}
+
+/** Every setting the Settings window edits (F-SET-02..05), by its key in the config. */
+export interface SettingsConfig {
+  speed_step: number;
+  volume_step_db: number;
+  output_format: ConvertFormat;
+  share_target: ShareTarget;
+  size_reduction_mode: SizeReductionMode;
+  size_reduction_bitrate_kbps: SizeReductionBitrateKbps;
+  size_reduction_sample_rate_hz: SizeReductionSampleRateHz;
+  size_reduction_channels: SizeReductionChannels;
+  denoise_algorithm: DenoiseAlgorithm;
+  dpdfnet_attn_limit_db: DpdfnetAttnLimitDb;
+  pause_aggressiveness: PauseAggressiveness;
+  pause_detection_algorithm: PauseDetector;
+  pause_silencedetect_threshold_db: PauseThresholdDb;
+  pause_silencedetect_min_silence_seconds: PauseSeconds;
+  pause_silencedetect_min_speech_seconds: PauseSeconds;
+  pause_silencedetect_preprocess_denoise: boolean;
+  pause_silero_threshold: PauseThreshold;
+  pause_silero_min_silence_seconds: PauseSeconds;
+  pause_silero_min_speech_seconds: PauseSeconds;
+  pause_silero_preprocess_denoise: boolean;
+  pitch_hum_mode: PitchHumMode;
+  chorusing_auto_advance_by_default: boolean;
+  chorusing_auto_advance_repeats: number;
+  voice_recording_countdown_seconds: number;
+  graph_voice_range: GraphVoiceRange;
+  graph_recording_condition: GraphRecordingCondition;
+  graph_smoothness: GraphSmoothness;
+  graph_voice_lock: GraphVoiceLock;
+  graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
+  deep_filter_post_filter: boolean;
+  min_speed: number;
+  max_speed: number;
+  min_volume_db: number;
+  max_volume_db: number;
+  repeat_playback_by_default: boolean;
+  repeat_pause_seconds: number;
+  show_graph_by_default: boolean;
+  selection_marker_shift_buttons_enabled: boolean;
+  chorusing_marker_interval_ms: number;
+  editor_history_size: number;
+  enable_reviewer_editor: boolean;
+  debug_logging: boolean;
+  show_ffmpeg_commands: boolean;
+  visible_editor_buttons: Array<string>;
+  editor_button_modes: Record<string, unknown>;
+  audio_processing_presets: Array<PresetConfig>;
+  audio_trigger_rules: Array<TriggerConfig>;
+}
+
+/** What the Diagnostics & About tab tells (F-SET-05). */
+export interface SettingsAbout {
+  version: string;
+  addon_id: string;
+  collection: boolean;
+  folder: string;
+  log_file: string;
+  commit: string;
+  commit_message: string;
+  platform: string;
+  engine_folder: string;
+}
+
+/** What the Settings window opens with (F-SET-01). */
+export interface SettingsView {
+  view: "settings";
+  config: SettingsConfig;
+  about: SettingsAbout;
+}
+
+export type DialogView = BatchView | ExportView | SettingsView;
 
 /** Run the operation on every selected note. The parameters are for this run only (F-BAT-03), by the names a preset's step uses. */
 export interface BatchStartCommand {
@@ -749,7 +866,17 @@ export interface DialogActionCommand {
   cmd: "cancel" | "close" | "copy-log";
 }
 
-export type DialogCommand = BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand;
+export interface SettingsSaveCommand {
+  cmd: "settings-save";
+  config: SettingsConfig;
+}
+
+/** note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons. */
+export interface SettingsActionCommand {
+  cmd: "note-types" | "settings-reset" | "check-media" | "health-check" | "repair-engine" | "support-report" | "show-log";
+}
+
+export type DialogCommand = BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand;
 
 /** How far a run is, and the log lines since the last such event (F-BAT-06). */
 export interface RunProgressEvent {
@@ -769,7 +896,41 @@ export interface RunEndEvent {
   again: boolean;
 }
 
-export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent;
+export interface NoteTypeFields {
+  id: number;
+  name: string;
+  fields: Array<string>;
+}
+
+/** The collection's note types, for the Triggers tab. */
+export interface NoteTypesEvent {
+  type: "note-types";
+  note_types: Array<NoteTypeFields>;
+}
+
+/** The settings could not be saved, and why. */
+export interface SettingsErrorEvent {
+  type: "settings-error";
+  text: string;
+  code: string;
+}
+
+/** The engine's state in a few words, for Runtime status. */
+export interface EngineStatusEvent {
+  type: "engine-status";
+  text: string;
+}
+
+/** How a Diagnostics button's job stands; percent while it runs, report from the health check. */
+export interface DiagnosticsEvent {
+  type: "diagnostics";
+  text: string;
+  code?: string;
+  percent?: number;
+  report?: Record<string, unknown>;
+}
+
+export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | EngineStatusEvent | DiagnosticsEvent;
 
 export interface MountData {
   note: string;

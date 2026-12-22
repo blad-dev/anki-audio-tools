@@ -5,7 +5,9 @@ import type {
   DenoiseAlgorithm,
   SizeReductionMode,
   ConvertFormat,
+  PitchHumMode,
   QuickSettings,
+  ShareTarget,
 } from "../shared/contracts";
 import {
   PAUSE_AGGRESSIVENESS_LEVELS,
@@ -143,3 +145,13 @@ export const CAP_TEXT: Readonly<Record<CapKey, readonly [string, string]>> = {
 export const CHANNELS: ReadonlyArray<readonly [number, string]> = [[1, "Mono"], [2, "Stereo"]];
 export const PREPROCESS = ["Preprocess with denoise", "Runs denoise before detection only. Pause cuts are still rendered from the original audio, so this helps analysis without changing the kept sound."] as const;
 export const ADVANCED = "Advanced Params";
+
+// Where Share uploads to (F-TB-08), and Pitch Hum's modes (F-TB-15).
+export const SHARE_TARGETS: ReadonlyArray<readonly [ShareTarget, string, string]> = [
+  ["catbox", "Catbox", "Permanent public upload while the Catbox service keeps it available.\nUse this when you want a link that should last."],
+  ["litterbox", "Litterbox (3 days)", "Temporary public upload that expires after about 3 days.\nUse this for quick sharing when the link does not need to last."],
+];
+export const HUM_MODES: ReadonlyArray<readonly [PitchHumMode, string, string]> = [
+  ["direct", "Pitch-to-hum", "Fast mode that follows detected pitch directly."],
+  ["pitch_tier", "PitchTier", "Uses Praat PitchTier resynthesis when available. More controlled, but slower."],
+];

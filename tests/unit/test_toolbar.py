@@ -67,6 +67,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "reduce-size", "mode": "text"},
         {"command": "undo", "mode": "icon"},
         {"command": "redo", "mode": "icon"},
+        {"command": "settings", "mode": "icon"},
         {"command": "delete-selection", "mode": "icon"},
         {"command": "delete-rest", "mode": "icon"},
     ]

@@ -240,6 +240,7 @@ Each module hides a lot behind a small interface.
 | `review_targets` | Which fields get them and where, and the template filter; pure. |
 | `card_templates` | The Card Templates window's hint and button (F-ENT-07). |
 | `dialog_host` | The pre-warmed hidden window (D12, P10). |
+| `settings`, `settings_dialog` | F-SET: every setting checked, only what was changed saved; pure. The window over it. |
 | `config` | Schema, defaults, migration and import from the original (§6). |
 | `recording` | Qt and macOS recorder (F-REC-02). |
 | `share`, `reveal` | F-TB-09 and F-TB-08. |

@@ -60,6 +60,19 @@ def read_rules(config: dict[str, Any]) -> list[Rule]:
     return list(rules.values())
 
 
+def check_rules(config: dict[str, Any]) -> None:
+    """ValueError, with what is wrong, unless every rule can run, the disabled ones too (F-SET-04)."""
+    seen: set[str] = set()
+    for item in config[KEY]:
+        if not isinstance(item, dict):
+            raise ValueError("Trigger rule must be an object")
+        _text(item.get("name"), "Trigger name")
+        rule = _rule(item, config)
+        if rule.id in seen:
+            raise ValueError(f"Duplicate trigger rule ID: {rule.id}")
+        seen.add(rule.id)
+
+
 def _rule(raw: dict[str, Any], config: dict[str, Any]) -> Rule:
     event, action = raw.get("event"), raw.get("action_type")
     if event not in ("add", "edit"):

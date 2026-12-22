@@ -5,7 +5,10 @@ import type { DialogCommand, DialogEvent, DialogView } from "../shared/contracts
 import { TOOLTIP_STYLE, Tooltips } from "../editor/tooltip";
 import { BATCH_TEXTS, BatchForm } from "./batch";
 import { EXPORT_STYLE, EXPORT_TEXTS, ExportForm } from "./export";
+import { demo } from "./assets";
 import { RUN_STYLE, RunDialog } from "./run";
+import { SettingsDialog } from "./settings";
+import { SETTINGS_STYLE } from "./settings-style";
 
 const host = window as Window & {
   __snappyDialogReady?: number;
@@ -13,7 +16,7 @@ const host = window as Window & {
   __snappyDialog?: (message: DialogView | DialogEvent) => void;
   pycmd?: (message: string) => void;
 };
-let dialog: RunDialog | null = null;
+let dialog: RunDialog | SettingsDialog | null = null;
 let tooltips: Tooltips;
 
 const send = (command: DialogCommand): void => host.pycmd?.(JSON.stringify(command));
@@ -21,10 +24,10 @@ const send = (command: DialogCommand): void => host.pycmd?.(JSON.stringify(comma
 host.__snappyDialog = (message) => {
   if (!("view" in message)) return dialog?.receive(message);
   const root = document.getElementById("sae-dialog")!;
-  dialog =
-    message.view === "batch"
-      ? new RunDialog(root, BATCH_TEXTS, new BatchForm(message), send)
-      : new RunDialog(root, EXPORT_TEXTS, new ExportForm(message, send), send);
+  if (message.view === "batch") dialog = new RunDialog(root, BATCH_TEXTS, new BatchForm(message), send);
+  else if (message.view === "export") dialog = new RunDialog(root, EXPORT_TEXTS, new ExportForm(message, send), send);
+  else dialog = new SettingsDialog(root, message, send);
+  void root.offsetHeight; // lays the view out now, while the window is still on its way to the screen (P10)
 };
 
 function frame(): void {
@@ -37,9 +40,9 @@ function frame(): void {
 
 function ready(): void {
   const style = document.createElement("style");
-  style.textContent = RUN_STYLE + EXPORT_STYLE + TOOLTIP_STYLE;
+  style.textContent = RUN_STYLE + EXPORT_STYLE + SETTINGS_STYLE + TOOLTIP_STYLE;
   document.head.append(style);
-  tooltips = new Tooltips((node, title) => [title, dialog?.reason(node) ?? ""]);
+  tooltips = new Tooltips((node, title) => [title, dialog?.reason(node) ?? "", node.dataset.saeDemo ? demo(node.dataset.saeDemo) : undefined]);
   host.__snappyDialogReady = performance.now();
   document.body.dataset.saeDialog = "ready";
   if (document.visibilityState === "visible") frame();

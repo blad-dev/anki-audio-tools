@@ -199,7 +199,9 @@ def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) 
                   if (scroller) scroller.scrollTop += delta;
                   else window.scrollBy(0, delta);
                   const after = scroller?.scrollTop ?? window.scrollY;
-                  return `scrolling-overlay:target=${{rect.top}}-${{rect.bottom}}:overlay=${{overlayRect.top}}-${{overlayRect.bottom}}:scroll=${{before}}-${{after}}:max=${{scroller ? scroller.scrollHeight - scroller.clientHeight : document.documentElement.scrollHeight - window.innerHeight}}`;
+                  return `scrolling-overlay:target=${{rect.top}}-${{rect.bottom}}:overlay=${{overlayRect.top}}-${{overlayRect.bottom}}:scroll=${{before}}-${{after}}:max=${{scroller ? scroller.scrollHeight - scroller.clientHeight : document.documentElement.scrollHeight - window.innerHeight}}`
+                    + `:by=${{overlay.outerHTML.slice(0, 400)}}`
+                    + `:body=${{[...document.body.children].map((n) => `${{n.tagName}}.${{n.className}} ${{n.getBoundingClientRect().height}}`)}}`;
                 }}
                 if (node.getAttribute("data-sae-click-scroll-attempted") !== "true") {{
                   node.setAttribute("data-sae-click-scroll-attempted", "true");

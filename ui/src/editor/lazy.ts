@@ -44,6 +44,8 @@ import {
   PREPROCESS,
   type PauseNumberKey,
   type PreprocessKey,
+  HUM_MODES,
+  SHARE_TARGETS,
   SUPPRESSORS,
   clampCap,
   pauseNumber,
@@ -123,10 +125,7 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     key: "share_target",
     description: "Share this file online. The link will be copied to the clipboard.",
     video: VIDEOS.share,
-    options: [
-      ["catbox", "Catbox", "Permanent public upload while the Catbox service keeps it available.\nUse this when you want a link that should last."],
-      ["litterbox", "Litterbox (3 days)", "Temporary public upload that expires after about 3 days.\nUse this for quick sharing when the link does not need to last."],
-    ],
+    options: SHARE_TARGETS,
     run: "Upload and copy link",
   },
   "reduce-size": {
@@ -153,10 +152,7 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     key: "pitch_hum_mode",
     description: "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.",
     video: VIDEOS.hum,
-    options: [
-      ["direct", "Pitch-to-hum", "Fast mode that follows detected pitch directly."],
-      ["pitch_tier", "PitchTier", "Uses Praat PitchTier resynthesis when available. More controlled, but slower."],
-    ],
+    options: HUM_MODES,
     run: "Hum it now",
   },
 };

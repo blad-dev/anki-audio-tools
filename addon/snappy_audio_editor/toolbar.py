@@ -109,6 +109,11 @@ _CONFIG_IDS = {
 }
 
 
+def config_id(command: str) -> str:
+    """The config's id of a button."""
+    return _CONFIG_IDS.get(command, f"aqe:{command}")
+
+
 def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
     """The built buttons the config shows, in toolbar order, each with its display mode (F-TB-03).
 
@@ -126,7 +131,7 @@ def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
         modes = {}
     buttons: list[ToolbarButton] = []
     for command in TOOLBAR_COMMAND_VALUES:
-        key = _CONFIG_IDS.get(command, f"aqe:{command}")
+        key = config_id(command)
         if key in shown:
             mode = modes.get(key)
             mode = mode if mode in _MODES else DEFAULT_EDITOR_BUTTON_MODES[key]

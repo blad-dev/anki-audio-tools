@@ -26,8 +26,11 @@ export class Tooltips {
     if (!this.bubble.hidden) this.show();
   });
 
-  /** ``describe``: the element's own title may give way to another, and the reason it is disabled ("" when it isn't). */
-  constructor(private readonly describe: (node: HTMLElement, title: string) => readonly [string, string]) {
+  /**
+   * ``describe``: the element's own title may give way to another, the reason it is disabled ("" when it isn't), and a
+   * picture under the text.
+   */
+  constructor(private readonly describe: (node: HTMLElement, title: string) => readonly [string, string, HTMLElement?]) {
     this.bubble.className = "sae-tooltip";
     this.bubble.setAttribute("role", "tooltip");
     this.bubble.hidden = true;
@@ -80,11 +83,13 @@ export class Tooltips {
   private show(): void {
     const node = this.node;
     if (!node || !this.title) return;
-    this.bubble.textContent = tooltipText(node, ...this.describe(node, this.title));
+    const [title, reason, picture] = this.describe(node, this.title);
+    this.bubble.textContent = tooltipText(node, title, reason);
+    if (picture) this.bubble.append(picture);
     this.bubble.hidden = false;
     const anchor = node.getBoundingClientRect();
     const { width, height } = this.bubble.getBoundingClientRect();
-    const left = anchor.left + anchor.width / 2 - width / 2;
+    const left = picture ? anchor.left : anchor.left + anchor.width / 2 - width / 2;
     const top = anchor.top - DISTANCE - height;
     this.bubble.style.left = `${Math.max(DISTANCE, Math.min(left, innerWidth - width - DISTANCE))}px`;
     this.bubble.style.top = `${top >= DISTANCE && node.dataset.saeTip !== "below" ? top : Math.min(anchor.bottom + DISTANCE, innerHeight - height - DISTANCE)}px`;

@@ -26,9 +26,8 @@ import type {
   StatusEvent,
   StatusKind,
   ToolbarButton,
-  ToolbarCommand,
 } from "../shared/contracts";
-import { icon, type IconName } from "./icons";
+import { icon } from "./icons";
 import { errorPage } from "./links";
 import { playbackWindow, type Range } from "./region";
 import {
@@ -46,15 +45,12 @@ import {
   type RegionButton,
   type RegionOp,
   type TakeCommand,
-  SHARE_TITLE,
   TITLES,
   compressTitle,
   convertTitle,
   DENOISE_NAMES,
   denoiseTitle,
   presetTitle,
-  HUM_TITLE,
-  PAUSES_TITLE,
   PAUSE_KEYS,
   formatLabel,
   addStyle,
@@ -64,6 +60,7 @@ import {
   mediaUrl,
   levelLabel,
 } from "./shared";
+import { BUTTONS, type RowCommand } from "./buttons";
 
 const loadStarted = performance.now();
 // editor-lazy.js sits beside this file (/_addons/<package>/web/).
@@ -73,9 +70,9 @@ const LAZY_URL = ((document.currentScript as HTMLScriptElement | null)?.src || "
 );
 
 const TEXT = {
-  play: "Play",
+  play: BUTTONS.play[0],
   pause: "Pause",
-  playTitle: "Play or pause the current audio",
+  playTitle: BUTTONS.play[1],
   help: "Help",
   helpTitle: "Show editor help",
   processing: "Processing...",
@@ -86,42 +83,16 @@ const TEXT = {
   noAudio: "No [sound:...] reference found in the current field.",
   convertToMp3: "Convert to MP3",
   analyzing: "Analyzing...",
-  graph: "Graph",
-  graphTitle: "Draw a pitch/intensity graph",
+  graph: BUTTONS.graph[0],
+  graphTitle: BUTTONS.graph[1],
   redraw: "Redraw",
   redrawTitle: "Redraw the pitch graph",
 };
 
-type RowCommand = Exclude<ToolbarCommand, RegionOp>;
 type RowButton = ToolbarButton & { command: RowCommand };
 const isRegionButton = (item: ToolbarButton): item is RegionButton => item.command === "delete-selection" || item.command === "delete-rest";
 const isRowButton = (item: ToolbarButton): item is RowButton => !isRegionButton(item);
 
-// Label, tooltip and icon of each toolbar button, in toolbar order (the original's texts and icons, F-TB-01).
-const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>> = {
-  play: [TEXT.play, TEXT.playTitle, "play"],
-  graph: [TEXT.graph, TEXT.graphTitle, "chart-line"],
-  "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
-  share: ["Share", SHARE_TITLE, "share"],
-  preset: ["Preset", "", "refresh-cw"], // its title says which one (see syncTitles)
-  denoise: ["Denoise", denoiseTitle("standard"), "sparkles"],
-  "remove-pauses": ["Shorten Pauses", PAUSES_TITLE, "timer-reset"],
-  slower: ["Slower", "Create a new file with slower audio", "snail"],
-  faster: ["Faster", "Create a new file with faster audio", "hare"],
-  "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
-  "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
-  "chorusing-back": ["Back", "Move the selection start to the previous marker.", "skip-back"],
-  "chorusing-forward": ["Forward", "Move the selection start to the next marker.", "skip-forward"],
-  "record-voice": ["Record", "Record your voice for this graph", "circle"],
-  "play-recording": ["Play yours", "Play your latest recording", "play"],
-  "share-recording": ["Share yours", "Share your latest recording and copy the link to the clipboard", "share"],
-  "show-recording-file": ["Show yours", "Show your latest recording in its folder", "folder-open"],
-  "pitch-hum": ["Pitch Hum", HUM_TITLE, "waves"],
-  convert: ["Convert", convertTitle("source"), "file-audio"],
-  "reduce-size": ["Compress Audio", compressTitle("normal"), "minimize-2"],
-  undo: ["Undo", "Undo the last action and restore the previous file", "undo-2"],
-  redo: ["Redo", "Redo the last undone action and restore the next file", "redo-2"],
-};
 const BACK = "chorusing-back";
 const FORWARD = "chorusing-forward";
 const RECORD = "record-voice";
@@ -256,7 +227,7 @@ function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
       index += 3;
       const about = "Record your voice for the current graph, then play, share, or show your latest recording.";
       html += panel("Record / Play yours", about, split(RECORD, four, toggleButton(RECORD, "dialog", "Record quick settings")));
-    } else if (command === "show-file" || isStep(command)) {
+    } else if (command === "show-file" || command === "settings" || isStep(command)) {
       html += commandButton(item);
     } else {
       const history = command === "undo" || command === "redo";
@@ -780,6 +751,8 @@ class Runtime implements MenuHost {
       this.menus?.record(field, command);
     } else if (command === "graph") {
       this.analyze(field, true);
+    } else if (command === "settings") {
+      this.send({ cmd: "settings", note: this.note, ord: field.ord });
     } else if (command === "delete-selection" || command === "delete-rest") {
       this.deleteRegion(field, command);
     }

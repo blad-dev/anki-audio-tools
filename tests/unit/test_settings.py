@@ -1,0 +1,129 @@
+"""What the Settings window shows and what it may save (F-SET); pure."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from snappy_audio_editor.settings import changes, checked, settings_config
+
+CONFIG = json.loads((Path(__file__).parents[2] / "addon/snappy_audio_editor/config.json").read_text(encoding="utf-8"))
+RULE = {
+    "id": "r",
+    "name": "Convert",
+    "enabled": True,
+    "event": "add",
+    "note_type": {"id": 5, "name": "Basic"},
+    "source_field": "Front",
+    "action_type": "operation",
+    "operation": "convert",
+    "preset_id": None,
+    "target_field": None,
+    "parameters": {"target_format": "mp3"},
+}
+
+
+def shown(**settings: Any) -> dict[str, Any]:
+    return copy.deepcopy(dict(settings_config({**CONFIG, **settings})))
+
+
+def test_the_defaults_are_shown_as_they_are_and_can_be_saved() -> None:
+    config = shown()
+    assert sorted(config["visible_editor_buttons"]) == sorted(CONFIG["visible_editor_buttons"])
+    assert {
+        **{key: CONFIG[key] for key in config},
+        "visible_editor_buttons": config["visible_editor_buttons"],
+    } == config
+    assert set(CONFIG) - set(config) == {"_config_version"}
+    assert checked(config) == config
+
+
+def test_an_empty_or_broken_config_shows_the_defaults() -> None:
+    assert settings_config({}) == settings_config({**CONFIG, "audio_processing_presets": []})
+    broken = dict.fromkeys(CONFIG, object())
+    assert settings_config(broken) == {**settings_config({}), "audio_processing_presets": [], "audio_trigger_rules": []}
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "saved"),
+    [
+        ("min_speed", 0.05, 0.2),
+        ("max_volume_db", 99, 40.0),
+        ("chorusing_marker_interval_ms", 1, 50),
+        ("editor_history_size", 1000, 100),
+        ("repeat_pause_seconds", 1.55, 1.6),
+        ("speed_step", 9, 5.0),
+        ("share_target", "catbox", "catbox"),
+        ("visible_editor_buttons", ["aqe:undo", "aqe:play", "aqe:nonsense"], ["aqe:play", "aqe:undo"]),
+    ],
+)
+def test_a_value_is_brought_into_its_range(key: str, value: object, saved: object) -> None:
+    assert checked({**shown(), key: value})[key] == saved
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("min_speed", None),
+        ("debug_logging", "yes"),
+        ("share_target", "elsewhere"),
+        ("editor_history_size", True),
+        ("visible_editor_buttons", "aqe:play"),
+        ("editor_button_modes", {"aqe:play": "picture"}),
+        ("audio_trigger_rules", {}),
+    ],
+)
+def test_a_value_that_is_none_is_refused(key: str, value: object) -> None:
+    with pytest.raises(ValueError, match=key):
+        checked({**shown(), key: value})
+
+
+def test_a_missing_or_unknown_setting_is_refused() -> None:
+    config = shown()
+    del config["min_speed"]
+    for raw in (config, {**shown(), "extra": 1}, None, []):
+        with pytest.raises(ValueError, match="Invalid settings payload"):
+            checked(raw)
+
+
+def test_presets_and_rules_must_be_complete() -> None:
+    preset = CONFIG["audio_processing_presets"][0]
+    with pytest.raises(ValueError, match="Preset name must not be empty"):
+        checked({**shown(), "audio_processing_presets": [{**preset, "name": " "}]})
+    with pytest.raises(ValueError, match="Duplicate preset name"):
+        checked(
+            {**shown(), "audio_processing_presets": [preset, {**preset, "id": "2", "name": preset["name"].upper()}]}
+        )
+    for change, problem in (
+        ({"name": ""}, "name"),
+        ({"operation": "graph"}, "target field"),
+        ({"action_type": "preset", "operation": None, "preset_id": "gone"}, "gone"),
+        ({"source_field": ""}, "source field"),
+        ({"enabled": False, "event": "never"}, "event"),
+    ):
+        with pytest.raises(ValueError, match=problem):
+            checked({**shown(), "audio_trigger_rules": [{**RULE, **change}]})
+    with pytest.raises(ValueError, match="Duplicate trigger rule ID"):
+        checked({**shown(), "audio_trigger_rules": [RULE, RULE]})
+    assert checked({**shown(), "audio_trigger_rules": [RULE]})["audio_trigger_rules"] == [RULE]
+
+
+def test_a_rule_whose_preset_is_gone_is_shown_and_one_that_is_no_rule_is_not() -> None:
+    lost = {**RULE, "action_type": "preset", "operation": None, "preset_id": "gone"}
+    sparse = {key: RULE[key] for key in ("id", "event", "note_type", "source_field", "action_type", "operation")}
+    config = shown(audio_trigger_rules=[lost, "no rule", {"id": 1}, sparse])
+    assert config["audio_trigger_rules"] == [lost, {**RULE, "name": "", "enabled": False, "parameters": {}}]
+
+
+def test_a_broken_preset_is_left_out() -> None:
+    preset = CONFIG["audio_processing_presets"][0]
+    assert shown(audio_processing_presets=[{"id": "x"}, preset])["audio_processing_presets"] == [preset]
+
+
+def test_only_what_the_user_changed_is_saved() -> None:
+    before = shown()
+    assert changes(before, checked(before)) == {}
+    assert changes(before, {**before, "speed_step": 2.0}) == {"speed_step": 2.0}

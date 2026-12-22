@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from tests.e2e.browser_helpers import (
@@ -209,6 +211,16 @@ def test_what_is_typed_in_the_browsers_editor_is_saved_before_the_window_opens(a
         wait_for_condition(host.is_ready, timeout=10.0, message="the window did not close")
     finally:
         close_browser(browser)
+
+
+def test_a_browser_closed_before_its_editor_is_ready_opens_nothing(anki_mw) -> None:
+    web = SimpleNamespace(evalWithCallback=lambda _js, callback: callback(False))  # its page is still loading
+    browser = SimpleNamespace(editor=SimpleNamespace(web=web))
+    opened: list[object] = []
+    import_runtime_addon_module(".browser_menu")._after_saving(browser, opened.append)
+    browser.editor.web = None  # as Anki leaves the editor of a closed browser
+    QTest.qWait(300)  # an error in the timer fails the test
+    assert opened == []
 
 
 def test_the_window_blocks_the_others_and_offers_every_note_types_fields(anki_mw) -> None:

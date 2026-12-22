@@ -4,7 +4,7 @@ The editor toolbar's icons (ui/src/editor/icons.ts, bundled into web/editor-core
 
 ## Lucide 1.3.0
 
-play, pause, folder-open, share, file-audio, minimize-2 (file-headphone), snail, sparkles, volume-1, volume-2, undo-2, redo-2, chevron-down and save. chevron-down is derived from Feather.
+play, pause, folder-open, share, file-audio, minimize-2 (file-headphone), snail, sparkles, timer-reset, waves, skip-back, skip-forward, volume-1, volume-2, undo-2, redo-2, circle, refresh-cw, chevron-down, save, chart-line, circle-question-mark, settings, square, external-link, bug, lightbulb, trash-2, scissors, audio-lines and mic. Some are derived from Feather.
 
 ```
 ISC License

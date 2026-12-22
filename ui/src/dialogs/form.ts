@@ -12,6 +12,29 @@ function wrapped(control: HTMLElement, tip: string): HTMLElement {
   return tip ? h("span", { class: "sae-block", title: tip }, control) : control;
 }
 
+/** A named control that says no more than its name. */
+export function labelled(name: string, control: HTMLElement): HTMLElement {
+  return h("label", { class: "sae-field" }, h("span", {}, name), control);
+}
+
+/** A field or a group of choices with an icon before its name and a note under it. */
+export function decorated(node: HTMLElement, drawing: string, note = ""): HTMLElement {
+  const text = node.firstElementChild!;
+  const drawn = h("span", { class: "sae-drawn" });
+  drawn.innerHTML = drawing;
+  text.classList.add("sae-iconed");
+  text.prepend(drawn);
+  if (note) text.after(h("span", { class: "sae-note" }, note));
+  return node;
+}
+
+export function check(name: string, testId: string, checked: boolean, tip: string, set: (value: boolean) => void): HTMLElement {
+  const box = h("input", { type: "checkbox", "data-testid": testId });
+  box.checked = checked;
+  box.addEventListener("change", () => set(box.checked));
+  return h("label", { class: "sae-toggle", ...(tip && { title: tip }) }, box, h("span", {}, name));
+}
+
 export type Option = readonly [value: string, text: string];
 
 export function select(name: string, testId: string, options: readonly Option[], value: string): HTMLSelectElement {

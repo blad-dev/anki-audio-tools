@@ -96,7 +96,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_volume_split_button_uses_settings_default_and_local_value`
   - [x] `test_split_tooltip_save_icon_promotes_local_volume_value_to_settings`
 - **`editor_processing_workflow`**: F-OPS-05..09, F-STA-01
-  - [ ] `test_processing_toolbar_exposes_the_shipped_operation_contract`
+  - [x] `test_processing_toolbar_exposes_the_shipped_operation_contract`
   - [x] `test_processing_button_changes_decoded_audio_semantics`
   - [x] `test_ffmpeg_command_status_respects_settings_flag`
 - **`editor_real_media_post_edit_repeat_workflow`**: F-PLY-03
@@ -159,7 +159,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_show_graph_by_default_auto_analyzes_all_audio_fields`
   - [x] `test_manual_graph_after_clearing_default_graph_field_shows_error_without_analyzing`
   - [x] `test_show_graph_default_setting_change_applies_to_later_editor_loads`
-  - [ ] `test_editor_settings_save_refreshes_current_editor_repeat_default`
+  - [x] `test_editor_settings_save_refreshes_current_editor_repeat_default`
 - **`editor_graph_zoom_advanced_workflow`**: F-GRA-04
   - [x] `test_editor_graph_zoom_to_selection_fits_active_region`
   - [x] `test_editor_graph_zoom_scroll_hides_and_restores_stopped_cursor`
@@ -229,7 +229,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 ## M3
 
 - **`dpdfnet_attenuation_integration`**: F-OPS-14
-  - [ ] `test_settings_dialog_saves_dpdfnet_aggressiveness`
+  - [x] `test_settings_dialog_saves_dpdfnet_aggressiveness`
   - [ ] `test_batch_dialog_emits_saved_dpdfnet_aggressiveness`
 - **`editor_deep_filter_failure_workflow`**: F-OPS-16
   - [x] `test_standard_denoise_menu_matches_direct_deep_filter_output`
@@ -306,21 +306,21 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 ## M7
 
 - **`editor_integration`**: F-TB-03, F-TB-20
-  - [ ] `test_visible_editor_buttons_can_hide_settings`
-  - [ ] `test_editor_settings_save_refreshes_current_editor_button_modes`
-  - [ ] `test_editor_settings_close_without_save_reports_closed_status`
+  - [x] `test_visible_editor_buttons_can_hide_settings`
+  - [x] `test_editor_settings_save_refreshes_current_editor_button_modes`
+  - [x] `test_editor_settings_close_without_save_reports_closed_status`
 - **`settings_dialog_diagnostics`**: F-SET-05, F-RUN
   - [ ] `test_diagnostics_can_reveal_support_report_and_open_log_file`
   - [ ] `test_diagnostics_can_open_check_media`
 - **`settings_dialog_shell`**: F-SET-01
-  - [ ] `test_tools_menu_action_opens_settings_dialog`
-  - [ ] `test_settings_dialog_uses_anki_dark_theme_classes_and_readable_colors`
-  - [ ] `test_initial_state_is_embedded`
-  - [ ] `test_initial_state_shape`
+  - [x] `test_tools_menu_action_opens_settings_dialog`
+  - [x] `test_settings_dialog_uses_anki_dark_theme_classes_and_readable_colors`
+  - [x] `test_initial_state_is_embedded` (as `test_the_window_opens_with_the_saved_settings`)
+  - [x] `test_initial_state_shape` (as `test_the_view_has_every_setting`)
 - **`settings_hidden_warning`**: F-SET-02
-  - [ ] `test_hidden_settings_warning_expands_thumbnail_in_qt_webview`
+  - [x] `test_hidden_settings_warning_expands_thumbnail_in_qt_webview`
 - **`settings_save_flows`**: F-SET, F-SPL-06
-  - [ ] `test_show_graph_by_default_checkbox_toggles_and_saves_in_one_session`
-  - [ ] `test_pitch_hum_default_mode_select_saves_in_one_session`
-  - [ ] `test_share_target_select_saves_in_one_session`
-  - [ ] `test_toolbar_button_mode_toggle_saves_in_one_session`
+  - [x] `test_show_graph_by_default_checkbox_toggles_and_saves_in_one_session`
+  - [x] `test_pitch_hum_default_mode_select_saves_in_one_session`
+  - [x] `test_share_target_select_saves_in_one_session`
+  - [x] `test_toolbar_button_mode_toggle_saves_in_one_session`

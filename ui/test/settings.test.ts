@@ -1,0 +1,227 @@
+// The Settings window's page: its tabs, what each control writes and what Save sends (F-SET).
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import DEFAULTS from "../../addon/snappy_audio_editor/config.json";
+import type { DialogEvent, DialogView, SettingsConfig, SettingsView } from "../src/shared/contracts";
+
+const { _config_version, ...CONFIG } = DEFAULTS as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
+const ABOUT = { version: "2.0.0", addon_id: "snappy", collection: true, folder: "/a", log_file: "/a/log", commit: "", commit_message: "", platform: "linux", engine_folder: "/a/bin" };
+let sent: Array<Record<string, unknown>>;
+let receive: (message: DialogView | DialogEvent) => void;
+
+const find = <T extends HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)!;
+const box = (id: string) => find<HTMLInputElement>(id);
+const card = (slug: string) => find(`button-settings-${slug}`);
+
+async function show(config: Partial<SettingsConfig> = {}): Promise<void> {
+  receive({ view: "settings", config: { ...structuredClone(CONFIG), ...config }, about: ABOUT } as SettingsView);
+  await allCards();
+  expect(sent).toEqual([{ cmd: "note-types" }]); // once everything shows
+  sent = [];
+}
+
+const allCards = () => vi.waitFor(() => expect(card("settings")).not.toBeNull());
+
+function type(node: HTMLInputElement, value: string): void {
+  node.value = value;
+  node.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/** What Save sends that differs from what the window opened with. */
+function saved(): Record<string, unknown> {
+  find("settings-save").click();
+  const { cmd, config } = sent[sent.length - 1] as { cmd: string; config: Record<string, unknown> };
+  expect(cmd).toBe("settings-save");
+  expect(Object.keys(config).sort()).toEqual(Object.keys(CONFIG).sort());
+  return Object.fromEntries(Object.entries(config).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(CONFIG[key])));
+}
+
+beforeAll(async () => {
+  document.body.innerHTML = '<main id="sae-dialog"></main>';
+  Object.assign(window, { pycmd: (message: string) => sent.push(JSON.parse(message)) });
+  await import("../src/dialogs/host");
+  receive = (window as unknown as { __snappyDialog: typeof receive }).__snappyDialog;
+});
+
+beforeEach(() => {
+  sent = [];
+});
+
+describe("The Settings window (F-SET-01)", () => {
+  it("names itself and its version, and opens on General", async () => {
+    await show();
+    expect(document.querySelector("h1")!.textContent).toBe("Snappy Audio Editor Settings");
+    expect(document.querySelector(".sae-version")!.textContent).toBe("v2.0.0");
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("General");
+  });
+
+  it("saves nothing new when nothing was changed", async () => {
+    await show();
+    expect(saved()).toEqual({});
+  });
+
+  it("cancels and asks Python for the defaults", async () => {
+    await show();
+    find("settings-cancel").click();
+    find("settings-reset-defaults").click();
+    expect(sent).toEqual([{ cmd: "close" }, { cmd: "settings-reset" }]);
+  });
+
+  it("says why the settings were not saved, until the next try", async () => {
+    await show();
+    receive({ type: "settings-error", text: "Preset name must not be empty", code: "AQE-SETTINGS-001" });
+    expect(find("save-error").textContent).toBe("AQE-SETTINGS-001: Preset name must not be empty Help");
+    find("settings-save").click();
+    expect(find("save-error")).toBeNull();
+  });
+
+  it("keeps what was changed when another tab is opened and closed", async () => {
+    await show();
+    box("enable-reviewer-editor").click();
+    const [general, ...others] = document.querySelectorAll<HTMLElement>('[role="tab"]');
+    others[0]?.click();
+    general.click();
+    expect(box("enable-reviewer-editor").checked).toBe(true);
+    expect(saved()).toEqual({ enable_reviewer_editor: true });
+  });
+});
+
+describe("General: which buttons the toolbar shows (F-SET-02)", () => {
+  it("has a card for every button, the grouped ones in one", async () => {
+    await show();
+    const cards = [...find("toolbar-visibility-buttons").children];
+    expect(cards.map((node) => node.querySelector("h4")!.textContent)).toEqual([
+      "Play", "Graph", "Folder", "Share", "Preset", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Markers", "Record / Play yours",
+      "Pitch Hum", "Convert", "Compress Audio", "Delete Region", "Delete the rest", "Undo", "Redo", "Settings",
+    ]);
+    expect(find("button-settings-denoise-standard-description").textContent).toBe("Removes noise and sometimes background music.");
+    expect(card("show-file").textContent).toContain("No extra settings");
+    expect(card("settings").textContent).toContain("No extra settings");
+  });
+
+  it("shows and hides a button, and draws it as an icon or as text", async () => {
+    await show();
+    expect([box("button-settings-convert-visibility-show").checked, box("button-settings-convert-mode-icon").checked]).toEqual([false, false]);
+    box("button-settings-convert-visibility-show").click();
+    box("button-settings-play-visibility-show").click();
+    box("button-settings-convert-mode-icon").click();
+    const { visible_editor_buttons: visible, editor_button_modes: modes, ...rest } = saved() as { visible_editor_buttons: string[]; editor_button_modes: object };
+    expect(rest).toEqual({});
+    expect(visible).toContain("aqe:convert");
+    expect(visible).not.toContain("aqe:play");
+    expect(visible).toHaveLength(CONFIG.visible_editor_buttons.length);
+    expect(modes).toEqual({ ...CONFIG.editor_button_modes, "aqe:convert": "icon" });
+  });
+
+  it("shows the recording buttons together, each as an icon or as text", async () => {
+    await show();
+    expect(box("button-settings-record-voice-visibility-show")).toBeNull();
+    box("button-settings-record-play-yours-visibility-show").click();
+    box("button-settings-play-recording-mode-icon").click();
+    const now = saved() as { visible_editor_buttons: string[]; editor_button_modes: Record<string, string> };
+    expect(now.visible_editor_buttons.filter((id) => id.includes("record"))).toEqual(["aqe:record-voice", "aqe:play-recording", "aqe:share-recording", "aqe:show-recording-file"]);
+    expect(now.editor_button_modes["aqe:play-recording"]).toBe("text");
+  });
+
+  it("shows the markers' buttons one by one, or both with their panel", async () => {
+    await show();
+    box("button-settings-chorusing-next-visibility-show").click();
+    expect(box("button-settings-chorusing-visibility-show").checked).toBe(true);
+    box("button-settings-chorusing-previous-visibility-show").click();
+    expect(box("button-settings-chorusing-visibility-show").checked).toBe(false);
+    box("button-settings-chorusing-visibility-show").click();
+    expect(box("button-settings-chorusing-next-visibility-show").checked).toBe(true);
+    expect((saved().visible_editor_buttons as string[]).filter((id) => id.includes("chorusing"))).toHaveLength(2);
+  });
+
+  it("tells where Settings are once their button is hidden, with a picture that grows", async () => {
+    await show();
+    expect(find("settings-hidden-warning")).toBeNull();
+    box("button-settings-settings-visibility-show").click();
+    expect(find("settings-hidden-warning").textContent).toContain("Settings remain available from Tools -> Snappy Audio Editor -> Settings.");
+    const thumbnail = find("settings-hidden-warning-thumbnail");
+    thumbnail.click();
+    expect([thumbnail.getAttribute("aria-expanded"), find("settings-hidden-warning-expanded-image") !== null]).toEqual(["true", true]);
+    thumbnail.click();
+    expect(find("settings-hidden-warning-expanded-image")).toBeNull();
+    box("button-settings-settings-visibility-show").click();
+    expect(find("settings-hidden-warning")).toBeNull();
+  });
+});
+
+describe("General: each button's own settings (F-SET-02)", () => {
+  it.each([
+    ["repeat-playback-by-default", { repeat_playback_by_default: false }],
+    ["chorusing-auto-advance-by-default", { chorusing_auto_advance_by_default: true }],
+    ["show-graph-by-default", { show_graph_by_default: true }],
+    ["selection-marker-shift-buttons-enabled", { selection_marker_shift_buttons_enabled: true }],
+    ["deep-filter-post-filter", { deep_filter_post_filter: false }],
+    ["share-target-catbox", { share_target: "catbox" }],
+    ["graph-voice-range-high", { graph_voice_range: "high" }],
+    ["graph-recording-condition-noisy", { graph_recording_condition: "noisy" }],
+    ["graph-smoothness-raw", { graph_smoothness: "raw" }],
+    ["graph-voice-lock-stable", { graph_voice_lock: "stable" }],
+    ["output-format-mp3", { output_format: "mp3" }],
+    ["denoise-algorithm-voice_only", { denoise_algorithm: "voice_only" }],
+    ["dpdfnet-attn-limit-db-18", { dpdfnet_attn_limit_db: 18 }],
+    ["pitch-hum-mode-pitch_tier", { pitch_hum_mode: "pitch_tier" }],
+    ["pause-detection-algorithm-silero_vad", { pause_detection_algorithm: "silero_vad" }],
+  ])("a click on %s", async (id, change) => {
+    await show();
+    find(id).click();
+    expect(saved()).toEqual(change);
+  });
+
+  it.each([
+    ["repeat-pause-seconds", "1.5", { repeat_pause_seconds: 1.5 }],
+    ["chorusing-auto-advance-repeats", "99", { chorusing_auto_advance_repeats: 20 }],
+    ["voice-recording-countdown-seconds", "4", { voice_recording_countdown_seconds: 4 }],
+    ["graph-connect-short-dropouts-ms", "90", { graph_connect_short_dropouts_ms: 90 }],
+    ["min-speed", "0.5", { min_speed: 0.5 }],
+    ["max-speed", "3", { max_speed: 3 }],
+    ["volume-step-db", "6", { volume_step_db: 6 }],
+    ["min-volume-db", "-20", { min_volume_db: -20 }],
+    ["max-volume-db", "20", { max_volume_db: 20 }],
+    ["settings-pause-threshold", "-35", { pause_silencedetect_threshold_db: -35 }],
+    ["settings-size-reduction-bitrate-kbps", "96", { size_reduction_bitrate_kbps: 96 }],
+  ])("%s set to %s", async (id, value, change) => {
+    await show();
+    type(box(id), value);
+    expect(saved()).toEqual(change);
+  });
+
+  it("shows one setting on two cards with the same value", async () => {
+    await show();
+    for (const [first, second, key] of [["slower", "faster", "speed_step"], ["undo", "redo", "editor_history_size"]] as const) {
+      const [one, other] = [first, second].map((slug) => card(slug).querySelector<HTMLInputElement>('input[type="number"]')!);
+      type(one, "3");
+      expect(other.value).toBe("3");
+      expect(saved()[key]).toBe(3);
+    }
+  });
+
+  it("takes a level's own numbers, for the detector in use", async () => {
+    await show();
+    find("size-reduction-mode-aggressive").click();
+    find("pause-detection-algorithm-silero_vad").click();
+    find("pause-aggressiveness-gentle").click();
+    const now = saved();
+    expect(now).toMatchObject({ size_reduction_mode: "aggressive", pause_aggressiveness: "gentle", pause_detection_algorithm: "silero_vad" });
+    expect(now.pause_silero_min_silence_seconds).not.toBe(CONFIG.pause_silero_min_silence_seconds);
+    expect(now.pause_silencedetect_threshold_db).toBeUndefined();
+    expect(box("settings-size-reduction-bitrate-kbps").value).toBe(String(now.size_reduction_bitrate_kbps));
+  });
+
+  it("shows the moving pictures in the tooltips of three controls", async () => {
+    await show();
+    const demos = [...document.querySelectorAll<HTMLElement>("[data-sae-demo]")].map((node) => node.dataset.saeDemo);
+    expect(demos).toEqual(["demo-marker-shift.gif", "demo-shorten-pauses.gif", "demo-chorusing.gif"]);
+    const title = card("chorusing").querySelector("[data-sae-demo]")!;
+    title.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    const bubble = document.querySelector(".sae-tooltip")!;
+    expect(bubble.textContent).toBe("Move the selected region between practice markers.");
+    expect(bubble.querySelector("img")!.getAttribute("src")).toMatch(/demo-chorusing\.gif$/);
+    box("enable-reviewer-editor").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect((bubble as HTMLElement).hidden).toBe(true);
+  });
+});

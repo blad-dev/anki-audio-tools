@@ -1,28 +1,13 @@
 // "Run Audio Batch Operation": the operation, the fields and this run's settings (F-BAT-01..03).
-import type { BatchOperation, BatchPreset, BatchView, DialogCommand, PauseAggressiveness, QuickSettings, SizeReductionMode } from "../shared/contracts";
-import { SIZE_REDUCTION_BITRATE_KBPS_RANGE, SIZE_REDUCTION_LEVELS, SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES } from "../shared/contracts";
-import {
-  ADVANCED,
-  CAP_TEXT,
-  CHANNELS,
-  DETECTORS,
-  FORMATS,
-  LEVELS,
-  LIMIT,
-  LIMITS,
-  PAUSE_LEVELS,
-  PREPROCESS,
-  SUPPRESSORS,
-  clampCap,
-  pauseNumber,
-  pauseNumbersOf,
-  pausePreset,
-} from "../editor/options";
+import type { BatchOperation, BatchPreset, BatchView, DialogCommand, QuickSettings } from "../shared/contracts";
+import { FORMATS, LIMIT } from "../editor/options";
 import { h } from "../editor/popover";
-import { PAUSE_KEYS, formatLabel, levelLabel } from "../editor/shared";
-import { advanced, advancedCheck, choices, field, number, select, type Option } from "./form";
+import { PAUSE_KEYS, formatLabel } from "../editor/shared";
+import { field, number, select, type Option } from "./form";
+import { compressFields, denoiseFields, pauseFields } from "./quick-fields";
 import type { RunForm, RunTexts } from "./run";
 
+const IDS = { choice: "batch-", advanced: "batch-" };
 const OPERATIONS: ReadonlyArray<readonly [BatchOperation, string]> = [
   ["graph", "Graph"],
   ["convert", "Convert"],
@@ -208,80 +193,20 @@ export class BatchForm implements RunForm {
   }
 
   private denoise(): HTMLElement[] {
-    const quick = this.quick;
-    const limits = LIMITS.map(([value, level, tip]) => [value, levelLabel(level), tip] as const);
-    const limit = choices("DPDFNet Aggressiveness", "batch-dpdfnet-attn-limit-db", limits, quick[LIMIT], (value) => (quick[LIMIT] = value));
-    limit.hidden = quick.denoise_algorithm !== "dpdfnet";
-    const suppressor = choices("Suppressor", "batch-denoise-algorithm", SUPPRESSORS, quick.denoise_algorithm, (value) => {
-      quick.denoise_algorithm = value;
-      limit.hidden = value !== "dpdfnet";
-    });
-    suppressor.lastElementChild!.classList.add("sae-wrap");
-    return [suppressor, limit];
+    const show = (): void => void (limit.hidden = this.quick.denoise_algorithm !== "dpdfnet");
+    const { algorithm, limit } = denoiseFields(this.quick, IDS, "Suppressor", () => show());
+    show();
+    algorithm.lastElementChild!.classList.add("sae-wrap");
+    return [algorithm, limit];
   }
 
   private compress(): HTMLElement[] {
-    const quick = this.quick;
-    const id = "batch-size-reduction";
-    const caps = (): HTMLElement => {
-      const [low, high] = SIZE_REDUCTION_BITRATE_KBPS_RANGE;
-      const choice = (key: "size_reduction_sample_rate_hz" | "size_reduction_channels", testId: string, options: readonly Option[]) => {
-        const [name, help] = CAP_TEXT[key];
-        const node = select(name, testId, options, String(quick[key]));
-        node.addEventListener("change", () => Object.assign(quick, { [key]: Number(node.value) }));
-        return advanced(name, help, node, testId);
-      };
-      const bitrate = number(quick.size_reduction_bitrate_kbps, { range: [low, high], step: 1, unit: "kbps", testId: `${id}-bitrate-kbps` }, (value) => {
-        quick.size_reduction_bitrate_kbps = clampCap("size_reduction_bitrate_kbps", value);
-      });
-      return h(
-        "div",
-        {},
-        advanced(...CAP_TEXT.size_reduction_bitrate_kbps, bitrate, `${id}-bitrate-kbps`),
-        choice("size_reduction_sample_rate_hz", `${id}-sample-rate-hz`, SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.map((rate) => [String(rate), `${rate} Hz`] as const)),
-        choice("size_reduction_channels", `${id}-channels`, CHANNELS.map(([value, text]) => [String(value), text] as const)),
-      );
-    };
-    const details = h("details", { class: "sae-advanced", "data-testid": `${id}-advanced-params` }, h("summary", {}, ADVANCED), caps());
-    const levels = LEVELS.map(([mode, tip]) => [mode, levelLabel(mode), tip] as const);
-    const choose = (mode: SizeReductionMode): void => {
-      const { bitrate_kbps, sample_rate_hz, channels } = SIZE_REDUCTION_LEVELS[mode];
-      Object.assign(quick, { size_reduction_mode: mode, size_reduction_bitrate_kbps: bitrate_kbps, size_reduction_sample_rate_hz: sample_rate_hz, size_reduction_channels: channels });
-      details.lastElementChild!.replaceWith(caps());
-    };
-    return [choices("Default compression level", `${id}-mode`, levels, quick.size_reduction_mode, choose, true), details];
+    const { level, details } = compressFields(this.quick, IDS, true);
+    return [level, details];
   }
 
   private pauses(): HTMLElement[] {
-    const quick = this.quick;
-    const numbers = (): HTMLElement => {
-      const detector = quick.pause_detection_algorithm;
-      const keys = PAUSE_KEYS[detector];
-      const inputs = pauseNumbersOf(detector).map((spec, index) => {
-        const key = keys[index] as (typeof keys)[0 | 1 | 2];
-        const testId = `batch-pause-${spec.slug}`;
-        const input = number(quick[key], { range: spec.range, step: spec.step, unit: spec.unit, testId }, (value) => (quick[key] = pauseNumber(spec, value)));
-        return advanced(spec.label, spec.help, input, testId);
-      });
-      return h("div", {}, ...inputs, advancedCheck(...PREPROCESS, quick[keys[3]], "batch-pause-preprocess-denoise", (value) => (quick[keys[3]] = value)));
-    };
-    const details = h("details", { class: "sae-advanced", "data-testid": "batch-pause-advanced-params" }, h("summary", {}, ADVANCED), numbers());
-    const levels = PAUSE_LEVELS.map(([level, tip]) => [level, levelLabel(level), tip] as const);
-    const choose = (level: PauseAggressiveness): void => {
-      const detector = quick.pause_detection_algorithm;
-      const values = pausePreset(detector, level);
-      quick.pause_aggressiveness = level;
-      PAUSE_KEYS[detector].forEach((key, index) => Object.assign(quick, { [key]: values[index] }));
-      details.lastElementChild!.replaceWith(numbers());
-    };
-    return [
-      choices("Shorten pauses level", "batch-pause-aggressiveness", levels, quick.pause_aggressiveness, choose),
-      choices("Pause detection", "batch-pause-detection-algorithm", DETECTORS, quick.pause_detection_algorithm, (detector) => {
-        quick.pause_detection_algorithm = detector;
-        details.open = false;
-        details.lastElementChild!.replaceWith(numbers());
-      }),
-      details,
-    ];
+    const { level, detector, details } = pauseFields(this.quick, IDS);
+    return [level, detector, details];
   }
 }

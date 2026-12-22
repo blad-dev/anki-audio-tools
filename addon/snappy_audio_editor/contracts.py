@@ -70,7 +70,7 @@ CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
 QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest")
 BATCH_OPERATION_VALUES = ("graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset")
 EXPORT_MODE_VALUES = ("zip", "combined_mp3")
 
@@ -348,7 +348,15 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
+
+
+    class SettingsCommand(TypedDict):
+        """Open the Settings window (F-TB-20)."""
+
+        cmd: Literal["settings"]
+        note: str
+        ord: int
 
 
     class RecordCommand(TypedDict):
@@ -718,7 +726,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):
@@ -764,7 +772,122 @@ if TYPE_CHECKING:
         chosen: list[FieldGroup]
 
 
-    DialogView: TypeAlias = 'BatchView | ExportView'
+    class PresetStepConfig(TypedDict):
+        """A step of a preset as the config keeps it (F-PRE-01)."""
+
+        id: str
+        operation: BatchOperation
+        parameters: dict[str, Any]
+
+
+    class PresetGraphConfig(TypedDict):
+        enabled: bool
+        parameters: dict[str, Any]
+
+
+    class PresetConfig(TypedDict):
+        id: str
+        name: str
+        steps: list[PresetStepConfig]
+        graph: PresetGraphConfig
+
+
+    class TriggerNoteType(TypedDict):
+        id: int | None
+        name: str
+
+
+    class TriggerConfig(TypedDict):
+        """A trigger rule as the config keeps it (F-TRG-01)."""
+
+        id: str
+        name: str
+        enabled: bool
+        event: Literal["add", "edit"]
+        note_type: TriggerNoteType
+        source_field: str
+        action_type: Literal["operation", "preset"]
+        operation: str | None
+        preset_id: str | None
+        target_field: str | None
+        parameters: dict[str, Any]
+
+
+    class SettingsConfig(TypedDict):
+        """Every setting the Settings window edits (F-SET-02..05), by its key in the config."""
+
+        speed_step: float
+        volume_step_db: float
+        output_format: ConvertFormat
+        share_target: ShareTarget
+        size_reduction_mode: SizeReductionMode
+        size_reduction_bitrate_kbps: SizeReductionBitrateKbps
+        size_reduction_sample_rate_hz: SizeReductionSampleRateHz
+        size_reduction_channels: SizeReductionChannels
+        denoise_algorithm: DenoiseAlgorithm
+        dpdfnet_attn_limit_db: DpdfnetAttnLimitDb
+        pause_aggressiveness: PauseAggressiveness
+        pause_detection_algorithm: PauseDetector
+        pause_silencedetect_threshold_db: PauseThresholdDb
+        pause_silencedetect_min_silence_seconds: PauseSeconds
+        pause_silencedetect_min_speech_seconds: PauseSeconds
+        pause_silencedetect_preprocess_denoise: bool
+        pause_silero_threshold: PauseThreshold
+        pause_silero_min_silence_seconds: PauseSeconds
+        pause_silero_min_speech_seconds: PauseSeconds
+        pause_silero_preprocess_denoise: bool
+        pitch_hum_mode: PitchHumMode
+        chorusing_auto_advance_by_default: bool
+        chorusing_auto_advance_repeats: int
+        voice_recording_countdown_seconds: int
+        graph_voice_range: GraphVoiceRange
+        graph_recording_condition: GraphRecordingCondition
+        graph_smoothness: GraphSmoothness
+        graph_voice_lock: GraphVoiceLock
+        graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
+        deep_filter_post_filter: bool
+        min_speed: float
+        max_speed: float
+        min_volume_db: float
+        max_volume_db: float
+        repeat_playback_by_default: bool
+        repeat_pause_seconds: float
+        show_graph_by_default: bool
+        selection_marker_shift_buttons_enabled: bool
+        chorusing_marker_interval_ms: int
+        editor_history_size: int
+        enable_reviewer_editor: bool
+        debug_logging: bool
+        show_ffmpeg_commands: bool
+        visible_editor_buttons: list[str]
+        editor_button_modes: dict[str, Any]
+        audio_processing_presets: list[PresetConfig]
+        audio_trigger_rules: list[TriggerConfig]
+
+
+    class SettingsAbout(TypedDict):
+        """What the Diagnostics & About tab tells (F-SET-05)."""
+
+        version: str
+        addon_id: str
+        collection: bool
+        folder: str
+        log_file: str
+        commit: str
+        commit_message: str
+        platform: str
+        engine_folder: str
+
+
+    class SettingsView(TypedDict):
+        """What the Settings window opens with (F-SET-01)."""
+
+        view: Literal["settings"]
+        config: SettingsConfig
+        about: SettingsAbout
+
+
+    DialogView: TypeAlias = 'BatchView | ExportView | SettingsView'
 
 
     class BatchStartCommand(TypedDict):
@@ -807,7 +930,18 @@ if TYPE_CHECKING:
         cmd: Literal["cancel", "close", "copy-log"]
 
 
-    DialogCommand: TypeAlias = 'BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand'
+    class SettingsSaveCommand(TypedDict):
+        cmd: Literal["settings-save"]
+        config: SettingsConfig
+
+
+    class SettingsActionCommand(TypedDict):
+        """note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons."""
+
+        cmd: Literal["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "support-report", "show-log"]
+
+
+    DialogCommand: TypeAlias = 'BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand'
 
 
     class RunProgressEvent(TypedDict):
@@ -830,7 +964,45 @@ if TYPE_CHECKING:
         again: bool
 
 
-    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent'
+    class NoteTypeFields(TypedDict):
+        id: int
+        name: str
+        fields: list[str]
+
+
+    class NoteTypesEvent(TypedDict):
+        """The collection's note types, for the Triggers tab."""
+
+        type: Literal["note-types"]
+        note_types: list[NoteTypeFields]
+
+
+    class SettingsErrorEvent(TypedDict):
+        """The settings could not be saved, and why."""
+
+        type: Literal["settings-error"]
+        text: str
+        code: str
+
+
+    class EngineStatusEvent(TypedDict):
+        """The engine's state in a few words, for Runtime status."""
+
+        type: Literal["engine-status"]
+        text: str
+
+
+    class DiagnosticsEvent(TypedDict):
+        """How a Diagnostics button's job stands; percent while it runs, report from the health check."""
+
+        type: Literal["diagnostics"]
+        text: str
+        code: NotRequired[str]
+        percent: NotRequired[int]
+        report: NotRequired[dict[str, Any]]
+
+
+    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | EngineStatusEvent | DiagnosticsEvent'
 
 
     class MountData(TypedDict):

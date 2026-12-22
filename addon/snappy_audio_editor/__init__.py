@@ -183,7 +183,7 @@ def _register() -> None:
     from aqt import gui_hooks, mw
 
     assert mw is not None
-    mw.addonManager.setWebExports(__name__, r"web/.*\.(js|css)$")
+    mw.addonManager.setWebExports(__name__, r"web/.*\.(js|css|gif|jpg)$")
     hooks = (
         (gui_hooks.editor_will_load_note, "editor_will_load_note", _on_editor_will_load_note, lambda js, *_: js),
         (gui_hooks.webview_did_receive_js_message, "bridge", _on_js_message, lambda *_: (True, None)),

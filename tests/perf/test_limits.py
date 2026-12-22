@@ -668,7 +668,8 @@ def _dialogs() -> list[Any]:
     return [w for w in QApplication.topLevelWidgets() if hasattr(w, "run_js") and w.isVisible()]
 
 
-def test_p10_empty_dialog_open(anki_mw) -> None:
+def test_p10_settings_dialog_open(anki_mw) -> None:
+    """The largest view: a card for each toolbar button with its settings."""
     host = _addon(".dialog_host").host()
     action = tools_menu_action(anki_mw, "Settings")
 
@@ -679,6 +680,10 @@ def test_p10_empty_dialog_open(anki_mw) -> None:
         wait_for_condition(lambda: any(id(w) not in before for w in _dialogs()), timeout=5, message="dialog")
         dialog = next(w for w in _dialogs() if id(w) not in before)
         frame = wait_for_js_condition(dialog, FRAME, lambda v: isinstance(v, float), timeout=5)
+        assert wait_for_js(
+            dialog, "document.querySelectorAll('.sae-card')[1].getBoundingClientRect().bottom > innerHeight"
+        ), "no full page"
+        wait_for_js_condition(dialog, "document.querySelectorAll('.sae-card').length", lambda v: v == 21, timeout=5)
         return dialog, frame - clicked
 
     def page_builds() -> int:
@@ -713,8 +718,8 @@ def test_p10_empty_dialog_open(anki_mw) -> None:
         cold.append(ms)
         dialog.close()
     wait_for_condition(host.is_ready, timeout=10, message="host ready")
-    record("P10", "empty dialog, window kept: click → first frame", statistics.median(warm), 16)
-    record("P10", "empty dialog, built cold: click → first frame", statistics.median(cold), 150)
+    record("P10", "Settings, window kept: click → first frame", statistics.median(warm), 16)
+    record("P10", "Settings, window built cold: click → first frame", statistics.median(cold), 150)
     check("P10")
 
 

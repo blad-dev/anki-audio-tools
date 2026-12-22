@@ -90,6 +90,7 @@ PERSISTENT_UNDO_UNAVAILABLE = "Persistent undo is unavailable because this Anki 
 EMPTY_UNDO_LABEL = "Previous edit"
 NO_AUDIO = "No [sound:...] reference found in the current field."
 SPLIT_DEFAULTS_SAVED = "Saved quick settings as defaults."
+OPENED, CLOSED = "Opened settings.", "Closed settings."
 SPLIT_DEFAULTS_INVALID = "Could not save those quick settings."
 GRAPH_STALE = "The selected graph no longer matches the current audio."
 RECOVERY_STALE = "The audio changed before conversion. Try playing it again, then convert the current file."
@@ -121,6 +122,7 @@ COMMANDS = frozenset(
         "warm",
         "record",
         "record-stop",
+        "settings",
     }
 )
 # What a graph event carries of the engine's analyze result (F-GRA-01).
@@ -214,12 +216,15 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     return f"{js}\n{mount}"
 
 
-def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str]:
-    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page."""
+def open_note(
+    editor: Any, note: Any, found: list[MountField], kept: dict[int, list[FieldSession]] | None = None
+) -> tuple[str, str]:
+    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page.
+    ``kept``: the files' sessions so far, to go on with."""
     _let_go(editor)
     note_id = int(getattr(note, "id", 0) or 0)
     token = str(next(_tokens))
-    fields = {
+    fields = kept or {
         item["ord"]: [FieldSession(note_id, item["ord"], name, index) for index, name in enumerate(item["files"])]
         for item in found
     }
@@ -259,6 +264,31 @@ def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str
     if page_config is not None and runtime.TEST_MODE:
         mount = (Path(__file__).parent / "web" / "editor-test.js").read_text(encoding="utf-8") + "\n" + mount
     return token, mount
+
+
+def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
+    """Open Settings (F-TB-20); once they are saved, this editor shows its note with them."""
+    from .settings_dialog import open_settings
+
+    editor_ref = weakref.ref(editor)
+
+    def closed(saved: bool) -> None:
+        editor = editor_ref()
+        session = _session(editor)
+        if editor is None or session is None:
+            return
+        if saved:
+            found: list[MountField] = [
+                {"ord": ord_, "files": [fs.current_filename for fs in files]} for ord_, files in session.fields.items()
+            ]
+            token, script = open_note(editor, editor.note, found, session.fields)
+            editor.web.eval(script)
+            _send(editor, *(_history_event(token, fs) for files in session.fields.values() for fs in files))
+            session = SESSIONS[editor]
+        _send_status(editor, session.token, ord_ if ord_ in session.fields else min(session.fields), "info", CLOSED)
+
+    open_settings(closed)
+    _send_status(editor, session.token, ord_, "info", OPENED)
 
 
 def _prefetch(editor: Any, config: dict[str, Any], files: list[FieldSession]) -> None:
@@ -368,6 +398,9 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     index = command.get("file")
     if command["cmd"] == "defaults":
         _save_defaults(editor, session, ord_, command.get("values"))
+        return
+    if command["cmd"] == "settings":
+        _open_settings(editor, session, ord_)
         return
     if command["cmd"] == "warm":
         _warm(command.get("model"))

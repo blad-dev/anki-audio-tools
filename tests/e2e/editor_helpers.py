@@ -128,10 +128,21 @@ def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) ->
     window.activateWindow()
     if not QTest.qWaitForWindowActive(window, 5000):
         raise TimeoutError("editor window not active")
-    trusted_pointer_to_selector(editor.web, f'.field-container[data-index="{ord_}"] .rich-text-input', click=True)
-    wait_for_condition(lambda: QApplication.focusWidget() is not None, timeout=5.0, message="field not focused")
+    field = f'.field-container[data-index="{ord_}"]'
+    editable = f"document.querySelector('{field} .rich-text-editable')?.shadowRoot?.querySelector('anki-editable')"
+    wait_for_js_condition(editor.web, f"!!{editable}", bool, timeout=10.0)
+    trusted_pointer_to_selector(editor.web, f"{field} .rich-text-input", click=True)
+    # The field itself, not whatever else of the window has the focus: the keys go there.
+    wait_for_js_condition(editor.web, f"!!document.querySelector('{field}').contains(document.activeElement)", bool)
+
+    def in_page() -> bool:
+        widget = QApplication.focusWidget()
+        return widget is not None and (widget is editor.web or editor.web.isAncestorOf(widget))
+
+    wait_for_condition(in_page, timeout=5.0, message="field not focused")
     widget = QApplication.focusWidget()
     QTest.keyClick(widget, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
     QTest.keyClicks(widget, text)
+    wait_for_js_condition(editor.web, f"{editable}.textContent", lambda shown: shown == text, timeout=5.0)
     if leave:
         QTest.keyClick(widget, Qt.Key.Key_Tab)

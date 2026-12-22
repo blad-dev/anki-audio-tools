@@ -49,10 +49,15 @@ def marker_settings(config: dict[str, Any], commands: Collection[str]) -> dict[s
     shift = bool(config.get("selection_marker_shift_buttons_enabled", False))
     if not shift and not {"chorusing-back", "chorusing-forward"} & set(commands):
         return {}
+    return {"markers": marker_interval(config), **({"shift": True} if shift else {})}
+
+
+def marker_interval(config: dict[str, Any]) -> int:
+    """How far apart the graph's markers start, in ms."""
     interval = config.get("chorusing_marker_interval_ms")
     if isinstance(interval, bool) or not isinstance(interval, int | float) or not math.isfinite(interval):
         interval = 500
-    return {"markers": max(50, min(10_000, round(interval))), **({"shift": True} if shift else {})}
+    return max(50, min(10_000, round(interval)))
 
 
 def _json(data: Any) -> str:

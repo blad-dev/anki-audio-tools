@@ -1,28 +1,12 @@
 // The small toolbar at the end of the graph's selection (F-TB-18, F-GRA-06): Play, and for a part of the clip Delete
 // Region and Delete the rest. The runtime's click handler runs its commands, as those of the main toolbar.
-import { icon, svgIcon } from "./icons";
-import type { FieldControls, MenuHost, RegionOp } from "./shared";
+import { icon } from "./icons";
+import { REGION_BUTTONS } from "./region-buttons";
+import type { FieldControls, MenuHost } from "./shared";
 
 // Room the original kept between the toolbar's right edge and the selection's end.
 const RIGHT = 6;
 const HEIGHT = 34;
-
-// Scissors: Lucide 1.3.0 (ISC). The other one is the original's own drawing: the two outer thirds hatched.
-const HATCH = (x: number): string =>
-  `<path d="M${x} 7l4-4M${x} 12l6-6M${x} 17l6-6M${x} 21l6-5" stroke-width="1.2"/>` +
-  `<rect x="${x}" y="3" width="6" height="18" fill="currentColor" fill-opacity=".2" stroke="none"/>`;
-const BUTTONS: Readonly<Record<RegionOp, readonly [string, string, string]>> = {
-  "delete-selection": [
-    "Delete Region",
-    "Create a new file without the selected region",
-    svgIcon("scissors", '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>'),
-  ],
-  "delete-rest": [
-    "Delete the rest",
-    "Create a new file that keeps only the selected region",
-    svgIcon("selection-remove-outside", `${HATCH(3)}${HATCH(15)}<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/>`),
-  ],
-};
 
 export const SELECTION_TOOLBAR_STYLE =
   ".sae-graph{--sae-cut:rgb(225 29 72/42%);--sae-cut-rest:rgb(225 29 72/48%);--sae-cut-border:rgb(255 182 193/45%);--sae-cut-text:rgb(159 18 57)}" +
@@ -55,7 +39,7 @@ export class SelectionToolbar {
     const playing = field.state === "playing";
     const play = this.button("play", playing ? "Pause" : "Play", "Play selection", icon(playing ? "pause" : "play"));
     this.cuts = host.regionButtons.map(({ command, mode }) => {
-      const [label, title, drawing] = BUTTONS[command];
+      const [label, title, drawing] = REGION_BUTTONS[command];
       const button = this.button(command, label, title, drawing);
       button.classList.add("sae-cut");
       if (mode === "text") {

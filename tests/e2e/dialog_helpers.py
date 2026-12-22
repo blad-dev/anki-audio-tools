@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt6.QtWidgets import QApplication
-
-from tests.e2e.helpers import wait_for_condition, wait_for_js_condition
+from tests.e2e.conftest import import_runtime_addon_module
+from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_selector
 
 
 def tools_menu(anki_mw):
@@ -29,28 +28,20 @@ def tools_menu_action(anki_mw, label: str):
     return next(action for action in tools_menu(anki_mw).actions() if action.text() == label)
 
 
+def settings_dialog():
+    """The Settings window while it is open."""
+    opened = import_runtime_addon_module(".settings_dialog")._open
+    return opened[0] if opened is not None and opened[0].isVisible() else None
+
+
 def open_settings_dialog(anki_mw):
-    from aqt.qt import QDialog
-
-    before = {id(widget) for widget in QApplication.topLevelWidgets()}
     tools_menu_action(anki_mw, "Settings").trigger()
-    holder = [None]
-
-    def opened() -> bool:
-        holder[0] = next(
-            (
-                widget
-                for widget in QApplication.topLevelWidgets()
-                if isinstance(widget, QDialog)
-                and widget.isVisible()
-                and hasattr(widget, "run_js")
-                and (id(widget) not in before or widget.windowTitle().endswith("Settings"))
-            ),
-            None,
-        )
-        return holder[0] is not None
-
-    wait_for_condition(opened, timeout=5.0, message="Settings did not open")
-    dialog = holder[0]
-    wait_for_js_condition(dialog, "document.body && document.body.dataset.saeDialog", lambda v: v == "ready", timeout=5)
+    wait_for_condition(lambda: settings_dialog() is not None, timeout=5.0, message="Settings did not open")
+    dialog = settings_dialog()
+    wait_for_selector(dialog, ".sae-settings", timeout=5)
     return dialog
+
+
+def save_settings(dialog) -> None:
+    click_selector(dialog, '[data-testid="settings-save"]', timeout=5.0)
+    wait_for_condition(lambda: not dialog.isVisible(), timeout=5.0, message="Save did not close the window")
