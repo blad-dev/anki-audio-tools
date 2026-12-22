@@ -162,7 +162,7 @@ These rules are in `main:EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`. Port tha
 - **F-CHO-02: Practice region.** The active region runs from the active marker to the end of the base selection, starting at the last marker.
 - **F-CHO-03: Back / Forward.** They move the start to the previous or next marker.
   - In the original, the internal command `chorusing-next` means Back and `chorusing-previous` means Forward. The visible labels and icons are correct.
-- **F-CHO-04: Auto-advance.** A Play-menu checkbox plus "Advance after N repeats" (1–20). After N passes, the start moves to the previous marker (backward chaining), with `chorusing_pause_seconds` between passes.
+- **F-CHO-04: Auto-advance.** A Play-menu checkbox plus "Advance after N repeats" (1–20). After N passes, the start moves to the previous marker (backward chaining), with the Play menu's pause between repeats between passes. (`chorusing_pause_seconds` is read but never used.) With no marker left, playback stops.
 - **F-CHO-05: Practice programs.** once, repeat, record-once, chorusing.
 
 ## F-REC: Learner recording

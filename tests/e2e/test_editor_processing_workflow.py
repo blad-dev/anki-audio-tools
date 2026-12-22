@@ -38,7 +38,7 @@ SHIPPED_TOOLBAR_LABELS = [
     "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options", "Compress Audio", "Options",
     "Undo", "Options", "Redo", "Options", "Settings",
 ]  # fmt: skip
-NOT_YET_BUILT = {"Back", "Forward", "Settings"}
+NOT_YET_BUILT = {"Settings"}
 
 
 def _built_labels(labels: list[str]) -> list[str]:

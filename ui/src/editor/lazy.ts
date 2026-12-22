@@ -73,6 +73,10 @@ const TEXT = {
   repeat: "Repeat",
   repeatTitle: "Repeat selected region, or the whole graph when no region is selected.",
   repeatPause: "Pause between repeats",
+  autoAdvance: "Auto-advance",
+  advanceAfter: "Advance after",
+  noBack: "Draw the graph before moving between markers.",
+  noForward: "Choose a longer selected region before moving forward.",
   saveDefaults: "Promote these settings to default",
   files: "Audio files in this field",
 };
@@ -269,6 +273,8 @@ const NUMBERS: Readonly<Record<NumberKind, NumberSpec>> = {
   volume: { label: "Volume step (dB)", min: 1, max: 40, step: 0.5, decimals: 2, presets: [3, 6, 15, 24, 40], unit: ["", "dB"], format: (value) => `${value} dB` },
   play: { label: TEXT.repeatPause, min: 0, max: 10, step: 0.1, decimals: 1, presets: [0, 0.5, 2, 10], unit: ["", "s"], format: (value) => `${value} s` },
 };
+const ADVANCE = "chorusing_auto_advance_by_default";
+const AFTER = "chorusing_auto_advance_repeats";
 interface QuickSpec {
   description: string;
   video: string;
@@ -367,6 +373,8 @@ class SplitMenus implements Menus {
     else if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
     if (!(node as HTMLButtonElement).disabled) return [title, ""];
     if (field?.root.dataset.busy === "true") return [title, TEXT.busy];
+    if (command === "chorusing-back") return [title, TEXT.noBack];
+    if (command === "chorusing-forward") return [title, TEXT.noForward];
     return [title, command === "undo" || command === "redo" ? `Nothing to ${command} yet` : ""];
   }
 
@@ -576,6 +584,20 @@ class SplitMenus implements Menus {
     this.graphs.get(field)?.setViewport(startMs, endMs);
   }
 
+  step(field: FieldControls, direction: "previous" | "next"): void {
+    this.graphs.get(field)?.step(direction);
+  }
+
+  syncSteps(field: FieldControls): void {
+    const graph = this.graphs.get(field);
+    if (graph) graph.syncSteps();
+    else field.root.querySelectorAll<HTMLButtonElement>('[data-sae-command^="chorusing-"]:enabled').forEach((node) => (node.disabled = true));
+  }
+
+  advance(field: FieldControls): boolean {
+    return this.graphs.get(field)?.advance() ?? false;
+  }
+
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null {
     return this.graphs.get(field)?.setCursorAtClientX(clientX) ?? null;
   }
@@ -682,15 +704,44 @@ class SplitMenus implements Menus {
     const { field, scale } = this.numberParts(menu, "play");
     const repeat = h("input", { type: "checkbox", "data-sae-repeat": "", "data-testid": `sae-split-${ord}-play-repeat` });
     repeat.checked = menu.field.repeat;
+    const advance = h("input", { type: "checkbox", "data-sae-advance": "", "data-testid": `sae-split-${ord}-play-auto-advance` });
+    const after = h("input", {
+      type: "number",
+      min: "1",
+      max: "20",
+      step: "1",
+      "aria-label": TEXT.advanceAfter,
+      "data-sae-after": "",
+      "data-testid": `sae-split-${ord}-play-auto-advance-repeats`,
+    });
     menu.node.replaceChildren(
       this.head("Play", `sae-split-${ord}-play-save-default`),
       this.description(TEXT.playDescription, VIDEOS.play),
       h("label", { class: "sae-pop-check", title: `${TEXT.repeat}\n${TEXT.repeatTitle}` }, repeat, TEXT.repeat),
       h("div", { class: "sae-pop-head" }, h("label", {}, TEXT.repeatPause), field),
       ...scale,
+      h("label", { class: "sae-pop-check" }, advance, TEXT.autoAdvance),
+      h("div", { class: "sae-pop-head" }, h("label", {}, TEXT.advanceAfter), h("span", { class: "sae-pop-number" }, after, "x")),
       h("div", { class: "sae-pop-runs" }, this.run(menu, "play", TEXT.playAudio, TEXT.playTitle)),
     );
     this.syncNumber(menu);
+    this.syncAdvance(menu);
+  }
+
+  // Auto-advance needs Repeat: without it the field keeps its choice, shown off (F-CHO-04).
+  private syncAdvance(menu: OpenMenu, typing = false): void {
+    const { ord, repeat } = menu.field;
+    const advance = menu.node.querySelector<HTMLInputElement>("[data-sae-advance]")!;
+    const after = menu.node.querySelector<HTMLInputElement>("[data-sae-after]")!;
+    advance.disabled = after.disabled = !repeat;
+    advance.checked = repeat && this.host.quickValue(ord, ADVANCE);
+    if (!typing) after.value = String(this.host.quickValue(ord, AFTER));
+  }
+
+  private setAfter(menu: OpenMenu, control: HTMLInputElement, typing: boolean): void {
+    const raw = Math.round(Number(control.value));
+    if (control.value.trim() !== "" && Number.isFinite(raw)) this.host.setLocal(menu.field.ord, AFTER, Math.max(1, Math.min(20, raw)));
+    this.syncAdvance(menu, typing);
   }
 
   // Options to pick one of; ``data`` names the attribute that holds each one's value.
@@ -898,7 +949,10 @@ class SplitMenus implements Menus {
   // Everything a popover sets, for Python to save (F-SPL-04).
   private defaultsOf(menu: OpenMenu): Extract<BridgeCommand, { cmd: "defaults" }>["values"] {
     const { field, kind } = menu;
-    if (kind === "play") return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause };
+    if (kind === "play") {
+      const advance = field.repeat && this.host.quickValue(field.ord, ADVANCE);
+      return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause, [ADVANCE]: advance, [AFTER]: this.host.quickValue(field.ord, AFTER) };
+    }
     const keys: readonly QuickKey[] =
       kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ALL_PAUSE_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
     return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
@@ -987,6 +1041,10 @@ class SplitMenus implements Menus {
       this.syncGraph(menu);
       return;
     }
+    if (input?.dataset.saeAfter !== undefined && menu?.node.contains(input)) {
+      this.setAfter(menu, input, true);
+      return;
+    }
     if (!input || input.dataset.saeNumber === undefined || !menu?.node.contains(input) || input.value.trim() === "") return;
     this.setNumber(menu, Number(input.value), input);
   }
@@ -1015,7 +1073,12 @@ class SplitMenus implements Menus {
     if (control.dataset.saeNumber !== undefined) {
       if (control.value.trim() !== "") this.setNumber(menu, Number(control.value), null);
       else this.syncNumber(menu); // typing ended: show the value it kept
-    } else if (control.dataset.saeRepeat !== undefined) menu.field.repeat = (control as HTMLInputElement).checked;
+    } else if (control.dataset.saeRepeat !== undefined) {
+      menu.field.repeat = (control as HTMLInputElement).checked;
+      this.syncAdvance(menu);
+    } else if (control.dataset.saeAdvance !== undefined) {
+      this.host.setLocal(menu.field.ord, ADVANCE, (control as HTMLInputElement).checked);
+    } else if (control.dataset.saeAfter !== undefined) this.setAfter(menu, control as HTMLInputElement, false);
   }
 
   private onKeyDown(event: KeyboardEvent): void {

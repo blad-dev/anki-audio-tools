@@ -33,6 +33,8 @@
   "show_graph_by_default": false,
   "selection_marker_shift_buttons_enabled": false,
   "chorusing_marker_interval_ms": 500,
+  "chorusing_auto_advance_by_default": false,
+  "chorusing_auto_advance_repeats": 3,
   "visible_editor_buttons": [
     "aqe:play",
     "aqe:analyze",

@@ -34,7 +34,6 @@ import {
   type AudioCopy,
   type ChoiceKind,
   type FieldControls,
-  type GraphState,
   type Mark,
   type MenuHost,
   type MenuKind,
@@ -58,11 +57,11 @@ import {
   isChoice,
   isEdit,
   isMenuKind,
+  mediaUrl,
   levelLabel,
 } from "./shared";
 
 const loadStarted = performance.now();
-let loadMs = 0;
 // editor-lazy.js sits beside this file (/_addons/<package>/web/).
 const LAZY_URL = ((document.currentScript as HTMLScriptElement | null)?.src || "editor-core.js").replace(
   /editor-core\.js(?=[?#]|$)/,
@@ -106,12 +105,16 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
   faster: ["Faster", "Create a new file with faster audio", "hare"],
   "volume-down": ["Volume -", "Create a new file with quieter audio", "volume-1"],
   "volume-up": ["Volume +", "Create a new file with louder audio", "volume-2"],
+  "chorusing-back": ["Back", "Move the selection start to the previous marker.", "skip-back"],
+  "chorusing-forward": ["Forward", "Move the selection start to the next marker.", "skip-forward"],
   "pitch-hum": ["Pitch Hum", HUM_TITLE, "waves"],
   convert: ["Convert", convertTitle("source"), "file-audio"],
   "reduce-size": ["Compress Audio", compressTitle("normal"), "minimize-2"],
   undo: ["Undo", "Undo the last action and restore the previous file", "undo-2"],
   redo: ["Redo", "Redo the last undone action and restore the next file", "redo-2"],
 };
+const BACK = "chorusing-back";
+const FORWARD = "chorusing-forward";
 const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "delete-selection" as const, "delete-rest" as const].map(
   (command) => ({ command, mode: "text" }),
 );
@@ -144,6 +147,8 @@ const DEFAULT_QUICK: QuickSettings = {
   pause_silero_min_speech_seconds: 0.1,
   pause_silero_preprocess_denoise: false,
   pitch_hum_mode: "direct",
+  chorusing_auto_advance_by_default: false,
+  chorusing_auto_advance_repeats: 3,
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -151,7 +156,7 @@ const DEFAULT_QUICK: QuickSettings = {
   graph_connect_short_dropouts_ms: 240,
 };
 
-interface MountTiming {
+export interface MountTiming {
   note: string;
   mountMs: number;
   mountedAt: number | null;
@@ -162,7 +167,8 @@ type SnappyWindow = Window & {
   __snappy?: Runtime;
   __snappyQ?: MountData[];
   __snappyE?: BridgeEvent[];
-  __snappyTest?: TestApi;
+  __snappyTest?: unknown; // e2e only: editor-test.js
+  __snappyTestApi?: (runtime: unknown) => unknown;
   __snappyLazy?: MenusFactory;
   pycmd?: Pycmd;
 };
@@ -182,15 +188,15 @@ function emptyHistory(): Record<HistoryDirection, string[]> {
 const NO_SEEK = /\.(ogg|oga|opus)$/i;
 const MAX_COPY_MS = 300_000; // a mono copy of 5 minutes takes 29 MB
 
-function mediaUrl(filename: string): string {
-  return encodeURIComponent(filename).replace(/%2F/g, "/");
-}
+// The buttons that are disabled for reasons of their own, not only by the lock.
+const isStep = (command: string | undefined): command is typeof BACK | typeof FORWARD => command === BACK || command === FORWARD;
+const isOwn = (command: string | undefined): boolean => command === "undo" || command === "redo" || isStep(command);
 
 // Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
 // icon with the label as its accessible name.
 function commandButton({ command, mode }: RowButton): string {
   const [label, title, iconName] = BUTTONS[command];
-  const disabled = command === "undo" || command === "redo" ? " disabled" : "";
+  const disabled = isOwn(command) ? " disabled" : "";
   // aria-label before disabled, as a kept toolbar's reset writes them (see reset).
   const named = mode === "icon" ? ` aria-label="${label}"` : "";
   const look = mode === "icon" ? "sae-button sae-icon" : "sae-button";
@@ -220,7 +226,12 @@ function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
         group += commandButton(toolbar[index]);
       }
       html += `<span class="sae-split" data-sae-split="${kind}">${group}${toggleButton(kind, "dialog", `${TITLES[kind]} quick settings`)}</span>`;
-    } else if (command === "show-file") {
+    } else if (command === BACK && toolbar[index + 1]?.command === FORWARD) {
+      // The Markers panel (F-CHO-03): both buttons or, as single buttons, one.
+      html +=
+        `<span class="sae-panel" role="group" aria-label="Markers"><span aria-hidden="true" title="Move the selected region between practice markers.">Markers</span>` +
+        `${commandButton(item)}${commandButton(toolbar[(index += 1)])}</span>`;
+    } else if (command === "show-file" || isStep(command)) {
       html += commandButton(item);
     } else {
       const history = command === "undo" || command === "redo";
@@ -258,6 +269,9 @@ const STYLE =
   ".sae-status :is(a,button){margin:0 0 0 6px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}" +
   ".sae-button>svg{display:block}" +
   ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
+  ".sae-panel{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:9px;background:color-mix(in srgb,Canvas 94%,var(--sae-border))}" +
+  ".night-mode .sae-panel{background:color-mix(in srgb,Canvas 90%,var(--sae-border))}.sae-panel>span:first-child{font-size:11px;padding:0 5px;white-space:nowrap}" +
+  ".sae-controls .sae-panel .sae-button{background:color-mix(in srgb,Canvas 90%,transparent)!important}" +
   // The file chip sits on the top border, out of the flow: showing it moves no button, and a one-file field looks as before.
   '.sae-split[data-sae-split="file"]{position:absolute;top:-13px;right:10px;background:var(--canvas,Canvas)}' +
   '.sae-controls [data-sae-split="file"]>.sae-button{height:auto;padding:1px 6px;font-size:11px;line-height:13px;border-radius:4px}' +
@@ -273,6 +287,8 @@ class Runtime implements MenuHost {
   private template = this.templateFor(ALL_TEXT.filter(isRowButton));
   regionButtons: readonly RegionButton[] = [];
   markerIntervalMs: number | null = null;
+  markerShift = false;
+  markerStrip = false;
   note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
   private quick: QuickSettings = DEFAULT_QUICK;
@@ -302,6 +318,7 @@ class Runtime implements MenuHost {
   // "ord:file".
   private early = new Map<string, HistoryEvent>();
   readonly timings: MountTiming[] = [];
+  loadMs = 0;
 
   constructor() {
     document.addEventListener("click", (event) => this.onClick(event), true);
@@ -326,11 +343,13 @@ class Runtime implements MenuHost {
     this.template = this.templateFor(toolbar.filter(isRowButton));
     this.regionButtons = toolbar.filter(isRegionButton);
     this.markerIntervalMs = data.markers ?? null;
+    this.markerShift = data.shift === true;
+    this.markerStrip = this.markerShift || toolbar.filter((item) => isStep(item.command)).length === 2;
     this.drawsGraphs = data.graph === true;
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
-      win.__snappyTest = createTestApi(this);
+      win.__snappyTest = win.__snappyTestApi?.(this);
     }
     const timing: MountTiming = { note: data.note, mountMs: 0, mountedAt: null };
     this.timings.push(timing);
@@ -485,6 +504,7 @@ class Runtime implements MenuHost {
         marks: new Map(),
         windowEnd: Infinity,
         frame: 0,
+        passes: null,
       };
       this.fields.set(field.ord, controls);
       if (this.drawsGraphs) this.undrawn.push(controls);
@@ -721,6 +741,8 @@ class Runtime implements MenuHost {
       this.runChoice(field, command);
     } else if (command === "show-file") {
       this.send({ cmd: "reveal", note: this.note, ord: field.ord, file: field.file });
+    } else if (isStep(command)) {
+      this.menus?.step(field, command === BACK ? "previous" : "next");
     } else if (command === "graph") {
       this.analyze(field, true);
     } else if (command === "delete-selection" || command === "delete-rest") {
@@ -858,7 +880,14 @@ class Runtime implements MenuHost {
     if (!track || track.filename !== field.filename) return null;
     const mark = field.marks.get(field.filename ?? "");
     const selection = mark?.selection ?? null;
-    return playbackWindow(fromRegionStart ? 0 : (mark?.cursorMs ?? 0), selection, track.duration_ms);
+    return playbackWindow(fromRegionStart || mark?.fromStart ? 0 : (mark?.cursorMs ?? 0), selection, track.duration_ms);
+  }
+
+  // Auto-advance holds from one start of playback to the next: a repeated selection of a drawn graph (F-CHO-04).
+  private countPasses(field: FieldControls): void {
+    const { ord } = field;
+    const selected = field.track?.filename === field.filename && this.mark(field).selection;
+    field.passes = field.repeat && selected && this.quickValue(ord, "chorusing_auto_advance_by_default") ? { done: 0, of: this.quickValue(ord, "chorusing_auto_advance_repeats") } : null;
   }
 
   suspend(field: FieldControls): boolean {
@@ -867,10 +896,14 @@ class Runtime implements MenuHost {
     return true;
   }
 
-  moved(field: FieldControls, patch: { cursorMs?: number; selection?: Range | null }, resume: boolean): void {
+  moved(field: FieldControls, patch: { cursorMs?: number; selection?: Range | null; stepped?: boolean }, resume: boolean): void {
     const mark = this.mark(field);
+    if (patch.stepped || patch.cursorMs !== undefined) mark.fromStart = patch.stepped;
     if (patch.cursorMs !== undefined) mark.cursorMs = patch.cursorMs;
-    if (patch.selection !== undefined) mark.selection = patch.selection;
+    if (patch.selection !== undefined) {
+      mark.selection = patch.selection;
+      mark.stepped = patch.stepped;
+    }
     const audio = field.audio;
     if (!audio) return;
     const region = this.windowOf(field, false);
@@ -878,6 +911,7 @@ class Runtime implements MenuHost {
     const start = region?.startMs ?? mark.cursorMs;
     if (resume && field.state === "playing") {
       this.clearWait(field);
+      this.countPasses(field);
       this.playFrom(field, audio, start, false);
       this.tick(field);
     } else if (field.state === "paused") {
@@ -1040,6 +1074,7 @@ class Runtime implements MenuHost {
     this.syncPicker(field);
     this.updateHistoryButtons(field);
     this.menus?.historyChanged(field);
+    this.menus?.syncSteps(field);
   }
 
   // A shown graph follows the field to its new file (F-GRA-08), as the original's resetGraphAfterEdit.
@@ -1102,10 +1137,12 @@ class Runtime implements MenuHost {
     // redo are set by updateHistoryButtons, so unlocking does not enable them just to disable them again.
     field.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button:not(.sae-help),input,select").forEach((node) => {
       const command = (node as HTMLElement).dataset.saeCommand;
-      if (!locked && (command === "undo" || command === "redo")) return;
+      if (!locked && isOwn(command)) return;
       if (node.disabled !== locked) node.disabled = locked;
     });
-    if (!locked) this.updateHistoryButtons(field);
+    if (locked) return;
+    this.updateHistoryButtons(field);
+    this.menus?.syncSteps(field);
   }
 
   private updateHistoryButtons(field: FieldControls): void {
@@ -1163,8 +1200,10 @@ class Runtime implements MenuHost {
     const region = this.windowOf(field, atRegionStart);
     field.windowEnd = region && region.endMs < (field.track?.duration_ms ?? 0) ? region.endMs : Infinity;
     this.setPlayState(field, "playing");
-    if (fromStart) this.playFrom(field, audio, region?.startMs ?? 0, afterEdit);
-    else this.playAudio(field, audio);
+    if (fromStart) {
+      this.countPasses(field);
+      this.playFrom(field, audio, region?.startMs ?? 0, afterEdit);
+    } else this.playAudio(field, audio);
     this.tick(field);
   }
 
@@ -1252,9 +1291,15 @@ class Runtime implements MenuHost {
   private passEnded(field: FieldControls, audio: HTMLAudioElement): void {
     if (field.state !== "playing") return;
     audio.pause();
+    let repeats = field.repeat;
+    const { passes } = field;
+    if (repeats && passes && ++passes.done >= passes.of) {
+      passes.done = 0;
+      repeats = this.menus?.advance(field) ?? false; // the practice ends after the first marker's passes
+    }
     const part = this.partial(field);
     if (part) this.mark(field).cursorMs = part.startMs;
-    if (!field.repeat) {
+    if (!repeats) {
       this.setPlayState(field, "stopped");
       return;
     }
@@ -1360,124 +1405,6 @@ class Runtime implements MenuHost {
   }
 }
 
-interface TestApi {
-  loadMs: number;
-  timings: MountTiming[];
-  playing(ord: number): boolean;
-  audio(ord: number): HTMLAudioElement | null;
-  playback(ord: number): { state: PlayState; repeat: boolean; pause: number; label: string; src: string | null } | null;
-  // The <audio> element's load state, as the original's htmlAudioReadinessState.
-  readiness(ord: number): { state: "none" | "loading_metadata" | "ready" | "failed"; reason: "audio_error" | null };
-  // The graph as the original's e2e read it from its SVG (F-GRA-01): the runtime's part and what was drawn.
-  graph(ord: number): (GraphCore & GraphState) | null;
-  setCursor(ord: number, ms: number): number | null;
-  setViewport(ord: number, startMs: number, endMs: number): void;
-  setCursorAtClientX(ord: number, clientX: number): { cursorMs: number; cursorX: number } | null;
-}
-
-interface GraphCore {
-  active: boolean;
-  analyses: number;
-  graphButtonLabel: string;
-  graphButtonState: string;
-  allButtonsDisabled: boolean;
-  status: string;
-  statusKind: string;
-  settings: GraphSettings;
-}
-
-const NO_GRAPH: GraphState = {
-  hidden: true,
-  hasTrack: false,
-  durationMs: 0,
-  sourceFilename: null,
-  decoder: null,
-  pitchPaths: 0,
-  pitchPoints: 0,
-  pitchLine: [],
-  intensityPoints: 0,
-  cursorVisible: false,
-  cursorMs: 0,
-  anchorMs: 0,
-  cursorX: 0,
-  progressMs: 0,
-  flag: "",
-  xAxisLabels: [],
-  yAxisLabels: [],
-  selection: null,
-  markersMs: [],
-  draft: null,
-  startHandleVisible: false,
-  endHandleVisible: false,
-  viewportStartMs: 0,
-  viewportEndMs: 0,
-  colors: { cursor: "", pitch: "", intensity: "" },
-  plot: { left: 0, width: 0, redrawnAt: 0 },
-  frames: { paintedAt: 0, drawMs: 0, cursorMs: 0, selectionMs: 0, zoomMs: 0, paints: 0 },
-};
-
-function createTestApi(runtime: Runtime): TestApi {
-  const inside = runtime as unknown as { fields: Map<number, FieldControls>; menus: Menus | null; graphSettings(ord: number): GraphSettings };
-  const fields = inside.fields;
-  return {
-    get loadMs() {
-      return loadMs;
-    },
-    timings: runtime.timings,
-    playing: (ord) => {
-      const audio = fields.get(ord)?.audio;
-      return !!audio && !audio.paused;
-    },
-    audio: (ord) => fields.get(ord)?.audio ?? null,
-    playback: (ord) => {
-      const field = fields.get(ord);
-      if (!field) return null;
-      const label = field.root.querySelector('[data-sae-command="play"]')?.textContent ?? "";
-      // The file it plays, also when it plays the file's copy.
-      const own = field.audio?.getAttribute("src") ?? null;
-      const src = own?.startsWith("blob:") && field.filename !== null ? mediaUrl(field.filename) : own;
-      return { state: field.state, repeat: field.repeat, pause: field.pause, label, src };
-    },
-    readiness: (ord) => {
-      const audio = fields.get(ord)?.audio;
-      if (!audio) return { state: "none", reason: null };
-      if (audio.error) return { state: "failed", reason: "audio_error" };
-      return { state: audio.readyState >= HTMLMediaElement.HAVE_METADATA ? "ready" : "loading_metadata", reason: null };
-    },
-    graph: (ord) => {
-      const field = fields.get(ord);
-      if (!field) return null;
-      const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="graph"]');
-      const buttons = Array.from(field.root.querySelectorAll<HTMLButtonElement>(".sae-button"));
-      return {
-        ...(inside.menus?.graphState(field) ?? NO_GRAPH),
-        active: field.graph,
-        analyses: field.analyses,
-        graphButtonLabel: button?.getAttribute("aria-label") ?? button?.textContent ?? "",
-        graphButtonState: button?.dataset.saeGraph ?? "graph",
-        allButtonsDisabled: buttons.every((node) => node.disabled),
-        status: field.status.firstChild?.textContent ?? "",
-        statusKind: field.status.dataset.kind ?? "",
-        settings: inside.graphSettings(ord),
-      };
-    },
-    setCursor: (ord, ms) => {
-      const field = fields.get(ord);
-      if (!field) return null;
-      inside.menus?.setCursor(field, ms);
-      return ms;
-    },
-    setViewport: (ord, startMs, endMs) => {
-      const field = fields.get(ord);
-      if (field) inside.menus?.setViewport(field, startMs, endMs);
-    },
-    setCursorAtClientX: (ord, clientX) => {
-      const field = fields.get(ord);
-      return field ? (inside.menus?.setCursorAtClientX(field, clientX) ?? null) : null;
-    },
-  };
-}
-
 const runtime = new Runtime();
 win.__snappy = runtime;
 const queued = win.__snappyQ ?? [];
@@ -1487,4 +1414,4 @@ if (last) runtime.mount(last);
 const events = win.__snappyE ?? [];
 win.__snappyE = [];
 for (const event of events) runtime.receive(event);
-loadMs = performance.now() - loadStarted;
+runtime.loadMs = performance.now() - loadStarted;

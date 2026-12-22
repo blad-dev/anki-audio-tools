@@ -37,6 +37,8 @@ PAUSE_DEFAULTS = {
     "pause_silero_min_speech_seconds": 0.1,
     "pause_silero_preprocess_denoise": False,
     "pitch_hum_mode": "direct",
+    "chorusing_auto_advance_by_default": False,
+    "chorusing_auto_advance_repeats": 3,
 }
 
 
@@ -58,6 +60,8 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "remove-pauses", "mode": "text"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
+        {"command": "chorusing-back", "mode": "icon"},
+        {"command": "chorusing-forward", "mode": "icon"},
         {"command": "reduce-size", "mode": "text"},
         {"command": "undo", "mode": "icon"},
         {"command": "redo", "mode": "icon"},
@@ -345,3 +349,18 @@ def test_pause_numbers_are_clamped_as_the_originals(key: str, value: object, exp
 def test_sileros_numbers_are_clamped_as_the_originals(key: str, value: object, expected: object) -> None:
     result = quick_value(f"pause_silero_{key}", value)
     assert result == expected and type(result) is type(expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "saved"), [(0, 1), (7.4, 7), (99, 20), (True, None), ("3", None), (float("nan"), None)]
+)
+def test_the_passes_before_auto_advance_stay_between_1_and_20(value: object, saved: int | None) -> None:
+    assert quick_value("chorusing_auto_advance_repeats", value) == saved
+
+
+def test_auto_advance_is_on_only_when_the_config_says_true() -> None:
+    assert [
+        quick_settings({"chorusing_auto_advance_by_default": value})["chorusing_auto_advance_by_default"]
+        for value in (True, 1, "yes")
+    ] == [True, False, False]
+    assert [quick_value("chorusing_auto_advance_by_default", value) for value in (False, 1)] == [False, None]

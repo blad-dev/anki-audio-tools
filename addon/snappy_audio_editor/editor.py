@@ -182,11 +182,12 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
                 _load_persistent(editor, token, fs)
     page_config: dict[str, Any] | None = None
     if found:
+        toolbar = toolbar_buttons(config)
         page_config = {
             "play": play_settings(config),
-            "toolbar": toolbar_buttons(config),
+            "toolbar": toolbar,
             "quick": quick_settings(config),
-            **marker_settings(config),
+            **marker_settings(config, [button["command"] for button in toolbar]),
         }
         if bool(config.get("show_graph_by_default", False)):
             page_config["graph"] = True
@@ -200,6 +201,8 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
             PAGE_CONFIG[editor] = key
         _prefetch(editor, config, [fs for files in fields.values() for fs in files])
     data = {"note": token, "fields": found}
+    if page_config is not None and runtime.TEST_MODE:
+        js += "\n" + (Path(__file__).parent / "web" / "editor-test.js").read_text(encoding="utf-8")
     return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'), page_config)}"
 
 

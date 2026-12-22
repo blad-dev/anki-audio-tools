@@ -247,18 +247,18 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 ## M4
 
 - **`editor_chorusing_auto_advance_pause_workflow`**: F-CHO-04
-  - [ ] `test_play_split_auto_advance_after_paused_selected_repeat`
-  - [ ] `test_play_split_auto_advance_after_split_repeat_pause`
-  - [ ] `test_play_split_auto_advance_after_pausing_during_repeat_wait`
+  - [x] `test_play_split_auto_advance_after_paused_selected_repeat`
+  - [x] `test_play_split_auto_advance_after_split_repeat_pause`
+  - [x] `test_play_split_auto_advance_after_pausing_during_repeat_wait`
 - **`editor_chorusing_markers_workflow`**: F-CHO-01
-  - [ ] `test_chorusing_marker_row_is_immediately_editable_after_graph_shows`
-  - [ ] `test_chorusing_marker_placement_uses_zoomed_viewport`
-  - [ ] `test_chorusing_marker_rail_does_not_steal_top_of_graph_cursor_drag`
+  - [x] `test_chorusing_marker_row_is_immediately_editable_after_graph_shows`
+  - [x] `test_chorusing_marker_placement_uses_zoomed_viewport`
+  - [x] `test_chorusing_marker_rail_does_not_steal_top_of_graph_cursor_drag`
 - **`editor_chorusing_playback_workflow`**: F-CHO-02, F-CHO-03
-  - [ ] `test_chorusing_marker_navigation_selects_suffixes_for_normal_play`
-  - [ ] `test_chorusing_auto_advance_walks_suffixes_without_manual_navigation`
-  - [ ] `test_chorusing_auto_advance_uses_live_html_progress_boundaries`
-  - [ ] `test_chorusing_auto_advance_handles_navigation_and_marker_edits`
+  - [x] `test_chorusing_marker_navigation_selects_suffixes_for_normal_play`
+  - [x] `test_chorusing_auto_advance_walks_suffixes_without_manual_navigation`
+  - [x] `test_chorusing_auto_advance_uses_live_html_progress_boundaries`
+  - [x] `test_chorusing_auto_advance_handles_navigation_and_marker_edits`
 - **`editor_voice_recording_comparison_workflow`**: F-REC
   - [ ] `test_editor_voice_recording_comparison_workflow`
 

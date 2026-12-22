@@ -252,6 +252,7 @@ Each module hides a lot behind a small interface.
 - **Bundles:**
   - `editor-core.js`: mounting, toolbar, status and playback.
   - `editor-lazy.js`: graph, popovers, tooltips, recording, chorusing and help.
+  - `editor-test.js`: `window.__snappyTest` for the test suites; sent to the page only in test mode.
   - `dialogs.js`: the Settings, Batch and Export views.
 
   All are served from `/_addons/<package>/web/`, which Anki's content security policy allows.

@@ -36,6 +36,7 @@ async function loadRuntime(lazy = true): Promise<Runtime> {
   delete (window as { __snappyLazy?: unknown }).__snappyLazy;
   document.head.querySelectorAll("script").forEach((node) => node.remove());
   if (lazy) await import("../src/editor/lazy");
+  await import("../src/editor/test-api");
   await import("../src/editor/core");
   return (window as Window).__snappy as Runtime;
 }
@@ -92,6 +93,8 @@ describe("mounting", () => {
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
       ["volume-up", "Volume +"],
+      ["chorusing-back", "Back"],
+      ["chorusing-forward", "Forward"],
       ["pitch-hum", "Pitch Hum"],
       ["convert", "Convert"],
       ["reduce-size", "Compress Audio"],
@@ -779,6 +782,8 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(document.querySelector(".sae-menu")).toBeNull();
   });
 
+  const ADVANCE = { chorusing_auto_advance_by_default: false, chorusing_auto_advance_repeats: 3 };
+
   it("Promote saves Repeat and the pause; later notes and fields without their own pause start from them (F-SPL-04)", async () => {
     fakeAudio();
     vi.useFakeTimers();
@@ -790,7 +795,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       const save = menu.querySelector<HTMLElement>('[data-testid="sae-split-0-play-save-default"]')!;
       save.click();
       expect(sent.map((text) => JSON.parse(text.slice(7)))).toEqual([
-        { cmd: "defaults", note: "n1", ord: 0, values: { repeat_playback_by_default: false, repeat_pause_seconds: 2 } },
+        { cmd: "defaults", note: "n1", ord: 0, values: { ...ADVANCE, repeat_playback_by_default: false, repeat_pause_seconds: 2 } },
       ]);
       expect(save.classList.contains("saved")).toBe(false); // not before Python saved them
       const quick = { speed_step: 1.5, volume_step_db: 15, output_format: "source", share_target: "litterbox" };
@@ -1031,7 +1036,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Pitch Hum", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Back", "Forward", "Pitch Hum", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options",
     ]);
   });

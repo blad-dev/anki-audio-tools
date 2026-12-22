@@ -439,9 +439,9 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
 
-export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
+export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
 
 /** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
@@ -578,6 +578,8 @@ export interface QuickSettings {
   pause_silero_min_speech_seconds: PauseSeconds;
   pause_silero_preprocess_denoise: boolean;
   pitch_hum_mode: PitchHumMode;
+  chorusing_auto_advance_by_default: boolean;
+  chorusing_auto_advance_repeats: number;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
   graph_smoothness: GraphSmoothness;
@@ -585,9 +587,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;
@@ -602,5 +604,6 @@ export interface MountData {
   quick?: QuickSettings;
   graph?: boolean;
   markers?: number;
+  shift?: boolean;
   test?: boolean;
 }

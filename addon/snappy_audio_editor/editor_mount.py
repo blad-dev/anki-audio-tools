@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .sound_refs import supported_sound_references
@@ -44,14 +44,15 @@ def play_settings(config: dict[str, Any]) -> PlaySettings:
     return {"repeat": bool(config.get("repeat_playback_by_default", True)), "pause": 0.0 if pause is None else pause}
 
 
-def marker_settings(config: dict[str, Any]) -> dict[str, int]:
-    """The graph's marker strip and shift buttons, when they are turned on (F-GRA-07)."""
-    if not bool(config.get("selection_marker_shift_buttons_enabled", False)):
+def marker_settings(config: dict[str, Any], commands: Collection[str]) -> dict[str, Any]:
+    """The graph's markers, when the shift buttons are on or the toolbar has Back or Forward (F-CHO-01, F-GRA-07)."""
+    shift = bool(config.get("selection_marker_shift_buttons_enabled", False))
+    if not shift and not {"chorusing-back", "chorusing-forward"} & set(commands):
         return {}
     interval = config.get("chorusing_marker_interval_ms")
     if isinstance(interval, bool) or not isinstance(interval, int | float) or not math.isfinite(interval):
         interval = 500
-    return {"markers": max(50, min(10_000, round(interval)))}
+    return {"markers": max(50, min(10_000, round(interval))), **({"shift": True} if shift else {})}
 
 
 def _json(data: Any) -> str:

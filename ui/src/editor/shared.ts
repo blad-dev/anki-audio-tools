@@ -30,6 +30,10 @@ export interface Mark {
   selection?: Range | null;
   // The marker strip's (F-CHO-01), in order; undefined until a graph shows them.
   markers?: number[];
+  // The selection came from Back, Forward or auto-advance: the whole clip then counts as one too (F-CHO-02).
+  stepped?: boolean;
+  // Play starts at the selection's start, wherever the cursor is, until the cursor is placed again.
+  fromStart?: boolean;
 }
 
 // An Ogg clip's WAV copy to seek in: its blob URL (null: not there, or it could not be made) and the wait for it.
@@ -68,6 +72,8 @@ export interface FieldControls {
   // Where the playing window ends (a selection's end, else the clip's), and the frame that moves the cursor line.
   windowEnd: number;
   frame: number;
+  // Auto-advance (F-CHO-04), from the start of a playback: the passes done, and after how many the selection moves.
+  passes: { done: number; of: number } | null;
 }
 
 // The commands of the graph's selection toolbar; the main toolbar has none of them (F-TB-18).
@@ -82,8 +88,11 @@ export interface MenuHost {
   readonly note: string;
   /** The delete buttons the settings show in the graph's selection toolbar. */
   readonly regionButtons: readonly RegionButton[];
-  /** How far apart the graph's markers start; null while the settings show no markers. */
+  /** How far apart the graph's markers start; null while nothing uses markers. */
   readonly markerIntervalMs: number | null;
+  /** The graph shows the buttons at the selection's edges, and the marker strip. */
+  readonly markerShift: boolean;
+  readonly markerStrip: boolean;
   quickValue<K extends QuickKey>(ord: number, key: K): QuickSettings[K];
   setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void;
   /** The pause between repeats, in seconds; the field position keeps it for later notes. */
@@ -110,7 +119,7 @@ export interface MenuHost {
    * A gesture ended: the cursor and selection become what ``patch`` says. ``resume``: playback that ``suspend`` paused
    * goes on from the cursor (or the selection's start); paused audio is moved there for the next Play.
    */
-  moved(field: FieldControls, patch: { cursorMs?: number; selection?: Range | null }, resume: boolean): void;
+  moved(field: FieldControls, patch: { cursorMs?: number; selection?: Range | null; stepped?: boolean }, resume: boolean): void;
   /** A gesture ended without a change: the audio ``suspend`` paused plays on. */
   resume(field: FieldControls): void;
   /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
@@ -144,6 +153,12 @@ export interface Menus {
   /** Counts ``seconds`` down over the graph while playback waits to repeat (F-PLY-02); 0 takes it away. */
   countdown(field: FieldControls, seconds: number): void;
   setViewport(field: FieldControls, startMs: number, endMs: number): void;
+  /** Back or Forward (F-CHO-03). */
+  step(field: FieldControls, direction: "previous" | "next"): void;
+  /** Enables Back and Forward as far as the markers allow. */
+  syncSteps(field: FieldControls): void;
+  /** Auto-advance: the selection goes back a marker; false when none is left. */
+  advance(field: FieldControls): boolean;
   setCursorAtClientX(field: FieldControls, clientX: number): { cursorMs: number; cursorX: number } | null;
 }
 
@@ -253,4 +268,8 @@ export function levelLabel(mode: SizeReductionMode): string {
 
 export function compressTitle(mode: SizeReductionMode): string {
   return `Compress audio with ${levelLabel(mode)} compression`;
+}
+
+export function mediaUrl(filename: string): string {
+  return encodeURIComponent(filename).replace(/%2F/g, "/");
 }

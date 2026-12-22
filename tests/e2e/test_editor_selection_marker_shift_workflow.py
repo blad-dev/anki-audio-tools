@@ -18,10 +18,9 @@ from tests.e2e.cursor_helpers import (
     wait_for_graph,
 )
 from tests.e2e.editor_helpers import button_selector
-from tests.e2e.helpers import click_selector, run_js, trusted_pointer_to_selector, wait_for_js_condition
+from tests.e2e.helpers import click_selector, trusted_pointer_to_selector, wait_for_js_condition
+from tests.e2e.marker_helpers import STRIP, click_marker, wait_for_selection
 from tests.e2e.playback_helpers import trusted_click, wait_for_playback
-
-STRIP = '[data-testid="sae-marker-strip-0"]'
 
 
 def _open(anki_mw, name: str):
@@ -51,53 +50,25 @@ def _button(editor, edge: str, direction: str, **wanted: object) -> dict:
     )
 
 
-def _click_marker(editor, ratio: float, *, expected_count: int) -> list[int]:
-    """Press the strip at ``ratio`` of the plot's drawn width; the markers it then has."""
-    run_js(
-        editor.web,
-        f"""
-        (() => {{
-          const strip = document.querySelector({json.dumps(STRIP)}), rect = strip.getBoundingClientRect();
-          const clientX = rect.left + rect.width * {ratio}, clientY = rect.top + 8;
-          const at = {{ bubbles: true, cancelable: true, clientX, clientY }};
-          strip.dispatchEvent(new PointerEvent('pointerdown', at));
-          window.dispatchEvent(new PointerEvent('pointerup', at));
-        }})()
-        """,
-    )
-    return wait_for_graph(editor, lambda state: len(state["markersMs"]) == expected_count)["markersMs"]
-
-
-def _wait_selection(editor, start_ms: float, end_ms: float) -> dict:
-    return wait_for_graph(
-        editor,
-        lambda s: (
-            s["selection"] is not None
-            and abs(s["selection"]["startMs"] - start_ms) <= 8
-            and abs(s["selection"]["endMs"] - end_ms) <= 8
-        ),
-    )
-
-
 def test_selection_marker_shift_buttons_track_marker_changes_and_hide_inner_pair(anki_mw) -> None:
     crosses = "That marker would cross the other selection edge."
     editor, parent, track = _open(anki_mw, "editor_selection_marker_shift_markers.wav")
     try:
         assert track["markersMs"] == [0, 500, 1000, 1500]
         shift_drag(editor, 0.0, 0.25)
-        _wait_selection(editor, 0, 500)
+        wait_for_selection(editor, 0, 500)
         assert crosses in _button(editor, "end", "previous", shown=True, disabled=True)["tooltip"]
 
-        _click_marker(editor, 0.125, expected_count=5)
+        click_marker(editor, 0.125, expected_count=5)
         enabled = _button(editor, "end", "previous", disabled=False)
         assert enabled["tooltip"] == "Move selection end to previous marker"
-        _click_marker(editor, 0.125, expected_count=4)
+        click_marker(editor, 0.125, expected_count=4)
         assert crosses in _button(editor, "end", "previous", disabled=True)["tooltip"]
 
-        markers = _click_marker(editor, 0.4, expected_count=5)
+        markers = click_marker(editor, 0.4, expected_count=5)
         [inserted] = set(markers) - {0, 500, 1000, 1500}
         shift_drag(editor, inserted / track["durationMs"], 1000 / track["durationMs"])
-        _wait_selection(editor, inserted, 1000)
+        wait_for_selection(editor, inserted, 1000)
         _button(editor, "start", "next", shown=True)
 
         # A narrow selection has room for the outer two only.
@@ -118,11 +89,11 @@ def test_selection_marker_shift_click_moves_edge_and_keeps_html_playback_running
     editor, parent, _track = _open(anki_mw, "editor_selection_marker_shift_playback.wav")
     try:
         shift_drag(editor, 0.0, 0.5)
-        _wait_selection(editor, 0, 1000)
+        wait_for_selection(editor, 0, 1000)
         trusted_click(editor, button_selector("play"))
         wait_for_playback(editor, lambda state: state["state"] == "playing")
         click_selector(editor.web, _selector("end", "next"), timeout=5.0)
-        shifted = _wait_selection(editor, 0, 1500)
+        shifted = wait_for_selection(editor, 0, 1500)
         assert shifted["anchorMs"] == 0
         # It plays on, past the end the selection had before.
         wait_for_js_condition(editor.web, audio_ms_js(), lambda ms: ms > 1100, timeout=5.0)
@@ -140,7 +111,7 @@ def test_a_real_click_reaches_the_strip_and_the_buttons(anki_mw) -> None:
         trusted_pointer_to_selector(editor.web, STRIP, click=True)
         wait_for_graph(editor, lambda state: state["markersMs"] == [0, 500, 1500])
         shift_drag(editor, 0.25, 0.6)
-        _wait_selection(editor, 500, 1200)
+        wait_for_selection(editor, 500, 1200)
         for edge, direction, start, end in (
             ("end", "next", 500, 1500),
             ("end", "previous", 500, 1500),  # 500 is the other edge: it stays
@@ -151,7 +122,7 @@ def test_a_real_click_reaches_the_strip_and_the_buttons(anki_mw) -> None:
             if _button(editor, edge, direction, shown=True)["disabled"]:
                 continue
             trusted_pointer_to_selector(editor.web, selector, click=True)
-            _wait_selection(editor, start, end)
+            wait_for_selection(editor, start, end)
     finally:
         editor.set_note(None)
         parent.close()

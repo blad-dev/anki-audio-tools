@@ -11,7 +11,7 @@ import type {
 } from "../shared/contracts";
 import { GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE } from "../shared/contracts";
 import { icon } from "./icons";
-import { clampToRange, expandRange, isClick, normalizeRange, resizeRange, type Range } from "./region";
+import { clampToRange, expandRange, isClick, normalizeRange, type Range, resizeRange, stepStart } from "./region";
 import type { FieldControls, GraphState, MenuHost } from "./shared";
 import {
   KEY_PAN,
@@ -495,9 +495,12 @@ export class FieldGraph {
     plot.addEventListener("keydown", (event) => this.onKey(event));
     const zoom = (this.zoom = this.zoomButtons());
     if (host.markerIntervalMs !== null) {
-      this.markers = new Markers(field, plot, host.markerIntervalMs, () => host.mark(field), {
+      this.markers = new Markers(field, plot, host.markerIntervalMs, { strip: host.markerStrip, shift: host.markerShift }, () => host.mark(field), {
         msAt: (clientX) => this.msAt(clientX),
-        changed: () => this.placeSelection(),
+        changed: () => {
+          this.placeSelection();
+          this.syncSteps();
+        },
         move: (range) => this.commit(range, range.startMs, host.suspend(field)),
       });
     }
@@ -596,6 +599,44 @@ export class FieldGraph {
     button.setAttribute("aria-disabled", String(!part));
     button.title = button.ariaLabel = part ? GRAPH_TEXT.zoomSelection : `${GRAPH_TEXT.zoomSelection}\n\n${GRAPH_TEXT.noSelection}`;
     this.placeSelection();
+    this.syncSteps();
+  }
+
+  // Where Back or Forward would move the selection; the whole clip is none unless they made it (F-CHO-02, F-CHO-03).
+  private stepTo(direction: "previous" | "next"): Range | null {
+    const track = this.track;
+    if (!track || track.filename !== this.field.filename) return null;
+    const { markers = [], stepped } = this.host.mark(this.field);
+    const selection = this.selection;
+    const whole = selection !== null && selection.startMs <= 0 && selection.endMs >= track.duration_ms;
+    return stepStart(markers, whole && !stepped ? null : selection, direction, track.duration_ms);
+  }
+
+  syncSteps(): void {
+    const { root } = this.field;
+    for (const [name, direction] of [["back", "previous"], ["forward", "next"]] as const) {
+      const button = root.querySelector<HTMLButtonElement>(`[data-sae-command="chorusing-${name}"]`);
+      const disabled = root.dataset.busy === "true" || !this.stepTo(direction);
+      if (button && button.disabled !== disabled) button.disabled = disabled;
+    }
+  }
+
+  /** Back or Forward (F-CHO-03): playing audio starts again on the new selection; the cursor stays where it was placed. */
+  step(direction: "previous" | "next"): void {
+    const selection = this.stepTo(direction);
+    if (!selection) return;
+    this.host.moved(this.field, { selection, stepped: true }, this.host.suspend(this.field));
+    this.syncSelection();
+  }
+
+  /** Auto-advance after the last pass: the selection goes back one marker (F-CHO-04). */
+  advance(): boolean {
+    const mark = this.host.mark(this.field);
+    const range = this.track && mark.selection && stepStart(mark.markers ?? [], mark.selection, "previous", this.track.duration_ms);
+    if (!range) return false;
+    Object.assign(mark, { selection: range, stepped: true, fromStart: true });
+    this.syncSelection();
+    return true;
   }
 
   /** The band, the shade outside it and the two handles, for the draft of a gesture or else the selection. */

@@ -96,8 +96,13 @@ DEFAULT_EDITOR_BUTTON_MODES = {
     )
 }
 _MODES = frozenset({"text", "icon"})
-# The original's ids for the Graph and Denoise buttons.
-_CONFIG_IDS = {"graph": "aqe:analyze", "denoise": "aqe:denoise-standard"}
+# The original's ids where they differ; its two marker commands are named the wrong way round (SPEC C2).
+_CONFIG_IDS = {
+    "graph": "aqe:analyze",
+    "denoise": "aqe:denoise-standard",
+    "chorusing-back": "aqe:chorusing-next",
+    "chorusing-forward": "aqe:chorusing-previous",
+}
 
 
 def toolbar_buttons(config: dict[str, Any]) -> list[ToolbarButton]:
@@ -137,6 +142,8 @@ _CHOICES = {
     "graph_voice_lock": GRAPH_VOICE_LOCK_VALUES,
 }
 LIMIT = "dpdfnet_attn_limit_db"
+AUTO_ADVANCE = "chorusing_auto_advance_by_default"
+ADVANCE_AFTER = "chorusing_auto_advance_repeats"
 # Whether a detector hears a cleaned clip unless the config says otherwise.
 _PREPROCESS = {"pause_silencedetect_preprocess_denoise": True, "pause_silero_preprocess_denoise": False}
 DROPOUTS = "graph_connect_short_dropouts_ms"
@@ -186,8 +193,12 @@ def quick_value(key: str, value: object) -> float | str | bool | None:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
         return min(DPDFNET_ATTN_LIMIT_DB_VALUES, key=lambda limit: (abs(limit - value), -limit))
-    if key in _PREPROCESS:
+    if key in _PREPROCESS or key == AUTO_ADVANCE:
         return value if isinstance(value, bool) else None
+    if key == ADVANCE_AFTER:
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            return None
+        return max(1, min(20, round(value)))
     if key in _PAUSE_RANGES:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
@@ -218,6 +229,8 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         LIMIT: quick_value(LIMIT, config.get(LIMIT)) or 12,
         **pause_settings(config),
         "pitch_hum_mode": quick_value("pitch_hum_mode", config.get("pitch_hum_mode")) or "direct",
+        AUTO_ADVANCE: config.get(AUTO_ADVANCE) is True,
+        ADVANCE_AFTER: quick_value(ADVANCE_AFTER, config.get(ADVANCE_AFTER)) or 3,
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)

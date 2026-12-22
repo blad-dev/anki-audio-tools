@@ -81,6 +81,7 @@ export class Markers {
     field: FieldControls,
     plot: HTMLElement,
     private readonly intervalMs: number,
+    private readonly shown: { strip: boolean; shift: boolean },
     private readonly mark: () => Mark,
     private readonly on: { msAt(clientX: number): number; changed(): void; move(range: Range): void },
   ) {
@@ -102,7 +103,7 @@ export class Markers {
       this.on.changed();
     });
     plot.querySelector("canvas")?.after(strip); // under the cursor and its flag
-    for (const edge of ["start", "end"] as const)
+    for (const edge of shown.shift ? (["start", "end"] as const) : [])
       for (const direction of ["previous", "next"] as const) {
         const node = document.createElement("button");
         const name = `Move selection ${edge} to ${direction} marker`;
@@ -140,7 +141,7 @@ export class Markers {
 
   /** After every change of the view, the markers or the selection; ``selection`` is null while one is being dragged. */
   place(at: PlotPlace, durationMs: number, selection: Range | null): void {
-    this.placeStrip(at, durationMs);
+    if (this.shown.strip) this.placeStrip(at, durationMs);
     const inView = (ms: number): boolean => ms >= at.startMs && ms <= at.endMs;
     const clamp = (ms: number): number => Math.max(at.left, Math.min(at.right, at.x(ms)));
     const tight = selection !== null && clamp(selection.endMs) - clamp(selection.startMs) < INNER_ROOM;

@@ -60,3 +60,15 @@ export function playbackWindow(cursorMs: number, selection: Range | null, durati
   }
   return { startMs: cursorMs < durationMs ? cursorMs : 0, endMs: durationMs };
 }
+
+/**
+ * Where Back and Forward move the selection (F-CHO-03): its start goes to the marker before or after it, its end stays.
+ * Without a selection Back takes the last marker, up to the clip's end. Null when there is no such marker.
+ */
+export function stepStart(markers: readonly number[], selection: Range | null, direction: "previous" | "next", durationMs: number): Range | null {
+  const endMs = selection?.endMs ?? durationMs;
+  const from = selection ? Math.round(selection.startMs) : Infinity;
+  const fits = markers.filter((ms) => ms + MIN_SELECTION_MS <= endMs);
+  const startMs = direction === "next" ? fits.find((ms) => ms > from) : fits.filter((ms) => ms < from).pop();
+  return startMs === undefined ? null : { startMs, endMs };
+}

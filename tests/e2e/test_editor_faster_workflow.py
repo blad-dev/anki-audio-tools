@@ -40,9 +40,9 @@ def test_faster_replaces_the_field_with_a_faster_file_and_saves_the_note(anki_mw
         assert status
         assert wait_for_js_condition(
             editor.web,
-            # Everything but Redo, which has nothing to redo yet.
+            # Everything but Redo, which has nothing to redo yet, and the two that need a graph.
             "[...document.querySelectorAll('.sae-controls button')]"
-            ".every((b) => !b.disabled === (b.dataset.saeCommand !== 'redo'))",
+            ".every((b) => b.disabled === /^(redo$|chorusing-)/.test(b.dataset.saeCommand))",
             lambda value: value is True,
         )
         second = click_and_wait_for_new_file(editor, note, media_dir, "faster", new_name)

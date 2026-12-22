@@ -110,7 +110,7 @@ def test_three_audio_fields_fast_cross_clicks_lock_globally_and_do_not_corrupt_f
             editor.web,
             """
             Array.from(document.querySelectorAll('.sae-controls [data-sae-command]'))
-              .filter((node) => !['undo', 'redo'].includes(node.dataset.saeCommand))
+              .filter((node) => !/^(undo|redo|chorusing-)/.test(node.dataset.saeCommand))
               .every((node) => node.disabled === false)
             """,
             lambda value: value is True,

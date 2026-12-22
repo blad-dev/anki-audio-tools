@@ -2,7 +2,7 @@
 // graph area's own controls and the Graph popover (F-TB-07, F-GRA-01, F-GRA-03, F-GRA-11).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GraphEvent, MountData, ToolbarButton } from "../src/shared/contracts";
+import type { GraphEvent, MountData, QuickSettings, ToolbarButton } from "../src/shared/contracts";
 import { defaultMarkers, shiftEdge, toggleMarker } from "../src/editor/markers";
 import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt, pitchAxisLabels } from "../src/editor/graph";
 
@@ -19,6 +19,7 @@ async function loadRuntime(lazy = true): Promise<Runtime> {
   delete (window as { __snappyLazy?: unknown }).__snappyLazy;
   document.head.querySelectorAll("script").forEach((node) => node.remove());
   if (lazy) await import("../src/editor/lazy");
+  await import("../src/editor/test-api");
   await import("../src/editor/core");
   return (window as unknown as { __snappy: Runtime }).__snappy;
 }
@@ -782,7 +783,7 @@ describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
   async function drawn(markers?: number): Promise<Runtime> {
     vi.spyOn(window.HTMLElement.prototype, "clientWidth", "get").mockReturnValue(620); // jsdom lays nothing out
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers, shift: markers !== undefined });
     graphButton().click();
     runtime.receive(track("a.wav", { duration_ms: 4000 }));
     await settled();
@@ -870,6 +871,182 @@ describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
     expect(state().markersMs).toEqual([0, 1000, 2000, 3000]);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "No." });
     expect([shift("start", "previous").disabled, unavailable("start", "previous"), unavailable("end", "next")]).toEqual([false, false, true]);
+  });
+});
+
+describe("Back, Forward and auto-advance (F-CHO-02..04)", () => {
+  const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 5)));
+  const step = (name: "back" | "forward") => root().querySelector<HTMLButtonElement>(`[data-sae-command="chorusing-${name}"]`)!;
+  const strip = () => root().querySelector<HTMLElement>(".sae-marker-strip")!;
+  const state = () => api().graph(0) as unknown as { markersMs: number[]; selection: { startMs: number; endMs: number } | null; cursorMs: number; passes: number };
+  const start = () => state().selection!.startMs;
+  const enabled = () => [!step("back").disabled, !step("forward").disabled];
+  const audio = () => (window as unknown as { __snappyTest: { audio(ord: number): HTMLAudioElement } }).__snappyTest.audio(0);
+  const pointer = (target: EventTarget, type: string, clientX: number, shiftKey = false) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, shiftKey, clientX }));
+  const at = (ms: number) => 10 + (600 * ms) / 2000; // a 2 s clip on 600 px
+  const TOOLBAR = ["play", "graph", "chorusing-back", "chorusing-forward"];
+
+  function select(from: number, to: number): void {
+    const plot = root().querySelector<HTMLElement>(".sae-graph-plot")!;
+    pointer(plot, "pointerdown", at(from), true);
+    pointer(window, "pointermove", at(to), true);
+    pointer(window, "pointerup", at(to), true);
+  }
+
+  /** The audio reaches the selection's end; the next pass, if any, starts at once. */
+  async function pass(): Promise<void> {
+    audio().dispatchEvent(new Event("ended"));
+    await settled();
+  }
+
+  afterEach(() => void vi.restoreAllMocks());
+
+  async function drawn(quick: Partial<QuickSettings> = {}, commands = TOOLBAR): Promise<Runtime> {
+    vi.spyOn(window.HTMLElement.prototype, "clientWidth", "get").mockReturnValue(620);
+    const runtime = await loadRuntime();
+    const toolbar = commands.map((command) => ({ command, mode: "icon" }));
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers: 500, toolbar, quick } as unknown as MountData);
+    graphButton().click();
+    runtime.receive(track("a.wav", { duration_ms: 2000 }));
+    await settled();
+    return runtime;
+  }
+  const advancing = (of: number) => ({ chorusing_auto_advance_by_default: true, chorusing_auto_advance_repeats: of });
+
+  it("both buttons sit in a Markers panel and wait for a graph", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers: 500 } as MountData);
+    const panel = root().querySelector<HTMLElement>(".sae-panel")!;
+    expect([panel.getAttribute("role"), panel.getAttribute("aria-label"), panel.firstElementChild!.textContent]).toEqual(["group", "Markers", "Markers"]);
+    expect(Array.from(panel.querySelectorAll("button"), (node) => node.textContent)).toEqual(["Back", "Forward"]);
+    expect(enabled()).toEqual([false, false]);
+  });
+
+  it("Back takes the last marker first, then the ones before it, up to the whole clip; Forward returns", async () => {
+    await drawn();
+    expect(state().markersMs).toEqual([0, 500, 1000, 1500]);
+    expect(enabled()).toEqual([true, false]);
+    const seen = [];
+    for (let presses = 0; presses < 4; presses += 1) {
+      step("back").click();
+      seen.push(state().selection);
+    }
+    expect(seen).toEqual([1500, 1000, 500, 0].map((startMs) => ({ startMs, endMs: 2000 })));
+    expect(enabled()).toEqual([false, true]);
+    step("forward").click();
+    expect(start()).toBe(500);
+    expect(enabled()).toEqual([true, true]);
+  });
+
+  it("they follow the user's own selection, keep its end, and never pass it", async () => {
+    await drawn();
+    select(600, 1200);
+    step("forward").click();
+    expect(state().selection).toEqual({ startMs: 1000, endMs: 1200 });
+    expect(enabled()).toEqual([true, false]);
+    select(0, 2000);
+    expect(enabled()).toEqual([true, false]); // the whole clip, selected by hand: Back starts at the last marker
+    step("back").click();
+    expect(start()).toBe(1500);
+  });
+
+  it("a marker taken away or added at once changes where they go", async () => {
+    await drawn();
+    step("back").click();
+    pointer(strip(), "pointerdown", at(1250));
+    expect(state().markersMs).toEqual([0, 500, 1000, 1250, 1500]);
+    step("back").click();
+    expect(start()).toBe(1250);
+    for (const ms of [0, 500, 1000]) pointer(strip(), "pointerdown", at(ms));
+    expect(enabled()).toEqual([false, true]);
+  });
+
+  it("the cursor stays, and Play plays the new selection from its start", async () => {
+    await drawn();
+    api().setCursor(0, 1700);
+    step("back").click();
+    step("back").click();
+    expect(state().cursorMs).toBe(1700);
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    expect(audio().currentTime).toBe(1);
+    step("back").click(); // while it plays, it goes on from the new start
+    expect(audio().currentTime).toBe(0.5);
+  });
+
+  it("the lock disables them, and the end of the lock only what the markers allow", async () => {
+    const runtime = await drawn();
+    graphButton().click();
+    await analyzingShown();
+    expect(enabled()).toEqual([false, false]);
+    runtime.receive(track("a.wav", { duration_ms: 2000 }));
+    await settled();
+    expect(enabled()).toEqual([true, false]);
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["b.wav"] } as never);
+    expect(enabled()).toEqual([false, false]); // no graph of the new file yet
+  });
+
+  it("the marker strip needs both buttons; one alone has no panel and still works", async () => {
+    await drawn({}, ["play", "graph", "chorusing-back"]);
+    expect(root().querySelector(".sae-panel")).toBeNull();
+    expect(strip().hidden).toBe(true);
+    expect(root().querySelector(".sae-shift")).toBeNull();
+    step("back").click();
+    expect(start()).toBe(1500);
+  });
+
+  it("auto-advance moves a repeated selection back after its passes and stops after the whole clip's", async () => {
+    await drawn(advancing(2));
+    step("back").click();
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    const seen: Array<[number, number]> = [];
+    for (let passes = 0; passes < 7; passes += 1) {
+      await pass();
+      seen.push([start(), state().passes]);
+    }
+    expect(seen).toEqual([[1500, 1], [1000, 0], [1000, 1], [500, 0], [500, 1], [0, 0], [0, 1]]);
+    expect(audio().currentTime).toBe(0);
+    const button = root().querySelector('[data-sae-command="play"]')!;
+    expect(button.getAttribute("aria-label")).toBe("Pause");
+    await pass();
+    expect(button.getAttribute("aria-label")).toBe("Play");
+  });
+
+  it("moving by hand counts the passes anew, editing markers does not", async () => {
+    await drawn(advancing(2));
+    step("back").click();
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    await pass();
+    step("back").click();
+    expect([start(), state().passes]).toEqual([1000, 0]);
+    await pass();
+    pointer(strip(), "pointerdown", at(750));
+    expect(state().passes).toBe(1);
+    await pass();
+    expect([start(), state().passes]).toEqual([750, 0]);
+  });
+
+  it("the Play menu sets it for the field, only with Repeat, and saves it", async () => {
+    await drawn();
+    root().querySelector<HTMLButtonElement>('[data-sae-menu="play"]')!.click();
+    const control = (name: string) => root().querySelector<HTMLInputElement>(`[data-testid="sae-split-0-play-${name}"]`)!;
+    const advance = control("auto-advance");
+    const after = control("auto-advance-repeats");
+    expect([advance.checked, after.value, advance.disabled]).toEqual([false, "3", false]);
+    advance.click();
+    after.value = "99";
+    after.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(after.value).toBe("20");
+    const saved = () => {
+      control("save-default").click();
+      return JSON.parse(sent[sent.length - 1].slice("snappy:".length)).values;
+    };
+    expect(saved()).toMatchObject({ chorusing_auto_advance_by_default: true, chorusing_auto_advance_repeats: 20 });
+    control("repeat").click();
+    expect([advance.checked, advance.disabled, after.disabled]).toEqual([false, true, true]);
+    expect(saved()).toMatchObject({ repeat_playback_by_default: false, chorusing_auto_advance_by_default: false });
+    control("repeat").click();
+    expect(advance.checked).toBe(true);
   });
 });
 

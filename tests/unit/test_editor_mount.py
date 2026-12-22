@@ -101,8 +101,11 @@ def test_the_play_popover_saves_only_values_of_its_settings(key: str, value: obj
 
 
 def test_the_markers_are_left_out_unless_the_setting_turns_them_on() -> None:
-    assert marker_settings({}) == {}
-    assert marker_settings({"selection_marker_shift_buttons_enabled": False, "chorusing_marker_interval_ms": 200}) == {}
+    assert marker_settings({}, ["play"]) == {}
+    assert (
+        marker_settings({"selection_marker_shift_buttons_enabled": False, "chorusing_marker_interval_ms": 200}, [])
+        == {}
+    )
 
 
 @pytest.mark.parametrize(
@@ -111,4 +114,9 @@ def test_the_markers_are_left_out_unless_the_setting_turns_them_on() -> None:
 )
 def test_the_marker_interval_is_kept_between_50_ms_and_10_s_like_the_original(interval: object, expected: int) -> None:
     config = {"selection_marker_shift_buttons_enabled": True, "chorusing_marker_interval_ms": interval}
-    assert marker_settings(config) == {"markers": expected}
+    assert marker_settings(config, []) == {"markers": expected, "shift": True}
+
+
+@pytest.mark.parametrize("command", ["chorusing-back", "chorusing-forward"])
+def test_back_or_forward_in_the_toolbar_needs_the_markers(command: str) -> None:
+    assert marker_settings({}, ["play", command]) == {"markers": 500}

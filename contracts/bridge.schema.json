@@ -214,6 +214,7 @@
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
         "pause_silero_preprocess_denoise", "pitch_hum_mode",
+        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
@@ -401,6 +402,7 @@
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
         "pause_silero_preprocess_denoise", "pitch_hum_mode",
+        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
@@ -427,6 +429,8 @@
         "pause_silero_min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "pause_silero_preprocess_denoise": { "type": "boolean" },
         "pitch_hum_mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
+        "chorusing_auto_advance_by_default": { "type": "boolean", "description": "A repeated selection moves to the marker before it by itself (F-CHO-04)." },
+        "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -437,7 +441,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",
@@ -467,8 +471,9 @@
           "type": "integer",
           "minimum": 50,
           "maximum": 10000,
-          "description": "The graph shows the marker strip and the buttons that move the selection to a marker, with a marker every so many ms at first (F-GRA-07, F-CHO-01); without it neither shows."
+          "description": "The graph has markers, one every so many ms at first (F-CHO-01); without it none. Its marker strip shows with the shift buttons or with both Back and Forward."
         },
+        "shift": { "type": "boolean", "description": "The buttons at the selection's edges that move it to a marker (F-GRA-07)." },
         "test": { "type": "boolean", "description": "Turns on window.__snappyTest (e2e only)." }
       }
     }
