@@ -49,6 +49,8 @@ EDITOR_MODULES = (
     "batch_dialog",
     "export",
     "export_dialog",
+    "triggers",
+    "trigger_hooks",
 )
 DIALOG_HOST_DELAY_MS = 3000
 CLEAN_UP_DELAY_MS = 10_000
@@ -234,6 +236,9 @@ def shutdown() -> None:
     dialogs = sys.modules.get(f"{__package__}.dialog_host")
     if dialogs is not None:
         dialogs.host().shutdown()
+    triggers = sys.modules.get(f"{__package__}.trigger_hooks")
+    if triggers is not None:
+        triggers.shutdown()
     recording = sys.modules.get(f"{__package__}.recording")
     if recording is not None:
         recording.shutdown()

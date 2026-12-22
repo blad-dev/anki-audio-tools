@@ -1,0 +1,74 @@
+"""When triggers run: after a note is added, and after an editor saved one (F-TRG-02)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from aqt import mw
+
+from . import runtime
+from .triggers import KEY, Triggers, jobs_for
+
+BY_A_TRIGGER = object()  # who made a change, for Anki's operation_did_execute
+
+_triggers: Triggers | None = None
+
+
+def on_note_added(note: Any) -> None:
+    _run("add", note)
+
+
+def on_operation(initiator: Any) -> None:
+    """An operation changed a note's text. Only an editor's save counts, and not in the Add window."""
+    from aqt.editor import Editor, EditorMode
+
+    if not isinstance(initiator, Editor) or initiator.editorMode is EditorMode.ADD_CARDS:
+        return
+    if initiator.note is not None:
+        _run("edit", initiator.note)
+
+
+def _run(event: str, note: Any) -> None:
+    global _triggers
+    assert mw is not None
+    config = runtime.config()
+    if mw.col is None or not config.get(KEY):
+        return
+    if _triggers is None or _triggers.col is not mw.col:
+        _triggers = Triggers(mw.col, runtime.artifact_root(), _start)
+        _triggers.on_changes = lambda changes: runtime.run_on_main(lambda: _publish(changes))
+    triggers = _triggers
+    jobs = jobs_for(event, note, config, lambda: runtime.batch_tools(config))
+    if jobs:
+        from .editor import model_keeper
+
+        model_keeper().used()
+        triggers.add([job._replace(tools=job.tools._replace(call=_call(triggers, job))) for job in jobs])
+
+
+def _call(triggers: Triggers, job: Any) -> Callable[[str, dict[str, Any]], Any]:
+    """The engine for ``job``; what it does is given up once the job is obsolete."""
+    client = runtime.client()
+    return lambda method, params: client.call(method, params, canceled=lambda: triggers.obsolete(job))
+
+
+def _start(work: Callable[[], None]) -> None:
+    assert mw is not None
+    mw.taskman.run_in_background(work)
+
+
+@runtime.main_thread_work("trigger_done")
+def _publish(changes: Any) -> None:
+    from aqt import gui_hooks
+
+    if mw is not None and mw.col is not None:
+        mw.update_undo_actions()
+        gui_hooks.operation_did_execute(changes, BY_A_TRIGGER)
+
+
+def shutdown() -> None:
+    global _triggers
+    if _triggers is not None:
+        _triggers.stop()
+        _triggers = None

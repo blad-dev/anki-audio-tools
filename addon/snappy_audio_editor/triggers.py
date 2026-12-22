@@ -1,0 +1,281 @@
+"""Triggers: rules that run an operation or a preset when a note is added or edited (F-TRG).
+
+What each rule did to a note is kept in a file per collection, so that no audio is worked on twice.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import threading
+from collections import deque
+from datetime import UTC, datetime
+from html import escape
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from .batch import Request, process_note
+from .contracts import BATCH_OPERATION_VALUES
+from .errors import AudioEditorError
+from .presets import preset_by_id
+from .sound_refs import select_first_sound_reference
+from .toolbar import GRAPH_DEFAULTS, quick_value
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from .batch import Result, Tools
+
+KEY = "audio_trigger_rules"
+FOLDER = "trigger_state"
+OPERATIONS = frozenset(BATCH_OPERATION_VALUES) - {"preset"}
+logger = logging.getLogger(__name__)
+
+
+class Rule(NamedTuple):
+    id: str
+    event: str
+    note_type: tuple[int | None, str]
+    request: Request
+    fingerprint: str  # what it does: a changed rule works on the same audio again
+
+
+def read_rules(config: dict[str, Any]) -> list[Rule]:
+    """The enabled rules. One that is none, or names a preset that is gone, is logged and left out."""
+    rules: dict[str, Rule] = {}
+    raw = config.get(KEY)
+    for item in raw if isinstance(raw, list) else []:
+        try:
+            if not isinstance(item, dict):
+                raise ValueError("Trigger rule must be an object")
+            if item.get("enabled") is True:
+                rule = _rule(item, config)
+                if rule.id in rules:
+                    raise ValueError(f"Duplicate trigger rule ID: {rule.id}")
+                rules[rule.id] = rule
+        except ValueError as error:
+            logger.warning("a trigger rule is not used: %s", error)
+    return list(rules.values())
+
+
+def _rule(raw: dict[str, Any], config: dict[str, Any]) -> Rule:
+    event, action = raw.get("event"), raw.get("action_type")
+    if event not in ("add", "edit"):
+        raise ValueError(f"Invalid trigger event: {event}")
+    note_type, parameters = raw.get("note_type"), raw.get("parameters") or {}
+    if not isinstance(note_type, dict) or not isinstance(parameters, dict):
+        raise ValueError("Trigger note type and parameters must be objects")
+    type_id = note_type.get("id")
+    source, target = _text(raw.get("source_field"), "Trigger source field"), raw.get("target_field") or None
+    does: list[Any] = [action, target]
+    if action == "operation":
+        operation = raw.get("operation")
+        if operation not in OPERATIONS:
+            raise ValueError(f"Unsupported trigger operation: {operation}")
+        wants_target = operation == "graph"
+        request = Request(str(operation), source, target, parameters)
+        does += [operation, parameters]
+    elif action == "preset":
+        preset = preset_by_id(config, raw.get("preset_id"))
+        wants_target = preset.graph is not None
+        request = Request("preset", source, None, {}, preset, source if preset.steps else None, target)
+        does += [preset.steps, preset.graph]
+    else:
+        raise ValueError(f"Invalid trigger action type: {action}")
+    if wants_target != (target is not None):
+        raise ValueError("A trigger rule needs a target field for its graph, and only for that")
+    return Rule(
+        _text(raw.get("id"), "Trigger rule ID"),
+        event,
+        (type_id if type(type_id) is int else None, _text(note_type.get("name"), "Trigger note type name")),
+        request,
+        json.dumps(does, sort_keys=True, separators=(",", ":")),
+    )
+
+
+def _text(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a text")
+    return value.strip()
+
+
+def audio_of(html: str) -> str | None:
+    """The file a rule would work on."""
+    try:
+        reference = select_first_sound_reference(html).selected
+    except AudioEditorError:
+        return None
+    return None if reference is None else reference.filename
+
+
+class Job(NamedTuple):
+    note_id: int
+    rule: Rule
+    audio: str  # the source field's file when the note was saved
+    tools: Tools
+
+    @property
+    def key(self) -> str:
+        """The original's, so that its state can be read."""
+        return json.dumps([self.note_id, self.rule.id, self.rule.request.source_field], separators=(",", ":"))
+
+
+def jobs_for(event: str, note: Any, config: dict[str, Any], tools: Callable[[], Tools]) -> list[Job]:
+    """What the rules want done with a note that was added or edited."""
+    if not config.get(KEY):
+        return []
+    kind = note.note_type() or {}
+    jobs = []
+    for rule in read_rules(config):
+        type_id, type_name = rule.note_type
+        if rule.event != event or (kind.get("id") != type_id if type_id is not None else kind.get("name") != type_name):
+            continue
+        audio = audio_of(note[rule.request.source_field]) if rule.request.source_field in note else None
+        if audio is not None:
+            jobs.append(Job(int(note.id), rule, audio, tools()))
+    return jobs
+
+
+class State:
+    """What the rules last did to the notes of one collection."""
+
+    def __init__(self, folder: Path, collection: str) -> None:
+        digest = hashlib.sha256(collection.encode()).hexdigest()[:16]
+        self.path = folder / FOLDER / f"{digest}.json"
+        self.entries: dict[str, dict[str, Any]] = {}
+        try:
+            entries = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(entries, dict):
+            self.entries = {key: entry for key, entry in entries.items() if isinstance(entry, dict)}
+
+    def handled(self, job: Job) -> bool:
+        entry = self.entries.get(job.key, {})
+        return (
+            entry.get("status") == "succeeded"
+            and entry.get("action_fingerprint") == job.rule.fingerprint
+            and entry.get("last_handled_field_filename") == job.audio
+        )
+
+    def done(self, job: Job, handled: str | None, error: str | None) -> None:
+        """``handled``: the file now in the field, which the rule need not work on; None after a failure."""
+        self.entries[job.key] = {
+            "status": "failed" if handled is None else "succeeded",
+            "last_handled_field_filename": handled,
+            "action_fingerprint": job.rule.fingerprint,
+            "last_error": error,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        written = self.path.with_suffix(".tmp")
+        written.write_text(json.dumps(self.entries, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(written, self.path)
+
+
+class Triggers:
+    """The jobs of one collection, worked through one after another, off the main thread."""
+
+    def __init__(self, col: Any, folder: Path, start: Callable[[Callable[[], None]], None]) -> None:
+        """``start`` runs a function in a thread of Anki's."""
+        self.col = col
+        self._folder = folder
+        self._start = start
+        self._state: State | None = None
+        self._queue: deque[Job] = deque()
+        self._lock = threading.Lock()
+        self._running = False
+        self._stopped = False
+        self.on_changes: Callable[[Any], None] = lambda _changes: None  # called from the thread
+
+    def add(self, jobs: list[Job]) -> None:
+        with self._lock:
+            self._queue.extend(jobs)
+            starting = bool(self._queue) and not self._running
+            self._running = self._running or starting
+        if starting:
+            self._start(self._work)
+
+    def stop(self) -> None:
+        """Anki is closing the collection."""
+        with self._lock:
+            self._stopped = True
+            self._queue.clear()
+
+    def obsolete(self, job: Job) -> bool:
+        """Whether the note was saved with other audio, or the rule changed, since ``job`` was made: the latest wins."""
+        with self._lock:
+            return self._stopped or any(
+                (other.audio, other.rule.fingerprint) != (job.audio, job.rule.fingerprint)
+                for other in self._queue
+                if other.key == job.key
+            )
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                if not self._queue:
+                    self._running = False
+                    return
+                job = self._queue.popleft()
+            try:
+                self._run(job)
+            except Exception:
+                logger.exception("trigger %s on note %s failed", job.rule.id, job.note_id)
+
+    def _run(self, job: Job) -> None:
+        if self._state is None:
+            self._state = State(self._folder, str(self.col.path))
+        fields = dict(self.col.get_note(job.note_id).items())
+        if audio_of(fields.get(job.rule.request.source_field, "")) != job.audio or self._state.handled(job):
+            return
+        result = process_note(job.note_id, fields, job.rule.request, _tools_of(job), replaced_by_image)
+        if self.obsolete(job):
+            return
+        changes = None
+        if result.status == "written":
+            result, changes = self._write(job, result)
+        handled = self._handled(job, result)
+        self._state.done(job, handled, None if handled is not None else result.message)
+        logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
+        if changes is not None:
+            self.on_changes(changes)
+
+    def _write(self, job: Job, result: Result) -> tuple[Result, Any]:
+        """Put the new content into the note, unless one of its fields has changed since (F-TRG-03)."""
+        note = self.col.get_note(job.note_id)
+        for name, (old, new) in result.fields.items():
+            if note[name] != old:
+                message = f"target field {name!r} changed during trigger processing"
+                return result._replace(status="failed", message=message), None
+            note[name] = new
+        return result, self.col.update_note(note)
+
+    def _handled(self, job: Job, result: Result) -> str | None:
+        if result.status == "failed" or not result.audio:
+            return None
+        source = job.rule.request.source_field
+        if result.status != "written" or source not in result.fields:
+            return job.audio
+        made = audio_of(result.fields[source][1])
+        if made is not None:
+            with self._lock:  # the rules after this one go on with the new file
+                for index, other in enumerate(self._queue):
+                    same_field = (other.note_id, other.rule.request.source_field) == (job.note_id, source)
+                    if same_field and other.audio == job.audio and other.rule.id != job.rule.id:
+                        self._queue[index] = other._replace(audio=made)
+        return made
+
+
+def _tools_of(job: Job) -> Tools:
+    """A graph rule has graph settings of its own; the saved ones stand in for those it lacks."""
+    own: Mapping[str, Any] = job.rule.request.parameters
+    graph = {key: own[key] for key in GRAPH_DEFAULTS if key in own and quick_value(key, own[key]) is not None}
+    return job.tools._replace(config={**job.tools.config, **graph}) if graph else job.tools
+
+
+def replaced_by_image(_html: str, name: str) -> str:
+    """A trigger's graph takes the field's place: the note may be edited many times."""
+    return f'<img src="{escape(name)}">'

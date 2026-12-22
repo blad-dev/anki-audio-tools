@@ -1,0 +1,156 @@
+"""Triggers in real Anki: a saved edit and an added note (F-TRG).
+
+Ported from the original's e2e/test_trigger_action_workflows.py; the last test is this version's own. The scenario
+that makes its rule in the Settings window (test_trigger_automation) comes with that window.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
+
+from tests.e2e.conftest import import_runtime_addon_module
+from tests.e2e.cursor_helpers import real_clip
+from tests.e2e.editor_helpers import basic_audio_note, open_editor, sound_filename
+from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
+from tests.e2e.playback_helpers import configure
+from tests.e2e.test_editor_processing_presets import preset
+
+
+def rule(anki_mw, name: str, event: str, **does: Any) -> dict[str, Any]:
+    notetype = anki_mw.col.models.by_name("Basic")
+    return {
+        "id": name,
+        "name": name,
+        "enabled": True,
+        "event": event,
+        "note_type": {"id": int(notetype["id"]), "name": "Basic"},
+        "source_field": "Front",
+        "action_type": "operation",
+        "operation": None,
+        "preset_id": None,
+        "target_field": None,
+        "parameters": {},
+        **does,
+    }
+
+
+def convert(anki_mw, event: str) -> dict[str, Any]:
+    return rule(anki_mw, f"e2e-{event}-convert", event, operation="convert", parameters={"target_format": "mp3"})
+
+
+def state_entry(anki_mw, note_id: int, rule_id: str) -> dict[str, Any]:
+    triggers = import_runtime_addon_module(".triggers")
+    folder = import_runtime_addon_module(".runtime").artifact_root()
+    entries: dict[str, Any] = triggers.State(folder, str(anki_mw.col.path)).entries
+    return entries.get(json.dumps([note_id, rule_id, "Front"], separators=(",", ":")), {})
+
+
+def converted(anki_mw, note_id: int, previous: str) -> str:
+    """Wait for the trigger's file; its name."""
+    media = Path(anki_mw.col.media.dir())
+
+    def updated() -> bool:
+        name = sound_filename(anki_mw.col.get_note(note_id)["Front"])
+        return name != previous and name.endswith(".mp3") and (media / name).is_file()
+
+    wait_for_condition(updated, timeout=30.0, message="the trigger did not convert the note's audio")
+    return sound_filename(anki_mw.col.get_note(note_id)["Front"])
+
+
+def add_note_in_add_window(anki_mw, audio: str) -> int:
+    from aqt.addcards import AddCards
+
+    window = AddCards(anki_mw)
+    try:
+        note = anki_mw.col.new_note(anki_mw.col.models.by_name("Basic"))
+        note["Front"] = f"Prompt [sound:{audio}]"
+        note["Back"] = "Back"
+        window.set_note(note, anki_mw.col.decks.id("Default"))
+        web = window.editor.web
+        wait_for_js_condition(web, 'typeof saveNow === "function"', lambda ready: ready is True, timeout=10.0)
+        window.addButton.click()
+        wait_for_condition(lambda: window._last_added_note is not None, timeout=10.0, message="no note was added")
+        wait_for_condition(
+            lambda: (
+                not any(type(w).__name__ == "CustomLabel" and w.isVisible() for w in QApplication.topLevelWidgets())
+            ),
+            timeout=5.0,
+            message="Anki's tooltip did not close",
+        )
+        return int(window._last_added_note.id)
+    finally:
+        window.close()
+
+
+def test_editor_edit_trigger_converts_once_across_later_text_edits(anki_mw) -> None:
+    source = Path(anki_mw.col.media.dir()) / "trigger_edit_convert_source.wav"
+    generate_tone(source, 0.5)
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "edit")])
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        editor.note["Back"] = "First text edit"
+        editor._save_current_note()
+        made = converted(anki_mw, int(note.id), source.name)
+        wait_for_condition(
+            lambda: state_entry(anki_mw, int(note.id), "e2e-edit-convert").get("status") == "succeeded",
+            timeout=10.0,
+            message="the trigger did not remember what it did",
+        )
+        first = state_entry(anki_mw, int(note.id), "e2e-edit-convert")
+        assert first["last_handled_field_filename"] == made
+
+        editor.set_note(anki_mw.col.get_note(note.id), hide=False, focusTo=1)
+        editor.note["Back"] = "Second text edit"
+        editor._save_current_note()
+        wait_for_condition(
+            lambda: anki_mw.col.get_note(note.id)["Back"] == "Second text edit", timeout=10.0, message="not saved"
+        )
+        QTest.qWait(750)
+        assert sound_filename(anki_mw.col.get_note(note.id)["Front"]) == made
+        assert state_entry(anki_mw, int(note.id), "e2e-edit-convert") == first
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+@pytest.mark.allow_native_playback("stop")
+def test_add_trigger_runs_graph_only_preset_and_replaces_target(anki_mw) -> None:
+    media = Path(anki_mw.col.media.dir())
+    source = real_clip(anki_mw, name="trigger_add_preset_graph_source.ogg")
+    graph = preset("E2E Graph", graph=True)
+    configure(
+        anki_mw,
+        audio_processing_presets=[graph],
+        audio_trigger_rules=[
+            rule(anki_mw, "e2e-add-graph", "add", action_type="preset", preset_id=graph["id"], target_field="Back")
+        ],
+    )
+    note_id = add_note_in_add_window(anki_mw, source.name)
+
+    def image() -> str:
+        match = re.fullmatch(r'<img src="([^"]+\.svg)">', anki_mw.col.get_note(note_id)["Back"])
+        return "" if match is None else match.group(1)
+
+    wait_for_condition(lambda: bool(image()), timeout=30.0, message="the graph did not replace the target field")
+    assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == source.name
+    assert "<svg" in (media / image()).read_text(encoding="utf-8")
+
+
+@pytest.mark.allow_native_playback("stop")
+def test_add_trigger_converts_the_added_notes_audio_and_can_be_undone(anki_mw) -> None:
+    source = Path(anki_mw.col.media.dir()) / "trigger_add_convert_source.wav"
+    generate_tone(source, 0.5)
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "add")])
+    note_id = add_note_in_add_window(anki_mw, source.name)
+    converted(anki_mw, note_id, source.name)
+    assert not state_entry(anki_mw, note_id, "e2e-edit-convert")
+    anki_mw.col.undo()
+    assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == source.name

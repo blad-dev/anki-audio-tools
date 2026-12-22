@@ -80,6 +80,19 @@ def _on_browser_menus_did_init(browser: Any) -> None:
     browser_menu.add_actions(browser)
 
 
+def _on_note_added(note: Any) -> None:
+    from . import trigger_hooks
+
+    trigger_hooks.on_note_added(note)
+
+
+def _on_operation(changes: Any, initiator: Any) -> None:
+    if initiator is not None and changes.note_text:
+        from . import trigger_hooks
+
+        trigger_hooks.on_operation(initiator)
+
+
 def _on_main_window_did_init() -> None:
     from . import runtime
 
@@ -130,6 +143,8 @@ def _register() -> None:
         (gui_hooks.editor_will_load_note, "editor_will_load_note", _on_editor_will_load_note, lambda js, *_: js),
         (gui_hooks.webview_did_receive_js_message, "bridge", _on_js_message, lambda *_: (True, None)),
         (gui_hooks.editor_did_fire_typing_timer, "editor_typing", _on_editor_field_changed, lambda *_: None),
+        (gui_hooks.add_cards_did_add_note, "note_added", _on_note_added, lambda *_: None),
+        (gui_hooks.operation_did_execute, "operation", _on_operation, lambda *_: None),
         (gui_hooks.browser_menus_did_init, "browser_menus", _on_browser_menus_did_init, lambda *_: None),
         (
             gui_hooks.editor_did_unfocus_field,
