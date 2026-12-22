@@ -71,6 +71,7 @@ class EditorTestParent(QWidget):
             self.editor.cleanup()
             self.editor = None
         super().closeEvent(event)
+        self.deleteLater()  # as Anki's windows go: a modal dialog tells every widget there is that it is blocked
 
 
 def open_editor(anki_mw, note):

@@ -230,7 +230,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 
 - **`dpdfnet_attenuation_integration`**: F-OPS-14
   - [x] `test_settings_dialog_saves_dpdfnet_aggressiveness`
-  - [ ] `test_batch_dialog_emits_saved_dpdfnet_aggressiveness`
+  - [x] `test_batch_dialog_emits_saved_dpdfnet_aggressiveness`
 - **`editor_deep_filter_failure_workflow`**: F-OPS-16
   - [x] `test_standard_denoise_menu_matches_direct_deep_filter_output`
   - [x] `test_standard_denoise_failure_leaves_note_unchanged`

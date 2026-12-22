@@ -149,9 +149,10 @@ jobs:
           SNAPPY_ANKI_PYTHON: python
         run: xvfb-run -a -s "-screen 0 1920x1080x24" python scripts/dev.py test-e2e -rfEs --tb=short
       - name: Speed limits (3x slack)
+        timeout-minutes: 40
         env:
           SNAPPY_ANKI_PYTHON: python
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" python scripts/dev.py perf --slack 3 -rfEs --tb=short
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" python scripts/dev.py perf --slack 3 -v -rfEs --tb=short
       - name: Acceptance status
         if: always()
         run: python scripts/dev.py acceptance-status

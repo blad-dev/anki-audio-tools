@@ -175,15 +175,19 @@ TEST_LINE = re.compile(r"^\s*- \[( |x)\] `(test_\w+)`")
 
 def acceptance_status(_: argparse.Namespace) -> None:
     ticked: dict[str, bool] = {}
+    renamed: dict[str, str] = {}  # `test_old` (as `test_new`)
     for line in (ROOT / "docs" / "spec" / "ACCEPTANCE.md").read_text().splitlines():
         match = TEST_LINE.match(line)
         if match:
             ticked[match.group(2)] = match.group(1) == "x"
+            if new := re.search(r"\(as `(test_\w+)`\)", line):
+                renamed[match.group(2)] = new.group(1)
     present = {
         name
         for path in (ROOT / "tests" / "e2e").glob("test_*.py")
         for name in re.findall(r"^def (test_\w+)", path.read_text(), re.MULTILINE)
     }
+    present |= {old for old, new in renamed.items() if new in present}
     done = sum(ticked.values())
     print(f"{done}/{len(ticked)} scenarios ticked; {len(present & ticked.keys())} ported tests exist")
     missing = sorted(name for name, tick in ticked.items() if tick and name not in present)
