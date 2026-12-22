@@ -26,6 +26,7 @@
         { "$ref": "#/$defs/WarmCommand" },
         { "$ref": "#/$defs/RemovePausesCommand" },
         { "$ref": "#/$defs/PitchHumCommand" },
+        { "$ref": "#/$defs/PresetCommand" },
         { "$ref": "#/$defs/RecordCommand" },
         { "$ref": "#/$defs/RecordStopCommand" }
       ]
@@ -52,6 +53,37 @@
         "cmd": { "const": "record-stop" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PresetCommand": {
+      "type": "object",
+      "description": "Run a saved preset on the field's current file (F-TB-10, F-PRE-02); the result is the new base. Python checks it.",
+      "required": ["cmd", "note", "ord", "file", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "preset" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
+        "id": { "type": "string" }
+      }
+    },
+    "PresetOption": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": { "id": { "type": "string" }, "name": { "type": "string" } }
+    },
+    "DrawEvent": {
+      "type": "object",
+      "description": "Draw the field's graph with these settings, once: a preset's last step (F-PRE-02).",
+      "required": ["type", "note", "ord", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "draw" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings" }
       }
     },
     "PitchHumCommand": {
@@ -290,7 +322,8 @@
         { "$ref": "#/$defs/SourceInfoEvent" },
         { "$ref": "#/$defs/GraphEvent" },
         { "$ref": "#/$defs/RecordingEvent" },
-        { "$ref": "#/$defs/TakeEvent" }
+        { "$ref": "#/$defs/TakeEvent" },
+        { "$ref": "#/$defs/DrawEvent" }
       ]
     },
     "RecordingEvent": {
@@ -501,7 +534,7 @@
     "ToolbarCommand": {
       "type": "string",
       "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
+      "enum": ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",
@@ -526,6 +559,7 @@
           "description": "Visible buttons in toolbar order (F-TB-03); without it every built button shows as text."
         },
         "quick": { "$ref": "#/$defs/QuickSettings" },
+        "presets": { "type": "array", "items": { "$ref": "#/$defs/PresetOption" }, "description": "The Preset button's menu (F-TB-10)." },
         "graph": { "type": "boolean", "description": "Every field's graph is drawn by itself, one after another (F-GRA-09)." },
         "markers": {
           "type": "integer",

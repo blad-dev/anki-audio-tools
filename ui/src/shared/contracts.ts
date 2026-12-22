@@ -299,7 +299,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | RecordCommand | RecordStopCommand;
+export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand;
 
 /** Record the user's voice for the field's graph (F-REC-01); the take is analyzed with these settings, the field's own. Python answers with recording events, then a take or an error status. */
 export interface RecordCommand {
@@ -315,6 +315,28 @@ export interface RecordStopCommand {
   cmd: "record-stop";
   note: string;
   ord: number;
+}
+
+/** Run a saved preset on the field's current file (F-TB-10, F-PRE-02); the result is the new base. Python checks it. */
+export interface PresetCommand {
+  cmd: "preset";
+  note: string;
+  ord: number;
+  file: number;
+  id: string;
+}
+
+export interface PresetOption {
+  id: string;
+  name: string;
+}
+
+/** Draw the field's graph with these settings, once: a preset's last step (F-PRE-02). */
+export interface DrawEvent {
+  type: "draw";
+  note: string;
+  ord: number;
+  settings: GraphSettings;
 }
 
 /** Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it. */
@@ -487,7 +509,7 @@ export type StatusKind = "idle" | "processing" | "info" | "error";
 
 export const STATUS_KIND_VALUES = ["idle", "processing", "info", "error"] as const;
 
-export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent;
+export type BridgeEvent = StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent | DrawEvent;
 
 /** The recording the page asked for runs, or was stopped and is being analyzed (F-REC-01). A failure arrives as a status event with its code (AQE-RECORDING-001). */
 export interface RecordingEvent {
@@ -627,9 +649,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;
@@ -642,6 +664,7 @@ export interface MountData {
   play?: PlaySettings;
   toolbar?: Array<ToolbarButton>;
   quick?: QuickSettings;
+  presets?: Array<PresetOption>;
   graph?: boolean;
   markers?: number;
   shift?: boolean;

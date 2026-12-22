@@ -96,6 +96,8 @@ export const POPOVER_STYLE =
   "background:var(--canvas-elevated,Field);color:var(--fg,CanvasText);font:inherit;font-size:11px;font-weight:400}" +
   ".sae-menu input[type=number]{width:66px;text-align:right}.sae-menu input[type=checkbox]{margin:0}" +
   ".sae-menu :is(input,select,button,a,summary):focus-visible{outline:2px solid var(--sae-focus);outline-offset:1px}" +
+  ".sae-pop-preset{display:grid;gap:6px;font-size:11px;font-weight:700}.sae-menu .sae-pop-preset>select{box-sizing:border-box;width:100%;height:auto;min-height:30px;padding:4px 8px;" +
+  "font:inherit;font-weight:400;border:1px solid var(--border,ButtonBorder);border-radius:6px;background:var(--canvas-elevated,Field);color:var(--fg,FieldText)}" +
   ".sae-pop-desc{font-size:11px;line-height:1.4;color:var(--fg-subtle,GrayText)}" +
   ".sae-link{color:inherit;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.sae-pop-desc .sae-link{margin-left:6px}.sae-link:hover{color:LinkText}" +
   ".sae-pop-check{display:flex;align-items:center;gap:7px;cursor:pointer}" +

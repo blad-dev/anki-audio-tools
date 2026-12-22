@@ -57,6 +57,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "graph", "mode": "icon"},
         {"command": "show-file", "mode": "icon"},
         {"command": "share", "mode": "icon"},
+        {"command": "preset", "mode": "text"},
         {"command": "denoise", "mode": "text"},
         {"command": "remove-pauses", "mode": "text"},
         {"command": "slower", "mode": "icon"},

@@ -70,7 +70,7 @@ CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
 QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -329,7 +329,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | RecordCommand | RecordStopCommand'
+    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand'
 
 
     class RecordCommand(TypedDict):
@@ -348,6 +348,30 @@ if TYPE_CHECKING:
         cmd: Literal["record-stop"]
         note: str
         ord: int
+
+
+    class PresetCommand(TypedDict):
+        """Run a saved preset on the field's current file (F-TB-10, F-PRE-02); the result is the new base. Python checks it."""
+
+        cmd: Literal["preset"]
+        note: str
+        ord: int
+        file: int
+        id: str
+
+
+    class PresetOption(TypedDict):
+        id: str
+        name: str
+
+
+    class DrawEvent(TypedDict):
+        """Draw the field's graph with these settings, once: a preset's last step (F-PRE-02)."""
+
+        type: Literal["draw"]
+        note: str
+        ord: int
+        settings: GraphSettings
 
 
     class PitchHumCommand(TypedDict):
@@ -525,7 +549,7 @@ if TYPE_CHECKING:
     StatusKind: TypeAlias = 'Literal["idle", "processing", "info", "error"]'
 
 
-    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent'
+    BridgeEvent: TypeAlias = 'StatusEvent | FieldEvent | HistoryEvent | SourceEvent | DefaultsEvent | SourceInfoEvent | GraphEvent | RecordingEvent | TakeEvent | DrawEvent'
 
 
     class RecordingEvent(TypedDict):
@@ -675,7 +699,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):
@@ -689,6 +713,7 @@ if TYPE_CHECKING:
         play: NotRequired[PlaySettings]
         toolbar: NotRequired[list[ToolbarButton]]
         quick: NotRequired[QuickSettings]
+        presets: NotRequired[list[PresetOption]]
         graph: NotRequired[bool]
         markers: NotRequired[int]
         shift: NotRequired[bool]

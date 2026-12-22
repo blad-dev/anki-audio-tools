@@ -518,6 +518,8 @@ class SplitMenus implements Menus {
       host.startEdit(field, button.dataset.saeRun);
     } else if (isChoice(button.dataset.saeRun)) {
       host.runChoice(field, button.dataset.saeRun);
+    } else if (button.dataset.saeRun === "preset") {
+      host.runPreset(field);
     } else if (button.dataset.saeRun === "play") {
       this.close(false);
       host.playPause(field);
@@ -669,6 +671,8 @@ class SplitMenus implements Menus {
         ...scale,
       );
       this.syncNumber(menu);
+    } else if (kind === "preset") {
+      this.fillPreset(menu);
     } else if (kind === "file") {
       // The picker (SPEC C8): each file with its position; the picked one is checked.
       const files = field.files.map((name, index) => {
@@ -806,6 +810,23 @@ class SplitMenus implements Menus {
       h("div", { class: "sae-pop-runs" }, this.run(menu, kind, spec.run)),
     );
     this.syncChoice(menu);
+  }
+
+  // The Preset popover (F-TB-10): which saved preset the button runs, until the note changes.
+  private fillPreset(menu: OpenMenu): void {
+    const { field } = menu;
+    const options = this.host.presets.map(({ name }, index) => h("option", { value: String(index) }, name));
+    const select = h("select", { "data-testid": `sae-split-${field.ord}-preset-select` }, ...options) as HTMLSelectElement;
+    select.value = String(field.preset);
+    select.addEventListener("change", () => {
+      field.preset = Number(select.value);
+      this.host.syncTitles(field);
+    });
+    menu.node.replaceChildren(
+      h("div", { class: "sae-pop-head" }, h("strong", {}, "Preset")),
+      h("label", { class: "sae-pop-preset" }, "Preset", select),
+      h("div", { class: "sae-pop-runs" }, this.run(menu, "preset", "Preset")),
+    );
   }
 
   private limits(menu: OpenMenu): HTMLElement {

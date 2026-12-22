@@ -17,6 +17,7 @@ from tests.e2e.editor_helpers import (
     wait_for_single_controls,
 )
 from tests.e2e.helpers import generate_tone, generate_tone_silence_tone, run_js, wait_for_js, wait_for_js_condition
+from tests.e2e.playback_helpers import configure
 from tests.media_oracles import db_ratio, decode_mono_f32, difference_rms, probe_audio, rms, window_rms
 
 STATUS = "document.querySelector('.sae-controls[data-sae-ord=\"0\"] .sae-status')"
@@ -28,7 +29,6 @@ FINAL_STATUS = {
     "remove-pauses": "Shortened pauses with Normal level.",
     "pitch-hum": "Rendered pitch hum with Pitch-to-hum mode.",
 }
-
 
 # The original's toolbar under its e2e config. Labels of features v2 has not built yet are left out until they
 # land; the scenario is ticked once NOT_YET_BUILT is empty.
@@ -60,6 +60,7 @@ def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> N
     generate_tone(source, 2.0)
     original_bytes = source.read_bytes()
     note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, audio_processing_presets=[])  # as in the original's e2e config
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_single_controls(editor, source.name)

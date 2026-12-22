@@ -29,6 +29,7 @@ from .errors import (
 )
 from .field_session import FieldSession, follow_files, normalize_history_size
 from .graph_prefetch import GraphPrefetch
+from .jobs import uses_model, with_parameters
 from .models import ModelKeeper
 from .operations import (
     DENOISE_LABELS,
@@ -59,12 +60,16 @@ from .operations import (
 )
 from .pause_artifacts import new_run
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
+from .presets import preset_by_id, preset_options, run_steps
 from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
 from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from .contracts import (
         BridgeEvent,
+        DrawEvent,
         FieldEvent,
         GraphEvent,
         GraphSettings,
@@ -92,6 +97,7 @@ SHARE_INVALID_TARGET = "Unsupported share target."
 SOURCE_INFO_FAILED = "Could not inspect source info."
 COMMAND_FAILED = "Audio processing failed."
 GRAPH_FAILED = "Audio visualization failed."
+PRESET_NO_CHANGES = "Preset made no changes."
 NO_RECORDING = "No voice recording is active."
 CANCELLED = "AQE-ENGINE-CANCELLED"
 PROCESSING_LABEL = "Processing with ffmpeg"
@@ -110,6 +116,7 @@ COMMANDS = frozenset(
         "denoise",
         "remove-pauses",
         "pitch-hum",
+        "preset",
         "warm",
         "record",
         "record-stop",
@@ -208,13 +215,16 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
                 _load_persistent(editor, token, fs)
     page_config: dict[str, Any] | None = None
     if found:
-        toolbar = toolbar_buttons(config)
+        presets = preset_options(config)
+        toolbar = [item for item in toolbar_buttons(config) if item["command"] != "preset" or presets]  # F-TB-04
         page_config = {
             "play": play_settings(config),
             "toolbar": toolbar,
             "quick": quick_settings(config),
             **marker_settings(config, [button["command"] for button in toolbar]),
         }
+        if presets:
+            page_config["presets"] = presets
         if bool(config.get("show_graph_by_default", False)):
             page_config["graph"] = True
         if runtime.TEST_MODE:
@@ -379,6 +389,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _shorten_pauses(editor, session, fs, command)
     elif command["cmd"] == "pitch-hum":
         _pitch_hum(editor, session, fs, command.get("mode"))
+    elif command["cmd"] == "preset":
+        _run_preset(editor, session, fs, command.get("id"))
     elif command["cmd"] == "history":
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
@@ -749,6 +761,42 @@ def _pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: obje
     _render(editor, session, fs, pending, params, pitch_hum_summary(chosen), "Rendering pitch hum")
 
 
+def _run_preset(editor: Any, session: EditorSession, fs: FieldSession, preset_id: object) -> None:
+    """Run a saved preset's steps on the current file, one after another; the last file is the new base (F-TB-10,
+    F-OPS-06, F-PRE-02). Then its graph is drawn, if it has one."""
+    config = _config()
+    try:
+        preset = preset_by_id(config, preset_id)
+    except ValueError as error:
+        _send_error(editor, session.token, fs.ord, str(error), AQE_AUDIO_PROCESSING_FAILED)
+        return
+    draw: DrawEvent | None = None
+    if preset.graph is not None:
+        draw = {"type": "draw", "note": session.token, "ord": fs.ord, "settings": preset.graph}
+    root = runtime.artifact_root()
+    steps = run_steps(
+        preset, config, _media_dir() / fs.current_filename, runtime.output_dir(), lambda name: new_run(root, name)
+    )
+    try:
+        params = next(steps, None)
+    except ValueError as error:  # no room for Shorten Pauses' folder (Windows)
+        _send_error(editor, session.token, fs.ord, str(error), AQE_AUDIO_PROCESSING_FAILED)
+        return
+    if params is None:
+        if draw is not None:
+            _send(editor, draw)
+        else:
+            _send_status(editor, session.token, fs.ord, "info", PRESET_NO_CHANGES)
+        return
+    settings = [(step.operation, with_parameters(step.operation, config, step.parameters)) for step in preset.steps]
+    if any(uses_model(*each) for each in settings):
+        _model_keeper().used()
+    label = f"Running {preset.name}..."
+    pending = fs.begin_edit(EditState(), new_base=True)
+    _render(editor, session, fs, pending, params, preset.name, label, steps=steps, draw=draw)
+    runtime.clean_up_artifacts()
+
+
 def _warm(model: object) -> None:
     """Load the model while its popover is open, so that the click does not wait for it (P4)."""
     if model not in NEURAL_MODEL_VALUES:
@@ -996,9 +1044,12 @@ def _render(
     params: dict[str, Any],
     summary: str,
     label: str = PROCESSING_LABEL,
+    *,
+    steps: Generator[dict[str, Any], Path] | None = None,
+    draw: DrawEvent | None = None,
 ) -> None:
     """Run the engine render for ``generation``, ``label`` saying so meanwhile; its file goes into the field with
-    ``summary`` as status."""
+    ``summary`` as status. A preset's further ``steps`` run first, each on the file before; ``draw`` follows the end."""
     assert mw is not None and mw.col is not None
     if not Path(params["source"]).is_file():
         fs.abandon(generation)
@@ -1014,8 +1065,33 @@ def _render(
 
     key = fs.key
 
+    def answered(reply: dict[str, Any]) -> dict[str, Any]:  # reader thread
+        if steps is not None and "ok" in reply:
+            output = Path(reply["ok"]["output"])
+            if not fs.is_current(generation):
+                steps.close()
+                output.unlink(missing_ok=True)
+                return {**reply, "media": None}
+            try:
+                return {"next": steps.send(output)}
+            except StopIteration:
+                pass  # that was the last one
+            except ValueError as error:
+                return {"error": {"code": AQE_AUDIO_PROCESSING_FAILED, "message": str(error)}}
+        elif steps is not None:
+            steps.close()
+        return _add_to_media(reply, fs, generation, media)
+
     def done(reply: dict[str, Any]) -> None:
+        if "next" in reply:
+            if _is_current(editor_ref, token, fs, generation):
+                request(reply["next"])
+            return
         _on_render_done(editor_ref, token, fs, key, generation, reply, summary)
+        if draw is not None and "ok" in reply and fs.current_filename == reply["media"]:
+            editor = editor_ref()
+            if editor is not None:
+                _send(editor, draw)
 
     def progress(update: dict[str, Any]) -> None:
         argv = update.get("ffmpeg_equivalent")
@@ -1028,14 +1104,13 @@ def _render(
         )
 
     media = mw.col.media
-    session.requests[key] = runtime.client().request(
-        "render",
-        params,
-        key=key,
-        callback=done,
-        on_reply=lambda reply: _add_to_media(reply, fs, generation, media),
-        on_progress=progress,
-    )
+
+    def request(params: dict[str, Any]) -> None:
+        session.requests[key] = runtime.client().request(
+            "render", params, key=key, callback=done, on_reply=answered, on_progress=progress
+        )
+
+    request(params)
 
 
 def _is_current(editor_ref: weakref.ref[Any], token: str, fs: FieldSession, generation: int) -> bool:

@@ -19,6 +19,7 @@ import type {
   MountData,
   MountField,
   PlaySettings,
+  PresetOption,
   QuickKey,
   QuickSettings,
   SourceEvent,
@@ -51,6 +52,7 @@ import {
   convertTitle,
   DENOISE_NAMES,
   denoiseTitle,
+  presetTitle,
   HUM_TITLE,
   PAUSES_TITLE,
   PAUSE_KEYS,
@@ -100,6 +102,7 @@ const BUTTONS: Readonly<Record<RowCommand, readonly [string, string, IconName]>>
   graph: [TEXT.graph, TEXT.graphTitle, "chart-line"],
   "show-file": ["Folder", "Show the current audio file in its folder", "folder-open"],
   share: ["Share", SHARE_TITLE, "share"],
+  preset: ["Preset", "", "refresh-cw"], // its title says which one (see syncTitles)
   denoise: ["Denoise", denoiseTitle("standard"), "sparkles"],
   "remove-pauses": ["Shorten Pauses", PAUSES_TITLE, "timer-reset"],
   slower: ["Slower", "Create a new file with slower audio", "snail"],
@@ -329,6 +332,7 @@ class Runtime implements MenuHost {
   private pending: { field: FieldControls; kind: MenuKind | "help" } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   busy: FieldControls | null = null;
+  presets: readonly PresetOption[] = [];
   // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
   private analyzing: FieldControls | null = null;
   // F-GRA-09: the fields whose graphs are still to be drawn by themselves, and the one being analyzed for it.
@@ -360,6 +364,7 @@ class Runtime implements MenuHost {
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
     this.quick = { ...DEFAULT_QUICK, ...data.quick };
+    this.presets = data.presets ?? [];
     const toolbar = data.toolbar ?? ALL_TEXT;
     this.template = this.templateFor(toolbar.filter(isRowButton));
     this.regionButtons = toolbar.filter(isRegionButton);
@@ -411,6 +416,8 @@ class Runtime implements MenuHost {
       if (event.file === field.file) this.menus?.sourceInfo(field, event);
     } else if (event.type === "graph") {
       this.applyGraph(field, event);
+    } else if (event.type === "draw") {
+      this.drawPreset(field, event.settings);
     } else if (event.type === "recording" || event.type === "take") {
       this.menus?.recording(field, event);
     } else {
@@ -449,6 +456,7 @@ class Runtime implements MenuHost {
       ["convert", convertTitle(this.quickValue(field.ord, "output_format"))],
       ["reduce-size", compressTitle(this.quickValue(field.ord, "size_reduction_mode"))],
       ["denoise", denoiseTitle(this.quickValue(field.ord, "denoise_algorithm"))],
+      ["preset", presetTitle(this.presets[field.preset]?.name ?? "")],
     ];
     for (const [command, title] of titles) {
       const button = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
@@ -507,6 +515,7 @@ class Runtime implements MenuHost {
         files,
         file: 0,
         filename: files[0],
+        preset: 0,
         root,
         status: root.querySelector(".sae-status") as HTMLElement,
         audio: null,
@@ -762,6 +771,8 @@ class Runtime implements MenuHost {
       this.startEdit(field, command);
     } else if (isChoice(command)) {
       this.runChoice(field, command);
+    } else if (command === "preset") {
+      this.runPreset(field);
     } else if (command === "show-file") {
       this.send({ cmd: "reveal", note: this.note, ord: field.ord, file: field.file });
     } else if (isStep(command)) {
@@ -787,7 +798,7 @@ class Runtime implements MenuHost {
 
   // Graph and Redraw (F-TB-07) stop playback and lock the toolbar until the graph is drawn. A shown graph
   // follows its field's file and settings by itself (``wait`` false): playback and the toolbar carry on.
-  analyze(field: FieldControls, wait: boolean): void {
+  analyze(field: FieldControls, wait: boolean, settings = this.graphSettings(field.ord)): void {
     if (this.busy || this.fields.get(field.ord) !== field || (!wait && !field.graph)) return;
     if (field.filename === null) {
       if (wait) this.setStatus(field, "error", TEXT.noAudio, { code: "AQE-MEDIA-001" });
@@ -799,7 +810,7 @@ class Runtime implements MenuHost {
       field.marks.delete(field.filename); // Graph and Redraw start the file's cursor over (F-GRA-08)
     }
     field.graph = true;
-    this.send({ cmd: "analyze", note: this.note, ord: field.ord, file: field.file, settings: this.graphSettings(field.ord) });
+    this.send({ cmd: "analyze", note: this.note, ord: field.ord, file: field.file, settings });
     const menus = this.loadMenus(); // the drawing code arrives while the engine works
     if (!wait) return;
     field.track = null;
@@ -1041,6 +1052,29 @@ class Runtime implements MenuHost {
       return;
     }
     this.share(field);
+  }
+
+  runPreset(field: FieldControls): void {
+    const preset = this.presets[field.preset];
+    if (this.busy || !preset) return;
+    this.lock(field);
+    this.setStatus(field, "processing", presetTitle(preset.name));
+    this.send({ cmd: "preset", note: this.note, ord: field.ord, file: field.file, id: preset.id });
+  }
+
+  // A preset ends with a graph (F-PRE-02): after its new file that is the page's own work, which locks nothing; when it
+  // made no file the user has waited for the graph alone.
+  private drawPreset(field: FieldControls, settings: GraphSettings): void {
+    if (this.busy === field) {
+      this.setStatus(field, "info", "");
+      this.unlock(field);
+      this.analyze(field, true, settings);
+      return;
+    }
+    field.graph = true;
+    this.analyze(field, false, settings);
+    this.setGraphButton(field);
+    this.loadMenus()?.graph(field);
   }
 
   share(field: FieldControls, take = false): void {

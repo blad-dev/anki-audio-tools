@@ -8,6 +8,7 @@ import type {
   GraphSettings,
   HistoryDirection,
   QuickKey,
+  PresetOption,
   QuickSettings,
   RecordingEvent,
   StatusKind,
@@ -24,7 +25,7 @@ import type { Range } from "./region";
 export type { Range };
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise" | "remove-pauses" | "pitch-hum";
-export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | QuickKind | ChoiceKind;
+export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | "preset" | QuickKind | ChoiceKind;
 export type TakeCommand = Extract<ToolbarCommand, "record-voice" | "play-recording" | "share-recording" | "show-recording-file">;
 export type PlayState = "stopped" | "playing" | "paused";
 
@@ -54,6 +55,7 @@ export interface FieldControls {
   files: string[];
   file: number;
   filename: string | null; // files[file]; null: the user removed the field's audio by hand
+  preset: number; // the one its Preset button runs, by position in the menu
   root: HTMLElement;
   status: HTMLElement;
   audio: HTMLAudioElement | null;
@@ -93,6 +95,9 @@ export interface MenuHost {
   readonly note: string;
   /** The field whose command runs: every toolbar is locked until it ends (F-OPS-22). */
   readonly busy: FieldControls | null;
+  /** What the Preset menu lists (F-TB-10). */
+  readonly presets: readonly PresetOption[];
+  runPreset(field: FieldControls): void;
   /** The delete buttons the settings show in the graph's selection toolbar. */
   readonly regionButtons: readonly RegionButton[];
   /** How far apart the graph's markers start; null while nothing uses markers. */
@@ -254,6 +259,7 @@ export const PAUSE_KEYS = {
   ],
   silero_vad: ["pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise"],
 } as const;
+export const presetTitle = (name: string): string => `Running ${name}...`;
 export const PAUSES_TITLE = "Create a new file with shorter pauses";
 export const HUM_TITLE = "Create a new file that turns speech into a pitch-preserving hum";
 export const SHARE_TITLE = "Share this file online and copy the link to the clipboard";
@@ -276,6 +282,7 @@ export function isMenuKind(kind: string | undefined): kind is MenuKind {
     kind === "file" ||
     kind === "graph" ||
     kind === "record-voice" ||
+    kind === "preset" ||
     kind === "speed" ||
     kind === "volume" ||
     isChoice(kind)
