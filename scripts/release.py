@@ -191,6 +191,12 @@ def lock(packs: list[Path]) -> str:
     return json.dumps({"version": version, "packs": entries}, indent=2) + "\n"
 
 
+def addon_files() -> dict[str, Path]:
+    """What of the add-on's folder is shipped; the e2e tests run on the same."""
+    found = {path.relative_to(ADDON): path for path in ADDON.rglob("*") if path.is_file()}
+    return {name.as_posix(): path for name, path in found.items() if not set(name.parts) & set(NOT_SHIPPED)}
+
+
 def pack_addon(engine_lock: Path, out: Path, tag: str = "") -> Path:
     """The `.ankiaddon`. ``tag``: what is released, checked against the version the code has."""
     version = constant("VERSION")
@@ -202,11 +208,7 @@ def pack_addon(engine_lock: Path, out: Path, tag: str = "") -> Path:
     if tag and (without := [name for name in TARGETS if name not in locked["packs"]]):
         raise ReleaseError(f"no engine for {', '.join(without)}")
     commit, _, message = git("show", "-s", "--format=%H%n%B", "HEAD").partition("\n")
-    files = {
-        path.relative_to(ADDON).as_posix(): path.read_bytes()
-        for path in ADDON.rglob("*")
-        if path.is_file() and not any(part in NOT_SHIPPED for part in path.relative_to(ADDON).parts)
-    }
+    files = {name: path.read_bytes() for name, path in addon_files().items()}
     files |= {name: (ROOT / name).read_bytes() for name in ("LICENSE", "COPYING")}
     files["engine.lock.json"] = engine_lock.read_bytes()
     files["release_info.json"] = json.dumps(

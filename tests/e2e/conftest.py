@@ -25,6 +25,8 @@ ADDON_DIR = ROOT / "addon" / "snappy_audio_editor"
 ADDON_NUMERIC_ID = "1000000003"
 os.environ["SNAPPY_TEST_MODE"] = "1"
 
+sys.path.insert(0, str(ROOT / "scripts"))
+release = importlib.import_module("release")
 importlib.import_module("anki.collection")
 aqt = importlib.import_module("aqt")
 
@@ -156,9 +158,10 @@ def anki_base(tmp_path_factory):
     _check_build()
     base = tmp_path_factory.mktemp("anki_base")
     addon_dir = base / "addons21" / ADDON_NUMERIC_ID
-    shutil.copytree(
-        ADDON_DIR, addon_dir, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "meta.json", "user_files")
-    )
+    shipped = release.addon_files() | {"web/editor-test.js": ADDON_DIR / "web" / "editor-test.js"}
+    for name, path in shipped.items():
+        (addon_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, addon_dir / name)
     engine_dir = addon_dir / "user_files" / "engine" / f"{_engine_version()}-{_target()}"
     engine_dir.mkdir(parents=True)
     shutil.copy2(engine_binary(), engine_dir / "snappy-engine")

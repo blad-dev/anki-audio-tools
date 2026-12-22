@@ -535,7 +535,7 @@ addon/snappy_audio_editor/   the Python package Anki loads
 ui/                    TypeScript: src/editor, src/dialogs, src/shared
 contracts/             JSON Schemas and code generators
 tests/                 unit/, e2e/ (real Anki), perf/, corpus/, diff/, upgrade/
-scripts/dev.py         the one task runner: setup, build, check, test-e2e, perf, corpus, golden, diff, acceptance-status, package, release
+scripts/dev.py         the one task runner: setup, build, check, test-e2e, perf, corpus, golden, diff, acceptance-status, pack-engine, pack-addon
 docs/spec/             this specification
 .github/workflows/     ci.yml (push), nightly.yml, release.yml
 ```
