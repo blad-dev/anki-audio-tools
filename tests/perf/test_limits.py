@@ -2,7 +2,7 @@
 dialog), P11, P12.
 
 Times inside the page come from the page's own clock (MutationObserver, event listeners);
-Python only waits. Each value is the median of ≥ 20 repetitions; P7 is the maximum. The tests
+Python only waits. Each value is the median of ≥ 20 repetitions; P7 is the maximum but one. The tests
 run in file order (randomization off) so P7 sees every piece of main-thread work last.
 """
 
@@ -40,6 +40,8 @@ REPS = 20
 # first page load costs 10-15 ms there, a window's first show up to 17 ms under xvfb.
 # A second window's page load (dialog_host_extra_start_page) and every real open are still held to 4 ms.
 P7_EXCEPTIONS = {"dialog_host_start_page", "dialog_host_first_show"}
+# Owner decision 2026-12-22: one call per run may be over the limit (one in ~7450 is the system's doing); two fail.
+P7_TOLERATED = 1
 
 
 def _addon(suffix: str = "") -> Any:
@@ -702,6 +704,9 @@ def test_p7_no_main_thread_work_over_4_ms(anki_mw) -> None:
     if exempt:
         record("P7", "exception: session window page load, first show (info)", max(item[1] for item in exempt), 4e9)
     counted = [item for item in work if item[0] not in P7_EXCEPTIONS]
-    worst = max(counted, key=lambda item: item[1])
-    record("P7", f"longest main-thread work ({worst[0]}) of {len(counted)}", worst[1], 4)
+    ranked = sorted(counted, key=lambda item: item[1], reverse=True)
+    allowed, held = ranked[:P7_TOLERATED], ranked[P7_TOLERATED:]
+    record("P7", f"longest main-thread work ({allowed[0][0]}), tolerated once a run (info)", allowed[0][1], 4e9)
+    assert held, "too few main-thread calls were recorded to hold P7"
+    record("P7", f"longest main-thread work but one ({held[0][0]}) of {len(counted)}", held[0][1], 4)
     check("P7")

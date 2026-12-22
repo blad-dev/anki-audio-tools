@@ -66,7 +66,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C6 | The links of D13. The managed runtime (F-RUN-01) becomes the engine pack of §7. The fallback analyzer and its warning disappear (D7). | F-RUN, F-GRA-01 |
 | C7 | A Vorbis source in .oga or .webm keeps Vorbis (libvorbis, same sample rate and channels), as .ogg already did. The original asked libopus for the source's rate, which Opus can't encode at 44.1 kHz, so such files could not be edited. | F-OPS-04 |
 | C8 | **Several audio files in one field.** A field with two or more supported files gets one toolbar with a file picker: a chip with the position and name (`1/2 sentence.mp3 ▾`) picks the file that the toolbar, graph and history act on. It starts on the first file; fields with one file look as before. Each file has its own edit state, undo/redo and persistent undo, and an edit replaces only that file's reference. Persistent undo keeps the original's schema: a file's history is the chain of `old_filename` → `new_filename` rows in its note and field. Batch, triggers, reviewer and export keep the first file until their milestones decide. | F-FLD-02, F-HIS |
-| C9 | **Graph and playback (owner, 2026-12-21).** Play with a selection, from a stop, starts at the cursor (the original: at the selection's start). Zooming out stops at the clip's length. The graph shows Hz labels, which the original's latest version leaves out. | F-PLY-04, F-GRA-04, F-GRA-01 |
+| C9 | **Graph and playback (owner, 2026-12-21).** Play with a selection, from a stop, starts at the cursor (the original: at the selection's start). Zooming out stops at the clip's length. The graph shows Hz labels, which the original's latest version leaves out. Graphs that draw themselves (`show_graph_by_default`) do not lock the toolbar, as the original did (owner, 2026-12-22). | F-PLY-04, F-GRA-04, F-GRA-01, F-GRA-09 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
@@ -86,7 +86,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | P4 | A neural edit (denoise, voice only, Silero pauses) takes the model's own compute time **+ ≤ 20 ms**. Loading a model counts once per editing session. | Engine-reported compute time compared with end-to-end time |
 | P5 | Graph: **≤ 15 ms** for 3 s, **≤ 150 ms** for 60 s, from click to drawn. Once it is drawn (owner, 2026-12-20): a frame that moves the cursor, selection or progress costs **≤ 1 ms**; a redraw after a resize, from the cached series, **≤ 4 ms**; a zoom or pan frame **≤ 4 ms**. | Click to the first frame with the graph; `performance.now()` around each frame's drawing |
 | P6 | Play: **≤ 20 ms** from click until the audio element reports `playing`. | DOM events |
-| P7 | No piece of add-on work blocks Anki's main thread **> 4 ms**. Exception (owner, 2026-12-17): the page load and the off-screen first show of the dialog host's session window, each once per session in the idle build after startup (page load 10–15 ms on the reference desktop, inside Qt WebEngine; first show up to 17 ms under xvfb). | Instrumented `processEvents` and hook wrappers in test mode |
+| P7 | No piece of add-on work blocks Anki's main thread **> 4 ms**. Exception (owner, 2026-12-17): the page load and the off-screen first show of the dialog host's session window, each once per session in the idle build after startup (page load 10–15 ms on the reference desktop, inside Qt WebEngine; first show up to 17 ms under xvfb). One call per perf run may be over the limit; a second one fails (owner, 2026-12-22). | Instrumented `processEvents` and hook wrappers in test mode |
 | P8 | Anki starts **≤ 5 ms** slower with the add-on. | Import plus `main_window_did_init` hook time |
 | P9 | Memory stays flat: over 500 card switches, the webview and the engine grow by ≤ 5 MB. Over 200 edits, after 10 warm-up edits (the first played file starts Chromium's media stack once), the engine and the JS heap grow by ≤ 5 MB and the webview by **≤ 10 MB**: Chromium's own memory per field change varies with the page's history, even for Anki alone. The engine uses **≤ 30 MB** when idle. | Process RSS and JS heap |
 | P10 | Settings, Batch and Export open in **≤ 16 ms** once the hidden window is ready, and **≤ 150 ms** before that. The hidden window costs ≤ 20 MB. | Click to the first painted frame |
@@ -95,7 +95,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 
 ### Rules for measuring
 
-- **Reference run.** `scripts/dev.py perf` runs on a Linux reference machine. Each value is the median of ≥ 20 repetitions; P7 uses the maximum. Strict limits apply there.
+- **Reference run.** `scripts/dev.py perf` runs on a Linux reference machine. Each value is the median of ≥ 20 repetitions; P7 uses the maximum but one. Strict limits apply there.
 - **CI.** The Linux perf job uses **3× slack**, so it catches regressions without failing at random on shared runners. Windows and macOS jobs report their numbers and fail only on 3× regressions against their own last good run.
 - **Coverage.** Every limit has a test from the milestone that first makes it measurable (§9).
 
