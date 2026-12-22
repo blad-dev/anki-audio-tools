@@ -386,7 +386,7 @@ Older engine versions are deleted after a new one passes `health`.
 | Systems | ubuntu-24.04, windows-latest, macos-15 (arm64; GitHub no longer has macos-14), macos-15-intel (x86_64) |
 | Anki versions (§8.4 #14) | 25.09 (the minimum), latest stable, latest beta; installed with pip as `aqt[qt6]` |
 
-The full matrix runs nightly and before a release. Pushes run Linux on all Anki versions, plus the other systems on latest stable.
+The full matrix runs nightly (`nightly.yml`) and before a release (`release.yml`). Pushes run Linux on all Anki versions, plus the other systems on latest stable.
 
 ### 8.3 Differential testing against the original
 

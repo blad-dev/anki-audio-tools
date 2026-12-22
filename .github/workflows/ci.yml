@@ -1,19 +1,21 @@
 name: ci
 
-# M0 CI (SPEC §8.1, §9): static checks and unit tests on Linux, Windows and macOS; the Linux
-# engine built in manylinux_2_28; e2e and perf (3x slack) in real Anki under xvfb. The engines of
-# Windows and macOS: windows.yml and macos.yml.
+# SPEC §8.1, §8.2: static checks and unit tests on every system, every engine, and the acceptance scenarios in real Anki:
+# on Linux in each supported version, on the other systems in the latest stable one (nightly.yml and release.yml: in each
+# one everywhere). Then the speed limits, with 3x slack.
 
 on:
   push:
-    branches: [v2]
+    branches: [v2, m9-windows]
   pull_request:
     branches: [v2]
   workflow_dispatch:
-  workflow_call: # release.yml
+  workflow_call: # nightly.yml, release.yml
+    inputs:
+      everywhere: { type: boolean, default: false, description: "each Anki version on each system" }
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -117,14 +119,68 @@ jobs:
             engine/third_party/build/x86_64-linux/prefix/bin/ffprobe
           if-no-files-found: error
 
+  engine-windows:
+    uses: ./.github/workflows/windows.yml
+
+  engine-macos:
+    uses: ./.github/workflows/macos.yml
+
   e2e-linux:
-    name: e2e and perf in Anki 26.11 (Linux)
+    needs: engine-linux
+    uses: ./.github/workflows/e2e.yml
+    with:
+      os: ubuntu-24.04
+      target: x86_64-linux
+      anki: '["25.9", "stable", "beta"]'
+
+  e2e-windows:
+    needs: engine-windows
+    uses: ./.github/workflows/e2e.yml
+    with:
+      os: windows-latest
+      target: x86_64-win32
+      anki: ${{ inputs.everywhere && '["25.9", "stable", "beta"]' || '["stable"]' }}
+
+  e2e-macos:
+    needs: engine-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-darwin, os: macos-15 }
+          - { target: x86_64-darwin, os: macos-15-intel }
+    uses: ./.github/workflows/e2e.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      anki: ${{ inputs.everywhere && '["25.9", "stable", "beta"]' || '["stable"]' }}
+
+  corpus:
+    name: corpus beside the original (Linux)
+    needs: engine-linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: python -m pip install -q -r requirements-dev.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-x86_64-linux
+          path: engine
+      - run: chmod +x engine/target/release/snappy-engine engine/third_party/build/x86_64-linux/prefix/bin/*
+      - run: python scripts/dev.py diff -rfEs --tb=short
+
+  perf:
+    name: speed limits (Linux, 3x slack)
     needs: engine-linux
     runs-on: ubuntu-24.04
     env:
       QT_QPA_PLATFORM: xcb
-      # The runners have no sound card, and Chromium may block a page for seconds while it looks for one.
-      QTWEBENGINE_CHROMIUM_FLAGS: --disable-audio-output
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-audio-output # see e2e.yml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -137,13 +193,8 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - name: Install Qt runtime libraries and xvfb
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends xvfb xauth libegl1 libgl1 libopengl0 \
-            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
-            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libnss3 libxcomposite1 \
-            libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64 libgbm1 libdbus-1-3 libfontconfig1
+      - name: Qt's libraries and a display
+        run: bash .github/xvfb.sh
       - name: Install Anki and tools
         run: |
           python -m pip install -q -r requirements-dev.txt
@@ -157,10 +208,6 @@ jobs:
         run: |
           chmod +x engine/target/release/snappy-engine engine/third_party/build/x86_64-linux/prefix/bin/*
           engine/target/release/snappy-engine </dev/null | head -c 200; echo
-      - name: Acceptance scenarios
-        env:
-          SNAPPY_ANKI_PYTHON: python
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" python scripts/dev.py test-e2e -rfEs --tb=short
       - name: Speed limits (3x slack)
         timeout-minutes: 40
         env:
@@ -172,6 +219,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-artifacts
+          name: perf-artifacts
           path: e2e-artifacts
           if-no-files-found: ignore

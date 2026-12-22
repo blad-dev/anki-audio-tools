@@ -44,6 +44,8 @@ jobs:
   ci:
     needs: version
     uses: ./.github/workflows/ci.yml
+    with:
+      everywhere: true
 
   publish:
     needs: [version, ci]

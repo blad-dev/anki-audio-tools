@@ -3,13 +3,8 @@ name: macos
 # The macOS engines (SPEC M9), for Apple silicon and Intel.
 
 on:
-  push:
-    branches: [m9-windows]
+  workflow_call: # ci.yml
   workflow_dispatch:
-
-concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -85,47 +80,3 @@ jobs:
           SNAPPY_PLATFORM_GOLDENS: ${{ runner.temp }}/goldens
         run: cargo test --locked --no-fail-fast
 
-  e2e:
-    name: e2e in Anki (${{ matrix.target }})
-    needs: engine
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: aarch64-darwin, os: macos-15 }
-          - { target: x86_64-darwin, os: macos-15-intel }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - name: Install Anki and tools
-        shell: bash
-        run: |
-          python -m pip install -q -r requirements-dev.txt
-          npm ci --prefix ui --no-audit --no-fund
-          (cd ui && node build.mjs)
-      - uses: actions/download-artifact@v4
-        with:
-          name: engine-${{ matrix.target }}
-          path: engine
-      - run: chmod +x engine/target/release/snappy-engine engine/third_party/build/${{ matrix.target }}/prefix/bin/*
-      - name: Unit tests
-        shell: bash
-        run: python -m pytest -q --tb=short tests/unit
-      - name: Acceptance scenarios
-        shell: bash
-        env:
-          SNAPPY_ANKI_PYTHON: python
-          QT_QPA_PLATFORM: cocoa
-          QTWEBENGINE_CHROMIUM_FLAGS: --disable-audio-output # the runners have no sound card
-        run: python scripts/dev.py test-e2e -rfEs --tb=short

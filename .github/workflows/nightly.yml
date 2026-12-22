@@ -1,0 +1,52 @@
+name: nightly
+
+# SPEC §8.2, §8.4: every system with every supported Anki version, and the suites too slow for a push. GitHub runs the
+# schedule on the default branch only.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      everywhere: true
+
+  fuzz:
+    name: fuzzing (10 minutes for each target)
+    needs: ci # its Linux engine job has filled the cache of the libraries
+    if: always()
+    runs-on: ubuntu-24.04
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: engine/third_party/build
+          key: third-party-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/*.sh', 'engine/third_party/praat/*', 'engine/third_party/litert/*', 'engine/third_party/sherpa/*') }}
+          restore-keys: third-party-x86_64-linux-manylinux_2_28-
+      - run: bash engine/third_party/build_ffmpeg.sh
+      - uses: actions/cache@v4
+        with:
+          path: engine/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Fuzz
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --default-toolchain none --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+          (cd engine && rustup toolchain install && cargo install --quiet --locked cargo-fuzz)
+          /opt/python/cp313-cp313/bin/python scripts/dev.py fuzz --seconds 600
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: engine/fuzz/artifacts
