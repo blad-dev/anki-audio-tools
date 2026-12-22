@@ -17,12 +17,7 @@ import type {
   TakeEvent,
 } from "../shared/contracts";
 import {
-  PAUSE_AGGRESSIVENESS_LEVELS,
-  PAUSE_SECONDS_RANGE,
-  PAUSE_THRESHOLD_DB_RANGE,
-  PAUSE_THRESHOLD_RANGE,
   SIZE_REDUCTION_BITRATE_KBPS_RANGE,
-  SIZE_REDUCTION_CHANNELS_RANGE,
   SIZE_REDUCTION_LEVELS,
   SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
 } from "../shared/contracts";
@@ -33,11 +28,32 @@ import { icon } from "./icons";
 import { VIDEOS } from "./links";
 import { POPOVER_STYLE, button, h, link, placePopover, slider, syncPin } from "./popover";
 import { MARKERS_STYLE } from "./markers";
+import {
+  ADVANCED,
+  ALL_PAUSE_KEYS,
+  CAP_TEXT,
+  CHANNELS,
+  COMPRESS_KEYS,
+  type CapKey,
+  DETECTORS,
+  FORMATS,
+  LEVELS,
+  LIMIT,
+  LIMITS,
+  PAUSE_LEVELS,
+  PREPROCESS,
+  type PauseNumberKey,
+  type PreprocessKey,
+  SUPPRESSORS,
+  clampCap,
+  pauseNumber,
+  pauseNumbersOf,
+  pausePreset,
+} from "./options";
 import { RECORDING_STYLE, Voices } from "./recording";
 import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
-  DENOISE_NAMES,
   type ChoiceKind,
   type FieldControls,
   type GraphState,
@@ -63,9 +79,6 @@ import {
 } from "./shared";
 
 const TEXT = {
-  bitrateHelp: "Sets the MP3 bitrate cap passed as -b:a. The renderer still avoids increasing known source bitrate.",
-  sampleRateHelp: "Sets the sample-rate cap passed as -ar. The renderer omits upsampling when the source is already lower.",
-  channelsHelp: "Sets the channel cap passed as -ac. Mono saves the most space; stereo preserves left/right separation.",
   sourceInfoLoading: "Loading source info...",
   playDescription: "Playback and repeat options for this field.",
   playAudio: "Play audio",
@@ -86,107 +99,7 @@ const TEXT = {
 };
 const SAVED_MS = 1400; // how long the save button shows that Python saved the defaults
 
-// The Convert popover's formats (F-TB-11): the original's labels and descriptions; "source" is the Settings-only
-// "Same as source", which converts nothing.
-const FORMATS: ReadonlyArray<readonly [ConvertFormat, string]> = [
-  ["mp3", "Most portable. Guaranteed to work in AnkiMobile and broadly supported everywhere."],
-  ["m4a", "Small modern file with good quality, especially on Apple devices."],
-  ["wav", "Uncompressed and large. Best for temporary editing, not daily review media."],
-  ["flac", "Lossless and smaller than WAV. Good for archiving, but less portable than MP3."],
-];
-
-// Compress Audio (F-TB-12, F-OPS-18): the levels with the original's tooltips, and each level's own caps.
-const LEVELS: ReadonlyArray<readonly [SizeReductionMode, string]> = [
-  ["gentle", "Keeps stereo and normal sample rates when possible.\nBest when you only need modest savings."],
-  ["normal", "Good default for phone review clips.\nUses lower bitrate and mono when safe."],
-  ["aggressive", "Smallest files with more audible quality loss.\nUseful for throwaway or very space-constrained decks."],
-];
-const CAPS = ["size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels"] as const;
-type CapKey = (typeof CAPS)[number];
-const COMPRESS_KEYS = ["size_reduction_mode", ...CAPS] as const;
-
-// Shorten Pauses (F-TB-13, F-OPS-10): the levels with the original's descriptions, and the numbers each one starts from.
-const PAUSE_LEVELS: ReadonlyArray<readonly [PauseAggressiveness, string]> = [
-  ["gentle", "Removes only longer silences, usually above about 700 ms. Lowest risk of clipping natural rhythm."],
-  ["normal", "Shortens common sentence gaps, usually above about 450 ms. Good default for review clips."],
-  ["aggressive", "Cuts shorter pauses too, often above about 150 ms. Can make speech feel rushed."],
-];
-const DETECTORS: ReadonlyArray<readonly [PauseDetector, string, string]> = [
-  ["silencedetect", "Silencedetect", "Uses ffmpeg silence detection with optional denoise preprocessing.\nGood default for noisy cards."],
-  ["silero_vad", "Silero VAD", "Uses a speech detector trained to separate voice from silence.\nOften faster and better for normal speech clips."],
-];
-type PauseNumberKey = (typeof PAUSE_KEYS)[PauseDetector][0 | 1 | 2];
-type PreprocessKey = (typeof PAUSE_KEYS)[PauseDetector][3];
-interface PauseNumber {
-  slug: string;
-  label: string;
-  help: string;
-  range: readonly [number, number];
-  step: number;
-  unit: string;
-}
-const THRESHOLDS: Readonly<Record<PauseDetector, PauseNumber>> = {
-  silencedetect: {
-    slug: "threshold",
-    label: "Threshold (dB)",
-    help: "How quiet audio must be before ffmpeg treats it as silence. Use a less negative value, for example -35 dB, when background music or room noise should not be cut as a pause.",
-    range: PAUSE_THRESHOLD_DB_RANGE,
-    step: 0.5,
-    unit: "dB",
-  },
-  silero_vad: {
-    slug: "threshold",
-    label: "Threshold (probability)",
-    help: "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.",
-    range: PAUSE_THRESHOLD_RANGE,
-    step: 0.01,
-    unit: "",
-  },
-};
-const PAUSE_LENGTHS: readonly PauseNumber[] = [
-  {
-    slug: "min-silence-seconds",
-    label: "Min silence (s)",
-    help: "The shortest detected pause that can be removed. Increase it to keep small natural gaps; decrease it to cut quick hesitations.",
-    range: PAUSE_SECONDS_RANGE,
-    step: 0.01,
-    unit: "s",
-  },
-  {
-    slug: "min-speech-seconds",
-    label: "Min speech (s)",
-    help: "The shortest speech or sound island that protects a gap from being merged into one pause. Increase it to preserve short words or breaths between pauses.",
-    range: PAUSE_SECONDS_RANGE,
-    step: 0.01,
-    unit: "s",
-  },
-];
-const pauseNumbersOf = (detector: PauseDetector): readonly PauseNumber[] => [THRESHOLDS[detector], ...PAUSE_LENGTHS];
-const ALL_PAUSE_KEYS = ["pause_aggressiveness", "pause_detection_algorithm", ...PAUSE_KEYS.silencedetect, ...PAUSE_KEYS.silero_vad] as const;
-
-// What a level sets for a detector: its numbers, and silencedetect hears a cleaned clip.
-function pausePreset(detector: PauseDetector, choice: PauseAggressiveness): readonly [number, number, number, boolean] {
-  const level = PAUSE_AGGRESSIVENESS_LEVELS[choice];
-  return detector === "silero_vad"
-    ? [level.silero_threshold, level.silero_min_silence_seconds, level.silero_min_speech_seconds, false]
-    : [level.silencedetect_threshold_db, level.silencedetect_min_silence_seconds, level.silencedetect_min_speech_seconds, true];
-}
-
-function pauseNumber({ range, unit }: PauseNumber, raw: number): number {
-  const value = Math.min(range[1], Math.max(range[0], raw));
-  return unit === "s" ? Number(value.toFixed(3)) : value;
-}
 const GRAPH_KEYS: readonly QuickKey[] = [...GRAPH_CHOICES.map((choice) => choice.key), DROPOUTS.key];
-
-// A cap brought into its setting (F-OPS-18): 16–320 kbps, the nearest MP3 sample rate, 1–2 channels.
-function clampCap(key: CapKey, raw: number): number {
-  const value = Math.round(raw);
-  if (key === "size_reduction_sample_rate_hz") {
-    return SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.reduce((best, rate) => (Math.abs(rate - value) < Math.abs(best - value) ? rate : best));
-  }
-  const [low, high] = key === "size_reduction_bitrate_kbps" ? SIZE_REDUCTION_BITRATE_KBPS_RANGE : SIZE_REDUCTION_CHANNELS_RANGE;
-  return Math.min(high, Math.max(low, value));
-}
 
 // The popovers that pick one value from a list (F-TB-09, F-TB-11): the original's texts. A run button
 // does what the split's primary button does.
@@ -225,11 +138,7 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     key: "denoise_algorithm",
     description: "Removes noise and sometimes music from the audio. Different algorithms work better for different kinds of noise.",
     video: VIDEOS.denoise,
-    options: [
-      ["standard", DENOISE_NAMES.standard, "General cleanup for everyday background noise.\nStart here for most recordings."],
-      ["rnnoise", DENOISE_NAMES.rnnoise, "Light, fast speech denoise.\nUse it for hiss, fan noise, or low-power machines."],
-      ["dpdfnet", DENOISE_NAMES.dpdfnet, "Stronger modern denoise with an aggressiveness control.\nUse it when Standard leaves too much noise."],
-    ],
+    options: SUPPRESSORS,
     run: "Run",
   },
   "remove-pauses": {
@@ -250,14 +159,6 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     run: "Hum it now",
   },
 };
-
-// DPDFNet's aggressiveness (F-TB-14, F-OPS-14).
-const LIMIT = "dpdfnet_attn_limit_db";
-const LIMITS: ReadonlyArray<readonly [QuickSettings[typeof LIMIT], SizeReductionMode, string]> = [
-  [6, "gentle", "Light cleanup.\nUse when the recording is already clear and you want fewer artifacts."],
-  [12, "normal", "Balanced cleanup.\nGood default when noise is present but the voice is still clear."],
-  [18, "aggressive", "Strong cleanup.\nUse when noise is distracting, but expect a higher chance of metallic artifacts."],
-];
 
 // The popovers with a number: Speed and Volume (F-TB-16, F-TB-17) with the ranges of the original's Settings fields, and
 // Play's pause between repeats (F-TB-06), and Record's countdown (F-TB-21).
@@ -923,20 +824,20 @@ class SplitMenus implements Menus {
     const bitrate = h("input", { type: "number", min: String(low), max: String(high), step: "1" });
     const select = (options: ReadonlyArray<readonly [number, string]>) => h("select", {}, ...options.map(([value, text]) => new Option(text, String(value))));
     const rates = select(SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES.map((rate) => [rate, `${rate} Hz`] as const));
-    const channels = select([[1, "Mono"], [2, "Stereo"]]);
+    const channels = select(CHANNELS);
     const info = h("p", { class: "sae-pop-desc sae-source-info" });
     info.hidden = true;
     const details = h(
       "details",
       { class: "sae-advanced", "data-testid": id("advanced-params") },
-      h("summary", {}, "Advanced Params"),
+      h("summary", {}, ADVANCED),
       info,
       h(
         "div",
         { class: "sae-caps" },
-        cap("size_reduction_bitrate_kbps", "bitrate-kbps", "Bitrate cap (kbps)", TEXT.bitrateHelp, bitrate, h("span", { class: "sae-pop-number" }, bitrate, "kbps")),
-        cap("size_reduction_sample_rate_hz", "sample-rate-hz", "Sample rate cap (Hz)", TEXT.sampleRateHelp, rates),
-        cap("size_reduction_channels", "channels", "Channel cap", TEXT.channelsHelp, channels),
+        cap("size_reduction_bitrate_kbps", "bitrate-kbps", ...CAP_TEXT.size_reduction_bitrate_kbps, bitrate, h("span", { class: "sae-pop-number" }, bitrate, "kbps")),
+        cap("size_reduction_sample_rate_hz", "sample-rate-hz", ...CAP_TEXT.size_reduction_sample_rate_hz, rates),
+        cap("size_reduction_channels", "channels", ...CAP_TEXT.size_reduction_channels, channels),
       ),
     );
     // `toggle` does not bubble, so it gets its own listener.
@@ -967,12 +868,11 @@ class SplitMenus implements Menus {
       return h("label", { class: "sae-cap" }, this.capLabel(key, id(slug), label, help, input), h("span", { class: "sae-pop-number" }, input, unit));
     });
     const box = h("input", { type: "checkbox" });
-    const help = "Runs denoise before detection only. Pause cuts are still rendered from the original audio, so this helps analysis without changing the kept sound.";
-    const cleaned = h("label", { class: "sae-cap sae-cap-check" }, box, this.capLabel(keys[3], id("preprocess-denoise"), "Preprocess with denoise", help, box));
+    const cleaned = h("label", { class: "sae-cap sae-cap-check" }, box, this.capLabel(keys[3], id("preprocess-denoise"), ...PREPROCESS, box));
     const details = h(
       "details",
       { class: "sae-advanced", "data-testid": id("advanced-params") },
-      h("summary", {}, "Advanced Params"),
+      h("summary", {}, ADVANCED),
       h("div", { class: "sae-caps" }, ...numbers, cleaned),
     );
     details.addEventListener("toggle", () => {

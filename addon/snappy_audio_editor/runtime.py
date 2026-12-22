@@ -25,7 +25,7 @@ ENGINE_VERSION = "0.1.0"
 ENGINE_START_DELAY_MS = 300
 EDITOR_IMPORT_DELAY_MS = 350
 EDITOR_IMPORT_STEP_MS = 10
-# editor.py and what it imports, each after the modules it needs itself.
+# editor.py, the Batch window and what they import, each after the modules it needs itself.
 EDITOR_MODULES = (
     "records",
     "sound_refs",
@@ -43,6 +43,9 @@ EDITOR_MODULES = (
     "persistent_undo",
     "recording",
     "editor",
+    "batch",
+    "run_dialog",
+    "batch_dialog",
 )
 DIALOG_HOST_DELAY_MS = 3000
 CLEAN_UP_DELAY_MS = 10_000
@@ -88,6 +91,11 @@ def engine_path() -> Path:
         return Path(override)
     name = "snappy-engine.exe" if sys.platform == "win32" else "snappy-engine"
     return ADDON_DIR / "user_files" / "engine" / f"{ENGINE_VERSION}-{target()}" / name
+
+
+def config() -> dict[str, Any]:
+    assert mw is not None
+    return mw.addonManager.getConfig(__name__) or {}
 
 
 def web_url(name: str) -> str:
@@ -185,7 +193,7 @@ def _add_tools_menu() -> None:
 def open_dialog(view: str) -> Any:
     from . import dialog_host
 
-    return dialog_host.host().open(view)
+    return dialog_host.host().open(f"Snappy Audio Editor — {view}")
 
 
 @main_thread_work("dialog_host.prepare")
@@ -197,6 +205,9 @@ def _prepare_dialog_host() -> None:
 
 def shutdown() -> None:
     global _client, _persistent_undo
+    dialogs = sys.modules.get(f"{__package__}.dialog_host")
+    if dialogs is not None:
+        dialogs.host().shutdown()
     recording = sys.modules.get(f"{__package__}.recording")
     if recording is not None:
         recording.shutdown()

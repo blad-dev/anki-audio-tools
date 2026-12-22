@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from aqt import gui_hooks
 
+from tests.e2e.browser_helpers import close_browser, open_browser
 from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, STARTUP
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, real_clip
 from tests.e2e.dialog_helpers import tools_menu_action
@@ -711,6 +712,42 @@ def test_p10_empty_dialog_open(anki_mw) -> None:
     wait_for_condition(host.is_ready, timeout=10, message="host ready")
     record("P10", "empty dialog, window kept: click → first frame", statistics.median(warm), 16)
     record("P10", "empty dialog, built cold: click → first frame", statistics.median(cold), 150)
+    check("P10")
+
+
+def test_p10_batch_dialog_open(anki_mw) -> None:
+    """The Batch window with its form: from the browser's menu action, once the browser's editor has saved."""
+    note = basic_audio_note(anki_mw, "p10_batch.wav")
+    host = _addon(".dialog_host").host()
+    host.prepare()
+    wait_for_condition(host.is_ready, timeout=10, message="host ready")
+    browser = open_browser(anki_mw, (note,))
+    menu = _addon(".browser_menu")
+
+    def open_and_time() -> float:
+        clicked = time.time() * 1000
+        menu._open_batch(browser)
+        dialog = _dialogs()[0]
+        frame = wait_for_js_condition(dialog, FRAME, lambda v: isinstance(v, float), timeout=5)
+        shown: list[Any] = []
+        dialog.run_js("document.querySelectorAll('select').length", shown.append)
+        wait_for_condition(lambda: bool(shown), timeout=5, message="form")
+        assert shown[0] == 3, "the first frame came without the form"
+        dialog.close()
+        return frame - clicked
+
+    warm, cold = [], []
+    for _ in range(REPS):
+        wait_for_condition(host.is_ready, timeout=10, message="host ready")
+        _settle(0.2)
+        warm.append(open_and_time())
+    for _ in range(REPS):
+        host.discard()
+        _settle(0.2)
+        cold.append(open_and_time())
+    close_browser(browser)
+    record("P10", "Batch, window kept: menu → first frame", statistics.median(warm), 16)
+    record("P10", "Batch, window built cold: menu → first frame", statistics.median(cold), 150)
     check("P10")
 
 

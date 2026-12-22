@@ -8,6 +8,10 @@ KEEP_MS = 120_000
 CHECK_MS = 10_000
 
 
+# Besides the editors, what still needs the models loaded: an open Batch window (SPEC §5.2).
+HOLDERS: set[object] = set()
+
+
 class ModelKeeper:
     """Frees the engine's models once nothing has needed them for ``KEEP_MS``. It checks only while there are any."""
 

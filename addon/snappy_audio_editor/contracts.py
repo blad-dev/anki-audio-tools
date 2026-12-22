@@ -747,7 +747,6 @@ if TYPE_CHECKING:
         groups: list[FieldGroup]
         presets: list[BatchPreset]
         quick: QuickSettings
-        output_format: OutputFormat
 
 
     DialogView: TypeAlias = 'BatchView'

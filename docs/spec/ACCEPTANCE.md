@@ -270,21 +270,21 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [ ] `test_browser_audio_export_normalized_zip_writes_mp3_entries_and_leaves_note_fields_unchanged`
   - [ ] `test_browser_audio_export_normalized_combined_mp3_leaves_note_fields_unchanged`
 - **`browser_batch_modal_smoke`**: F-BAT-06
-  - [ ] `test_browser_batch_dialog_runs_and_finishes_real_modal_loop`
+  - [x] `test_browser_batch_dialog_runs_and_finishes_real_modal_loop`
 - **`browser_batch_operations_workflow`**: F-BAT-01..04
-  - [ ] `test_browser_batch_convert_writes_decodable_requested_codec`
-  - [ ] `test_browser_batch_remove_pauses_shortens_decoded_tone_silence_tone`
-  - [ ] `test_browser_batch_standard_denoise_changes_decoded_noisy_pcm`
-  - [ ] `test_browser_batch_graph_appends_real_svg_to_selected_target_field`
-  - [ ] `test_browser_batch_default_preset_changes_decoded_audio_semantics`
+  - [x] `test_browser_batch_convert_writes_decodable_requested_codec`
+  - [x] `test_browser_batch_remove_pauses_shortens_decoded_tone_silence_tone`
+  - [x] `test_browser_batch_standard_denoise_changes_decoded_noisy_pcm`
+  - [x] `test_browser_batch_graph_appends_real_svg_to_selected_target_field`
+  - [x] `test_browser_batch_default_preset_changes_decoded_audio_semantics`
 - **`browser_batch_race_workflow`**: F-BAT-05
-  - [ ] `test_batch_dialog_running_controls_explain_disabled_tooltip`
+  - [x] `test_batch_dialog_running_controls_explain_disabled_tooltip`
 - **`browser_batch_workflow`**: F-BAT
-  - [ ] `test_browser_batch_simple_transforms_change_decoded_audio_semantics`
-  - [ ] `test_browser_batch_reduce_size_renders_smaller_mp3_from_selected_row`
-  - [ ] `test_browser_batch_multi_note_partial_failure_keeps_missing_media_unchanged`
-  - [ ] `test_browser_batch_multi_field_note_changes_only_selected_source_field`
-  - [ ] `test_browser_batch_cancel_stops_before_the_next_selected_note`
+  - [x] `test_browser_batch_simple_transforms_change_decoded_audio_semantics`
+  - [x] `test_browser_batch_reduce_size_renders_smaller_mp3_from_selected_row`
+  - [x] `test_browser_batch_multi_note_partial_failure_keeps_missing_media_unchanged`
+  - [x] `test_browser_batch_multi_field_note_changes_only_selected_source_field`
+  - [x] `test_browser_batch_cancel_stops_before_the_next_selected_note`
 - **`processing_presets`**: F-PRE
   - [ ] `test_settings_dialog_constructs_and_saves_processing_preset`
   - [x] `test_editor_runs_processing_preset_against_current_field`

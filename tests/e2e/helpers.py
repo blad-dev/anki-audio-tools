@@ -236,8 +236,8 @@ def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) 
     raise TimeoutError(f"Timed out clicking selector: {selector}; last result={result[0]!r}")
 
 
-def trusted_pointer_to_selector(target, selector: str, *, click: bool) -> None:
-    """Move or click through Qt at the center of a verified WebView element."""
+def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled: bool = False) -> None:
+    """Move or click through Qt at the center of a verified WebView element, one that is ``disabled`` or not."""
     from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtTest import QTest
 
@@ -246,7 +246,7 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool) -> None:
         f"""
         (() => {{
           const node = document.querySelector({json.dumps(selector)});
-          if (!node || node.disabled || node.getAttribute('aria-disabled') === 'true') return null;
+          if (!node || (node.disabled || node.getAttribute('aria-disabled') === 'true') !== {json.dumps(disabled)}) return null;
           const middle = () => {{
             const rect = node.getBoundingClientRect();
             return {{ x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }};

@@ -1,0 +1,232 @@
+"""Batch operations from the Browse window (F-BAT, F-ENT-05).
+
+Ported from the original's e2e/test_browser_batch_workflow.py; the tests after the cancel test are this version's own.
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication
+
+from tests.e2e.browser_helpers import (
+    BATCH,
+    browser_dialog,
+    choose,
+    close_browser,
+    finish,
+    open_browser,
+    press,
+    run_batch,
+    test_id,
+    trigger_cards_menu,
+)
+from tests.e2e.conftest import ffmpeg_tool, import_runtime_addon_module
+from tests.e2e.cursor_helpers import real_clip
+from tests.e2e.editor_helpers import basic_audio_note, sound_filename, type_into_field
+from tests.e2e.helpers import generate_tone, run_js, wait_for_condition, wait_for_js_condition
+from tests.e2e.playback_helpers import configure
+from tests.media_oracles import db_ratio, decode_mono_f32, probe_audio, rms
+
+
+def front(anki_mw, note) -> str:
+    return sound_filename(anki_mw.col.get_note(note.id)["Front"])
+
+
+@pytest.mark.parametrize("operation", ["faster", "slower", "volume_up", "volume_down"])
+def test_browser_batch_simple_transforms_change_decoded_audio_semantics(anki_mw, operation: str) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / f"browser_batch_{operation}_source.wav"
+    generate_tone(source, 1.2)
+    original = source.read_bytes()
+    note = basic_audio_note(anki_mw, source.name)
+    ffmpeg, ffprobe = ffmpeg_tool("ffmpeg"), ffmpeg_tool("ffprobe")
+
+    with browser_dialog(anki_mw, note) as dialog:
+        run_batch(dialog, operation)
+
+    generated = media_dir / front(anki_mw, note)
+    assert generated.name != source.name
+    before, after = probe_audio(ffprobe, source).duration_s, probe_audio(ffprobe, generated).duration_s
+    louder = db_ratio(rms(decode_mono_f32(ffmpeg, source)), rms(decode_mono_f32(ffmpeg, generated)))
+    assert {
+        "faster": after < before * 0.9,
+        "slower": after > before * 1.1,
+        "volume_up": louder >= 2.5,
+        "volume_down": louder <= -2.5,
+    }[operation]
+    assert source.read_bytes() == original
+
+
+def test_browser_batch_reduce_size_renders_smaller_mp3_from_selected_row(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "browser_batch_size_reduce_source.mp3"
+    generate_tone(source, 2.0, "-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000", "-ac", "2")
+    original = source.read_bytes()
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, size_reduction_mode="normal")
+
+    with browser_dialog(anki_mw, note) as dialog:
+        choose(dialog, "batch-operation", "reduce_size")
+        press(dialog, "batch-size-reduction-mode-aggressive")
+        checked = f"document.querySelector('{test_id('batch-size-reduction-mode-aggressive')}').ariaChecked"
+        wait_for_js_condition(dialog, checked, lambda value: value == "true", timeout=5.0)
+        press(dialog, "batch-start")
+        finish(dialog)
+
+    generated = media_dir / front(anki_mw, note)
+    assert generated.name != source.name and generated.suffix == ".mp3"
+    assert generated.stat().st_size < len(original)
+    assert source.read_bytes() == original
+
+
+def test_browser_batch_multi_note_partial_failure_keeps_missing_media_unchanged(anki_mw) -> None:
+    source = real_clip(anki_mw, name="browser_batch_partial_valid.ogg")
+    missing_name = "browser_batch_intentionally_missing.wav"
+    valid, missing = basic_audio_note(anki_mw, source.name), basic_audio_note(anki_mw, missing_name)
+
+    with browser_dialog(anki_mw, valid, missing) as dialog:
+        lines = run_batch(dialog, "faster")
+        failures = f"document.querySelector('{test_id('batch-progress-status')}').dataset.failures"
+        wait_for_js_condition(dialog, failures, lambda value: value == "1", timeout=5.0)
+
+    assert front(anki_mw, valid) != source.name and front(anki_mw, missing) == missing_name
+    assert lines[-1] == "Completed: 2/2 notes processed, 1 written, 0 skipped, 1 failures."
+
+
+def test_browser_batch_multi_field_note_changes_only_selected_source_field(anki_mw) -> None:
+    source = real_clip(anki_mw, name="browser_batch_multifield_front.ogg")
+    other = real_clip(anki_mw, name="browser_batch_multifield_back.ogg")
+    note = basic_audio_note(anki_mw, source.name)
+    note["Back"] = f"[sound:{other.name}]"
+    anki_mw.col.update_note(note)
+
+    with browser_dialog(anki_mw, note) as dialog:
+        run_batch(dialog, "faster")
+
+    assert front(anki_mw, note) != source.name
+    assert anki_mw.col.get_note(note.id)["Back"] == f"[sound:{other.name}]"
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """Each run waits at its first note until ``held.release`` is set; ``held.notes`` lists the notes begun."""
+    batch = import_runtime_addon_module(".batch")
+    process = batch.process_note
+
+    class Held:
+        started, release = threading.Event(), threading.Event()
+        notes: list[int] = []  # noqa: RUF012 (one test's)
+
+    def process_note(note_id, *args):
+        Held.notes.append(int(note_id))
+        Held.started.set()
+        assert Held.release.wait(20.0)
+        return process(note_id, *args)
+
+    monkeypatch.setattr(batch, "process_note", process_note)
+    yield Held
+    Held.release.set()
+
+
+def test_browser_batch_cancel_stops_before_the_next_selected_note(anki_mw, held) -> None:
+    sources = [real_clip(anki_mw, name=f"browser_batch_cancel_{index}.ogg") for index in range(2)]
+    notes = [basic_audio_note(anki_mw, source.name) for source in sources]
+
+    with browser_dialog(anki_mw, *notes) as dialog:
+        choose(dialog, "batch-operation", "faster")
+        press(dialog, "batch-start")
+        wait_for_condition(held.started.is_set, timeout=10.0, message="the run did not reach its first note")
+        press(dialog, "batch-cancel")
+        wait_for_condition(dialog.controller.canceled, timeout=5.0, message="Cancel did not arrive")
+        held.release.set()
+        lines = finish(dialog)
+
+    assert [note.id for note, source in zip(notes, sources, strict=True) if front(anki_mw, note) != source.name] == (
+        held.notes
+    )
+    assert len(held.notes) == 1
+    assert "Cancel requested; stopping after the current note." in lines
+    assert lines[-1] == "Canceled: 1/2 notes processed, 1 written, 0 skipped, 0 failures."
+
+
+def test_closing_the_window_stops_the_run_and_the_next_one_starts_afresh(anki_mw, held) -> None:
+    notes = [basic_audio_note(anki_mw, real_clip(anki_mw, name=f"browser_batch_close_{i}.ogg").name) for i in range(2)]
+    with browser_dialog(anki_mw, *notes) as dialog:
+        controller = dialog.controller
+        choose(dialog, "batch-operation", "faster")
+        press(dialog, "batch-start")
+        wait_for_condition(held.started.is_set, timeout=10.0, message="the run did not reach its first note")
+        dialog.reject()
+        held.release.set()
+        wait_for_condition(lambda: controller.finished, timeout=20.0, message="the run did not stop")
+        assert len(held.notes) == 1
+
+        trigger_cards_menu(dialog.browser, BATCH)
+        wait_for_condition(lambda: dialog.controller not in (None, controller), timeout=10.0, message="no new view")
+        state = """[document.querySelector('pre').textContent, document.querySelector('progress').value,
+          document.querySelector('[data-testid="batch-start"]').disabled]"""
+        wait_for_js_condition(dialog, state, lambda value: value == ["", 0, False], timeout=5.0)
+
+
+def test_one_undo_takes_back_a_run_longer_than_ankis_undo_queue(anki_mw) -> None:
+    source = real_clip(anki_mw, name="browser_batch_undo.ogg")
+    notes = [basic_audio_note(anki_mw, source.name) for _ in range(35)]
+    with browser_dialog(anki_mw, *notes) as dialog:
+        lines = run_batch(dialog, "volume_up")
+        assert lines[-1] == "Completed: 35/35 notes processed, 35 written, 0 skipped, 0 failures."
+        assert "Batch" in anki_mw.form.actionUndo.text() or "batch" in anki_mw.form.actionUndo.text()
+    assert all(front(anki_mw, note) != source.name for note in notes)
+    anki_mw.col.undo()
+    assert all(front(anki_mw, note) == source.name for note in notes)
+
+
+def test_what_is_typed_in_the_browsers_editor_is_saved_before_the_window_opens(anki_mw) -> None:
+    note = basic_audio_note(anki_mw, real_clip(anki_mw, name="browser_batch_typed.ogg").name)
+    browser = open_browser(anki_mw, (note,))
+    try:
+        wait_for_condition(lambda: browser.editor.note is not None, timeout=10.0, message="no note in the editor")
+        type_into_field(browser.editor, "typed just now", 1)
+        opened = []
+        host = import_runtime_addon_module(".dialog_host").host()
+        trigger_cards_menu(browser, BATCH)
+
+        def shown() -> bool:
+            opened[:] = [w for w in QApplication.topLevelWidgets() if type(w).__name__ == "HostDialog" and w.in_use]
+            return bool(opened)
+
+        wait_for_condition(shown, timeout=10.0, message="the window did not open")
+        assert anki_mw.col.get_note(note.id)["Back"] == "typed just now"
+        opened[0].reject()
+        wait_for_condition(host.is_ready, timeout=10.0, message="the window did not close")
+    finally:
+        close_browser(browser)
+
+
+def test_the_window_blocks_the_others_and_offers_every_note_types_fields(anki_mw) -> None:
+    note = basic_audio_note(anki_mw, real_clip(anki_mw, name="browser_batch_fields.ogg").name)
+    cloze = anki_mw.col.new_note(anki_mw.col.models.by_name("Cloze"))
+    cloze["Text"] = "{{c1::x}}"
+    anki_mw.col.add_note(cloze, anki_mw.col.decks.id("Default"))
+    with browser_dialog(anki_mw, note, cloze) as dialog:
+        assert dialog.windowModality() == Qt.WindowModality.ApplicationModal
+        assert dialog.windowTitle() == "Run Audio Batch Operation"
+        assert dialog.width() >= 680 and dialog.height() >= 520
+        options = f"[...document.querySelector('{test_id('batch-source-field')}').options].map((o) => o.text)"
+        wait_for_js_condition(
+            dialog,
+            options,
+            lambda value: value == ["Basic / Front", "Basic / Back", "Cloze / Text", "Cloze / Back Extra"],
+            timeout=5.0,
+        )
+        run_js(dialog, "document.querySelector('.sae-actions').previousElementSibling.click()")  # Copy Log
+        press(dialog, "batch-start")  # graph into the source field, the original's first choice
+        lines = finish(dialog)
+        assert lines[1].startswith(f"WROTE note {note.id} (") and lines[2].startswith(f"SKIP note {cloze.id}: missing")
+        run_js(dialog, "document.querySelector('footer .sae-button').click()")
+        wait_for_condition(
+            lambda: QApplication.clipboard().text() == "\n".join(lines), timeout=5.0, message="the log was not copied"
+        )

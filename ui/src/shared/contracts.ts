@@ -695,7 +695,6 @@ export interface BatchView {
   groups: Array<FieldGroup>;
   presets: Array<BatchPreset>;
   quick: QuickSettings;
-  output_format: OutputFormat;
 }
 
 export type DialogView = BatchView;

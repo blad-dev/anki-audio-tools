@@ -30,7 +30,7 @@ from .errors import (
 from .field_session import FieldSession, follow_files, normalize_history_size
 from .graph_prefetch import GraphPrefetch
 from .jobs import uses_model, with_parameters
-from .models import ModelKeeper
+from .models import HOLDERS, ModelKeeper
 from .operations import (
     DENOISE_LABELS,
     EDIT_OPS,
@@ -181,8 +181,7 @@ def _session(editor: Any) -> EditorSession | None:
 
 
 def _config() -> dict[str, Any]:
-    assert mw is not None
-    return mw.addonManager.getConfig(__name__) or {}
+    return runtime.config()
 
 
 def on_will_load_note(js: str, note: Any, editor: Any) -> str:
@@ -703,7 +702,7 @@ def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: o
         post_filter=post_filter,
         limit_db=limit_db,
     )
-    _model_keeper().used()
+    model_keeper().used()
     summary, label = denoise_summary(chosen, limit_db), f"Denoising with {DENOISE_LABELS[chosen]}"
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
 
@@ -737,7 +736,7 @@ def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, comma
         limit_db=int(quick_settings(config)["dpdfnet_attn_limit_db"]),
     )
     if params["steps"][0]["preprocess_denoise"] or detector == "silero_vad":
-        _model_keeper().used()
+        model_keeper().used()
     summary = shorten_pauses_summary(pauses["pause_aggressiveness"])
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
     runtime.clean_up_artifacts()
@@ -790,7 +789,7 @@ def _run_preset(editor: Any, session: EditorSession, fs: FieldSession, preset_id
         return
     settings = [(step.operation, with_parameters(step.operation, config, step.parameters)) for step in preset.steps]
     if any(uses_model(*each) for each in settings):
-        _model_keeper().used()
+        model_keeper().used()
     label = f"Running {preset.name}..."
     pending = fs.begin_edit(EditState(), new_base=True)
     _render(editor, session, fs, pending, params, preset.name, label, steps=steps, draw=draw)
@@ -802,17 +801,17 @@ def _warm(model: object) -> None:
     if model not in NEURAL_MODEL_VALUES:
         return
     post_filter = bool(_config().get("deep_filter_post_filter", True))
-    _model_keeper().used()
+    model_keeper().used()
     params = {"model": model, "post_filter": post_filter}
     runtime.client().request("warm", params, callback=lambda _reply: None)  # a failure shows when it is used
 
 
-def _model_keeper() -> ModelKeeper:
+def model_keeper() -> ModelKeeper:
     global _keeper
     if _keeper is None:
 
         def needed() -> bool:
-            return any(session.fields for session in map(_session, list(SESSIONS)) if session is not None)
+            return bool(HOLDERS) or any(s.fields for s in map(_session, list(SESSIONS)) if s is not None)
 
         def schedule(ms: int, fn: Callable[[], None]) -> None:
             assert mw is not None

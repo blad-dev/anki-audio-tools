@@ -6,14 +6,15 @@ A web view's first page load costs Qt main-thread work: 10-15 ms for the first t
 on the reference desktop (XWayland, GPU), < 4 ms after that, 31-41 ms under xvfb in CI. So it
 happens once per session, and so does the window's first show (3-4 ms on the desktop, 17 ms under
 xvfb), off screen in the last idle step: both are P7 exceptions. If the window is in use, a second one is
-built cold and destroyed when it closes. M0 has no views yet: the window is empty.
+built cold and destroyed when it closes. What a view does is its controller's: batch_dialog.
 """
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from aqt import mw
 from aqt.qt import QDialog, Qt, QUrl, QVBoxLayout
@@ -21,7 +22,17 @@ from aqt.webview import AnkiWebView
 
 from . import runtime
 
-TITLE = "Snappy Audio Editor"
+if TYPE_CHECKING:
+    from .contracts import DialogCommand, DialogEvent, DialogView
+
+
+class Controller(Protocol):
+    """Answers a view's commands."""
+
+    def on_command(self, dialog: HostDialog, command: DialogCommand) -> None: ...
+
+    def on_close(self) -> None:
+        """The window was closed, whatever is still running."""
 
 
 class HostDialog(QDialog):
@@ -29,7 +40,7 @@ class HostDialog(QDialog):
 
     def __init__(self, *, pre_show: bool = False) -> None:
         super().__init__(mw)
-        self.setWindowTitle(TITLE)
+        self.setWindowTitle("Snappy Audio Editor")
         self.resize(720, 560)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -38,6 +49,8 @@ class HostDialog(QDialog):
         self.in_use = False
         self.session_window = False  # the window kept for the session, not a second one
         self.opened_at: float | None = None
+        self.controller: Controller | None = None
+        self._view: DialogView | None = None  # waits for the page of a window built cold
         # A web view's first navigation costs Qt 3-4 ms of main-thread work, the page after it
         # about 1 ms: so about:blank first, as its own step, and the page once that has loaded.
         self._steps: list[Callable[[], bool]] = [self._build_web, self._create_window, self._start_page, self._load]
@@ -82,14 +95,36 @@ class HostDialog(QDialog):
 
     def _load(self) -> bool:
         assert self.web is not None
+        # Not Anki's own "domDone": the blank page's can arrive late, and would count for this one.
+        self.web.page().loadFinished.connect(self._on_loaded, Qt.ConnectionType.SingleShotConnection)
         self.web.stdHtml(
             "<main id='sae-dialog'></main>",
             js=[],  # no jQuery: the views are plain TypeScript
             head=f"<script src='{runtime.web_url('dialogs.js')}'></script>",
             context=self,
         )
-        self.web.evalWithCallback("1", lambda _value: setattr(self, "loaded", True))
-        return False
+        return True
+
+    def _on_loaded(self, _ok: bool) -> None:
+        self.loaded = True
+        if self._steps:
+            host().schedule_build(self)
+        view, self._view = self._view, None
+        if view is not None:
+            self.send(view)
+
+    def show_view(self, view: DialogView, controller: Controller) -> None:
+        self.controller = controller
+        if self.loaded:
+            self.send(view)
+        else:
+            self._view = view
+
+    def send(self, message: DialogView | DialogEvent) -> None:
+        """To the page; nothing once the window is closed, when the page has no view."""
+        if self.web is not None and self.controller is not None:
+            data = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+            self.web.eval(f"__snappyDialog({data})")
 
     def _first_show(self) -> bool:
         if self.isVisible():  # opened meanwhile: the user's show already paid it
@@ -101,6 +136,8 @@ class HostDialog(QDialog):
         return False
 
     def _on_bridge(self, message: str) -> Any:
+        if self.controller is not None and message.startswith("{"):
+            runtime.main_thread_work("dialog_command")(self.controller.on_command)(self, json.loads(message))
         return None
 
     def run_js(self, expr: str, callback: Callable[[Any], None] | None = None) -> None:
@@ -114,8 +151,12 @@ class HostDialog(QDialog):
             self.web.evalWithCallback(expr, callback)
 
     def done(self, result: int) -> None:
+        super().done(result)  # hidden first: the page clears its view
+        controller, self.controller = self.controller, None
+        self._view = None
         self.in_use = False
-        super().done(result)
+        if controller is not None:
+            controller.on_close()
         host().closed(self)
 
 
@@ -142,7 +183,15 @@ class DialogHost:
         """True when an open would only show a loaded window."""
         return self._kept is not None and self._kept.built and not self._kept.in_use
 
-    def open(self, view: str) -> HostDialog:
+    def open(
+        self,
+        title: str,
+        view: DialogView | None = None,
+        controller: Controller | None = None,
+        *,
+        over: Any = None,
+    ) -> HostDialog:
+        """Show the window. ``over``: the window it stands over and blocks, with all the others, until it is closed."""
         dialog = self._kept
         if dialog is None or dialog.in_use:
             # cold: shown now, its page follows in idle steps (≤ 150 ms)
@@ -153,7 +202,13 @@ class DialogHost:
             self.schedule_build(dialog)
         dialog.in_use = True
         dialog.opened_at = time.perf_counter()
-        dialog.setWindowTitle(f"{TITLE} — {view}")
+        dialog.setWindowTitle(title)
+        dialog.setWindowModality(Qt.WindowModality.NonModal if over is None else Qt.WindowModality.ApplicationModal)
+        if view is not None and controller is not None:
+            dialog.show_view(view, controller)
+        handle, below = dialog.windowHandle(), (over or mw).windowHandle()
+        if handle is not None and below is not None:
+            handle.setTransientParent(below)
         dialog.show()
         dialog.raise_()
         return dialog
@@ -168,6 +223,11 @@ class DialogHost:
         dialog, self._kept = self._kept, None
         if dialog is not None:
             self._destroy(dialog)
+
+    def shutdown(self) -> None:
+        """Anki is closing: whatever runs stops."""
+        if self._kept is not None and self._kept.controller is not None:
+            self._kept.controller.on_close()
 
     def _destroy(self, dialog: HostDialog) -> None:
         dialog.stop_building()

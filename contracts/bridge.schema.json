@@ -573,15 +573,14 @@
     "BatchView": {
       "type": "object",
       "description": "What the Batch dialog opens with (F-BAT-01..03); the controls start from the saved settings.",
-      "required": ["view", "notes", "groups", "presets", "quick", "output_format"],
+      "required": ["view", "notes", "groups", "presets", "quick"],
       "additionalProperties": false,
       "properties": {
         "view": { "const": "batch" },
         "notes": { "type": "integer", "minimum": 0 },
         "groups": { "type": "array", "items": { "$ref": "#/$defs/FieldGroup" } },
         "presets": { "type": "array", "items": { "$ref": "#/$defs/BatchPreset" } },
-        "quick": { "$ref": "#/$defs/QuickSettings" },
-        "output_format": { "$ref": "engine.schema.json#/$defs/OutputFormat" }
+        "quick": { "$ref": "#/$defs/QuickSettings" }
       }
     },
     "DialogView": { "oneOf": [{ "$ref": "#/$defs/BatchView" }] },
