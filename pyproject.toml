@@ -32,6 +32,6 @@ exclude = ["**/node_modules", "addon/snappy_audio_editor/web"]
 pythonVersion = "3.13"
 typeCheckingMode = "standard"
 reportMissingImports = "warning"
-extraPaths = ["addon"]
+extraPaths = ["addon", "scripts"]
 venvPath = "."
 venv = ".venv"

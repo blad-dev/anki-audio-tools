@@ -21,7 +21,7 @@ def test_the_settings_of_every_past_version_come_over(version: str) -> None:
     theirs: dict[str, Any] = PAST[version]
     config = imports.merged_config(theirs, OURS)
     assert config.keys() == OURS.keys()
-    shown = dict(settings_config(config))
+    shown: dict[str, Any] = {**settings_config(config)}
     assert checked(shown) == shown, "Settings could not save what was imported"
     kept = shown.keys() & theirs.keys() - {BUTTONS, MODES}
     assert {key: shown[key] for key in kept} == {key: theirs[key] for key in kept}

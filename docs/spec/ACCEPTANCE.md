@@ -100,7 +100,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_processing_button_changes_decoded_audio_semantics`
   - [x] `test_ffmpeg_command_status_respects_settings_flag`
 - **`editor_real_media_post_edit_repeat_workflow`**: F-PLY-03
-  - [ ] `test_real_repeat_post_edit_operation_keeps_generated_audio_local`
+  - [x] `test_real_repeat_post_edit_operation_keeps_generated_audio_local`
   - [x] `test_real_repeat_speed_sequence_keeps_each_generated_audio_playing`
   - [x] `test_real_repeat_speed_sequence_without_intermediate_playback_waits`
   - [x] `test_real_hidden_repeat_speed_sequence_uses_generated_html_audio`
@@ -110,7 +110,7 @@ Each line gives the milestone and the feature IDs from [FEATURES.md](FEATURES.md
   - [x] `test_real_media_repeat_keeps_audio_playing_after_repeated_full_file_loops`
   - [x] `test_real_m4a_reports_browser_audio_error_in_local_webview`
 - **`editor_real_media_transform_stress_workflow`**: F-OPS-05..07
-  - [ ] `test_real_repeat_survives_mixed_generated_transform_stress`
+  - [x] `test_real_repeat_survives_mixed_generated_transform_stress`
 - **`editor_share_workflow`**: F-TB-09
   - [x] `test_share_button_uploads_to_litterbox_then_catbox_without_mutating_note`
   - [x] `test_share_button_uses_saved_default_target`
