@@ -20,7 +20,7 @@ export const SETTINGS_STYLE =
   ".sae-tabs{display:flex;gap:5px;margin-bottom:20px}.sae-settings :is(.sae-tab,.sae-button){appearance:none;background:transparent;border:1px solid ButtonBorder;color:inherit;cursor:pointer;font:inherit;font-size:12px;font-weight:400;min-height:27px;padding:4px 8px}.sae-settings .sae-button{border-radius:7px}" +
   ".sae-settings :is(.sae-tab,.sae-button):hover{text-decoration:underline}" +
   ".sae-settings :is(.sae-tab[aria-selected=true],.sae-primary){background:var(--accent-bg);border-color:var(--accent-border);box-shadow:inset 0 0 0 1px var(--accent-border);color:var(--accent-text);font-weight:700}" +
-  ".sae-settings :is(.sae-tab,.sae-button,.sae-choice,select,input[type=number],input[type=text]):focus-visible{border-color:var(--accent-border);outline:2px solid var(--accent-focus);outline-offset:2px}" +
+  ".sae-settings :is(.sae-tab,.sae-button,.sae-choice,select,input:not([type=checkbox])):focus-visible{border-color:var(--accent-border);outline:2px solid var(--accent-focus);outline-offset:2px}" +
   ".sae-settings .sae-error{color:var(--accent-danger,#b42318);margin:0}" +
   // the footer
   `.sae-settings footer{background:var(--canvas,Canvas);bottom:0;margin:20px 0 0;padding:0 12px 12px;position:sticky;z-index:10}.sae-settings footer>div{align-items:center;border-top:1px solid ${LINE};box-sizing:border-box;` +
@@ -40,7 +40,7 @@ export const SETTINGS_STYLE =
   // the fields
   ".sae-settings .sae-field{display:grid;font-weight:700;gap:6px}.sae-settings .sae-toggle{align-items:center;display:inline-flex;gap:6px;justify-self:start;min-height:27px}.sae-card-controls .sae-toggle{cursor:pointer}" +
   `.sae-iconed{align-items:center;display:inline-flex;gap:8px;min-width:0}.sae-iconed .sae-drawn{${SUBTLE}}.sae-note{${SUBTLE};font-size:11px;font-weight:500;line-height:1.35}` +
-  ".sae-graph-fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}" +
+  ".sae-cells{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}" +
   `.sae-settings .sae-choices{display:flex;flex-wrap:wrap;gap:5px}.sae-settings .sae-choice{align-items:center;appearance:none;background:color-mix(in srgb,var(--canvas-elevated,ButtonFace) 88%,transparent);border:1px solid ${FAINT};` +
   "border-radius:var(--border-radius-large,7px);color:inherit;cursor:pointer;display:inline-flex;font:inherit;font-size:11px;font-weight:400;gap:5px;min-height:24px;padding:3px 6px}.sae-settings .sae-choice:hover{background:var(--accent-bg);border-color:var(--accent-border)}" +
   ".sae-settings .sae-choice[aria-checked=true]{background:var(--accent-strong);border-color:var(--accent-border);box-shadow:inset 0 0 0 1px var(--accent-border),0 0 0 1px color-mix(in srgb,var(--accent-border) 24%,transparent);color:var(--accent-text);font-weight:700}" +
@@ -48,6 +48,19 @@ export const SETTINGS_STYLE =
   // the advanced settings
   ".sae-settings .sae-advanced label{display:grid;gap:6px}.sae-settings .sae-advanced .sae-check{align-items:center;display:flex;gap:8px;min-height:34px}.sae-settings .sae-advanced .sae-number{display:flex;width:100%}" +
   `.sae-settings .sae-advanced .sae-name>span{${SUBTLE}}.sae-settings .sae-advanced input[type=checkbox]{flex-basis:27px;width:27px}.sae-settings select{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;min-height:34px;padding:6px 8px;width:100%}` +
+  // the Presets and Triggers tabs
+  ".sae-preset-layout{display:grid;gap:18px;grid-template-columns:minmax(0,240px) minmax(0,1fr)}:is(.sae-preset-list,.sae-preset-editor,.sae-preset-steps,.sae-preset-part){display:grid;gap:12px}.sae-preset-list{align-content:start;min-width:0}" +
+  ".sae-preset-item{appearance:none;background:transparent;border:1px solid ButtonBorder;border-radius:var(--border-radius-large,7px);box-sizing:border-box;color:inherit;cursor:pointer;display:grid;gap:2px;min-height:44px;min-width:0;padding:7px 8px;text-align:left;width:100%}" +
+  `.sae-preset-item>*{min-width:0;overflow-wrap:anywhere}.sae-preset-item[aria-current]{box-shadow:inset 0 0 0 1px ButtonBorder;font-weight:700}.sae-preset-item small{${SUBTLE};font-size:11px;font-weight:400}` +
+  ".sae-preset-actions{align-items:end;display:flex;flex-wrap:wrap;gap:8px}.sae-preset-part{border-top:1px solid color-mix(in srgb,var(--border-subtle,var(--border,currentColor)) 80%,transparent);padding-top:14px}" +
+  `.sae-preset-heading{display:grid;gap:3px}.sae-preset-heading span{${SUBTLE}}.sae-preset-step{border:1px solid color-mix(in srgb,var(--border,currentColor) 70%,transparent);border-radius:7px;display:grid;gap:12px;padding:12px}` +
+  ".sae-preset-step header{align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}.sae-preset-empty{display:grid;gap:10px;justify-items:start}.sae-settings :is(.sae-preset-empty,.sae-error) p{margin:0}" +
+  ".sae-preset-layout :is(select,input:not([type=checkbox])){appearance:none;background:Field;border:1px solid ButtonBorder;border-radius:5px;box-sizing:border-box;color:FieldText;font:inherit;font-size:11px;min-height:24px;padding:2px 4px;width:100%}" +
+  // as in the original: Anki's own style rounds these buttons and greys them out, and in a grid a check box stands over its name
+  ".sae-preset-tab .sae-section{margin-top:0}.sae-preset-tab h3{font-size:1.17em;margin:1em 0}.sae-preset-layout .sae-button{border-radius:var(--border-radius-large,7px)}" +
+  ".sae-preset-layout .sae-button:disabled{background:var(--button-gradient-end,transparent);border-bottom-color:var(--border-subtle,ButtonBorder);color:var(--fg-disabled,GrayText);cursor:not-allowed}" +
+  ".sae-preset-layout .sae-cells>:is(.sae-field,.sae-toggle){align-content:start}.sae-preset-layout .sae-cells .sae-toggle{display:grid;font-weight:700}" +
+  ".sae-settings .sae-preset-layout select{border-radius:6px;min-height:30px;padding:4px 8px}.sae-preset-layout input[type=number]{text-align:right;width:66px}" +
   // the check boxes
   ".sae-settings input[type=checkbox]{appearance:none;background:#fff;border:1px solid color-mix(in srgb,ButtonBorder 82%,transparent);border-radius:3px;box-sizing:border-box;color:HighlightText;cursor:inherit;display:inline-grid;flex:0 0 13px;height:13px;margin:0;place-content:center;width:13px}" +
   '.sae-settings input[type=checkbox]::before{border:solid currentColor;border-width:0 0 2px 2px;content:"";height:4px;transform:rotate(-45deg) scale(0);width:7px}' +
@@ -60,4 +73,4 @@ export const SETTINGS_STYLE =
   ".sae-thumbnail img{aspect-ratio:801/530;object-fit:cover;width:96px}.sae-warning .sae-warning-picture{grid-column:1/-1;max-width:min(100%,520px);width:100%}" +
   // a tooltip with a moving picture
   `.sae-tooltip:has(img){max-width:min(360px,calc(100vw - 24px));padding:8px;white-space:normal}.sae-tooltip img{border:1px solid ${FAINT};border-radius:6px;display:block;height:auto;margin-top:8px;max-width:100%;width:min(320px,calc(100vw - 48px))}` +
-  "@media (max-width:720px){.sae-settings{padding:20px}.sae-hero{align-items:stretch;flex-direction:column}.sae-hero-meta{justify-items:start}.sae-tabs{flex-wrap:wrap}.sae-card{grid-template-columns:1fr}:is(.sae-card-body,.sae-panel-rows){grid-column:1}.sae-graph-fields{grid-template-columns:1fr}}";
+  "@media (max-width:720px){.sae-settings{padding:20px}.sae-hero{align-items:stretch;flex-direction:column}.sae-hero-meta{justify-items:start}.sae-tabs{flex-wrap:wrap}.sae-card{grid-template-columns:1fr}:is(.sae-card-body,.sae-panel-rows){grid-column:1}:is(.sae-cells,.sae-preset-layout){grid-template-columns:1fr}}";

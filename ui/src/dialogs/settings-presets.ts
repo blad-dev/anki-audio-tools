@@ -1,0 +1,244 @@
+// Settings, Presets tab: chains of operations with settings of their own, and a graph of the result (F-SET-03).
+import type { BatchOperation, PauseAggressiveness, PauseDetector, PresetConfig, SettingsConfig } from "../shared/contracts";
+import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph";
+import { DETECTORS, FORMATS, LIMIT, LIMITS, PAUSE_LENGTHS, PAUSE_LEVELS, PREPROCESS, SUPPRESSORS, THRESHOLDS, pauseNumber, pausePreset } from "../editor/options";
+import { h } from "../editor/popover";
+import { formatLabel, levelLabel } from "../editor/shared";
+import { check, choices, labelled, number } from "./form";
+import { SPEED, operationLabel, stepParameters, type Parameters } from "./operations";
+import { ListTab, action, chooser, copyOf, newId, tipped, type ListTexts } from "./settings-list";
+
+const TEXTS: ListTexts = {
+  slug: "preset",
+  title: "Presets",
+  summary: "Here you can create a sequence of audio operations and save it as a preset. For example, you can denoise the audio, shorten pauses, and then make it louder.",
+  list: "Processing presets",
+  editor: "Preset editor",
+  choose: "Click a preset here to edit its name, steps, and graph output.",
+  add: ["Add preset", "Create a new preset."],
+  none: "No presets yet.",
+  unnamed: "Unnamed preset",
+  nameTip: "Name this preset so it is easy to find in the editor and Browser batch tools.",
+  copyTip: "Copy this preset before experimenting with changes.",
+  deleteTip: "Delete this preset from Settings, editor quick actions, Browser batch, and trigger choices.",
+};
+const TRANSFORMS = (["denoise", "remove_pauses", "convert", "slower", "faster", "volume_down", "volume_up"] as const).map((operation) => [operation, operationLabel(operation)] as const);
+const PAUSE_NUMBERS = ["pause_threshold", "pause_min_silence_seconds", "pause_min_speech_seconds"] as const;
+const GRAPH_KEYS = ["graph_voice_range", "graph_recording_condition", "graph_smoothness", DROPOUTS.key, "graph_voice_lock"] as const;
+
+type Step = PresetConfig["steps"][number];
+
+export const graphParameters = (config: SettingsConfig): Parameters => Object.fromEntries(GRAPH_KEYS.map((key) => [key, config[key]]));
+
+/** The settings a step is read with: its own, and the window's for what it leaves out. */
+export function withOwn(operation: BatchOperation | null, config: SettingsConfig, own: Parameters): Parameters {
+  const detector = (own.pause_detection_algorithm ?? config.pause_detection_algorithm) as PauseDetector;
+  const all = operation === "graph" ? graphParameters(config) : stepParameters(operation, { ...config, pause_detection_algorithm: detector });
+  return Object.fromEntries(Object.entries(all).map(([key, value]) => [key, own[key] ?? value]));
+}
+
+export class PresetsTab extends ListTab<PresetConfig> {
+  private adding: BatchOperation = "denoise";
+
+  constructor(private config: SettingsConfig) {
+    super(config.audio_processing_presets, TEXTS);
+    this.build();
+  }
+
+  protected create = (): PresetConfig => ({
+    id: newId("preset"),
+    name: this.unique("New preset"),
+    steps: [this.step("denoise")],
+    graph: { enabled: false, parameters: graphParameters(this.config) },
+  });
+
+  protected copy(preset: PresetConfig): PresetConfig {
+    const { steps, graph } = copyOf(preset);
+    return { id: newId("preset"), name: this.unique(`${preset.name} Copy`), steps: steps.map((step) => ({ ...step, id: newId("step") })), graph };
+  }
+
+  protected about({ steps, graph }: PresetConfig): string {
+    return `${steps.length} / ${graph.enabled ? "Graph" : "No graph"}`;
+  }
+
+  protected wrong(): string[] {
+    const found: string[] = [];
+    const names = new Map<string, number>();
+    for (const { name, steps, graph } of this.items) {
+      const key = name.trim().toLowerCase();
+      if (key) names.set(key, (names.get(key) ?? 0) + 1);
+      else found.push("Preset names cannot be empty.");
+      if (!steps.length && !graph.enabled) found.push(`${name.trim() || "?"} needs at least one step or graph output.`);
+    }
+    for (const [name, count] of names) if (count > 1) found.push(`Preset name is duplicated: ${name}.`);
+    return found;
+  }
+
+  protected beside(): null {
+    return null;
+  }
+
+  protected parts(preset: PresetConfig): HTMLElement[] {
+    const { steps } = preset;
+    const operation = chooser("Add step operation", "preset-add-step-operation", TRANSFORMS, this.adding, "", (value) => (this.adding = value as BatchOperation)).lastElementChild!;
+    const add = (): void => {
+      steps.push(this.step(this.adding));
+      this.build();
+    };
+    return [
+      h(
+        "div",
+        { class: "sae-preset-part" },
+        h("div", { class: "sae-preset-heading" }, h("h4", {}, "Steps"), h("span", {}, "Run transform steps in order, then optionally draw a graph from the result.")),
+        h("div", { class: "sae-preset-actions" }, h("span", { title: "Choose the operation you want to add next." }, operation), action("Add step", "preset-add-step", "Add the selected operation to the end of this preset.", add)),
+        h("div", { class: "sae-preset-steps" }, ...steps.map((step, index) => this.stepEditor(steps, step, index))),
+      ),
+      this.graph(preset),
+    ];
+  }
+
+  private step(operation: BatchOperation): Step {
+    return { id: newId("step"), operation, parameters: stepParameters(operation, this.config) };
+  }
+
+  private stepEditor(steps: Step[], step: Step, index: number): HTMLElement {
+    const id = `preset-step-${index}`;
+    const move = (by: -1 | 1): void => {
+      steps.splice(index, 1);
+      steps.splice(index + by, 0, step);
+      const [way, back] = by < 0 ? ["up", "down"] : ["down", "up"];
+      this.build(`preset-step-${index + by}-${way}`, `preset-step-${index + by}-${back}`);
+    };
+    const remove = (): void => {
+      steps.splice(index, 1);
+      this.build();
+    };
+    const operation = chooser("Operation", `${id}-operation`, TRANSFORMS, step.operation, "Choose what this step does to the audio.", (value) => {
+      step.operation = value as BatchOperation;
+      step.parameters = stepParameters(step.operation, this.config);
+      this.build();
+    });
+    return h(
+      "section",
+      { class: "sae-preset-step", "data-testid": id },
+      h(
+        "header",
+        {},
+        h("strong", {}, `${index + 1}. ${operationLabel(step.operation)}`),
+        h(
+          "span",
+          { class: "sae-preset-actions" },
+          action("Move up", `${id}-up`, "Run this step earlier in the preset.", () => move(-1), index === 0),
+          action("Move down", `${id}-down`, "Run this step later in the preset.", () => move(1), index === steps.length - 1),
+          action("Remove", `${id}-remove`, "Remove this step from the preset.", remove),
+        ),
+      ),
+      h("div", { class: "sae-cells" }, operation, ...this.settings(step, id)),
+    );
+  }
+
+  // Shown as the step runs; written into it only once they are changed.
+  private settings(step: Step, id: string): HTMLElement[] {
+    const { operation } = step;
+    const values = withOwn(operation, this.config, step.parameters);
+    const set = (own: Parameters): void => void Object.assign(step.parameters, own);
+    const amount = (key: string, name: string, tip: string, range: readonly [number, number], by: number, testId = key.replaceAll("_", "-")): HTMLElement =>
+      tipped(labelled(name, number(values[key] as number, { range, step: by, testId: `${id}-${testId}` }, (value) => set({ [key]: value }))), tip);
+    switch (operation) {
+      case "convert": {
+        const formats = (["source", ...FORMATS.map(([format]) => format)] as const).map((format) => [format, formatLabel(format)] as const);
+        return [chooser("Default convert format", `${id}-format`, formats, values.target_format as string, "Choose the audio format this step should write.", (value) => set({ target_format: value }))];
+      }
+      case "denoise": {
+        const algorithm = choices<string>("Default denoise algorithm", `${id}-denoise`, SUPPRESSORS, values.denoise_algorithm as string, (value) => {
+          set({ denoise_algorithm: value });
+          this.build();
+        });
+        const levels = LIMITS.map(([value, level, tip]) => [value, levelLabel(level), tip] as const);
+        const limit = (): HTMLElement => choices<number>("DPDFNet Aggressiveness", `${id}-dpdfnet`, levels, values[LIMIT] as number, (value) => set({ [LIMIT]: value }));
+        return [
+          tipped(algorithm, "Choose the noise reduction engine for this step."),
+          ...(values.denoise_algorithm === "dpdfnet" ? [tipped(limit(), "Choose how strongly DPDFNet reduces noise. Stronger settings remove more noise but can change the voice more.")] : []),
+        ];
+      }
+      case "remove_pauses":
+        return this.pauses(values, set, amount, id);
+      case "slower":
+      case "faster":
+        return [amount("speed_step", "Speed factor", SPEED[operation]!, [1.01, 5], 0.01)];
+      default:
+        return [amount("volume_step_db", "Volume step (dB)", "Choose how many decibels each volume step should add or remove.", [1, 40], 0.5)];
+    }
+  }
+
+  private pauses(
+    values: Parameters,
+    set: (own: Parameters) => void,
+    amount: (key: string, name: string, tip: string, range: readonly [number, number], by: number, testId?: string) => HTMLElement,
+    id: string,
+  ): HTMLElement[] {
+    const detector = values.pause_detection_algorithm as PauseDetector;
+    const level = values.pause_aggressiveness as PauseAggressiveness;
+    // A level's numbers are the detector's own: decibels for one are no probability for the other.
+    const apply = (by: PauseDetector, to: PauseAggressiveness): void => {
+      const [threshold, silence, speech, cleaned] = pausePreset(by, to);
+      set({
+        pause_aggressiveness: to,
+        pause_detection_algorithm: by,
+        pause_threshold: threshold,
+        pause_min_silence_seconds: silence,
+        pause_min_speech_seconds: speech,
+        pause_preprocess_denoise: cleaned,
+      });
+      this.build();
+    };
+    const levels = PAUSE_LEVELS.map(([value, tip]) => [value, levelLabel(value), tip] as const);
+    // The original names the threshold in decibels here, whichever the detector.
+    const { label, help } = THRESHOLDS.silencedetect;
+    const { range } = THRESHOLDS[detector];
+    const [threshold, ...lengths] = PAUSE_NUMBERS;
+    return [
+      tipped(
+        choices("Shorten pauses level", `${id}-pause-aggressiveness`, levels, level, (value) => apply(detector, value)),
+        "Choose how boldly the pause remover cuts silence.",
+      ),
+      chooser("Pause detection", `${id}-pause-detector`, DETECTORS.map(([value, text]) => [value, text] as const), detector, "Choose how pauses are detected before they are shortened.", (value) => apply(value as PauseDetector, level)),
+      amount(threshold, label, help, range, 0.01),
+      ...lengths.map((key, index) => {
+        const spec = PAUSE_LENGTHS[index]!;
+        return amount(key, spec.label, spec.help, [pauseNumber(spec, 0), spec.range[1]], spec.step);
+      }),
+      tipped(
+        check(PREPROCESS[0], `${id}-pause-preprocess`, values.pause_preprocess_denoise as boolean, "", (value) => set({ pause_preprocess_denoise: value })),
+        PREPROCESS[1],
+      ),
+    ];
+  }
+
+  private graph({ graph }: PresetConfig): HTMLElement {
+    const enabled = check("Create graph", "preset-graph-enabled", graph.enabled, "Create a pitch and intensity graph after the audio edits finish.", (value) => {
+      graph.enabled = value;
+      this.build();
+    });
+    const values = withOwn("graph", this.config, graph.parameters);
+    const controls = GRAPH_KEYS.map((key) => {
+      const set = (value: unknown): void => void (graph.parameters[key] = value);
+      const testId = `preset-${key.replaceAll("_", "-")}`;
+      if (key === DROPOUTS.key) {
+        const input = number(values[key] as number, { range: [DROPOUTS.min, DROPOUTS.max], step: DROPOUTS.step, testId }, (value) => set(clampDropouts(value)));
+        return tipped(labelled(`${GRAPH_TEXT.connect} shorter than (ms)`, input), GRAPH_TEXT.connectNote);
+      }
+      const { title, note, options } = GRAPH_CHOICES.find((one) => one.key === key)!;
+      const smooth = key === "graph_smoothness";
+      return chooser(
+        smooth ? "Graph smoothness" : title,
+        testId,
+        options.map(([value, text]) => [value, text] as const),
+        values[key] as string,
+        smooth ? "Choose how smooth the graph should look. Smoother graphs are easier to read, while raw graphs show more detail." : note,
+        set,
+      );
+    });
+    return h("div", { class: "sae-preset-part" }, enabled, graph.enabled ? h("div", { class: "sae-cells" }, ...controls) : null);
+  }
+}

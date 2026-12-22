@@ -219,7 +219,7 @@ class General {
         const shift = this.toggle("selection_marker_shift_buttons_enabled", "Show right/left buttons near cursor");
         shift.title = SHIFT;
         shift.dataset.saeDemo = "demo-marker-shift.gif";
-        return [shift, this.toggle("show_graph_by_default", "Show graph by default"), graphFields(config, "")];
+        return [shift, this.toggle("show_graph_by_default", "Show graph by default"), graphFields(config)];
       }
       case "record-voice": {
         const field = this.number("voice_recording_countdown_seconds", "Voice recording countdown (s)", { range: [0, 10], step: 1, unit: "s" });
@@ -310,7 +310,6 @@ const drawn = (markup: string): HTMLElement => {
 };
 
 // The graph's settings, in the original's order here, with its icons.
-type GraphQuick = Pick<SettingsConfig, (typeof GRAPH_CHOICES)[number]["key"] | (typeof DROPOUTS)["key"]>;
 const GRAPH_ICONS: Readonly<Record<(typeof GRAPH_CHOICES)[number]["key"], string>> = {
   graph_voice_range: AUDIO_LINES,
   graph_recording_condition: MIC,
@@ -319,18 +318,18 @@ const GRAPH_ICONS: Readonly<Record<(typeof GRAPH_CHOICES)[number]["key"], string
 };
 const GRAPH_ORDER = ["graph_voice_range", "graph_recording_condition", "graph_smoothness", DROPOUTS.key, "graph_voice_lock"] as const;
 
-export function graphFields(config: GraphQuick, prefix: string): HTMLElement {
+function graphFields(config: SettingsConfig): HTMLElement {
   return h(
     "div",
-    { class: "sae-graph-fields" },
+    { class: "sae-cells" },
     ...GRAPH_ORDER.map((key) => {
       if (key === DROPOUTS.key) {
-        const input = number(config[key], { range: [DROPOUTS.min, DROPOUTS.max], step: DROPOUTS.step, unit: "ms", testId: `${prefix}${testId(key)}` }, (value) => (config[DROPOUTS.key] = clampDropouts(value)));
+        const input = number(config[key], { range: [DROPOUTS.min, DROPOUTS.max], step: DROPOUTS.step, unit: "ms", testId: testId(key) }, (value) => (config[DROPOUTS.key] = clampDropouts(value)));
         return decorated(labelled(`${GRAPH_TEXT.connect} shorter than (ms)`, input), icon("chart-line"), GRAPH_TEXT.connectNote);
       }
       const choice = GRAPH_CHOICES.find((one) => one.key === key)!;
       const name = key === "graph_smoothness" ? "Graph smoothness" : choice.title;
-      const group = choices<string>(name, `${prefix}${testId(key)}`, choice.options, config[key], (value) => Object.assign(config, { [key]: value }));
+      const group = choices<string>(name, testId(key), choice.options, config[key], (value) => Object.assign(config, { [key]: value }));
       return decorated(group, GRAPH_ICONS[key], choice.note);
     }),
   );

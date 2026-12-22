@@ -1,13 +1,15 @@
 // The Settings window (F-SET-01): its frame, tabs and footer. The tabs write into one copy of the config, which Save
 // sends to Python; the look and the texts are the original's (settings_ui/src/settings).
-import type { DialogCommand, DialogEvent, SettingsConfig, SettingsView } from "../shared/contracts";
+import type { DialogCommand, DialogEvent, NoteTypesEvent, SettingsConfig, SettingsView } from "../shared/contracts";
 import { errorPage } from "../editor/links";
 import { button, h, link } from "../editor/popover";
 import { generalPanel } from "./settings-general";
+import { PresetsTab } from "./settings-presets";
+import { TriggersTab, settleRules } from "./settings-triggers";
 
 interface Tab {
   name: string;
-  testId?: string;
+  testId: string;
   panel: () => HTMLElement;
 }
 
@@ -17,6 +19,8 @@ export class SettingsDialog {
   private error = h("p", { class: "sae-error", "data-testid": "save-error" });
   private tabs: HTMLElement;
   private asked = false;
+  private noteTypes: NoteTypesEvent["note_types"] | undefined;
+  private triggers: TriggersTab | undefined;
 
   constructor(
     root: HTMLElement,
@@ -24,7 +28,11 @@ export class SettingsDialog {
     private send: (command: DialogCommand) => void,
   ) {
     this.config = view.config;
-    const tabs: Tab[] = [{ name: "General", panel: () => generalPanel(this.config, () => this.shown()) }];
+    const tabs: Tab[] = [
+      { name: "General", testId: "general", panel: () => generalPanel(this.config, () => this.askNoteTypes()) },
+      { name: "Presets", testId: "presets", panel: () => new PresetsTab(this.config).node },
+      { name: "Triggers", testId: "triggers", panel: () => this.triggersPanel() },
+    ];
     this.tabs = h("div", { class: "sae-tabs", role: "tablist", "aria-label": "Settings sections" }, ...tabs.map((tab) => this.tab(tab)));
     root.replaceChildren(
       h(
@@ -55,6 +63,10 @@ export class SettingsDialog {
   }
 
   receive(event: DialogEvent): void {
+    if (event.type === "note-types") {
+      this.noteTypes = event.note_types;
+      if (this.triggers?.node.isConnected) this.triggers.know(this.noteTypes);
+    }
     if (event.type !== "settings-error") return;
     const page = errorPage(event.code);
     this.error.replaceChildren(`${event.code}: `, event.text, ...(page ? [" ", link(page, "Help", "")] : []));
@@ -63,7 +75,7 @@ export class SettingsDialog {
   }
 
   private tab({ name, testId, panel }: Tab): HTMLElement {
-    const node = button({ class: "sae-tab", role: "tab", ...(testId && { "data-testid": testId }) }, name);
+    const node = button({ class: "sae-tab", role: "tab", "data-testid": `settings-tab-${testId}` }, name);
     node.addEventListener("click", () => {
       for (const other of this.tabs.children) other.setAttribute("aria-selected", String(other === node));
       this.panel.replaceChildren(panel());
@@ -95,14 +107,21 @@ export class SettingsDialog {
   }
 
   // The note types are asked for once: they may take a while in a large collection, and the first frame can't wait.
-  private shown(): void {
+  private askNoteTypes(): void {
     if (this.asked) return;
     this.asked = true;
     this.send({ cmd: "note-types" });
   }
 
+  private triggersPanel(): HTMLElement {
+    this.askNoteTypes();
+    this.triggers = new TriggersTab(this.config, this.noteTypes);
+    return this.triggers.node;
+  }
+
   private save(): void {
     this.error.remove();
+    settleRules(this.config);
     this.send({ cmd: "settings-save", config: this.config });
   }
 }

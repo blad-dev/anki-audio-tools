@@ -286,13 +286,13 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_browser_batch_multi_field_note_changes_only_selected_source_field`
   - [x] `test_browser_batch_cancel_stops_before_the_next_selected_note`
 - **`processing_presets`**: F-PRE
-  - [ ] `test_settings_dialog_constructs_and_saves_processing_preset`
+  - [x] `test_settings_dialog_constructs_and_saves_processing_preset`
   - [x] `test_editor_runs_processing_preset_against_current_field`
 - **`trigger_action_workflows`**: F-TRG
   - [x] `test_editor_edit_trigger_converts_once_across_later_text_edits`
   - [x] `test_add_trigger_runs_graph_only_preset_and_replaces_target`
 - **`trigger_automation`**: F-TRG
-  - [ ] `test_user_created_add_trigger_converts_audio_on_added_card`
+  - [x] `test_user_created_add_trigger_converts_audio_on_added_card`
 
 ## M6
 

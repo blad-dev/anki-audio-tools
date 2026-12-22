@@ -2,28 +2,13 @@
 import type { BatchOperation, BatchPreset, BatchView, DialogCommand, QuickSettings } from "../shared/contracts";
 import { FORMATS, LIMIT } from "../editor/options";
 import { h } from "../editor/popover";
-import { PAUSE_KEYS, formatLabel } from "../editor/shared";
+import { formatLabel } from "../editor/shared";
 import { field, number, select, type Option } from "./form";
+import { OPERATIONS, SPEED, operationLabel, stepParameters } from "./operations";
 import { compressFields, denoiseFields, pauseFields } from "./quick-fields";
 import type { RunForm, RunTexts } from "./run";
 
 const IDS = { choice: "batch-", advanced: "batch-" };
-const OPERATIONS: ReadonlyArray<readonly [BatchOperation, string]> = [
-  ["graph", "Graph"],
-  ["convert", "Convert"],
-  ["reduce_size", "Compress Audio"],
-  ["denoise", "Denoise"],
-  ["remove_pauses", "Shorten Pauses"],
-  ["slower", "Slower"],
-  ["faster", "Faster"],
-  ["volume_down", "Volume -"],
-  ["volume_up", "Volume +"],
-  ["preset", "Preset"],
-];
-const SPEED: Partial<Record<BatchOperation, string>> = {
-  slower: "How many times slower should the audio become?",
-  faster: "How many times faster should the audio become?",
-};
 const SOURCE = "Which field contains the audio?";
 const TARGET = "Where to put the graph image."; // SPEC C4
 
@@ -72,7 +57,7 @@ export class BatchForm implements RunForm {
   }
 
   starting(): string {
-    return `Starting ${OPERATIONS.find(([value]) => value === this.operation)?.[1]} batch...`;
+    return `Starting ${operationLabel(this.operation)} batch...`;
   }
 
   request(): DialogCommand {
@@ -91,38 +76,8 @@ export class BatchForm implements RunForm {
   // Only what the operation uses, by the names of a preset's step.
   private parameters(): Record<string, unknown> {
     const quick = this.quick;
-    switch (this.operation) {
-      case "slower":
-      case "faster":
-        return { speed_step: quick.speed_step };
-      case "volume_down":
-      case "volume_up":
-        return { volume_step_db: quick.volume_step_db };
-      case "convert":
-        return { target_format: quick.output_format };
-      case "denoise":
-        return { denoise_algorithm: quick.denoise_algorithm, ...(quick.denoise_algorithm === "dpdfnet" && { [LIMIT]: quick[LIMIT] }) };
-      case "reduce_size":
-        return {
-          size_reduction_mode: quick.size_reduction_mode,
-          size_reduction_bitrate_kbps: quick.size_reduction_bitrate_kbps,
-          size_reduction_sample_rate_hz: quick.size_reduction_sample_rate_hz,
-          size_reduction_channels: quick.size_reduction_channels,
-        };
-      case "remove_pauses": {
-        const [threshold, silence, speech, cleaned] = PAUSE_KEYS[quick.pause_detection_algorithm];
-        return {
-          pause_aggressiveness: quick.pause_aggressiveness,
-          pause_detection_algorithm: quick.pause_detection_algorithm,
-          pause_threshold: quick[threshold],
-          pause_min_silence_seconds: quick[silence],
-          pause_min_speech_seconds: quick[speech],
-          pause_preprocess_denoise: quick[cleaned],
-        };
-      }
-      default:
-        return {};
-    }
+    const { [LIMIT]: limit, ...parameters } = stepParameters(this.operation, quick);
+    return quick.denoise_algorithm === "dpdfnet" && limit !== undefined ? { ...parameters, [LIMIT]: limit } : parameters;
   }
 
   // The first control stays, as the user is in it; the rest belongs to the operation.

@@ -1,7 +1,7 @@
 """Triggers in real Anki: a saved edit and an added note (F-TRG).
 
 Ported from the original's e2e/test_trigger_action_workflows.py; the last test is this version's own. The scenario
-that makes its rule in the Settings window (test_trigger_automation) comes with that window.
+that makes its rule in the Settings window is in test_settings_presets_and_triggers.py.
 """
 
 from __future__ import annotations
