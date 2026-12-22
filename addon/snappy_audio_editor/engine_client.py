@@ -71,6 +71,7 @@ class EngineClient:
         max_restarts: int = 5,
         restart_window: float = 60.0,
         background_workers: int = 1,
+        hang_seconds: float = 20 * 60,  # what the original gave its slowest tools
     ) -> None:
         self._command = list(command)
         self._env = {**os.environ, "SNAPPY_BACKGROUND_WORKERS": str(background_workers)}
@@ -86,6 +87,8 @@ class EngineClient:
         self._next_id = 1
         self._stopping = threading.Event()
         self._halting = False
+        self._hang_seconds = hang_seconds
+        self._heard = 0.0  # when the engine last said something, or was first asked
         self._thread: threading.Thread | None = None
         self._restarts: deque[float] = deque()
         self.process: subprocess.Popen[bytes] | None = None
@@ -135,6 +138,8 @@ class EngineClient:
             if key is not None:
                 message["key"] = key
             logger.debug("request %s: %s", request_id, method)
+            if not self._pending:
+                self._heard = time.monotonic()
             self._pending[request_id] = _Request(method, params, callback, on_reply, on_progress, [])
             self._send_locked(json.dumps(message))
             return request_id
@@ -259,6 +264,18 @@ class EngineClient:
         if not (error.get("detail") or {}).get("unchanged"):
             self._on_failure(request.method, request.params, error, request.commands)
 
+    def _watch(self, process: subprocess.Popen[bytes]) -> None:
+        """Ends an engine that owes a reply and says nothing; the reader then sees it as crashed."""
+        while not self._stopping.wait(self._hang_seconds / 4):
+            with self._lock:
+                if self.process is not process:
+                    return
+                hangs = bool(self._pending) and time.monotonic() - self._heard > self._hang_seconds
+            if hangs:
+                logger.warning("the engine said nothing for %s s", self._hang_seconds)
+                process.kill()
+                return
+
     def _log_stderr(self, stream: IO[bytes]) -> None:
         with stream:
             for line in stream:
@@ -323,9 +340,11 @@ class EngineClient:
             self.process = process
         assert process.stdout is not None and process.stderr is not None
         threading.Thread(target=self._log_stderr, args=(process.stderr,), name="snappy-engine-log", daemon=True).start()
+        threading.Thread(target=self._watch, args=(process,), name="snappy-engine-watch", daemon=True).start()
         # bufsize=0 keeps stdin unbuffered; read stdout through a buffer, as an unbuffered pipe reads a line
         # a byte at a time (a 60 s clip's ~50 KB graph took 60 ms that way, P5).
         for raw in io.BufferedReader(cast("io.RawIOBase", process.stdout), 1 << 16):
+            self._heard = time.monotonic()
             try:
                 message = json.loads(raw)
             except ValueError:

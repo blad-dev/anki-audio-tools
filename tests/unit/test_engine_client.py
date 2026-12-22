@@ -225,6 +225,22 @@ def test_restarts_back_off_and_give_up_after_five_in_a_minute(main_thread, tmp_p
         engine.stop()
 
 
+def test_an_engine_that_hangs_is_replaced(main_thread) -> None:
+    subject = client(main_thread, "echo", hang_seconds=0.4, backoff=(0.05,))
+    try:
+        replies = []
+        subject.request("sleep", {"ms": 60_000}, callback=replies.append)
+        main_thread.run_until(lambda: replies)
+        assert replies[0]["error"]["code"] == "AQE-RUNTIME-004"
+        wait_for(lambda: subject.state == "ready")
+        assert subject.call("probe", {"a": 1})["ok"]["params"] == {"a": 1}
+        replaced = subject.process
+        time.sleep(0.8)  # nothing asked: that is no hang
+        assert subject.process is replaced and subject.state == "ready"
+    finally:
+        subject.stop()
+
+
 def test_a_protocol_mismatch_is_not_restarted(main_thread) -> None:
     engine = client(main_thread, "protocol2")
     try:

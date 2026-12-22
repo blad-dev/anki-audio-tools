@@ -80,9 +80,14 @@ impl Engine {
     }
 
     fn launch(env: &[(&str, &str)]) -> (Self, Value, Duration) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_snappy-engine"));
+        command.envs(env.iter().copied());
+        Self::run(command)
+    }
+
+    fn run(mut command: Command) -> (Self, Value, Duration) {
         let started = Instant::now();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_snappy-engine"))
-            .envs(env.iter().copied())
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -1521,6 +1526,38 @@ fn bad_input_gets_coded_errors_and_the_engine_keeps_serving() {
 
     let stats = engine.call(6, "stats", json!({}));
     assert!(stats["ok"]["rss_bytes"].as_u64().unwrap() > 0);
+}
+
+/// SPEC §8.4 #5. A disk that takes no more than 64 KB per file stands for a full one: writing fails halfway.
+#[cfg(unix)]
+#[test]
+fn a_full_disk_fails_the_job_and_leaves_no_half_file() {
+    let dir = temp_dir("full");
+    let source = tone(&dir, "tone.wav", 3.0, &[]);
+    let speech = repo_path("engine/crates/neural/tests/goldens/deep_filter_in.wav");
+    let before = file_names(&dir);
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        "trap '' XFSZ; ulimit -f 128; exec \"$0\"",
+        env!("CARGO_BIN_EXE_snappy-engine"),
+    ]);
+    let (mut engine, _, _) = Engine::run(command);
+    let speed = json!({
+        "source": source, "output_dir": dir, "output_stem": "slow", "format": "source",
+        "steps": [{"op": "speed", "factor": 0.8}]
+    });
+    for (id, params) in [
+        (1, speed),
+        (2, denoise(&speech, &dir, "clean", true)),
+        (3, shorten_pauses(&speech, &dir, "short", true)),
+    ] {
+        let reply = engine.call(id, "render", params);
+        assert!(reply["error"]["code"].is_string(), "{id}: {reply}");
+        let mut left = file_names(&dir);
+        left.retain(|name| name != "artifacts"); // F-OPS-11: a failed run keeps its manifest
+        assert_eq!(left, before, "{id} left something behind: {reply}");
+    }
 }
 
 #[test]
