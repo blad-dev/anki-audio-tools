@@ -15,7 +15,6 @@ import os
 import shutil
 import sys
 import time
-import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -369,7 +368,10 @@ def _guard_unfaked_native_playback(monkeypatch, request):
         original = getattr(av_player, name)
 
         def guarded(*args, operation=operation, name=name, original=original, **kwargs):
-            from_addon = any(addon_dir in frame.filename for frame in traceback.extract_stack())
+            frame = sys._getframe()  # not traceback's stack, which reads files: the speed suite measures this
+            while frame is not None and addon_dir not in frame.f_code.co_filename:
+                frame = frame.f_back
+            from_addon = frame is not None
             if marker is not None and not reviewer:
                 used.append(operation)
                 return None

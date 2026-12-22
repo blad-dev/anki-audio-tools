@@ -13,7 +13,12 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.conftest import *  # noqa: F403 - the e2e fixtures and hooks
-from tests.e2e.conftest import ROOT
+from tests.e2e.conftest import (  # * leaves names with _ out; without these a modal window waits for a click forever
+    ROOT,
+    _fail_on_unexpected_error_channels,  # noqa: F401
+    _guard_unfaked_native_playback,  # noqa: F401
+    _no_modal_dialogs,  # noqa: F401
+)
 
 SLACK = float(os.environ.get("SNAPPY_PERF_SLACK", "1"))
 # P9 needs exact JS heap numbers and a forced collection before each sample. Anki sets no
