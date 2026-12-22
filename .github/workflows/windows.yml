@@ -1,0 +1,105 @@
+name: windows
+
+# The Windows engine (SPEC M9): each library in a job of its own, then the engine with them.
+
+on:
+  push:
+    branches: [m9-windows]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  libraries:
+    name: ${{ matrix.library }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [ffmpeg, praat rnnoise, litert, sherpa]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            engine/third_party/build/x86_64-windows
+            !engine/third_party/build/x86_64-windows/src
+            !engine/third_party/build/x86_64-windows/cmake
+          key: windows-${{ matrix.library }}-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/windows/**', 'engine/third_party/build_ffmpeg.sh', 'engine/third_party/litert/*', 'engine/third_party/praat/*', 'engine/third_party/sherpa/*') }}
+      - name: MSVC's environment
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          (echo INCLUDE=%INCLUDE%& echo LIB=%LIB%& echo LIBPATH=%LIBPATH%& echo VCToolsInstallDir=%VCToolsInstallDir%& echo PATH=%PATH%)>>"%GITHUB_ENV%"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          update: false
+          install: >-
+            make diffutils tar xz bzip2 curl git
+            mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash engine/third_party/windows/build.sh ${{ matrix.library }}
+      - name: What failed
+        if: failure()
+        shell: msys2 {0}
+        run: find engine/third_party/build/x86_64-windows -name '*.log' -exec tail -n 25 {} +
+      - run: echo "NAME=$("${{ matrix.library }}".Split(" ")[0])" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ env.NAME }}
+          path: |
+            engine/third_party/build/x86_64-windows
+            !engine/third_party/build/x86_64-windows/src
+            !engine/third_party/build/x86_64-windows/cmake
+
+  engine:
+    needs: libraries
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*
+          merge-multiple: true
+          path: engine/third_party/build/x86_64-windows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build
+        shell: bash
+        working-directory: engine
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p snappy-engine
+          ls -l target/release/*.exe third_party/build/x86_64-windows/*/lib
+      - name: Praat goldens from this platform's parselmouth
+        shell: bash
+        run: |
+          python -m pip install -q praat-parselmouth==0.4.7
+          python engine/crates/praat/tests/make_goldens.py --out "$RUNNER_TEMP/praat-goldens"
+      - name: Engine tests
+        shell: bash
+        working-directory: engine
+        env:
+          SNAPPY_PRAAT_GOLDENS: ${{ runner.temp }}/praat-goldens
+        run: |
+          build="$GITHUB_WORKSPACE/engine/third_party/build/x86_64-windows"
+          export PATH="$(cygpath "$build")/litert/lib:$(cygpath "$build")/sherpa/lib:$PATH"
+          cargo test --locked --no-fail-fast

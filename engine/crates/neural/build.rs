@@ -46,7 +46,13 @@ fn main() {
     ];
     for (name, library, models) in libraries {
         let folder = build.join(name).join("lib");
-        let archive = folder.join(format!("lib{library}.a"));
+        // On Windows they are DLLs beside the engine (third_party/windows/build.sh).
+        let windows = target_os == "windows";
+        let archive = folder.join(if windows {
+            format!("{library}.lib")
+        } else {
+            format!("lib{library}.a")
+        });
         assert!(
             archive.exists() && models.iter().all(|(_, file)| build.join(file).exists()),
             "{name} not found in {}; run scripts/dev.py build-{name}",
@@ -57,12 +63,17 @@ fn main() {
             println!("cargo:rustc-env=SNAPPY_{model}_MODEL={}", build.join(file).display());
         }
         println!("cargo:rustc-link-search=native={}", folder.display());
-        println!("cargo:rustc-link-lib=static={library}");
+        println!(
+            "cargo:rustc-link-lib={}={library}",
+            if windows { "dylib" } else { "static" }
+        );
     }
-    println!(
-        "cargo:rustc-link-lib={}",
-        if target_os == "macos" { "c++" } else { "stdc++" }
-    );
+    if target_os != "windows" {
+        println!(
+            "cargo:rustc-link-lib={}",
+            if target_os == "macos" { "c++" } else { "stdc++" }
+        );
+    }
     if target_os == "macos" {
         // onnxruntime logs with NSLog, its date library reads the time zone
         println!("cargo:rustc-link-lib=framework=Foundation");

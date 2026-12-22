@@ -163,12 +163,22 @@ impl Scheduler {
     }
 }
 
-/// Gives this thread, and those it starts, a lower priority. (Windows and macOS: M9.)
+/// Gives this thread, and on Linux those it starts, a lower priority.
 fn yield_to_others() {
     #[cfg(target_os = "linux")]
     // SAFETY: no conditions; 0 is the calling thread.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: no conditions; it is about the calling thread.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
+    #[cfg(windows)]
+    // SAFETY: no conditions; the pseudo handle is the calling thread.
+    unsafe {
+        windows::SetThreadPriority(windows::GetCurrentThread(), windows::THREAD_PRIORITY_BELOW_NORMAL);
     }
 }
 
@@ -540,7 +550,53 @@ fn rss_bytes() -> u64 {
     pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn rss_bytes() -> u64 {
+    let mut found = windows::ProcessMemoryCounters::default();
+    // SAFETY: `cb` is the size of what the pointer points to.
+    unsafe { windows::K32GetProcessMemoryInfo(windows::GetCurrentProcess(), &mut found, found.cb) };
+    found.working_set_size as u64
+}
+
+/// The few functions of kernel32 this needs.
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+
+    pub const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+
+    /// PROCESS_MEMORY_COUNTERS
+    #[repr(C)]
+    pub struct ProcessMemoryCounters {
+        pub cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        pub working_set_size: usize,
+        others: [usize; 6],
+    }
+
+    impl Default for ProcessMemoryCounters {
+        fn default() -> Self {
+            Self {
+                cb: size_of::<Self>() as u32,
+                page_fault_count: 0,
+                peak_working_set_size: 0,
+                working_set_size: 0,
+                others: [0; 6],
+            }
+        }
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn GetCurrentProcess() -> *mut c_void;
+        pub fn GetCurrentThread() -> *mut c_void;
+        pub fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
+        pub fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut ProcessMemoryCounters, size: u32) -> i32;
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn rss_bytes() -> u64 {
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };

@@ -68,7 +68,21 @@ fn main() {
         .map(|dir| praat.join(dir))
         .chain([source.join("extern/fmt/include")]);
     for dir in dirs {
-        build.flag("-isystem").flag(dir.to_str().expect("UTF-8 path"));
+        if target_os == "windows" {
+            build.include(dir);
+        } else {
+            build.flag("-isystem").flag(dir.to_str().expect("UTF-8 path"));
+        }
+    }
+    if target_os == "windows" {
+        // parselmouth's options for MSVC; Praat's headers bring many warnings
+        for flag in ["/permissive-", "/Zc:inline", "/utf-8", "/EHsc", "/wd4068"] {
+            build.flag(flag);
+        }
+        for name in ["UNICODE", "NOMINMAX", "_CRT_SECURE_NO_WARNINGS"] {
+            build.define(name, None);
+        }
+        build.warnings(false);
     }
     // Praat's public definitions (praat/CMakeLists.txt PRAAT_DEFINITIONS).
     for name in ["NO_GUI", "NO_AUDIO", "NO_GRAPHICS", "NO_NETWORK"] {
@@ -95,7 +109,6 @@ fn main() {
             println!("cargo:rustc-link-lib=pthread");
         }
         "macos" => println!("cargo:rustc-link-lib=c++"),
-        "windows" => println!("cargo:rustc-link-lib=stdc++"),
-        _ => {}
+        _ => {} // MSVC's C++ library links itself
     }
 }
