@@ -1,0 +1,54 @@
+# What each neural tool of the original does around its model
+
+SPEC §5.1, R4, R5. Collected 2026-12-22 by reading sources; nothing was built or run yet. Lines marked **(inferred)**
+or listed under "To verify" need a check against a golden before code relies on them. D8 applies: the tools' edge
+behaviour is reproduced, not fixed.
+
+## Licenses (ship every license and copyright text in the engine pack)
+
+| Part | Code | Weights |
+|---|---|---|
+| DeepFilterNet 0.5.6, DeepFilterNet3 | MIT or Apache-2.0 | the same, stated upstream in commit 7b14b895 |
+| RNNoise 0.2 | BSD-3-Clause | in the tarball (`src/rnnoise_data.c`), no separate license |
+| DPDFNet | Apache-2.0 | Apache-2.0 (Hugging Face model card) |
+| Spleeter 2-stem | MIT | **unclear**: the paper says MIT, the README names only the code, deezer/spleeter#898 is open |
+| Silero VAD | MIT | MIT |
+| sherpa-onnx 1.13.2 | Apache-2.0, plus notices of its bundled libraries | |
+| onnxruntime 1.24.4 | MIT, plus `ThirdPartyNotices.txt` | |
+
+## DeepFilterNet (`deep-filter -D [--pf]`, git tag v0.5.6; crates.io stops at 0.2.5)
+
+- Library features: `tract,default-model,transforms`. The model is compiled in. tract is locked at 0.19.16.
+- The binary's defaults (`libDF/src/bin/enhance_wav.rs`): attenuation limit 100 dB (none); thresholds −15 / 35 / 35, not
+  the library's −10 / 30 / 20; post-filter beta 0.02.
+- `-D` drops the first 1440 samples without padding the end, so the output is 30 ms shorter. A last partial hop of 480 is
+  not processed (zeros).
+- Frames with a mean power under 1e-7 give zeros and leave the state alone.
+- Reads i16 / 32767, writes `(x * 32767) as i16`.
+
+## RNNoise (`main:scripts/rnnoise_cli/rnnoise_cli.c`)
+
+- 480-sample frames at 48 kHz, i16 values unscaled as float. No frame is dropped; the last partial frame is padded with
+  zeros and only its own samples are written. Clamp, then truncate.
+- The output is ~960 samples late, uncompensated **(inferred)**.
+
+## DPDFNet (`main:scripts/dpdfnet_cli/lite_src/`)
+
+- LiteRT 2.1.5 (1.0.1 on macOS x86_64) runs `dpdfnet4.tflite` (13,515,600 bytes). D6 keeps this runtime.
+- 16 kHz mono f32; window 320 (Vorbis), hop 160, spectrum times 1/320. The state lives in the interpreter, reset per file.
+- Attenuation limit: `a = 10^(-dB/20)`; `a * noisy (4 frames late) + (1 - a) * enhanced`; 6, 12 or 18 dB.
+- 320 zeros at the end, then 160 reflected on each side; after overlap-add drop 160, then 640, and append zeros.
+- Clip, times 32767, truncate.
+
+## Silero VAD and Spleeter (sherpa-onnx 1.13.2, CPU, 1 thread)
+
+- Static archives exist for all five targets, built against onnxruntime 1.24.4. linux-aarch64 has no "no-tts" one.
+- VAD: 16 kHz, window 512, max speech 20 s, buffer 60 s; the remainder under one window is never fed, then `Flush`. The
+  add-on read the intervals printed as `%.3f -- %.3f`.
+- Spleeter: 44.1 kHz stereo; STFT 4096/1024 Hann, not centred; 1024 bins; frames padded to 512. Reads / 32768, writes
+  * 32767. The output probably ends on the hop grid **(inferred)**.
+
+## To verify
+
+- tract 0.19.16 builds with our Rust toolchain; the Windows, macOS and aarch64 archives' contents.
+- The flags of the original's Windows RNNoise binary; the preset thresholds the add-on passes to Silero (F-OPS-10).
