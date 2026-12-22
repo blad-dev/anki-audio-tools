@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QEventLoop, QTimer
+from PyQt6.QtCore import QEvent, QEventLoop, QTimer
 from PyQt6.QtWidgets import QApplication
 
 DEFAULT_E2E_TIMEOUT = 2.0
@@ -29,6 +29,9 @@ def _run_event_loop_step() -> None:
         _TICK.setInterval(10)
         _TICK.start()
     QApplication.processEvents(QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
+    # processEvents() leaves out what deleteLater() was called on, as it cannot know that the code that did so has
+    # returned. Anki's loop deletes it: else each closed window stays, and slows the next modal one down (P10).
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def run_js(target, expr: str, callback: Callable[[Any], None] | None = None) -> None:

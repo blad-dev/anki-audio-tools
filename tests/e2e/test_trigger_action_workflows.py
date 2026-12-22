@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PyQt6 import sip
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
@@ -87,7 +88,11 @@ def add_note_in_add_window(anki_mw, audio: str) -> int:
         return int(window._last_added_note.id)
     finally:
         window.close()  # it asks its page first
-        wait_for_condition(lambda: not window.isVisible(), timeout=10.0, message="the Add window did not close")
+        wait_for_condition(
+            lambda: sip.isdeleted(window) or not window.isVisible(),
+            timeout=10.0,
+            message="the Add window did not close",
+        )
 
 
 def test_editor_edit_trigger_converts_once_across_later_text_edits(anki_mw) -> None:
