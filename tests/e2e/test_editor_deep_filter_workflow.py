@@ -183,3 +183,30 @@ def test_rnnoise_from_the_menu_keeps_the_sources_format_and_is_undoable(anki_mw)
     finally:
         editor.set_note(None)
         parent.close()
+
+
+def test_dpdfnet_from_the_menu_uses_the_chosen_aggressiveness_and_is_undoable(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_dpdfnet_source.mp3"
+    generate_tone(source, 1.2)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw)
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        click_selector(editor.web, '.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]', timeout=10.0)
+        for choice in ("preset-dpdfnet", "dpdfnet-aggressiveness-18", "run-denoise"):
+            click_selector(editor.web, f'[data-testid="sae-split-0-denoise-{choice}"]', timeout=5.0)
+        generated_name = wait_for_generated_file(note, media_dir, source.name)
+        wait_for_status(editor, "Cleaned audio with DPDFNet at Aggressive aggressiveness.")
+
+        before, after = (
+            probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)
+        )
+        assert generated_name.endswith(".mp3")
+        assert (after.sample_rate, after.channels) == (before.sample_rate, before.channels)
+        assert abs(after.duration_s - before.duration_s) < 0.1
+        undo_to(editor, note, source.name)
+    finally:
+        editor.set_note(None)
+        parent.close()

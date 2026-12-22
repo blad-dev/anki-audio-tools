@@ -227,7 +227,7 @@ export function convertTitle(format: ConvertFormat): string {
   return `Create a new ${formatLabel(format)} file`;
 }
 
-export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: "Standard", rnnoise: "RNNoise" };
+export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: "Standard", rnnoise: "RNNoise", dpdfnet: "DPDFNet" };
 
 export function denoiseTitle(algorithm: DenoiseAlgorithm): string {
   return `Create a new file cleaned with ${DENOISE_NAMES[algorithm]}`;

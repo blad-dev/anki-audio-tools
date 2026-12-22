@@ -1481,6 +1481,7 @@ dependencies = [
  "cc",
  "deep_filter",
  "ndarray",
+ "realfft",
 ]
 
 [[package]]

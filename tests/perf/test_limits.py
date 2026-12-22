@@ -382,7 +382,12 @@ def test_p3_click_until_field_holds_new_file(
 # --- P4: neural edits ------------------------------------------------------------------------------------
 
 
-def test_p4_denoise_takes_the_models_own_time_and_little_more(anki_mw, load_probe, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("algorithm", "label"), [("standard", "Standard"), ("rnnoise", "RNNoise"), ("dpdfnet", "DPDFNet")]
+)
+def test_p4_denoise_takes_the_models_own_time_and_little_more(
+    anki_mw, load_probe, monkeypatch, algorithm: str, label: str
+) -> None:
     """Click → field holds the new file, without the model's own compute time as the engine reports it."""
     del load_probe
     module = _addon(".editor")
@@ -393,7 +398,11 @@ def test_p4_denoise_takes_the_models_own_time_and_little_more(anki_mw, load_prob
         return add_to_media(reply, *args)
 
     monkeypatch.setattr(module, "_add_to_media", add)
-    notes = _audio_notes(anki_mw, "denoise", REPS + 2, 3.0)
+    manager = anki_mw.addonManager
+    manager.writeConfig(
+        ADDON_NUMERIC_ID, {**(manager.getConfig(ADDON_NUMERIC_ID) or {}), "denoise_algorithm": algorithm}
+    )
+    notes = _audio_notes(anki_mw, f"denoise_{algorithm}", REPS + 2, 3.0)
     editor, parent = open_editor(anki_mw, notes[0])
     try:
         times = [_edit_ms(editor, note, "denoise") for note in notes]
@@ -402,10 +411,10 @@ def test_p4_denoise_takes_the_models_own_time_and_little_more(anki_mw, load_prob
         parent.close()
     # The first edits also load the model: that counts once per session.
     beyond = [total - model for total, model in zip(times, model_ms, strict=True)][2:]
-    record("P4", "Denoise a 3 s clip, the model's own time (info)", statistics.median(model_ms[2:]), float("inf"))
+    record("P4", f"{label} on a 3 s clip, the model's own time (info)", statistics.median(model_ms[2:]), float("inf"))
     record(
         "P4",
-        "Denoise a 3 s clip: click → field holds new file, beyond the model (median)",
+        f"{label} on a 3 s clip: click → field holds new file, beyond the model (median)",
         statistics.median(beyond),
         20,
     )

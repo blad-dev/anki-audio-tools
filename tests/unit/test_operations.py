@@ -247,18 +247,19 @@ def test_the_source_info_line_reads_like_the_originals(
 
 
 def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
-    params = denoise_params("/m/clip.ogg", "/out", "clip__aqe_x", "standard", "source", post_filter=True)
+    params = denoise_params("/m/clip.ogg", "/out", "clip__aqe_x", "standard", "source", post_filter=True, limit_db=12)
     assert params == {
         "source": "/m/clip.ogg",
         "output_dir": "/out",
         "output_stem": "clip__aqe_x",
-        "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": True}],
+        "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": True, "limit_db": 12}],
         "format": "source",
     }
-    params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "nonsense", post_filter=False)
+    params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "nonsense", post_filter=False, limit_db=12)
     assert (params["format"], params["steps"][0]["post_filter"]) == ("source", False)
-    assert denoise_summary("standard") == "Cleaned audio with Standard."
-    assert denoise_summary("rnnoise") == "Cleaned audio with RNNoise."
+    assert denoise_summary("standard", 12) == "Cleaned audio with Standard."
+    assert denoise_summary("rnnoise", 6) == "Cleaned audio with RNNoise."
+    assert denoise_summary("dpdfnet", 18) == "Cleaned audio with DPDFNet at Aggressive aggressiveness."
 
 
 def test_region_edits_render_the_current_file_in_its_own_format() -> None:

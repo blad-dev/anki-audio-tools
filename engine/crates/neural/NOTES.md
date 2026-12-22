@@ -39,8 +39,15 @@ encodes while the model works (`engine/src/denoise.rs`). Built and checked again
 
 ## DPDFNet (`main:scripts/dpdfnet_cli/lite_src/`)
 
+Built and checked against the program's own code: `src/{dpdfnet,litert}.rs`, `tests/make_dpdfnet_goldens.py`; a whole
+stereo clip differs from the original's path by −110 dBFS. LiteRT is a static library with only its C API visible
+(`third_party/build_litert.sh`).
+
 - LiteRT 2.1.5 (1.0.1 on macOS x86_64) runs `dpdfnet4.tflite` (13,515,600 bytes). D6 keeps this runtime.
-- 16 kHz mono f32; window 320 (Vorbis), hop 160, spectrum times 1/320. The state lives in the interpreter, reset per file.
+- 16 kHz mono f32; window 320 (Vorbis), hop 160, spectrum times 1/320. The state lives in the interpreter.
+  LiteRT's `reset_all_variables` does **not** clear it (a second clip came out different, −52 dB); the program ran once
+  per file, so every clip here gets a fresh interpreter, loaded ahead in the background (~50 ms).
+- ffmpeg decodes for it to f32, and mixes stereo down to floats without lowering the level: 3 dB louder than to s16.
 - Attenuation limit: `a = 10^(-dB/20)`; `a * noisy (4 frames late) + (1 - a) * enhanced`; 6, 12 or 18 dB.
 - 320 zeros at the end, then 160 reflected on each side; after overlap-add drop 160, then 640, and append zeros.
 - Clip, times 32767, truncate.

@@ -140,13 +140,14 @@
     },
     "DenoiseStep": {
       "type": "object",
-      "description": "Denoise (F-OPS-12, F-OPS-13): the source as the model wants it, the model, then the output format's encoder. Alone in its render.",
-      "required": ["op", "algorithm", "post_filter"],
+      "description": "Denoise (F-OPS-12, F-OPS-13, F-OPS-14): the source as the model wants it, the model, then the output format's encoder. Alone in its render.",
+      "required": ["op", "algorithm", "post_filter", "limit_db"],
       "additionalProperties": false,
       "properties": {
         "op": { "const": "denoise" },
         "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
-        "post_filter": { "type": "boolean", "description": "DeepFilterNet's post-filter; only standard has one." }
+        "post_filter": { "type": "boolean", "description": "DeepFilterNet's post-filter; only standard has one." },
+        "limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb", "description": "Only dpdfnet uses it." }
       }
     },
     "CompressStep": {

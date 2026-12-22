@@ -1,10 +1,13 @@
 //! The neural models, each with exactly the processing the original's tool had around it: see NOTES.md.
 
 mod deep_filter;
+mod dpdfnet;
+mod litert;
 mod rnnoise;
 
 pub use deep_filter::DeepFilter;
-pub use rnnoise::rnnoise;
+pub use dpdfnet::DpdfNet;
+pub use rnnoise::{rnnoise, RNNOISE_SAMPLE_RATE};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeuralError {

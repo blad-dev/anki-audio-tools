@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from .contracts import (
     CONVERT_FORMAT_VALUES,
     DENOISE_ALGORITHM_VALUES,
+    DPDFNET_ATTN_LIMIT_DB_VALUES,
     GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE,
     GRAPH_RECORDING_CONDITION_VALUES,
     GRAPH_SMOOTHNESS_VALUES,
@@ -125,6 +126,7 @@ _CHOICES = {
     "graph_smoothness": GRAPH_SMOOTHNESS_VALUES,
     "graph_voice_lock": GRAPH_VOICE_LOCK_VALUES,
 }
+LIMIT = "dpdfnet_attn_limit_db"
 DROPOUTS = "graph_connect_short_dropouts_ms"
 # The original's graph defaults (config.json, F-GRA-11), by quick-setting key.
 GRAPH_DEFAULTS: dict[str, str | int] = {
@@ -157,6 +159,10 @@ def quick_value(key: str, value: object) -> float | str | None:
         return choice if choice in choices else None
     if key in SIZE_REDUCTION_CAPS:
         return _cap(key, value)
+    if key == LIMIT:
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            return None
+        return min(DPDFNET_ATTN_LIMIT_DB_VALUES, key=lambda limit: (abs(limit - value), -limit))
     if key == DROPOUTS:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
@@ -178,6 +184,7 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         "share_target": cast("Any", quick_value("share_target", config.get("share_target")) or "litterbox"),
         **compress_settings(config),
         "denoise_algorithm": quick_value("denoise_algorithm", config.get("denoise_algorithm")) or "standard",
+        LIMIT: quick_value(LIMIT, config.get(LIMIT)) or 12,
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)

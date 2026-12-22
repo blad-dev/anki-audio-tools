@@ -2,6 +2,8 @@
 
 use crate::{GraphRecordingCondition, GraphSmoothness, GraphVoiceLock, GraphVoiceRange, SizeReductionMode};
 
+pub const DPDFNET_ATTN_LIMIT_DB_VALUES: [u32; 3] = [6, 12, 18];
+
 /// One row of SizeReductionMode's x-levels table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SizeReductionLevel {

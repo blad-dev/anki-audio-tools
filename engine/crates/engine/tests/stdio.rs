@@ -534,7 +534,7 @@ fn wav_samples(path: &Path) -> Vec<f64> {
 
 fn denoise(source: &Path, dir: &Path, stem: &str, post_filter: bool) -> Value {
     json!({"source": source, "output_dir": dir, "output_stem": stem, "format": "source",
-           "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": post_filter}]})
+           "steps": [{"op": "denoise", "algorithm": "standard", "post_filter": post_filter, "limit_db": 12}]})
 }
 
 fn residual_dbfs(got: &[f64], want: &[f64]) -> f64 {
@@ -666,6 +666,78 @@ fn denoise_gives_what_the_originals_rnnoise_gave() {
         ]),
         "{reply}"
     );
+}
+
+#[test]
+fn denoise_with_dpdfnet_starts_afresh_for_every_clip() {
+    // F-OPS-14, SPEC 8.3. The golden is the program's own output: neural/tests/make_dpdfnet_goldens.py. The program ran
+    // once per clip, so a clip before leaves nothing behind in the model.
+    let dir = temp_dir("dpdfnet");
+    let goldens = repo_path("engine/crates/neural/tests/goldens");
+    let source = goldens.join("dpdfnet_in.wav");
+    let want = wav_samples(&goldens.join("dpdfnet_12.wav"));
+    let (mut engine, _, _) = Engine::start();
+    let warmed = engine.call(1, "warm", json!({"algorithm": "dpdfnet", "post_filter": true}));
+    assert_eq!(warmed["ok"], json!({}));
+    assert_eq!(engine.call(2, "stats", json!({}))["ok"]["models"], json!(["dpdfnet"]));
+    for id in [3, 4] {
+        let stem = format!("clean{id}");
+        let mut params = denoise(&source, &dir, &stem, true);
+        params["steps"][0]["algorithm"] = json!("dpdfnet");
+        let (progress, reply) = engine.call_with_progress(id, "render", params);
+        let output = dir.join(format!("{stem}.wav"));
+        assert_eq!(reply["ok"]["output"], output.to_str().unwrap(), "{reply}");
+        let got = wav_samples(&output);
+        assert_eq!(got.len(), want.len());
+        let residual = residual_dbfs(&got, &want);
+        assert!(residual <= -80.0, "clip {id}: {residual:.1} dBFS");
+        let clean = dir.join(format!("{stem}_denoised.wav"));
+        let command = json!(["dpdfnet", "enhance", "--attn-limit-db", "12", source, clean]);
+        assert_eq!(progress.len(), 2);
+        assert_eq!(progress[0]["ffmpeg_equivalent"], command);
+        assert_eq!(reply["ok"]["ffmpeg_equivalent"], command);
+    }
+    assert_eq!(
+        file_names(&dir),
+        ["clean3.wav", "clean4.wav"],
+        "files between the stages stay"
+    );
+}
+
+#[test]
+fn denoise_with_dpdfnet_keeps_the_level_of_a_stereo_clip() {
+    // The original mixed down in floats, without ffmpeg's 3 dB off; the way back to stereo takes them off once.
+    let dir = temp_dir("dpdfnet_stereo");
+    let mono = repo_path("engine/crates/neural/tests/goldens/dpdfnet_in.wav");
+    let bytes = std::fs::read(&mono).unwrap();
+    let samples = wav_samples(&mono);
+    let data = bytes.len() - samples.len() * 2;
+    let mut twice = bytes[..data].to_vec();
+    let rate = u32::from_le_bytes(twice[24..28].try_into().unwrap());
+    let size = (samples.len() * 4) as u32;
+    twice[4..8].copy_from_slice(&(data as u32 - 8 + size).to_le_bytes());
+    twice[22..24].copy_from_slice(&2u16.to_le_bytes());
+    twice[28..32].copy_from_slice(&(rate * 4).to_le_bytes());
+    twice[32..34].copy_from_slice(&4u16.to_le_bytes());
+    twice[data - 4..data].copy_from_slice(&size.to_le_bytes());
+    for sample in bytes[data..].as_chunks::<2>().0 {
+        twice.extend_from_slice(sample);
+        twice.extend_from_slice(sample);
+    }
+    let stereo = dir.join("stereo.wav");
+    std::fs::write(&stereo, twice).unwrap();
+    let (mut engine, _, _) = Engine::start();
+    let mut levels = Vec::new();
+    for (id, source) in [(1, &mono), (2, &stereo)] {
+        let mut params = denoise(source, &dir, &format!("clean{id}"), true);
+        params["steps"][0]["algorithm"] = json!("dpdfnet");
+        let reply = engine.call(id, "render", params);
+        let output = PathBuf::from(reply["ok"]["output"].as_str().unwrap_or_else(|| panic!("{reply}")));
+        let got = wav_samples(&output);
+        levels.push((got.iter().map(|s| s.powi(2)).sum::<f64>() / got.len() as f64).sqrt());
+    }
+    let change = 20.0 * (levels[1] / levels[0]).log10();
+    assert!(change.abs() < 0.3, "{change:.2} dB");
 }
 
 #[test]

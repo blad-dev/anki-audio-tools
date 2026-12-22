@@ -1205,7 +1205,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
 
 describe("Denoise (F-TB-14, F-OPS-12)", () => {
   const TOOLBAR = ["play", "denoise", "undo"].map((command) => ({ command, mode: "text" }));
-  const QUICK = { speed_step: 1.5, volume_step_db: 15, output_format: "source", denoise_algorithm: "standard" };
+  const QUICK = { speed_step: 1.5, volume_step_db: 15, output_format: "source", denoise_algorithm: "standard", dpdfnet_attn_limit_db: 12 };
   const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)));
   const part = (name: string) => document.querySelector<HTMLElement>(`[data-testid="sae-split-0-denoise-${name}"]`)!;
 
@@ -1219,7 +1219,7 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     const runtime = await mounted();
     expect(button(0, "denoise").title).toBe("Create a new file cleaned with Standard");
     button(0, "denoise").click();
-    expect(commands()).toEqual([{ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard" }]);
+    expect(commands()).toEqual([{ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard", limit_db: 12 }]);
     expect(status(0).textContent).toBe("Denoising with Standard...");
     expect(button(2, "denoise").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Invalid data", code: "AQE-AUDIO-001" });
@@ -1235,7 +1235,7 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(part("run-denoise").title).toBe("Create a new file cleaned with Standard");
     part("run-denoise").click();
     expect(document.querySelector(".sae-menu")).toBeNull();
-    expect(commands()[1]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard" });
+    expect(commands()[1]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard", limit_db: 12 });
   });
 
   it("RNNoise is a choice of the field's own (F-OPS-13)", async () => {
@@ -1247,15 +1247,32 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(button(0, "denoise").title).toBe("Create a new file cleaned with RNNoise");
     expect(button(2, "denoise").title).toBe("Create a new file cleaned with Standard");
     part("run-denoise").click();
-    expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "rnnoise" });
+    expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "rnnoise", limit_db: 12 });
     expect(status(0).textContent).toBe("Denoising with RNNoise...");
+  });
+
+  it("DPDFNet shows how strongly it cleans, and each field keeps its own strength (F-OPS-14)", async () => {
+    await mounted();
+    document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
+    const levels = part("dpdfnet-aggressiveness").parentElement!;
+    expect(levels.hidden).toBe(true);
+    part("preset-dpdfnet").click();
+    expect(levels.hidden).toBe(false);
+    expect(Array.from(levels.querySelectorAll("button"), (node) => node.textContent)).toEqual(["Gentle", "Normal", "Aggressive"]);
+    expect(part("dpdfnet-aggressiveness-12").getAttribute("aria-checked")).toBe("true");
+    part("dpdfnet-aggressiveness-18").click();
+    expect(part("dpdfnet-aggressiveness-18").getAttribute("aria-checked")).toBe("true");
+    expect(part("run-denoise").title).toBe("Create a new file cleaned with DPDFNet");
+    part("run-denoise").click();
+    expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "dpdfnet", limit_db: 18 });
+    expect(status(0).textContent).toBe("Denoising with DPDFNet...");
   });
 
   it("Promote saves the field's algorithm (F-SPL-04)", async () => {
     await mounted();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
     part("save-default").click();
-    expect(commands()[1]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values: { denoise_algorithm: "standard" } });
+    expect(commands()[1]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values: { denoise_algorithm: "standard", dpdfnet_attn_limit_db: 12 } });
   });
 });
 

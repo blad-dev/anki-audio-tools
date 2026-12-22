@@ -138,10 +138,19 @@ const CHOICES: Readonly<Record<ChoiceKind, ChoiceSpec>> = {
     options: [
       ["standard", DENOISE_NAMES.standard, "General cleanup for everyday background noise.\nStart here for most recordings."],
       ["rnnoise", DENOISE_NAMES.rnnoise, "Light, fast speech denoise.\nUse it for hiss, fan noise, or low-power machines."],
+      ["dpdfnet", DENOISE_NAMES.dpdfnet, "Stronger modern denoise with an aggressiveness control.\nUse it when Standard leaves too much noise."],
     ],
     run: "Run",
   },
 };
+
+// DPDFNet's aggressiveness (F-TB-14, F-OPS-14).
+const LIMIT = "dpdfnet_attn_limit_db";
+const LIMITS: ReadonlyArray<readonly [QuickSettings[typeof LIMIT], SizeReductionMode, string]> = [
+  [6, "gentle", "Light cleanup.\nUse when the recording is already clear and you want fewer artifacts."],
+  [12, "normal", "Balanced cleanup.\nGood default when noise is present but the voice is still clear."],
+  [18, "aggressive", "Strong cleanup.\nUse when noise is distracting, but expect a higher chance of metallic artifacts."],
+];
 
 // The popovers with a number: Speed and Volume (F-TB-16, F-TB-17) with the ranges of the original's Settings fields, and
 // Play's pause between repeats (F-TB-06).
@@ -354,6 +363,9 @@ class SplitMenus implements Menus {
         this.warm(menu);
       }
       host.syncTitles(field);
+      this.syncChoice(menu);
+    } else if (button.dataset.saeLimit !== undefined) {
+      host.setLocal(field.ord, LIMIT, Number(button.dataset.saeLimit) as never);
       this.syncChoice(menu);
     } else if (button.dataset.saeSave !== undefined) {
       this.saving = menu;
@@ -573,10 +585,19 @@ class SplitMenus implements Menus {
       this.head(TITLES[kind], id("save-default")),
       this.description(spec.description, spec.video),
       this.options(TITLES[kind], "data-sae-choice", options),
-      ...(kind === "reduce-size" ? [this.advanced(menu)] : []),
+      ...(kind === "reduce-size" ? [this.advanced(menu)] : kind === "denoise" ? [this.limits(menu)] : []),
       h("div", { class: "sae-pop-runs" }, this.run(menu, kind, spec.run)),
     );
     this.syncChoice(menu);
+  }
+
+  private limits(menu: OpenMenu): HTMLElement {
+    const title = "DPDFNet Aggressiveness";
+    const id = `sae-split-${menu.field.ord}-denoise-dpdfnet-aggressiveness`;
+    const options = LIMITS.map(([limit, level, tooltip]) => [String(limit), levelLabel(level), tooltip, `${id}-${limit}`] as const);
+    const row = this.options(title, "data-sae-limit", options);
+    row.dataset.testid = id;
+    return h("section", { class: "sae-pop-group sae-pop-extra" }, h("h4", {}, title), row);
   }
 
   // The Graph popover (F-TB-07, F-GRA-11): what the analysis should know of the speaker and the recording,
@@ -710,7 +731,7 @@ class SplitMenus implements Menus {
     const { field, kind } = menu;
     if (kind === "play") return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause };
     const keys: readonly QuickKey[] =
-      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
+      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : [isChoice(kind) ? CHOICES[kind].key : QUICK_KEY[kind as QuickKind]];
     return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
   }
 
@@ -736,6 +757,15 @@ class SplitMenus implements Menus {
     menu.node.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-sae-cap]").forEach((node) => {
       node.value = String(this.host.quickValue(menu.field.ord, node.dataset.saeCap as CapKey));
     });
+    const extra = menu.node.querySelector<HTMLElement>(".sae-pop-extra");
+    if (extra) {
+      extra.hidden = value !== "dpdfnet";
+      const limit = this.host.quickValue(menu.field.ord, LIMIT);
+      extra.querySelectorAll<HTMLElement>("[data-sae-limit]").forEach((node) => {
+        node.setAttribute("aria-checked", String(Number(node.dataset.saeLimit) === limit));
+      });
+      if (this.menu === menu) this.place(); // it grew or shrank
+    }
     const run = menu.node.querySelector<HTMLElement>("[data-sae-run]");
     if (!run) return;
     if (kind === "convert") run.title = convertTitle(value as ConvertFormat);

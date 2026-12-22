@@ -154,10 +154,11 @@ pub enum Step {
         end_ms: u64,
         keep: bool,
     },
-    /// Denoise (F-OPS-12): alone in its render.
+    /// Denoise (F-OPS-12..14): alone in its render.
     Denoise {
         algorithm: DenoiseAlgorithm,
         post_filter: bool,
+        limit_db: f64,
     },
 }
 
@@ -166,6 +167,7 @@ pub enum Step {
 pub enum DenoiseAlgorithm {
     Standard,
     Rnnoise,
+    Dpdfnet,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

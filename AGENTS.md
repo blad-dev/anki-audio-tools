@@ -55,7 +55,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 
 `scripts/dev.py` is the only task runner; run it with `.venv/bin/python` (made by `setup`).
 - `setup`: `.venv` with the pinned tools of `requirements-dev.txt` (aqt from PyPI, for pyright), and `ui/node_modules`.
-- `build`: static FFmpeg and Praat (and RNNoise's sources) from pinned sources (`engine/third_party/`, first run ~5 + ~2 min; Praat needs cmake), the release engine, the UI bundles. `build-ffmpeg` and `build-praat` build one of them.
+- `build`: static FFmpeg, Praat and LiteRT (and RNNoise's sources, DPDFNet's model) from pinned sources (`engine/third_party/`, first run ~5 + ~2 + ~10 min; needs cmake and git), the release engine, the UI bundles. `build-ffmpeg`, `build-praat` and `build-litert` build one of them.
 - `check`, `test`: static checks; Python, Rust and UI unit tests. `--no-rust-build` where FFmpeg is not built yet.
 - `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`. `--desktop` opens real windows (only with the owner's OK). They use the release engine and the built UI bundle: run `build` first after Rust or UI changes.
 - `codegen`: regenerate after a schema change: Python and TS types and constants, and Rust constants from `common.schema.json` (`engine/crates/protocol/src/contracts.rs`). `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.

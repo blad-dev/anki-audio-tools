@@ -95,6 +95,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
         "denoise_algorithm": "standard",
+        "dpdfnet_attn_limit_db": 12,
         **GRAPH_DEFAULTS,
     }
     config = {"speed_step": 2, "volume_step_db": 6.5, "output_format": "flac", "share_target": "catbox"}
@@ -108,6 +109,7 @@ def test_quick_settings_start_from_the_config_steps() -> None:
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
         "denoise_algorithm": "standard",
+        "dpdfnet_attn_limit_db": 12,
         **GRAPH_DEFAULTS,
     }
 
@@ -163,6 +165,7 @@ def test_quick_settings_clamp_a_hand_edited_config() -> None:
         "size_reduction_sample_rate_hz": 32000,
         "size_reduction_channels": 1,
         "denoise_algorithm": "standard",
+        "dpdfnet_attn_limit_db": 12,
         **GRAPH_DEFAULTS,
     }
 
@@ -261,3 +264,10 @@ def test_the_engine_gets_the_fields_graph_settings_checked_and_the_saved_ones_fo
         "voice_lock": "balanced",
         "connect_short_dropouts_ms": 90,
     }
+
+
+def test_dpdfnets_aggressiveness_snaps_to_its_levels_as_the_originals() -> None:
+    limits = [quick_value("dpdfnet_attn_limit_db", value) for value in (6, 12.0, 18, 0, 9, 14, 100)]
+    assert limits == [6, 12, 18, 6, 12, 12, 18]
+    assert [quick_value("dpdfnet_attn_limit_db", value) for value in (True, "x", None, float("nan"))] == [None] * 4
+    assert quick_settings({"dpdfnet_attn_limit_db": "x"})["dpdfnet_attn_limit_db"] == 12

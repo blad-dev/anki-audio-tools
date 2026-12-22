@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::NeuralError;
 
+pub const RNNOISE_SAMPLE_RATE: u32 = 48_000;
 const FRAME: usize = 480;
 
 extern "C" {

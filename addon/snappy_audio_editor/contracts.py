@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise")
+DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise", "dpdfnet")
+DPDFNET_ATTN_LIMIT_DB_VALUES = (6, 12, 18)
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 SIZE_REDUCTION_LEVELS = {
     "gentle": {"bitrate_kbps": 96, "min_bitrate_kbps": 48, "bitrate_multiplier": 0.8, "sample_rate_hz": 44100, "channels": 2},
@@ -54,7 +55,7 @@ OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "slower", "faster", "volume-down", "volume-up", "convert", "reduce-size", "undo", "redo", "delete-selection", "delete-rest")
@@ -62,7 +63,10 @@ TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "denoise", "slo
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
-    DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise"]'
+    DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet"]'
+
+
+    DpdfnetAttnLimitDb: TypeAlias = 'Literal[6, 12, 18]'
 
 
     SizeReductionMode: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
@@ -179,11 +183,12 @@ if TYPE_CHECKING:
 
 
     class DenoiseStep(TypedDict):
-        """Denoise (F-OPS-12, F-OPS-13): the source as the model wants it, the model, then the output format's encoder. Alone in its render."""
+        """Denoise (F-OPS-12, F-OPS-13, F-OPS-14): the source as the model wants it, the model, then the output format's encoder. Alone in its render."""
 
         op: Literal["denoise"]
         algorithm: DenoiseAlgorithm
         post_filter: bool
+        limit_db: DpdfnetAttnLimitDb
 
 
     class CompressStep(TypedDict):
@@ -274,13 +279,14 @@ if TYPE_CHECKING:
 
 
     class DenoiseCommand(TypedDict):
-        """Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12); the result is the new base. Python checks it."""
+        """Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12, F-OPS-13, F-OPS-14); the result is the new base. Python checks it."""
 
         cmd: Literal["denoise"]
         note: str
         ord: int
         file: int
         algorithm: DenoiseAlgorithm
+        limit_db: DpdfnetAttnLimitDb
 
 
     class WarmCommand(TypedDict):
@@ -382,7 +388,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -516,6 +522,7 @@ if TYPE_CHECKING:
         size_reduction_sample_rate_hz: SizeReductionSampleRateHz
         size_reduction_channels: SizeReductionChannels
         denoise_algorithm: DenoiseAlgorithm
+        dpdfnet_attn_limit_db: DpdfnetAttnLimitDb
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness

@@ -7,7 +7,8 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   build-ffmpeg       build static FFmpeg 8.1.1 + LAME from pinned sources (Linux, macOS)
   build-praat        build static Praat 6.1.38 from parselmouth 0.4.7's sources (needs cmake)
   build-rnnoise      unpack the RNNoise 0.2 sources that the engine compiles
-  build              build-ffmpeg, build-praat, build-rnnoise, the release engine and the UI bundles
+  build-litert       build static LiteRT 2.1.5 and fetch DPDFNet's model (needs cmake and git)
+  build              all of the above builds, the release engine and the UI bundles
   codegen            regenerate the contract types
   check              ruff, pyright, tsc, eslint, clippy, rustfmt, codegen freshness
   test               Python unit tests, cargo tests, vitest
@@ -86,10 +87,15 @@ def build_rnnoise(_: argparse.Namespace) -> None:
     run("bash", ENGINE / "third_party" / "build_rnnoise.sh")
 
 
+def build_litert(_: argparse.Namespace) -> None:
+    run("bash", ENGINE / "third_party" / "build_litert.sh")
+
+
 def build(args: argparse.Namespace) -> None:
     build_ffmpeg(args)
     build_praat(args)
     build_rnnoise(args)
+    build_litert(args)
     run("cargo", "build", "--release", "--locked", "-p", "snappy-engine", cwd=ENGINE)
     node_tool("esbuild", "package.json")
     run("node", "build.mjs", cwd=UI)
@@ -192,6 +198,7 @@ def main() -> None:
         ("build-ffmpeg", build_ffmpeg),
         ("build-praat", build_praat),
         ("build-rnnoise", build_rnnoise),
+        ("build-litert", build_litert),
         ("build", build),
         ("codegen", codegen),
         ("acceptance-status", acceptance_status),

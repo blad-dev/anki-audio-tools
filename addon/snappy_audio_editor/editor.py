@@ -52,7 +52,7 @@ from .operations import (
 )
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
-from .toolbar import graph_settings, quick_settings, quick_value, toolbar_buttons
+from .toolbar import LIMIT, graph_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
     from .contracts import BridgeEvent, FieldEvent, GraphEvent, HistoryEvent, SourceEvent, StatusKind
@@ -333,7 +333,7 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     elif command["cmd"] == "region":
         _delete_region(editor, session, fs, command)
     elif command["cmd"] == "denoise":
-        _denoise(editor, session, fs, command.get("algorithm"))
+        _denoise(editor, session, fs, command.get("algorithm"), command.get("limit_db"))
     elif command["cmd"] == "history":
         _history(editor, session, fs, html, command.get("direction"), command.get("steps"))
     elif command["cmd"] == "analyze":
@@ -633,19 +633,25 @@ def _denoise_request(algorithm: object, config: dict[str, Any]) -> tuple[str, bo
     return str(chosen), bool(config.get("deep_filter_post_filter", True))
 
 
-def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: object) -> None:
-    """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12)."""
+def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: object, requested_limit: object) -> None:
+    """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12..14)."""
     config = _config()
     chosen, post_filter = _denoise_request(algorithm, config)
+    limit_db = int(quick_value(LIMIT, requested_limit) or quick_settings(config)["dpdfnet_attn_limit_db"])
     output_format = config.get("output_format", "source")
     stem = make_output_stem(fs.current_filename, output_format)
-    current = _media_dir() / fs.current_filename
     params = denoise_params(
-        str(current), str(runtime.output_dir()), stem, chosen, output_format, post_filter=post_filter
+        str(_media_dir() / fs.current_filename),
+        str(runtime.output_dir()),
+        stem,
+        chosen,
+        output_format,
+        post_filter=post_filter,
+        limit_db=limit_db,
     )
     _model_keeper().used()
-    label = f"Denoising with {DENOISE_LABELS[chosen]}"
-    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, denoise_summary(chosen), label)
+    summary, label = denoise_summary(chosen, limit_db), f"Denoising with {DENOISE_LABELS[chosen]}"
+    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
 
 
 def _warm(algorithm: object) -> None:

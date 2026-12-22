@@ -19,7 +19,7 @@ use snappy_protocol::{
 };
 
 use crate::analysis::{analyze, Analyses};
-use crate::denoise::{denoise, Models};
+use crate::denoise::{denoise, Models, Tool};
 use crate::{emit_error, emit_ok, emit_progress};
 
 type Cancel = Arc<AtomicI32>;
@@ -350,17 +350,20 @@ pub(crate) fn encode(
 fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Result<RenderResult, Failure> {
     let source = Path::new(&p.source);
     let probed = shared.probes.get(source)?;
-    if let [Step::Denoise { algorithm, post_filter }] = p.steps.as_slice() {
+    if let [Step::Denoise {
+        algorithm,
+        post_filter,
+        limit_db,
+    }] = p.steps.as_slice()
+    {
+        let tool = Tool {
+            algorithm: *algorithm,
+            post_filter: *post_filter,
+            limit_db: *limit_db,
+        };
         let started = Instant::now();
         let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
-        let denoised = denoise(
-            p,
-            &probed.meta,
-            (*algorithm, *post_filter),
-            &shared.models,
-            cancel,
-            &announce,
-        )?;
+        let denoised = denoise(p, &probed.meta, tool, &shared.models, cancel, &announce)?;
         let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
         return Ok(RenderResult {
             output: denoised.output.to_string_lossy().into_owned(),

@@ -6,8 +6,13 @@
   "$defs": {
     "DenoiseAlgorithm": {
       "type": "string",
-      "enum": ["standard", "rnnoise"],
+      "enum": ["standard", "rnnoise", "dpdfnet"],
       "description": "Denoise's algorithms (F-TB-14), in the menu's order; standard is DeepFilterNet (F-OPS-12)."
+    },
+    "DpdfnetAttnLimitDb": {
+      "type": "integer",
+      "description": "DPDFNet's aggressiveness (F-OPS-14), gentle, normal and aggressive: at most this much of the noise goes. A value between snaps to the nearest one (the higher on a tie).",
+      "enum": [6, 12, 18]
     },
     "SizeReductionMode": {
       "type": "string",

@@ -28,15 +28,16 @@
     },
     "DenoiseCommand": {
       "type": "object",
-      "description": "Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12); the result is the new base. Python checks it.",
-      "required": ["cmd", "note", "ord", "file", "algorithm"],
+      "description": "Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12, F-OPS-13, F-OPS-14); the result is the new base. Python checks it.",
+      "required": ["cmd", "note", "ord", "file", "algorithm", "limit_db"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "denoise" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
         "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
-        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" }
+        "algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
+        "limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb" }
       }
     },
     "WarmCommand": {
@@ -172,7 +173,8 @@
       "type": "string",
       "enum": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
-        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range",
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db",
+        "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
     },
@@ -354,7 +356,8 @@
       "description": "Where each field's split-button popovers start (F-TB-09, F-TB-11, F-TB-12, F-TB-14, F-TB-16, F-TB-17), and the graph's (F-TB-07, F-GRA-11).",
       "required": [
         "speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode",
-        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "graph_voice_range",
+        "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db",
+        "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
       "additionalProperties": false,
@@ -368,6 +371,7 @@
         "size_reduction_sample_rate_hz": { "$ref": "common.schema.json#/$defs/SizeReductionSampleRateHz" },
         "size_reduction_channels": { "$ref": "common.schema.json#/$defs/SizeReductionChannels" },
         "denoise_algorithm": { "$ref": "common.schema.json#/$defs/DenoiseAlgorithm" },
+        "dpdfnet_attn_limit_db": { "$ref": "common.schema.json#/$defs/DpdfnetAttnLimitDb" },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },

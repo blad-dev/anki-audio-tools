@@ -127,6 +127,7 @@ const DEFAULT_QUICK: QuickSettings = {
   size_reduction_sample_rate_hz: 32000,
   size_reduction_channels: 1,
   denoise_algorithm: "standard",
+  dpdfnet_attn_limit_db: 12,
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",
@@ -934,7 +935,8 @@ class Runtime implements MenuHost {
       const algorithm = this.quickValue(field.ord, "denoise_algorithm");
       this.lock(field);
       this.setStatus(field, "processing", `Denoising with ${DENOISE_NAMES[algorithm]}...`);
-      this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm });
+      const limit_db = this.quickValue(field.ord, "dpdfnet_attn_limit_db");
+      this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm, limit_db });
       return;
     }
     const target = this.quickValue(field.ord, "share_target");
