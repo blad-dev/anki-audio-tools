@@ -10,6 +10,7 @@ on:
   pull_request:
     branches: [v2]
   workflow_dispatch:
+  workflow_call: # release.yml
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -97,6 +98,16 @@ jobs:
       - name: Release build
         working-directory: engine
         run: cargo build --release --locked -p snappy-engine && ls -l target/release/snappy-engine
+      - name: Engine pack, with every license
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          /opt/python/cp313-cp313/bin/python scripts/dev.py pack-engine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-pack-x86_64-linux
+          path: dist/*.zip
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: engine-x86_64-linux

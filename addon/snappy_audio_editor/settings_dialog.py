@@ -195,7 +195,7 @@ def about() -> SettingsAbout:
     assert mw is not None
     release = runtime.release_info()
     return {
-        "version": runtime.ENGINE_VERSION,
+        "version": runtime.VERSION,
         "addon_id": mw.addonManager.addonFromModule(__name__),
         "collection": mw.col is not None,
         "folder": str(runtime.ADDON_DIR),
@@ -265,7 +265,7 @@ def support_report(tell: Tell) -> Path:
     tell(20, tr("Collecting environment"))
     release, diagnostics = runtime.release_info(), runtime.diagnostics()
     described = {
-        "Add-on version": runtime.ENGINE_VERSION,
+        "Add-on version": runtime.VERSION,
         "Release commit": release.get("commit_hash", ""),
         "Release message": release.get("commit_message", ""),
         "Add-on folder": str(runtime.ADDON_DIR),

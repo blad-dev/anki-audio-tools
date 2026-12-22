@@ -66,6 +66,13 @@ else
   objcopy --keep-global-symbols="$HERE/litert/exports.txt" "$object"
 fi
 ar rcs "$OUT/lib/liblitert_c.a" "$object"
+# The license texts of all it is made of, for the engine pack (SPEC §7).
+rm -rf "$OUT/licenses"
+for source in "$litert" "$tensorflow" "$OUT"/cmake/*/; do
+  name="$(basename "$source" -source)"
+  find "$source" -maxdepth 1 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -path '*/fft2d/readme*' \) \
+    | while IFS= read -r text; do mkdir -p "$OUT/licenses/$name"; cp "$text" "$OUT/licenses/$name/"; done
+done
 rm -rf "$object" "$OUT/cmake" "$WORK/src/litert" "$WORK/src/tensorflow"
 stamp_value >"$STAMP"
 echo "third_party: built $OUT"

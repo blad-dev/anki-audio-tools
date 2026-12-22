@@ -1,5 +1,8 @@
 # Third-party notices
 
+The audio engine is a separate program; the licenses of all it is made of come with it, in the folder `LICENSES` beside it
+(`user_files/engine/<version>/`).
+
 The editor toolbar's icons (ui/src/editor/icons.ts, bundled into web/editor-core.js) come from these projects.
 
 ## Lucide 1.3.0
@@ -20,6 +23,8 @@ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
 MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
 ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 The MIT License (MIT) (for the Lucide icons derived from the Feather project, here chevron-down, external-link, circle-question-mark, share and minimize-2)
 

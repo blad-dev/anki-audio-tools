@@ -1,0 +1,101 @@
+name: release
+
+# SPEC §7, D15: a tag v<version> (runtime.py's VERSION) builds and tests everything, then publishes the `.ankiaddon` on
+# GitHub Releases, plus the engine packs if there is no release of this engine version yet. AnkiWeb is done by hand.
+# "Run workflow" without a tag makes the same files as artifacts and publishes nothing.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      engine: ${{ steps.engine.outputs.engine }}
+      released: ${{ steps.engine.outputs.released }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag is the version that the code has
+        if: github.ref_type == 'tag'
+        run: python3 scripts/dev.py release-version | grep -qxF "$GITHUB_REF_NAME"
+      - name: An engine that is released already must be the same one
+        id: engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          engine="$(python3 scripts/dev.py release-version --engine)"
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
+          if gh release view "$engine" >/dev/null 2>&1; then
+            git diff --stat --exit-code "$engine" HEAD -- engine ":!engine/**/tests" ":!*.md" \
+              || { echo "::error::the engine changed since $engine: raise its version"; exit 1; }
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ENGINE: ${{ needs.version.outputs.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the pages
+        run: npm ci --prefix ui --no-audit --no-fund && node ui/build.mjs
+      - uses: actions/download-artifact@v4
+        if: needs.version.outputs.released != 'true'
+        with:
+          pattern: engine-pack-*
+          merge-multiple: true
+          path: dist
+      - name: Make the add-on
+        run: |
+          tag=(); [ "$GITHUB_REF_TYPE" = tag ] && tag=(--tag "$GITHUB_REF_NAME")
+          if [ "${{ needs.version.outputs.released }}" = true ]; then
+            gh release download "$ENGINE" --pattern engine.lock.json --dir released
+            python scripts/dev.py pack-addon --lock released/engine.lock.json "${tag[@]}"
+          else
+            python scripts/dev.py pack-addon "${tag[@]}"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Publish the engine
+        if: github.ref_type == 'tag' && needs.version.outputs.released != 'true'
+        run: |
+          { echo "The audio engine of Snappy Audio Editor. The add-on downloads it by itself."; echo; echo '```'
+            (cd dist && sha256sum snappy-engine-*.zip); echo '```'; } > engine.md
+          gh release create "$ENGINE" --target "$GITHUB_SHA" --title "$ENGINE" --notes-file engine.md --latest=false \
+            dist/snappy-engine-*.zip dist/engine.lock.json
+      - name: Publish the add-on
+        if: github.ref_type == 'tag'
+        run: |
+          { echo "Open the file with Anki to install it. It downloads the audio engine ($ENGINE) by itself."; echo; echo '```'
+            (cd dist && sha256sum *.ankiaddon); echo '```'; } > addon.md
+          kind=(); [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]] && kind=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Snappy Audio Editor ${GITHUB_REF_NAME#v}" \
+            --notes-file addon.md --generate-notes "${kind[@]}" dist/*.ankiaddon

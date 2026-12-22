@@ -1,0 +1,7 @@
+# License texts of what the engine takes prebuilt, and of its models: file url sha256
+onnxruntime.txt https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/LICENSE 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c
+onnxruntime-third-party.txt https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/ThirdPartyNotices.txt 0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2
+sherpa-onnx.txt https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.2/LICENSE cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+silero-vad.txt https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/LICENSE 2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b
+dpdfnet.txt https://raw.githubusercontent.com/ceva-ip/DPDFNet/9bd9844a227bb6aa57e55588d8d0e961fcff1c46/LICENSE c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+spleeter.txt https://raw.githubusercontent.com/deezer/spleeter/6f2c8a2e283914faa544631430f65b793f1b1218/LICENSE b15e40c921ec6fe997e0d88ddab9c26fb915bebbbb9496530d3f98f317d4325a

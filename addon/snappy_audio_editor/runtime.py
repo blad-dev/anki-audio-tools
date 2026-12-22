@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from .engine_setup import EngineSetup
     from .persistent_undo import PersistentUndo
 
-ENGINE_VERSION = "0.1.0"
+VERSION = "2.0.0"
+ENGINE_VERSION = "0.1.0"  # and engine.lock.json's
 DIAGNOSTICS_DELAY_MS = 200
 ENGINE_START_DELAY_MS = 300
 EDITOR_IMPORT_DELAY_MS = 350
@@ -181,7 +182,13 @@ def diagnostics() -> Diagnostics:
             started.start(debug=bool(config().get("debug_logging")))
             atexit.register(started.finish)
             _diagnostics = started
-            logger.info("version %s, %s, %s", ENGINE_VERSION, target(), release_info() or "no release_info.json")
+            logger.info(
+                "version %s, engine %s, %s, %s",
+                VERSION,
+                ENGINE_VERSION,
+                target(),
+                release_info() or "no release_info.json",
+            )
         return _diagnostics
 
 

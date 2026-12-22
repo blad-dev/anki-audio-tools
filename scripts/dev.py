@@ -15,6 +15,9 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   test               Python unit tests, cargo tests, vitest
   test-e2e           acceptance scenarios in real Anki (pytest args pass through)
   perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
+  pack-engine        dist/snappy-engine-<version>-<target>.zip from the release engine, with every license (SPEC §7)
+  pack-addon         dist/*.ankiaddon; the engine packs it downloads are those in dist/ or, with --lock, another file's
+  release-version    the tag a release of this code has; --engine: that of its engine
   acceptance-status  compare ACCEPTANCE.md ticks with the e2e tests that exist
 """
 
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -31,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "ui"
 ENGINE = ROOT / "engine"
+DIST = ROOT / "dist"
 WINDOWS = sys.platform == "win32"
 
 
@@ -200,6 +205,33 @@ def acceptance_status(_: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def pack_engine(_: argparse.Namespace) -> None:
+    import release
+
+    system = {"darwin": "darwin", "win32": "win32"}.get(sys.platform, "linux")
+    machine = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    binary = ENGINE / "target" / "release" / ("snappy-engine.exe" if WINDOWS else "snappy-engine")
+    print(release.pack_engine(binary, f"{machine}-{system}", DIST))
+
+
+def release_version(args: argparse.Namespace) -> None:
+    import release
+
+    print(f"engine-v{release.constant('ENGINE_VERSION')}" if args.engine else f"v{release.constant('VERSION')}")
+
+
+def pack_addon(args: argparse.Namespace) -> None:
+    import release
+
+    engine_lock = args.lock
+    if engine_lock is None:
+        engine_lock = DIST / "engine.lock.json"
+        packs = list(DIST.glob(f"snappy-engine-{release.constant('ENGINE_VERSION')}-*.zip"))
+        engine_lock.write_text(release.lock(packs), encoding="utf-8")
+    made = release.pack_addon(engine_lock, DIST, args.tag)
+    print(made, made.stat().st_size, "bytes")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -212,6 +244,7 @@ def main() -> None:
         ("build-sherpa", build_sherpa),
         ("build", build),
         ("codegen", codegen),
+        ("pack-engine", pack_engine),
         ("acceptance-status", acceptance_status),
     ]:
         commands.add_parser(name).set_defaults(func=func)
@@ -219,6 +252,13 @@ def main() -> None:
         sub = commands.add_parser(name)
         sub.add_argument("--no-rust-build", action="store_true", help="skip cargo (no FFmpeg build on this OS yet)")
         sub.set_defaults(func=func)
+    sub = commands.add_parser("pack-addon")
+    sub.add_argument("--lock", type=Path, help="the engine.lock.json to put in, when dist/ has no packs of its own")
+    sub.add_argument("--tag", default="", help="what is being released: must be the version the code has")
+    sub.set_defaults(func=pack_addon)
+    sub = commands.add_parser("release-version")
+    sub.add_argument("--engine", action="store_true")
+    sub.set_defaults(func=release_version)
     sub = commands.add_parser("test-e2e")
     sub.add_argument("--desktop", action="store_true", help="real windows on this display, not offscreen")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
