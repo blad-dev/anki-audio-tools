@@ -80,6 +80,50 @@ def _on_browser_menus_did_init(browser: Any) -> None:
     browser_menu.add_actions(browser)
 
 
+def _on_reviewer_page(content: Any, context: Any) -> None:
+    from aqt.reviewer import Reviewer
+
+    if isinstance(context, Reviewer):
+        from . import runtime
+
+        content.js.append(runtime.web_url("editor-review.js"))
+
+
+def _on_card_will_show(text: str, card: Any, kind: str) -> str:
+    from . import reviewer
+
+    return reviewer.on_card_will_show(text, card, kind)
+
+
+def _on_answer_gone(*_args: Any) -> None:
+    from . import reviewer
+
+    reviewer.close()
+
+
+def _on_reviewer_menu(_reviewer: Any, menu: Any) -> None:
+    from . import reviewer
+
+    menu.addSeparator()
+    action = menu.addAction("")
+    reviewer.refresh(action)
+    action.triggered.connect(lambda: reviewer.toggle())
+
+
+def _on_field_filter(text: str, field: str, name: str, context: Any) -> str:
+    if name != "aqe-audio-panel":
+        return text
+    from .review_targets import filter_html
+
+    return filter_html(text, field, list(context.note().keys()))
+
+
+def _on_card_layout(window: Any) -> None:
+    from .card_templates import on_card_layout_will_show
+
+    on_card_layout_will_show(window)
+
+
 def _on_note_added(note: Any) -> None:
     from . import trigger_hooks
 
@@ -135,6 +179,7 @@ def _timed(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _register() -> None:
+    from anki import hooks as anki_hooks
     from aqt import gui_hooks, mw
 
     assert mw is not None
@@ -146,6 +191,12 @@ def _register() -> None:
         (gui_hooks.add_cards_did_add_note, "note_added", _on_note_added, lambda *_: None),
         (gui_hooks.operation_did_execute, "operation", _on_operation, lambda *_: None),
         (gui_hooks.browser_menus_did_init, "browser_menus", _on_browser_menus_did_init, lambda *_: None),
+        (gui_hooks.webview_will_set_content, "page", _on_reviewer_page, lambda *_: None),
+        (gui_hooks.card_will_show, "card_will_show", _on_card_will_show, lambda text, *_: text),
+        (gui_hooks.reviewer_did_show_question, "question_shown", _on_answer_gone, lambda *_: None),
+        (gui_hooks.reviewer_will_end, "reviewer_end", _on_answer_gone, lambda *_: None),
+        (gui_hooks.reviewer_will_show_context_menu, "reviewer_menu", _on_reviewer_menu, lambda *_: None),
+        (gui_hooks.card_layout_will_show, "card_layout", _on_card_layout, lambda *_: None),
         (
             gui_hooks.editor_did_unfocus_field,
             "editor_unfocus",
@@ -155,6 +206,7 @@ def _register() -> None:
     )
     for hook, name, fn, fallback in hooks:
         hook.append(_timed(name, _guarded(fn, fallback)))
+    anki_hooks.field_filter.append(_guarded(_on_field_filter, lambda text, *_: text))  # also off the main thread
     gui_hooks.main_window_did_init.append(_timed("main_window_did_init", _on_main_window_did_init))
     gui_hooks.profile_will_close.append(_on_profile_will_close)
 

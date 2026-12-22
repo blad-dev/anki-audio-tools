@@ -314,3 +314,10 @@ export function compressTitle(mode: SizeReductionMode): string {
 export function mediaUrl(filename: string): string {
   return encodeURIComponent(filename).replace(/%2F/g, "/");
 }
+
+/** Our styles, as they are in Anki's editor; the reviewer's page hardens them against the card's own (review.ts). */
+export function addStyle(text: string): void {
+  const style = document.createElement("style");
+  style.textContent = (window as { __snappyStyle?: (text: string) => string }).__snappyStyle?.(text) ?? text;
+  document.head.appendChild(style);
+}

@@ -54,6 +54,7 @@ import { RECORDING_STYLE, Voices } from "./recording";
 import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
+  addStyle,
   type ChoiceKind,
   type FieldControls,
   type GraphState,
@@ -268,9 +269,7 @@ class SplitMenus implements Menus {
     };
     document.addEventListener("scroll", place, { capture: true, passive: true });
     window.addEventListener("resize", place, { passive: true });
-    const style = document.createElement("style");
-    style.textContent = STYLE;
-    document.head.appendChild(style);
+    addStyle(STYLE);
     this.tooltips = new Tooltips((node, title) => this.describe(node, title));
   }
 

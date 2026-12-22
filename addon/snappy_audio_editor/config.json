@@ -1,5 +1,6 @@
 {
   "_config_version": 3,
+  "enable_reviewer_editor": false,
   "output_format": "source",
   "share_target": "litterbox",
   "size_reduction_mode": "normal",

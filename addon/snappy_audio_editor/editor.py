@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from aqt import mw
 
-from . import file_reveal, file_sharing, recording, runtime
+from . import file_reveal, file_sharing, recording, reviewer, runtime
 from .contracts import CONVERT_FORMAT_VALUES, NEURAL_MODEL_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
@@ -74,6 +74,7 @@ if TYPE_CHECKING:
         GraphEvent,
         GraphSettings,
         HistoryEvent,
+        MountField,
         SourceEvent,
         StatusKind,
         TakeEvent,
@@ -184,7 +185,8 @@ def _config() -> dict[str, Any]:
     return runtime.config()
 
 
-def on_will_load_note(js: str, note: Any, editor: Any) -> str:
+def _let_go(editor: Any) -> None:
+    """Cancel what still runs for the note ``editor`` showed."""
     previous = SESSIONS.get(editor)
     if previous is not None:
         for files in previous.fields.values():
@@ -197,8 +199,25 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
                 runtime._client.cancel(request_id)
     if editor in _PREFETCHES:
         _PREFETCHES[editor].clear()
+
+
+def close(editor: Any) -> None:
+    """``editor`` shows no note any more; its page takes the toolbars away."""
+    if editor in SESSIONS:
+        _let_go(editor)
+        del SESSIONS[editor]
+        editor.web.eval(bootstrap_js({"note": "", "fields": []}, ""))
+
+
+def on_will_load_note(js: str, note: Any, editor: Any) -> str:
+    _token, mount = open_note(editor, note, audio_fields(list(note.fields)))
+    return f"{js}\n{mount}"
+
+
+def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str]:
+    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page."""
+    _let_go(editor)
     note_id = int(getattr(note, "id", 0) or 0)
-    found = audio_fields(list(note.fields))
     token = str(next(_tokens))
     fields = {
         item["ord"]: [FieldSession(note_id, item["ord"], name, index) for index, name in enumerate(item["files"])]
@@ -236,9 +255,10 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
             PAGE_CONFIG[editor] = key
         _prefetch(editor, config, [fs for files in fields.values() for fs in files])
     data = {"note": token, "fields": found}
+    mount = bootstrap_js(data, runtime.web_url("editor-core.js"), page_config)
     if page_config is not None and runtime.TEST_MODE:
-        js += "\n" + (Path(__file__).parent / "web" / "editor-test.js").read_text(encoding="utf-8")
-    return f"{js}\n{bootstrap_js(data, runtime.web_url('editor-core.js'), page_config)}"
+        mount = (Path(__file__).parent / "web" / "editor-test.js").read_text(encoding="utf-8") + "\n" + mount
+    return token, mount
 
 
 def _prefetch(editor: Any, config: dict[str, Any], files: list[FieldSession]) -> None:
@@ -319,8 +339,11 @@ def _history_event(token: str, fs: FieldSession) -> HistoryEvent:
 
 def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tuple[bool, Any]:
     from aqt.editor import Editor
+    from aqt.reviewer import Reviewer
 
-    if not isinstance(context, Editor):
+    if isinstance(context, Reviewer):
+        context = reviewer.editor_of(context)
+    elif not isinstance(context, Editor):
         return handled
     try:
         command = json.loads(message[len("snappy:") :])
@@ -1212,12 +1235,15 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
     """Put ``fs.current_filename`` in the field and the page, with ``text`` as status and the new history."""
     assert mw is not None and mw.col is not None
     editor.note.fields[fs.ord] = new_html
-    # setFields only changes the stores whose content differs: just this field. Anki then
-    # saves the note through its own debounced "key" command, as when the user types.
-    media = mw.col.media
-    names = list(editor.note.keys())
-    values = [media.escape_media_filenames(value) for value in editor.note.fields]
-    editor.web.eval(f"setFields({json.dumps(names)},{json.dumps(values)})")
+    if isinstance(editor, reviewer.ReviewerEditor):
+        editor.save()
+    else:
+        # setFields only changes the stores whose content differs: just this field. Anki then
+        # saves the note through its own debounced "key" command, as when the user types.
+        media = mw.col.media
+        names = list(editor.note.keys())
+        values = [media.escape_media_filenames(value) for value in editor.note.fields]
+        editor.web.eval(f"setFields({json.dumps(names)},{json.dumps(values)})")
     name = fs.current_filename
     fs.mtime_ns = _mtime_ns(name)  # one stat: a later change on disk resets the history (F-HIS-01)
     field: FieldEvent = {

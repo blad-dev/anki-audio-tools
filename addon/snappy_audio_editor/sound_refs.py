@@ -125,6 +125,12 @@ def safe_media_basename(filename: str) -> str:
     return posixpath.basename(filename)
 
 
+def media_filename_key(filename: str) -> str:
+    """The same for every spelling of one media file: Windows ignores the case."""
+    name = safe_media_basename(filename)
+    return name.lower() if platform.system() == "Windows" else name
+
+
 def replace_sound_reference(
     field_html: str,
     reference: SoundReference,

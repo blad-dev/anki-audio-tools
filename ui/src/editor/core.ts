@@ -57,6 +57,7 @@ import {
   PAUSES_TITLE,
   PAUSE_KEYS,
   formatLabel,
+  addStyle,
   isChoice,
   isEdit,
   isMenuKind,
@@ -353,9 +354,7 @@ class Runtime implements MenuHost {
     });
     document.addEventListener("pointerover", (event) => this.prepareFrom(event.target));
     document.addEventListener("focusin", (event) => this.prepareFrom(event.target));
-    const style = document.createElement("style");
-    style.textContent = STYLE;
-    document.head.appendChild(style);
+    addStyle(STYLE);
   }
 
   mount(data: MountData): void {
@@ -488,7 +487,7 @@ class Runtime implements MenuHost {
     const started = performance.now();
     const still: MountField[] = [];
     for (const field of this.waiting) {
-      const container = document.querySelector(`.field-container[data-index="${field.ord}"]`);
+      const container = document.querySelector(`.field-container[data-index="${field.ord}"],#sae-${this.note}-${field.ord}`);
       if (!container) {
         still.push(field);
         continue;

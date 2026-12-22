@@ -17,7 +17,8 @@ AQE_PERSISTENT_UNDO_UNAVAILABLE = "AQE-UNDO-001"
 AQE_SETTINGS_INVALID_PAYLOAD = "AQE-SETTINGS-001"
 AQE_BATCH_INVALID_REQUEST = "AQE-BATCH-001"
 
-_HELP = "https://ganqqwerty.github.io/anki-audio-tools/errors/"
+SITE = "https://ganqqwerty.github.io/anki-audio-tools/"
+_HELP = f"{SITE}errors/"
 
 
 def coded(code: str, message: str) -> str:

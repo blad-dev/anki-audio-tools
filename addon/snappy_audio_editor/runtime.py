@@ -43,6 +43,8 @@ EDITOR_MODULES = (
     "file_sharing",
     "persistent_undo",
     "recording",
+    "review_targets",
+    "reviewer",
     "editor",
     "batch",
     "run_dialog",
@@ -209,8 +211,18 @@ def _import_editor() -> None:
 def _add_tools_menu() -> None:
     from aqt.qt import QMenu
 
+    def reviewer() -> Any:
+        from . import reviewer
+
+        return reviewer
+
     assert mw is not None
     menu = QMenu("Snappy Audio Editor", mw)
+    toggle = menu.addAction("")  # its text comes with the menu: Anki's start waits for nothing it does not need (P8)
+    assert toggle is not None
+    menu.aboutToShow.connect(lambda: reviewer().refresh(toggle))
+    toggle.triggered.connect(lambda: reviewer().toggle())
+    menu.addSeparator()
     action = menu.addAction("Settings")
     assert action is not None
     action.triggered.connect(lambda: open_dialog("Settings"))

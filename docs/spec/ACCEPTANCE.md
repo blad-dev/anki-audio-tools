@@ -297,11 +297,11 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 ## M6
 
 - **`reviewer_audio_editor_workflow_answer_actions`**: F-REV-01, F-REV-03, F-REV-04
-  - [ ] `test_reviewer_audio_editor_answer_workflow`
+  - [x] `test_reviewer_audio_editor_answer_workflow`
 - **`reviewer_audio_editor_workflow_template_filters`**: F-REV-02, F-ENT-07
-  - [ ] `test_reviewer_audio_panel_template_filter_opens_controls`
-  - [ ] `test_reviewer_audio_panel_template_filter_opens_front_field_controls`
-  - [ ] `test_reviewer_audio_panel_template_filter_ignores_disabled_setting`
+  - [x] `test_reviewer_audio_panel_template_filter_opens_controls`
+  - [x] `test_reviewer_audio_panel_template_filter_opens_front_field_controls`
+  - [x] `test_reviewer_audio_panel_template_filter_ignores_disabled_setting`
 
 ## M7
 

@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QApplication
 from tests.e2e.helpers import wait_for_condition, wait_for_js_condition
 
 
-def tools_menu_action(anki_mw, label: str):
+def tools_menu(anki_mw):
     holder = [None]
 
     def find_submenu() -> bool:
@@ -22,7 +22,11 @@ def tools_menu_action(anki_mw, label: str):
         return holder[0] is not None
 
     wait_for_condition(find_submenu, timeout=5.0, message="Snappy Audio Editor Tools menu did not initialize")
-    return next(action for action in holder[0].actions() if action.text() == label)
+    return holder[0]
+
+
+def tools_menu_action(anki_mw, label: str):
+    return next(action for action in tools_menu(anki_mw).actions() if action.text() == label)
 
 
 def open_settings_dialog(anki_mw):

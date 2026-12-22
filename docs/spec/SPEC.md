@@ -236,7 +236,9 @@ Each module hides a lot behind a small interface.
 | `media` | Naming, adding to media and replacing the first reference. |
 | `persistent_undo` | SQLite with the original's schema (F-HIS-02), on its own worker thread: every query, write and media hash runs there. |
 | `browser_batch`, `export`, `presets`, `triggers` | F-BAT, F-EXP, F-PRE, F-TRG. |
-| `reviewer` | F-REV, including the template filter. |
+| `reviewer` | F-REV: the editor-like adapter, the toggle, and when an answer gets controls. |
+| `review_targets` | Which fields get them and where, and the template filter; pure. |
+| `card_templates` | The Card Templates window's hint and button (F-ENT-07). |
 | `dialog_host` | The pre-warmed hidden window (D12, P10). |
 | `config` | Schema, defaults, migration and import from the original (§6). |
 | `recording` | Qt and macOS recorder (F-REC-02). |
@@ -252,6 +254,7 @@ Each module hides a lot behind a small interface.
 - **Bundles:**
   - `editor-core.js`: mounting, toolbar, status and playback.
   - `editor-lazy.js`: graph, popovers, tooltips, recording, chorusing and help.
+  - `editor-review.js`: only in the reviewer, before the others. It gives our styles more weight than any card's own CSS and opens the template filter's button.
   - `editor-test.js`: `window.__snappyTest` for the test suites; sent to the page only in test mode.
   - `dialogs.js`: the Settings, Batch and Export views.
 

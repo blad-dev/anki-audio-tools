@@ -33,6 +33,8 @@ from tests.e2e.helpers import (
     wait_for_js,
     wait_for_js_condition,
 )
+from tests.e2e.playback_helpers import configure
+from tests.e2e.reviewer_helpers import leave_review, prepare_reviewer, show_answer
 from tests.perf.conftest import check, record
 
 REPS = 20
@@ -833,6 +835,34 @@ def test_p9_memory_stays_flat(anki_mw, load_probe) -> None:
     record("P9", "editor renderer growth, 200 edits", edits, 10, "MB")
     record("P9", "engine growth, 200 edits", engine_growth, 5, "MB")
     check("P9")
+
+
+# --- The reviewer: its hooks and edits, for P7 --------------------------------------------------------
+
+
+@pytest.mark.allow_native_playback(reviewer=True)
+def test_reviewer_answers_and_edits(anki_mw) -> None:
+    configure(anki_mw, enable_reviewer_editor=True)
+    reviewer, note, _clip, ord_ = prepare_reviewer(anki_mw, "perf_reviewer.mp3")
+    shown = "document.querySelector('.sae-controls') !== null"
+    for _ in range(REPS):
+        show_answer(reviewer)
+        wait_for_js_condition(reviewer.web, shown)
+        reviewer._showQuestion()
+        wait_for_js_condition(reviewer.web, f"!({shown})")
+    show_answer(reviewer)
+    wait_for_js_condition(reviewer.web, shown)
+    for _ in range(5):
+        before = sound_filename(anki_mw.col.get_note(note.id).fields[ord_])
+        click_selector(reviewer.web, button_selector("slower", ord_))
+        wait_for_condition(
+            lambda before=before: sound_filename(anki_mw.col.get_note(note.id).fields[ord_]) != before,
+            timeout=10.0,
+            message="The note kept its audio",
+        )
+    leave_review(anki_mw)
+    counted = [item for item in _work() if item[0] in {"card_will_show", "reviewer_saved"}]
+    record("P7", f"reviewer: longest of {len(counted)} (info)", max(item[1] for item in counted), 4e9)
 
 
 # --- P7: last, over everything above ------------------------------------------------------------------
