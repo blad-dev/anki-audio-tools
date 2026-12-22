@@ -21,6 +21,7 @@ use snappy_protocol::{
 use crate::analysis::{analyze, svg, Analyses};
 use crate::denoise::{denoise, Models, Tool};
 use crate::export::export;
+use crate::health::health;
 use crate::hum::pitch_hum;
 use crate::pauses::shorten_pauses;
 use crate::{emit_error, emit_ok, emit_progress};
@@ -72,10 +73,10 @@ struct State {
 
 /// What every job shares: the running count and the caches.
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     running: AtomicU64,
-    probes: ProbeCache,
-    analyses: Analyses,
+    pub(crate) probes: ProbeCache,
+    pub(crate) analyses: Analyses,
     models: Models,
 }
 
@@ -240,6 +241,7 @@ fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Va
             jobs_running: shared.running.load(Ordering::SeqCst) - 1,
             models: shared.models.loaded(),
         })),
+        Method::Health => Ok(json!(health(request.id, cancel)?)),
     }
 }
 
@@ -399,7 +401,13 @@ pub(crate) fn encode(
     result
 }
 
-fn render(id: u64, lane: Lane, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Result<RenderResult, Failure> {
+pub(crate) fn render(
+    id: u64,
+    lane: Lane,
+    p: &RenderParams,
+    cancel: &AtomicI32,
+    shared: &Shared,
+) -> Result<RenderResult, Failure> {
     let source = Path::new(&p.source);
     let probed = shared.probes.get(source)?;
     if let [Step::Denoise {

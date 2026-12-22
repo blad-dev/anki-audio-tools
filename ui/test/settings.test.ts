@@ -5,7 +5,7 @@ import DEFAULTS from "../../addon/snappy_audio_editor/config.json";
 import type { DialogEvent, DialogView, SettingsConfig, SettingsView } from "../src/shared/contracts";
 
 const { _config_version, ...CONFIG } = DEFAULTS as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
-const ABOUT = { version: "2.0.0", addon_id: "snappy", collection: true, folder: "/a", log_file: "/a/log", commit: "", commit_message: "", platform: "linux", engine_folder: "/a/bin" };
+const ABOUT = { version: "2.0.0", addon_id: "snappy", collection: true, folder: "/a", log_file: "/a/log", commit: "", commit_message: "", engine_status: "Starting", platform: "linux", engine_folder: "/a/bin" };
 let sent: Array<Record<string, unknown>>;
 let receive: (message: DialogView | DialogEvent) => void;
 
@@ -223,5 +223,87 @@ describe("General: each button's own settings (F-SET-02)", () => {
     expect(bubble.querySelector("img")!.getAttribute("src")).toMatch(/demo-chorusing\.gif$/);
     box("enable-reviewer-editor").dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect((bubble as HTMLElement).hidden).toBe(true);
+  });
+});
+
+describe("Diagnostics & About", () => {
+  const tell = (event: Record<string, unknown>) => receive({ type: "diagnostics", ...event } as DialogEvent);
+  const text = (id: string) => find(id)?.textContent;
+
+  beforeEach(async () => {
+    await show();
+    find("settings-tab-diagnostics").click();
+  });
+
+  it("tells what is installed and follows the engine", () => {
+    const facts = Object.fromEntries([...document.querySelectorAll(".sae-facts>div")].map((row) => [row.children[0]!.textContent, row.children[1]!.textContent]));
+    expect(facts).toEqual({
+      "Add-on ID": "snappy",
+      "Collection available": "Yes",
+      "Add-on folder": "/a",
+      "Log file": "/a/log",
+      "Release commit": "n/a",
+      "Release message": "n/a",
+      "Runtime status": "Starting",
+      "Runtime platform": "linux",
+      "Runtime folder": "/a/bin",
+    });
+    receive({ type: "engine-status", text: "Ready" });
+    expect(text("runtime-status")).toBe("Ready");
+  });
+
+  it("saves the two switches", () => {
+    const { debug_logging: debug, show_ffmpeg_commands: commands } = CONFIG as Record<string, boolean>;
+    find("debug-logging").click();
+    find("show-ffmpeg-commands").click();
+    expect(saved()).toEqual({ debug_logging: !debug, show_ffmpeg_commands: !commands });
+  });
+
+  it("shows the links and who made it only on this tab", () => {
+    const links = [...document.querySelectorAll<HTMLAnchorElement>(".sae-resources a")].map((node) => node.textContent);
+    expect(links).toEqual(["Website", "Report a bug", "Request an idea"]);
+    expect(document.querySelector(".sae-resources")!.textContent).toContain("created by Yuri Katkov");
+    find("settings-tab-presets").click();
+    expect(document.querySelector(".sae-resources")).toBeNull();
+  });
+
+  it("checks the health and shows the report, also after a look at another tab", () => {
+    expect(text("health-message")).toBe("Not run yet");
+    find("run-health-check").click();
+    expect(sent).toEqual([{ cmd: "health-check" }]);
+    expect(text("health-message")).toBe("Running health check...");
+    tell({ job: "health-check", text: "Checking MP3", percent: 5 });
+    expect(find("health-progress").hidden).toBe(false);
+    expect(text("health-progress")).toBe("5% - Checking MP3");
+    find("settings-tab-presets").click();
+    tell({ job: "health-check", text: "Health check completed", report: { engine: 1 } });
+    find("settings-tab-diagnostics").click();
+    expect(find("health-progress").hidden).toBe(true);
+    expect(text("health-message")).toBe("Health check completed");
+    expect(JSON.parse(text("health-report")!)).toEqual({ engine: 1 });
+  });
+
+  it("says how the other buttons did", () => {
+    find("reveal-support-report").click();
+    expect(text("diagnostics-message")).toBe("Preparing support report...");
+    tell({ job: "support-report", text: "Support report revealed: /a/r.txt" });
+    expect(text("diagnostics-message")).toBe("Support report revealed: /a/r.txt");
+    find("show-log-file").click();
+    tell({ job: "show-log", text: "No such file.", code: "AQE-FILE-001" });
+    expect(text("diagnostics-message")).toBe("AQE-FILE-001: No such file.");
+    find("check-media").click();
+    expect(sent).toEqual([{ cmd: "support-report" }, { cmd: "show-log" }, { cmd: "check-media" }]);
+  });
+
+  it("shows once that something went wrong and logs every time what it was", () => {
+    const error = new Error("boom");
+    window.dispatchEvent(new ErrorEvent("error", { error, message: "Uncaught Error: boom" }));
+    window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }));
+    expect(document.querySelectorAll('[data-testid="frontend-runtime-error"]').length).toBe(1);
+    expect(text("frontend-runtime-error")).toBe("AQE-FRONTEND-999: The interface hit an unexpected error.");
+    expect(sent).toEqual([
+      { cmd: "page-error", text: "Uncaught Error: boom", stack: error.stack },
+      { cmd: "page-error", text: "Script error.", stack: "" },
+    ]);
   });
 });

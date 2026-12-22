@@ -117,9 +117,9 @@ export type Lane = "interactive" | "background";
 
 export const LANE_VALUES = ["interactive", "background"] as const;
 
-export type Method = "probe" | "render" | "analyze" | "svg" | "export" | "warm" | "stats";
+export type Method = "probe" | "render" | "analyze" | "svg" | "export" | "warm" | "stats" | "health";
 
-export const METHOD_VALUES = ["probe", "render", "analyze", "svg", "export", "warm", "stats"] as const;
+export const METHOD_VALUES = ["probe", "render", "analyze", "svg", "export", "warm", "stats", "health"] as const;
 
 export interface Request {
   id: number;
@@ -310,11 +310,21 @@ export interface StatsResult {
   models: Array<NeuralModel>;
 }
 
+/** The engine's test of itself (F-RUN-04): every codec, filter and model works on a short sound it makes. The method takes no params. */
+export interface HealthResult {
+  checks: Array<HealthCheck>;
+}
+
+export interface HealthCheck {
+  name: string;
+  error?: string;
+}
+
 export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
+export type BridgeCommand = PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
 
 /** Open the Settings window (F-TB-20). */
 export interface SettingsCommand {
@@ -816,6 +826,7 @@ export interface SettingsAbout {
   log_file: string;
   commit: string;
   commit_message: string;
+  engine_status: string;
   platform: string;
   engine_folder: string;
 }
@@ -876,7 +887,14 @@ export interface SettingsActionCommand {
   cmd: "note-types" | "settings-reset" | "check-media" | "health-check" | "repair-engine" | "support-report" | "show-log";
 }
 
-export type DialogCommand = BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand;
+/** An error of our page's own that nothing caught, for the log (F-RUN-02). */
+export interface PageErrorCommand {
+  cmd: "page-error";
+  text: string;
+  stack: string;
+}
+
+export type DialogCommand = PageErrorCommand | BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand;
 
 /** How far a run is, and the log lines since the last such event (F-BAT-06). */
 export interface RunProgressEvent {
@@ -921,9 +939,10 @@ export interface EngineStatusEvent {
   text: string;
 }
 
-/** How a Diagnostics button's job stands; percent while it runs, report from the health check. */
+/** How a Diagnostics button's job stands: with percent it still runs, with code it failed; report comes from the health check. */
 export interface DiagnosticsEvent {
   type: "diagnostics";
+  job: "health-check" | "support-report" | "show-log";
   text: string;
   code?: string;
   percent?: number;

@@ -12,6 +12,7 @@ built cold and destroyed when it closes. What a view does is its controller's: b
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 
 SIZE = (720, 560)
+logger = logging.getLogger(__name__)
 
 
 class Controller(Protocol):
@@ -140,7 +142,12 @@ class HostDialog(QDialog):
 
     def _on_bridge(self, message: str) -> Any:
         if self.controller is not None and message.startswith("{"):
-            runtime.main_thread_work("dialog_command")(self.controller.on_command)(self, json.loads(message))
+            command = json.loads(message)
+            if command["cmd"] == "page-error":
+                runtime.page_error(self.windowTitle(), command)
+            else:
+                logger.debug("command: %s", command["cmd"])
+                runtime.main_thread_work("dialog_command")(self.controller.on_command)(self, command)
         return None
 
     def run_js(self, expr: str, callback: Callable[[Any], None] | None = None) -> None:

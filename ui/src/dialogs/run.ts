@@ -2,9 +2,10 @@
 // The look and the texts are the original's (settings_ui/src/batch).
 import type { DialogCommand, DialogEvent } from "../shared/contracts";
 import { svgIcon } from "../editor/icons";
-import { VIDEOS, errorPage } from "../editor/links";
+import { VIDEOS } from "../editor/links";
 import { button, h, link } from "../editor/popover";
 import { RESOURCES } from "../editor/resources";
+import { coded } from "./form";
 
 export interface RunTexts {
   title: string;
@@ -122,9 +123,7 @@ export class RunDialog {
   }
 
   private say(text: string, code?: string): void {
-    this.status.replaceChildren(...(code ? [`${code}: `] : []), text);
-    const page = code && errorPage(code);
-    if (page) this.status.append(" ", link(page, "Help", ""));
+    this.status.replaceChildren(...(code ? coded(code, text) : [text]));
   }
 
   private progress(processed: number, total: number, failures: number): void {

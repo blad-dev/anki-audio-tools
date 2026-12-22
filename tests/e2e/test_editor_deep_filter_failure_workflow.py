@@ -67,6 +67,12 @@ def test_standard_denoise_failure_leaves_note_unchanged(anki_mw) -> None:
         wait_for_js_condition(
             editor.web, status_js(), lambda value: value is not None and "Invalid data" in value, timeout=10.0
         )
+        wait_for_js_condition(
+            editor.web,
+            status_js(),
+            lambda value: "Open Settings > Diagnostics to copy logs for the developer." in value,  # F-OPS-16
+            timeout=1.0,
+        )
         kind = wait_for_js_condition(
             editor.web,
             "document.querySelector('.sae-status')?.dataset.kind",

@@ -1,8 +1,9 @@
 // The Settings window (F-SET-01): its frame, tabs and footer. The tabs write into one copy of the config, which Save
 // sends to Python; the look and the texts are the original's (settings_ui/src/settings).
-import type { DialogCommand, DialogEvent, NoteTypesEvent, SettingsConfig, SettingsView } from "../shared/contracts";
-import { errorPage } from "../editor/links";
-import { button, h, link } from "../editor/popover";
+import type { DialogCommand, DialogEvent, NoteTypesEvent, SettingsAbout, SettingsConfig, SettingsView } from "../shared/contracts";
+import { button, h } from "../editor/popover";
+import { coded } from "./form";
+import { DiagnosticsTab, resources } from "./settings-diagnostics";
 import { generalPanel } from "./settings-general";
 import { PresetsTab } from "./settings-presets";
 import { TriggersTab, settleRules } from "./settings-triggers";
@@ -21,6 +22,10 @@ export class SettingsDialog {
   private asked = false;
   private noteTypes: NoteTypesEvent["note_types"] | undefined;
   private triggers: TriggersTab | undefined;
+  private diagnostics: DiagnosticsTab | undefined; // made when it is first looked at (P10), then kept
+  private about: SettingsAbout;
+  private meta: HTMLElement;
+  private resources: HTMLElement | undefined;
 
   constructor(
     root: HTMLElement,
@@ -28,10 +33,13 @@ export class SettingsDialog {
     private send: (command: DialogCommand) => void,
   ) {
     this.config = view.config;
+    this.about = view.about;
+    this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
       { name: "General", testId: "general", panel: () => generalPanel(this.config, () => this.askNoteTypes()) },
       { name: "Presets", testId: "presets", panel: () => new PresetsTab(this.config).node },
       { name: "Triggers", testId: "triggers", panel: () => this.triggersPanel() },
+      { name: "Diagnostics & About", testId: "diagnostics", panel: () => this.diagnosticsPanel() },
     ];
     this.tabs = h("div", { class: "sae-tabs", role: "tablist", "aria-label": "Settings sections" }, ...tabs.map((tab) => this.tab(tab)));
     root.replaceChildren(
@@ -48,7 +56,7 @@ export class SettingsDialog {
             h("h1", {}, "Snappy Audio Editor Settings"),
             h("p", { class: "sae-summary" }, "Tune quick inline audio edits while keeping original Anki media untouched."),
           ),
-          h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`)),
+          this.meta,
         ),
         this.tabs,
         this.panel,
@@ -67,9 +75,10 @@ export class SettingsDialog {
       this.noteTypes = event.note_types;
       if (this.triggers?.node.isConnected) this.triggers.know(this.noteTypes);
     }
+    if (event.type === "engine-status") this.about.engine_status = event.text;
+    this.diagnostics?.receive(event);
     if (event.type !== "settings-error") return;
-    const page = errorPage(event.code);
-    this.error.replaceChildren(`${event.code}: `, event.text, ...(page ? [" ", link(page, "Help", "")] : []));
+    this.error.replaceChildren(...coded(event.code, event.text));
     this.tabs.before(this.error);
     this.error.scrollIntoView?.({ block: "nearest" });
   }
@@ -78,6 +87,7 @@ export class SettingsDialog {
     const node = button({ class: "sae-tab", role: "tab", "data-testid": `settings-tab-${testId}` }, name);
     node.addEventListener("click", () => {
       for (const other of this.tabs.children) other.setAttribute("aria-selected", String(other === node));
+      this.resources?.remove();
       this.panel.replaceChildren(panel());
     });
     return node;
@@ -117,6 +127,12 @@ export class SettingsDialog {
     this.askNoteTypes();
     this.triggers = new TriggersTab(this.config, this.noteTypes);
     return this.triggers.node;
+  }
+
+  private diagnosticsPanel(): HTMLElement {
+    this.diagnostics ??= new DiagnosticsTab(this.config, this.about, this.send);
+    this.meta.append((this.resources ??= resources()));
+    return this.diagnostics.node;
   }
 
   private save(): void {

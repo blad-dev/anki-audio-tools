@@ -5,6 +5,7 @@ Behaviour is chosen by argv[1]:
                 method "progress" first sends a progress message carrying params.progress)
   crash         sends ready, then exits on the first request (or at once with "crash-now")
   protocol2     announces protocol 2
+  fail          answers every request with an error: its method's name, or what "cancelled" and "unchanged" say
   log           appends each start to the file in argv[2], then behaves like echo
 """
 
@@ -32,7 +33,16 @@ for line in sys.stdin:
             break
         continue
     if mode == "crash":
+        print("boom", file=sys.stderr, flush=True)
         sys.exit(3)
+    if mode == "fail":
+        method = message["method"]
+        error = {"code": "AQE-ENGINE-CANCELLED" if method == "cancelled" else "X", "message": method}
+        if method == "unchanged":
+            error["detail"] = {"unchanged": True}
+        progress = {"id": message["id"], "progress": {"ffmpeg_equivalent": ["ffmpeg", "-y"]}}
+        print(json.dumps(progress), json.dumps({"id": message["id"], "error": error}), sep="\n", flush=True)
+        continue
     if message["method"] == "sleep":
         time.sleep(message["params"]["ms"] / 1000)
     if message["method"] == "progress":

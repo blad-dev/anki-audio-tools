@@ -149,6 +149,31 @@ def _on_profile_will_close() -> None:
     runtime.shutdown()
 
 
+def _on_addon_will_install(_manager: Any, addon: str) -> None:
+    if addon == __name__:
+        from . import runtime
+
+        runtime.release_files()
+
+
+def _on_addons_will_delete(_dialog: Any, addons: list[str]) -> None:
+    for addon in addons:
+        _on_addon_will_install(None, addon)
+
+
+def _attach_debugger() -> None:
+    """For developers (F-RUN-06): wait for a debugger on port 5678 when DEBUG_ANKI is set and debugpy is installed."""
+    if not os.environ.get("DEBUG_ANKI"):
+        return
+    try:
+        import debugpy  # type: ignore[import-not-found]
+    except ImportError:
+        logging.getLogger(__name__).warning("DEBUG_ANKI is set, but debugpy is not installed")
+        return
+    debugpy.listen(5678)
+    debugpy.wait_for_client()
+
+
 def _guarded(fn: Callable[..., Any], fallback: Callable[..., Any]) -> Callable[..., Any]:
     """``fn`` for a hook of Anki's, which would remove one that raises: a single error would then disable the add-on
     until Anki restarts. The error is logged, and Anki gets what ``fallback`` makes of the same arguments."""
@@ -196,6 +221,8 @@ def _register() -> None:
         (gui_hooks.reviewer_did_show_question, "question_shown", _on_answer_gone, lambda *_: None),
         (gui_hooks.reviewer_will_end, "reviewer_end", _on_answer_gone, lambda *_: None),
         (gui_hooks.reviewer_will_show_context_menu, "reviewer_menu", _on_reviewer_menu, lambda *_: None),
+        (gui_hooks.addon_manager_will_install_addon, "install", _on_addon_will_install, lambda *_: None),
+        (gui_hooks.addons_dialog_will_delete_addons, "delete", _on_addons_will_delete, lambda *_: None),
         (gui_hooks.card_layout_will_show, "card_layout", _on_card_layout, lambda *_: None),
         (
             gui_hooks.editor_did_unfocus_field,
@@ -212,6 +239,7 @@ def _register() -> None:
 
 
 if aqt is not None and getattr(aqt, "mw", None) is not None:
+    _attach_debugger()
     _register()
 if TEST_MODE:
     MAIN_THREAD_WORK.append(("import", (time.perf_counter() - IMPORT_STARTED) * 1000, 0.0, 0.0))

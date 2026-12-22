@@ -65,13 +65,22 @@ def _json(data: Any) -> str:
     return text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+# Once per page: our scripts' uncaught errors go into the log (F-RUN-02); Anki's and other add-ons' are not ours.
+_WATCH = (
+    "window.__snappyW||(window.__snappyW=1,(function(w){function f(t,s){/\\/web\\/editor-/.test(s)&&"
+    "pycmd('snappy:'+JSON.stringify({cmd:'page-error',text:String(t),stack:s}))}"
+    "w.addEventListener('error',function(e){f(e.message,e.error&&e.error.stack||e.filename)});"
+    "w.addEventListener('unhandledrejection',function(e){f(e.reason,e.reason&&e.reason.stack)})})(window));"
+)
+
+
 def bootstrap_js(data: dict[str, Any], script_url: str, config: dict[str, Any] | None = None) -> str:
     """Mount ``data`` now, or queue it and load editor-core.js once per page.
 
     ``config`` (play, toolbar, quick settings) is stored on the page only when given, so a switch sends just
     this note's fields: the page keeps every distinct script it ran, literals included (SPEC §5.3, P9).
     """
-    keep = f"window.__snappyC={_json(config)};" if config is not None else ""
+    keep = f"window.__snappyC={_json(config)};{_WATCH}" if config is not None else ""
     if not data["fields"]:
         return f"{keep}window.__snappy&&__snappy.mount(Object.assign({{}},window.__snappyC,{_json(data)}));"
     return (

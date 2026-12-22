@@ -58,7 +58,7 @@ GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE = (0, 500)
 ANALYSIS_DECODER_VALUES = ("praat", "ffmpeg")
 ENGINE_PROTOCOL = 1
 LANE_VALUES = ("interactive", "background")
-METHOD_VALUES = ("probe", "render", "analyze", "svg", "export", "warm", "stats")
+METHOD_VALUES = ("probe", "render", "analyze", "svg", "export", "warm", "stats", "health")
 ERROR_CODE_VALUES = ("AQE-AUDIO-001", "AQE-MEDIA-001", "AQE-GRAPH-001", "AQE-ENGINE-CANCELLED", "AQE-ENGINE-PROTOCOL")
 OUTPUT_FORMAT_VALUES = ("source", "mp3", "m4a", "wav", "flac")
 EDIT_OP_VALUES = ("slower", "faster", "volume-down", "volume-up")
@@ -144,7 +144,7 @@ if TYPE_CHECKING:
     Lane: TypeAlias = 'Literal["interactive", "background"]'
 
 
-    Method: TypeAlias = 'Literal["probe", "render", "analyze", "svg", "export", "warm", "stats"]'
+    Method: TypeAlias = 'Literal["probe", "render", "analyze", "svg", "export", "warm", "stats", "health"]'
 
 
     class Request(TypedDict):
@@ -345,10 +345,21 @@ if TYPE_CHECKING:
         models: list[NeuralModel]
 
 
+    class HealthResult(TypedDict):
+        """The engine's test of itself (F-RUN-04): every codec, filter and model works on a short sound it makes. The method takes no params."""
+
+        checks: list[HealthCheck]
+
+
+    class HealthCheck(TypedDict):
+        name: str
+        error: NotRequired[str]
+
+
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
+    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
 
 
     class SettingsCommand(TypedDict):
@@ -875,6 +886,7 @@ if TYPE_CHECKING:
         log_file: str
         commit: str
         commit_message: str
+        engine_status: str
         platform: str
         engine_folder: str
 
@@ -941,7 +953,15 @@ if TYPE_CHECKING:
         cmd: Literal["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "support-report", "show-log"]
 
 
-    DialogCommand: TypeAlias = 'BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand'
+    class PageErrorCommand(TypedDict):
+        """An error of our page's own that nothing caught, for the log (F-RUN-02)."""
+
+        cmd: Literal["page-error"]
+        text: str
+        stack: str
+
+
+    DialogCommand: TypeAlias = 'PageErrorCommand | BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand'
 
 
     class RunProgressEvent(TypedDict):
@@ -993,9 +1013,10 @@ if TYPE_CHECKING:
 
 
     class DiagnosticsEvent(TypedDict):
-        """How a Diagnostics button's job stands; percent while it runs, report from the health check."""
+        """How a Diagnostics button's job stands: with percent it still runs, with code it failed; report comes from the health check."""
 
         type: Literal["diagnostics"]
+        job: Literal["health-check", "support-report", "show-log"]
         text: str
         code: NotRequired[str]
         percent: NotRequired[int]

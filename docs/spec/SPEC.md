@@ -244,7 +244,7 @@ Each module hides a lot behind a small interface.
 | `config` | Schema, defaults, migration and import from the original (§6). |
 | `recording` | Qt and macOS recorder (F-REC-02). |
 | `share`, `reveal` | F-TB-09 and F-TB-08. |
-| `diagnostics` | Logs, events, crash data, support report and health (F-RUN-02..04). |
+| `diagnostics`, `support_report` | Logs, events, crash data and failed jobs, all from the package's loggers (F-RUN-02); pure. The report over them (F-RUN-03). A crash of the process is in Anki's own `crash.log`: Python can write to one file only, so the add-on does not take it over. |
 | `i18n` | F-UX-01. |
 
 ### 5.3 Web UI (`ui/`)

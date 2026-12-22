@@ -2,10 +2,12 @@
 // In test mode the perf harness reads __snappyDialogFrame: when the first frame after the page
 // became visible was rendered (requestAnimationFrame, then the next task), as epoch milliseconds.
 import type { DialogCommand, DialogEvent, DialogView } from "../shared/contracts";
+import { h } from "../editor/popover";
 import { TOOLTIP_STYLE, Tooltips } from "../editor/tooltip";
 import { BATCH_TEXTS, BatchForm } from "./batch";
 import { EXPORT_STYLE, EXPORT_TEXTS, ExportForm } from "./export";
 import { demo } from "./assets";
+import { coded } from "./form";
 import { RUN_STYLE, RunDialog } from "./run";
 import { SettingsDialog } from "./settings";
 import { SETTINGS_STYLE } from "./settings-style";
@@ -20,6 +22,17 @@ let dialog: RunDialog | SettingsDialog | null = null;
 let tooltips: Tooltips;
 
 const send = (command: DialogCommand): void => host.pycmd?.(JSON.stringify(command));
+
+// What nothing caught: the user sees that something went wrong, the log what it was (F-RUN-02).
+function failed(error: unknown, text = String(error)): void {
+  send({ cmd: "page-error", text, stack: (error instanceof Error && error.stack) || "" });
+  const root = document.getElementById("sae-dialog")!;
+  if (!dialog || root.querySelector("[data-testid=frontend-runtime-error]")) return;
+  const line = h("p", { class: "sae-error", "data-testid": "frontend-runtime-error" }, ...coded("AQE-FRONTEND-999", "The interface hit an unexpected error."));
+  (root.querySelector("header") ?? root).after(line);
+}
+window.addEventListener("error", (event) => failed(event.error, event.message));
+window.addEventListener("unhandledrejection", (event) => failed(event.reason));
 
 host.__snappyDialog = (message) => {
   if (!("view" in message)) return dialog?.receive(message);

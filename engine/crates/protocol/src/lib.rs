@@ -35,6 +35,7 @@ pub enum Method {
     Export,
     Warm,
     Stats,
+    Health,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -393,6 +394,19 @@ pub struct StatsResult {
     pub rss_bytes: u64,
     pub jobs_running: u64,
     pub models: Vec<NeuralModel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct HealthResult {
+    pub checks: Vec<HealthCheck>,
+}
+
+/// One part of the engine; `error` says why it does not work.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct HealthCheck {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Parses one protocol line from Python.

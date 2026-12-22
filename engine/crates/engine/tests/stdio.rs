@@ -71,9 +71,18 @@ struct Engine {
 }
 
 impl Engine {
+    fn start_with(env: &[(&str, &str)]) -> Self {
+        Self::launch(env).0
+    }
+
     fn start() -> (Self, Value, Duration) {
+        Self::launch(&[])
+    }
+
+    fn launch(env: &[(&str, &str)]) -> (Self, Value, Duration) {
         let started = Instant::now();
         let mut child = Command::new(env!("CARGO_BIN_EXE_snappy-engine"))
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -163,7 +172,7 @@ fn engine_announces_protocol_one_and_its_methods() {
         .collect();
     assert_eq!(
         capabilities,
-        ["probe", "render", "analyze", "svg", "export", "warm", "stats"]
+        ["probe", "render", "analyze", "svg", "export", "warm", "stats", "health"]
     );
 }
 
@@ -1313,6 +1322,61 @@ fn a_warmed_model_stays_loaded_until_it_is_released() {
     assert_eq!(stats(&mut engine, 3), json!(["standard"]));
     engine.send(json!({"control": "release"}));
     assert_eq!(stats(&mut engine, 4), json!([]));
+}
+
+#[test]
+fn health_tests_every_codec_filter_and_model_and_leaves_nothing_behind() {
+    // F-RUN-04.
+    let (mut engine, _, _) = Engine::start();
+    let (progress, reply) = engine.call_with_progress(1, "health", json!({}));
+    let checks = reply["ok"]["checks"].as_array().expect("checks");
+    let names: Vec<&str> = checks.iter().map(|check| check["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "MP3",
+            "M4A",
+            "AAC",
+            "WAV",
+            "FLAC",
+            "Ogg",
+            "Opus",
+            "WebM",
+            "Loudness",
+            "Pitch",
+            "Pauses",
+            "Silero VAD",
+            "DeepFilterNet",
+            "RNNoise",
+            "DPDFNet",
+            "Spleeter"
+        ]
+    );
+    assert!(checks.iter().all(|check| check.get("error").is_none()), "{checks:?}");
+    let told: Vec<&str> = progress.iter().filter_map(|update| update["check"].as_str()).collect();
+    assert_eq!(told, names);
+    assert_eq!(progress[0]["fraction"], 0.0);
+    assert_eq!(engine.call(2, "stats", json!({}))["ok"]["models"], json!([]));
+    let folder = std::env::temp_dir().join(format!("snappy-health-{}", engine.child.id()));
+    assert!(!folder.exists());
+}
+
+#[test]
+fn health_says_what_does_not_work_and_goes_on() {
+    // Without a folder to write to, every part that writes a file fails.
+    let mut engine = Engine::start_with(&[
+        ("TMPDIR", "/no/such/folder"),
+        ("TMP", "Z:\\no\\such"),
+        ("TEMP", "Z:\\no\\such"),
+    ]);
+    let reply = engine.call(1, "health", json!({}));
+    let checks = reply["ok"]["checks"].as_array().expect("checks");
+    assert_eq!(checks.len(), 16);
+    assert!(
+        checks[0]["error"].as_str().is_some_and(|error| !error.is_empty()),
+        "{checks:?}"
+    );
+    assert_eq!(engine.call(2, "stats", json!({}))["ok"]["jobs_running"], 0);
 }
 
 #[test]

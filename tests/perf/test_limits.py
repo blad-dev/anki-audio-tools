@@ -1,5 +1,5 @@
-"""Speed limits in real Anki: P1, P2, P3 (Faster, Convert, Compress Audio), P5 (graph), P6, P7, P8, P9, P10 (empty
-dialog), P11, P12.
+"""Speed limits in real Anki: P1, P2, P3 (Faster, Convert, Compress Audio), P5 (graph), P6, P7, P8, P9, P10 (Settings,
+Batch, Export), P11, P12.
 
 Times inside the page come from the page's own clock (MutationObserver, event listeners);
 Python only waits. Each value is the median of ≥ 20 repetitions; P7 is the maximum but one. The tests
@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from aqt import gui_hooks
 
-from tests.e2e.browser_helpers import close_browser, open_browser
+from tests.e2e.browser_helpers import browser_dialog, choose, close_browser, open_browser, press
 from tests.e2e.conftest import ADDON_DIR, ADDON_NUMERIC_ID, STARTUP
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, real_clip
 from tests.e2e.dialog_helpers import tools_menu_action
@@ -35,6 +35,7 @@ from tests.e2e.helpers import (
 )
 from tests.e2e.playback_helpers import configure
 from tests.e2e.reviewer_helpers import leave_review, prepare_reviewer, show_answer
+from tests.e2e.test_trigger_action_workflows import add_note_in_add_window, convert, converted
 from tests.perf.conftest import check, record
 
 REPS = 20
@@ -723,8 +724,12 @@ def test_p10_settings_dialog_open(anki_mw) -> None:
     check("P10")
 
 
-def test_p10_batch_dialog_open(anki_mw) -> None:
-    """The Batch window with its form: from the browser's menu action, once the browser's editor has saved."""
+@pytest.mark.parametrize(
+    ("name", "opener", "form"),
+    [("Batch", "_open_batch", "batch-operation"), ("Export", "_open_export", "audio-export-controls")],
+)
+def test_p10_browser_dialog_open(anki_mw, name: str, opener: str, form: str) -> None:
+    """The window with its form: from the browser's menu action, once the browser's editor has saved."""
     note = basic_audio_note(anki_mw, "p10_batch.wav")
     host = _addon(".dialog_host").host()
     host.prepare()
@@ -734,13 +739,14 @@ def test_p10_batch_dialog_open(anki_mw) -> None:
 
     def open_and_time() -> float:
         clicked = time.time() * 1000
-        menu._open_batch(browser)
+        getattr(menu, opener)(browser)
+        wait_for_condition(lambda: bool(_dialogs()), timeout=5, message="dialog")  # Export reads the notes first
         dialog = _dialogs()[0]
         frame = wait_for_js_condition(dialog, FRAME, lambda v: isinstance(v, float), timeout=5)
         shown: list[Any] = []
-        dialog.run_js("document.querySelectorAll('select').length", shown.append)
+        dialog.run_js(f"document.querySelector('[data-testid={form}]') !== null", shown.append)
         wait_for_condition(lambda: bool(shown), timeout=5, message="form")
-        assert shown[0] == 3, "the first frame came without the form"
+        assert shown[0] is True, "the first frame came without the form"
         dialog.close()
         return frame - clicked
 
@@ -754,8 +760,8 @@ def test_p10_batch_dialog_open(anki_mw) -> None:
         _settle(0.2)
         cold.append(open_and_time())
     close_browser(browser)
-    record("P10", "Batch, window kept: menu → first frame", statistics.median(warm), 16)
-    record("P10", "Batch, window built cold: menu → first frame", statistics.median(cold), 150)
+    record("P10", f"{name}, window kept: menu → first frame", statistics.median(warm), 16)
+    record("P10", f"{name}, window built cold: menu → first frame", statistics.median(cold), 150)
     check("P10")
 
 
@@ -868,6 +874,26 @@ def test_reviewer_answers_and_edits(anki_mw) -> None:
     leave_review(anki_mw)
     counted = [item for item in _work() if item[0] in {"card_will_show", "reviewer_saved"}]
     record("P7", f"reviewer: longest of {len(counted)} (info)", max(item[1] for item in counted), 4e9)
+
+
+def test_a_batch_and_a_trigger_run(anki_mw) -> None:
+    """Both work on threads of their own; what is left for the main thread counts for P7."""
+    notes = _audio_notes(anki_mw, "perf_batch", 24, seconds=1.0)
+    with browser_dialog(anki_mw, *notes) as dialog:
+        choose(dialog, "batch-operation", "volume_up")
+        press(dialog, "batch-start")
+        controller = dialog.controller
+        wait_for_condition(lambda: controller.finished, timeout=60, message="the batch did not end")
+    assert all("__aqe_" in sound_filename(anki_mw.col.get_note(note.id).fields[0]) for note in notes)
+
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "add")])
+    generate_tone(Path(anki_mw.col.media.dir()) / "perf_trigger.wav", 1.0)
+    for _ in range(3):
+        converted(anki_mw, add_note_in_add_window(anki_mw, "perf_trigger.wav"), "perf_trigger.wav")
+    configure(anki_mw, audio_trigger_rules=[])
+    counted = [item for item in _work() if item[0] in {"run_done", "note_added", "trigger_done", "dialog_command"}]
+    assert {item[0] for item in counted} == {"run_done", "note_added", "trigger_done", "dialog_command"}
+    record("P7", f"batch and triggers: longest of {len(counted)} (info)", max(item[1] for item in counted), 4e9)
 
 
 # --- P7: last, over everything above ------------------------------------------------------------------

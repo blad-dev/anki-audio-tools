@@ -15,6 +15,7 @@
     "EditOp": { "type": "string", "enum": ["slower", "faster", "volume-down", "volume-up"] },
     "BridgeCommand": {
       "oneOf": [
+        { "$ref": "#/$defs/PageErrorCommand" },
         { "$ref": "#/$defs/EditCommand" },
         { "$ref": "#/$defs/HistoryCommand" },
         { "$ref": "#/$defs/DefaultsCommand" },
@@ -724,7 +725,7 @@
     "SettingsAbout": {
       "type": "object",
       "description": "What the Diagnostics & About tab tells (F-SET-05).",
-      "required": ["version", "addon_id", "collection", "folder", "log_file", "commit", "commit_message", "platform", "engine_folder"],
+      "required": ["version", "addon_id", "collection", "folder", "log_file", "commit", "commit_message", "engine_status", "platform", "engine_folder"],
       "additionalProperties": false,
       "properties": {
         "version": { "type": "string" },
@@ -734,6 +735,7 @@
         "log_file": { "type": "string" },
         "commit": { "type": "string" },
         "commit_message": { "type": "string" },
+        "engine_status": { "type": "string", "description": "As in EngineStatusEvent." },
         "platform": { "type": "string" },
         "engine_folder": { "type": "string" }
       }
@@ -817,8 +819,20 @@
         "cmd": { "enum": ["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "support-report", "show-log"] }
       }
     },
+    "PageErrorCommand": {
+      "type": "object",
+      "description": "An error of our page's own that nothing caught, for the log (F-RUN-02).",
+      "required": ["cmd", "text", "stack"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "page-error" },
+        "text": { "type": "string" },
+        "stack": { "type": "string" }
+      }
+    },
     "DialogCommand": {
       "oneOf": [
+        { "$ref": "#/$defs/PageErrorCommand" },
         { "$ref": "#/$defs/BatchStartCommand" },
         { "$ref": "#/$defs/ExportStartCommand" },
         { "$ref": "#/$defs/ChooseDestinationCommand" },
@@ -896,11 +910,12 @@
     },
     "DiagnosticsEvent": {
       "type": "object",
-      "description": "How a Diagnostics button's job stands; percent while it runs, report from the health check.",
-      "required": ["type", "text"],
+      "description": "How a Diagnostics button's job stands: with percent it still runs, with code it failed; report comes from the health check.",
+      "required": ["type", "job", "text"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "diagnostics" },
+        "job": { "enum": ["health-check", "support-report", "show-log"] },
         "text": { "type": "string" },
         "code": { "type": "string" },
         "percent": { "type": "integer", "minimum": 0, "maximum": 100 },

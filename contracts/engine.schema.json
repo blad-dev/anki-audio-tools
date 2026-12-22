@@ -24,7 +24,7 @@
       ]
     },
     "Lane": { "type": "string", "enum": ["interactive", "background"] },
-    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "svg", "export", "warm", "stats"] },
+    "Method": { "type": "string", "enum": ["probe", "render", "analyze", "svg", "export", "warm", "stats", "health"] },
     "Request": {
       "type": "object",
       "required": ["id", "method", "params", "lane"],
@@ -103,7 +103,8 @@
               "type": "array",
               "items": { "type": "string" },
               "description": "Sent when a render starts: the command line that reproduces it (C5, F-STA-01). A denoise step sends one for each of its stages: the original's preparation, its noise removal program and its encoding."
-            }
+            },
+            "check": { "type": "string", "description": "health: the part it tests now." }
           }
         }
       }
@@ -361,6 +362,24 @@
         "rss_bytes": { "type": "integer", "minimum": 0 },
         "jobs_running": { "type": "integer", "minimum": 0 },
         "models": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/NeuralModel" }, "description": "The ones loaded and not in use." }
+      }
+    },
+    "HealthResult": {
+      "type": "object",
+      "description": "The engine's test of itself (F-RUN-04): every codec, filter and model works on a short sound it makes. The method takes no params.",
+      "required": ["checks"],
+      "additionalProperties": false,
+      "properties": {
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/HealthCheck" } }
+      }
+    },
+    "HealthCheck": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "error": { "type": "string", "description": "Why this part does not work; absent when it does." }
       }
     }
   }

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from snappy_audio_editor.engine_client import EngineClient
+from snappy_audio_editor.errors import AQE_RUNTIME_ENGINE_STOPPED
 
 FAKE = [sys.executable, "-I", str(Path(__file__).with_name("fake_engine.py"))]
 
@@ -272,3 +273,51 @@ def test_call_waits_for_the_reply_and_returns_failures_and_a_stop_too(main_threa
     missing.start()
     assert missing.call("probe", {})["error"]["code"] == "AQE-RUNTIME-003"
     missing.stop()
+
+
+def test_a_failed_job_is_reported_with_what_it_tried(main_thread) -> None:
+    failed: list[tuple] = []
+    engine = client(main_thread, "fail", on_failure=lambda *args: failed.append(args))
+    try:
+        replies = []
+        for method in ("render", "cancelled", "unchanged"):
+            engine.request(method, {"source": "a.mp3"}, callback=replies.append)
+        main_thread.run_until(lambda: len(replies) == 3)
+        assert failed == [("render", {"source": "a.mp3"}, {"code": "X", "message": "render"}, [["ffmpeg", "-y"]])]
+    finally:
+        engine.stop()
+
+
+def test_the_jobs_of_a_crashed_engine_are_reported(main_thread) -> None:
+    failed: list[tuple] = []
+    engine = client(main_thread, "crash", on_failure=lambda *args: failed.append(args), backoff=(0.01,))
+    try:
+        replies = []
+        engine.request("render", {"source": "a.mp3"}, callback=replies.append)
+        main_thread.run_until(lambda: len(replies) == 1)
+        assert [(method, error["code"]) for method, _params, error, _commands in failed] == [
+            ("render", AQE_RUNTIME_ENGINE_STOPPED)
+        ]
+    finally:
+        engine.stop()
+
+
+def test_what_the_engine_logs_is_logged(main_thread, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="snappy_audio_editor")
+    engine = client(main_thread, "crash", backoff=(5.0,))
+    try:
+        engine.request("render", {}, callback=lambda _reply: None)
+        wait_for(lambda: "boom" in caplog.text and "exit code 3" in caplog.text)
+    finally:
+        engine.stop()
+
+
+def test_a_waiting_call_hears_of_the_progress(main_thread) -> None:
+    engine = client(main_thread, "echo")
+    try:
+        heard: list[dict] = []
+        reply = engine.call("progress", {"progress": {"check": "MP3"}}, on_progress=heard.append)
+        assert "ok" in reply
+        main_thread.run_until(lambda: heard == [{"check": "MP3"}])
+    finally:
+        engine.stop()

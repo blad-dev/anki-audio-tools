@@ -26,6 +26,7 @@ from .errors import (
     AQE_RECORDING_FAILED,
     AQE_SETTINGS_INVALID_PAYLOAD,
     AQE_SHARE_FAILED,
+    SUPPORT_REPORT_HINT,
 )
 from .field_session import FieldSession, follow_files, normalize_history_size
 from .graph_prefetch import GraphPrefetch
@@ -380,8 +381,12 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     except ValueError:
         return (True, None)
     session = _session(context)
+    if isinstance(command, dict) and command.get("cmd") == "page-error":
+        runtime.page_error("editor", command)
+        return (True, None)
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
+    log.debug("command: %s", message)
     ord_ = command.get("ord")
     if not _is_index(ord_) or ord_ not in session.fields or command.get("cmd") not in COMMANDS:
         return (True, None)
@@ -1142,7 +1147,7 @@ def _render(
             if _is_current(editor_ref, token, fs, generation):
                 request(reply["next"])
             return
-        _on_render_done(editor_ref, token, fs, key, generation, reply, summary)
+        _on_render_done(editor_ref, token, fs, key, generation, reply, summary, denoises=denoises)
         if draw is not None and "ok" in reply and fs.current_filename == reply["media"]:
             editor = editor_ref()
             if editor is not None:
@@ -1159,6 +1164,7 @@ def _render(
         )
 
     media = mw.col.media
+    denoises = any(step["op"] == "denoise" for step in params["steps"])
 
     def request(params: dict[str, Any]) -> None:
         session.requests[key] = runtime.client().request(
@@ -1213,6 +1219,8 @@ def _on_render_done(
     generation: int,
     reply: dict[str, Any],
     summary: str,
+    *,
+    denoises: bool = False,
 ) -> None:
     editor = editor_ref()
     session = _session(editor)
@@ -1224,13 +1232,10 @@ def _on_render_done(
     if "ok" not in reply:
         fs.abandon(generation)
         error = reply.get("error", {})
-        _send_error(
-            editor,
-            token,
-            fs.ord,
-            str(error.get("message", "Audio processing failed.")),
-            str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)),
-        )
+        text = str(error.get("message", "Audio processing failed."))
+        if denoises:  # F-OPS-16
+            text = f"{text} {SUPPORT_REPORT_HINT}"
+        _send_error(editor, token, fs.ord, text, str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)))
         return
     _apply_output(editor, fs, generation, reply["media"], token, summary)
 

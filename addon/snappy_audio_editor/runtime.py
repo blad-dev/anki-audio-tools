@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import atexit
 import functools
 import importlib
+import json
+import logging
 import os
 import platform
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,9 +24,11 @@ from .engine_client import EngineClient
 
 if TYPE_CHECKING:
     from .batch import Tools
+    from .diagnostics import Diagnostics
     from .persistent_undo import PersistentUndo
 
 ENGINE_VERSION = "0.1.0"
+DIAGNOSTICS_DELAY_MS = 200
 ENGINE_START_DELAY_MS = 300
 EDITOR_IMPORT_DELAY_MS = 350
 EDITOR_IMPORT_STEP_MS = 10
@@ -56,6 +62,13 @@ EDITOR_MODULES = (
     "settings",
     "settings_dialog",
 )
+ENGINE_STATUS = {
+    "ready": "Ready",
+    "missing": "Not installed",
+    "mismatch": "Made for another version of the add-on",
+    "failed": "Stopped repeatedly",
+    "stopped": "Stopped",
+}
 DIALOG_HOST_DELAY_MS = 3000
 CLEAN_UP_DELAY_MS = 10_000
 ADDON_DIR = Path(__file__).resolve().parent
@@ -66,6 +79,9 @@ F = TypeVar("F", bound=Callable[..., Any])
 _client: EngineClient | None = None
 _output_dir: Path | None = None
 _persistent_undo: PersistentUndo | None = None
+_diagnostics: Diagnostics | None = None
+_diagnostics_lock = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 def main_thread_work(name: str) -> Callable[[F], F]:
@@ -112,8 +128,42 @@ def web_url(name: str) -> str:
     return f"/_addons/{mw.addonManager.addonFromModule(__name__)}/web/{name}"
 
 
+def diagnostics() -> Diagnostics:
+    """The logs and what else a support report needs (F-RUN-02)."""
+    global _diagnostics
+    with _diagnostics_lock:
+        if _diagnostics is None:
+            from .diagnostics import Diagnostics
+
+            started = Diagnostics(ADDON_DIR, PACKAGE)
+            started.start(debug=bool(config().get("debug_logging")))
+            atexit.register(started.finish)
+            _diagnostics = started
+            logger.info("version %s, %s, %s", ENGINE_VERSION, target(), release_info() or "no release_info.json")
+        return _diagnostics
+
+
+@main_thread_work("diagnostics_start")
+def _start_diagnostics() -> None:
+    """On a thread of its own: it reads and writes files, and a slow disk once took 49 ms (P7)."""
+    threading.Thread(target=diagnostics, name="snappy-diagnostics", daemon=True).start()
+
+
 def log_path() -> Path:
-    return ADDON_DIR / "snappy_audio_editor.log"
+    return diagnostics().log_path
+
+
+def release_info() -> dict[str, str]:
+    """Which commit this copy was built from; a copy run from the source has no such file."""
+    try:
+        found = json.loads((ADDON_DIR / "release_info.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(key): str(value) for key, value in found.items()} if isinstance(found, dict) else {}
+
+
+def page_error(page: str, command: dict[str, Any]) -> None:
+    logger.error("a page's error (%s): %s\n%s", page, command.get("text"), command.get("stack"))
 
 
 def output_dir() -> Path:
@@ -185,14 +235,33 @@ def client() -> EngineClient:
     """The engine client, started now if Anki has not gone idle yet."""
     global _client
     if _client is None:
-        _client = EngineClient([str(engine_path())], run_on_main=run_on_main, background_workers=background_workers())
+        _client = EngineClient(
+            [str(engine_path())],
+            run_on_main=run_on_main,
+            on_state=_on_engine_state,
+            on_failure=lambda *failure: diagnostics().job_failed(*failure),
+            background_workers=background_workers(),
+        )
         _client.start()
     return _client
+
+
+def engine_status() -> str:
+    """How the engine is, in a few words."""
+    return ENGINE_STATUS.get(client().state, "Starting")
+
+
+def _on_engine_state(state: str) -> None:
+    logger.info("the engine: %s", state)
+    settings = sys.modules.get(f"{__package__}.settings_dialog")
+    if settings is not None and _client is not None:
+        settings.on_engine_status(engine_status())
 
 
 def on_main_window_did_init() -> None:
     assert mw is not None
     _add_tools_menu()
+    mw.progress.single_shot(DIAGNOSTICS_DELAY_MS, _start_diagnostics, False)
     mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
     mw.progress.single_shot(EDITOR_IMPORT_DELAY_MS, _import_editor, False)
     mw.progress.single_shot(DIALOG_HOST_DELAY_MS, _prepare_dialog_host, False)
@@ -248,6 +317,14 @@ def _prepare_dialog_host() -> None:
     from . import dialog_host
 
     dialog_host.host().prepare()
+
+
+def release_files() -> None:
+    """Before Anki replaces or deletes the add-on's folder: Windows deletes no file in use. What is needed again
+    starts again."""
+    shutdown()
+    if _diagnostics is not None:
+        _diagnostics.release_files()
 
 
 def shutdown() -> None:

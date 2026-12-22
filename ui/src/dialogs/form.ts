@@ -1,6 +1,7 @@
 // The parts the dialogs' forms are built from, with the original's look (settings_ui/src/batch/*.svelte).
-import { button, h } from "../editor/popover";
 import { icon } from "../editor/icons";
+import { errorPage } from "../editor/links";
+import { button, h, link } from "../editor/popover";
 
 /** A named control. ``help`` stands under the name, ``tip`` is the control's tooltip. */
 export function field(name: string, control: HTMLElement, { help = "", tip = "" } = {}): HTMLElement {
@@ -33,6 +34,12 @@ export function check(name: string, testId: string, checked: boolean, tip: strin
   box.checked = checked;
   box.addEventListener("change", () => set(box.checked));
   return h("label", { class: "sae-toggle", ...(tip && { title: tip }) }, box, h("span", {}, name));
+}
+
+/** An error: its code, what it says and its help page, if it has one. */
+export function coded(code: string, text: string): Array<string | Node> {
+  const page = errorPage(code);
+  return [`${code}: `, text, ...(page ? [" ", link(page, "Help", "")] : [])];
 }
 
 export type Option = readonly [value: string, text: string];

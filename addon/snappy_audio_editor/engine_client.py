@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import subprocess  # nosec B404
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import IO, TYPE_CHECKING, Any, NamedTuple, cast
 
 from .contracts import ENGINE_PROTOCOL
 from .errors import (
@@ -33,12 +34,25 @@ Reply = dict[str, Any]
 Callback = Callable[[Reply], None]
 OnReply = Callable[[Reply], Reply]
 OnProgress = Callable[[dict[str, Any]], None]
+# Gets the method, its params, the error and the commands that do by hand what was tried.
+OnFailure = Callable[[str, dict[str, Any], dict[str, Any], list[list[str]]], None]
 
 DEFAULT_BACKOFF = (0.5, 1.0, 2.0, 4.0)
+CANCELLED = "AQE-ENGINE-CANCELLED"
+logger = logging.getLogger(__name__)
 
 
 def _error(code: str, message: str) -> Reply:
     return {"error": {"code": code, "message": message}}
+
+
+class _Request(NamedTuple):
+    method: str
+    params: dict[str, Any]
+    callback: Callback
+    on_reply: OnReply | None
+    on_progress: OnProgress | None
+    commands: list[list[str]]
 
 
 class EngineClient:
@@ -50,6 +64,7 @@ class EngineClient:
         *,
         run_on_main: Callable[[Callable[[], None]], None],
         on_state: Callable[[str], None] | None = None,
+        on_failure: OnFailure | None = None,
         backoff: Sequence[float] = DEFAULT_BACKOFF,
         max_restarts: int = 5,
         restart_window: float = 60.0,
@@ -59,11 +74,12 @@ class EngineClient:
         self._env = {**os.environ, "SNAPPY_BACKGROUND_WORKERS": str(background_workers)}
         self._run_on_main = run_on_main
         self._on_state = on_state
+        self._on_failure = on_failure
         self._backoff = tuple(backoff)
         self._max_restarts = max_restarts
         self._restart_window = restart_window
         self._lock = threading.Lock()
-        self._pending: dict[int, tuple[Callback, OnReply | None, OnProgress | None]] = {}
+        self._pending: dict[int, _Request] = {}
         self._unsent: list[str] = []
         self._next_id = 1
         self._stopping = threading.Event()
@@ -113,7 +129,8 @@ class EngineClient:
             message: dict[str, Any] = {"id": request_id, "method": method, "params": params, "lane": lane}
             if key is not None:
                 message["key"] = key
-            self._pending[request_id] = (callback, on_reply, on_progress)
+            logger.debug("request %s: %s", request_id, method)
+            self._pending[request_id] = _Request(method, params, callback, on_reply, on_progress, [])
             self._send_locked(json.dumps(message))
             return request_id
 
@@ -124,6 +141,7 @@ class EngineClient:
         *,
         lane: Lane = "background",
         canceled: Callable[[], bool] = lambda: False,
+        on_progress: OnProgress | None = None,
     ) -> Reply:
         """Send a request and wait for its reply; for worker threads only, as the main thread delivers failures.
         Once ``canceled`` says so, the engine stops the job and the reply is an error."""
@@ -139,13 +157,13 @@ class EngineClient:
             if not replies:
                 take(reply)
 
-        request_id = self.request(method, params, callback=failed, lane=lane, on_reply=take)
+        request_id = self.request(method, params, callback=failed, lane=lane, on_reply=take, on_progress=on_progress)
         while not arrived.wait(0.2):
             if self._stopping.is_set():  # Anki is closing: no reply will come, and no main thread to say so
                 return _error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine is stopped.")
             if canceled():
                 self.cancel(request_id)
-                return _error("AQE-ENGINE-CANCELLED", "cancelled")
+                return _error(CANCELLED, "cancelled")
         return replies[0]
 
     def cancel(self, request_id: int) -> None:
@@ -214,8 +232,22 @@ class EngineClient:
     def _fail_pending_locked(self, reply: Reply) -> None:
         pending, self._pending = self._pending, {}
         self._unsent.clear()
-        for callback, _on_reply, _on_progress in pending.values():
-            self._deliver(callback, reply)
+        for request in pending.values():
+            self._report(request, reply)
+            self._deliver(request.callback, reply)
+
+    def _report(self, request: _Request, reply: Reply) -> None:
+        """Tell of a job that failed; one that was cancelled or had nothing to do did not."""
+        error = reply.get("error")
+        if error is None or self._on_failure is None or error.get("code") == CANCELLED:
+            return
+        if not (error.get("detail") or {}).get("unchanged"):
+            self._on_failure(request.method, request.params, error, request.commands)
+
+    def _log_stderr(self, stream: IO[bytes]) -> None:
+        with stream:
+            for line in stream:
+                logger.info("engine: %s", line.decode("utf-8", "replace").rstrip())
 
     def _run(self) -> None:
         while not self._stopping.is_set():
@@ -246,7 +278,7 @@ class EngineClient:
                 self._command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 bufsize=0,
                 env=self._env,
             )
@@ -256,7 +288,8 @@ class EngineClient:
             return "missing"
         with self._lock:
             self.process = process
-        assert process.stdout is not None
+        assert process.stdout is not None and process.stderr is not None
+        threading.Thread(target=self._log_stderr, args=(process.stderr,), name="snappy-engine-log", daemon=True).start()
         # bufsize=0 keeps stdin unbuffered; read stdout through a buffer, as an unbuffered pipe reads a line
         # a byte at a time (a 60 s clip's ~50 KB graph took 60 ms that way, P5).
         for raw in io.BufferedReader(cast("io.RawIOBase", process.stdout), 1 << 16):
@@ -273,23 +306,28 @@ class EngineClient:
             if "progress" in message:
                 with self._lock:
                     pending = self._pending.get(request_id)
-                if pending is not None and pending[2] is not None:
-                    self._deliver(pending[2], message["progress"])
+                if pending is not None:
+                    if "ffmpeg_equivalent" in message["progress"]:
+                        pending.commands.append(message["progress"]["ffmpeg_equivalent"])
+                    if pending.on_progress is not None:
+                        self._deliver(pending.on_progress, message["progress"])
                 continue
             with self._lock:
                 pending = self._pending.pop(request_id, None)
             if pending is not None:
-                callback, on_reply, _on_progress = pending
-                if on_reply is not None:
+                logger.debug("request %s: %s", request_id, (message.get("error") or {}).get("code", "done"))
+                self._report(pending, message)
+                if pending.on_reply is not None:
                     try:
-                        message = on_reply(message)
+                        message = pending.on_reply(message)
                     except Exception as error:  # reported to the user as a failed edit
                         message = _error(AQE_AUDIO_PROCESSING_FAILED, f"Audio processing failed: {error}")
-                self._deliver(callback, message)
-        process.wait()
+                self._deliver(pending.callback, message)
+        exit_code = process.wait()
         with self._lock:
             self.process = None
             if not self._stopping.is_set():
+                logger.warning("the engine stopped with exit code %s", exit_code)
                 self._fail_pending_locked(_error(AQE_RUNTIME_ENGINE_STOPPED, "The audio engine stopped unexpectedly."))
         return "exited"
 

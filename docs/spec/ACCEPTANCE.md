@@ -310,8 +310,8 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_editor_settings_save_refreshes_current_editor_button_modes`
   - [x] `test_editor_settings_close_without_save_reports_closed_status`
 - **`settings_dialog_diagnostics`**: F-SET-05, F-RUN
-  - [ ] `test_diagnostics_can_reveal_support_report_and_open_log_file`
-  - [ ] `test_diagnostics_can_open_check_media`
+  - [x] `test_diagnostics_can_reveal_support_report_and_open_log_file`
+  - [x] `test_diagnostics_can_open_check_media`
 - **`settings_dialog_shell`**: F-SET-01
   - [x] `test_tools_menu_action_opens_settings_dialog`
   - [x] `test_settings_dialog_uses_anki_dark_theme_classes_and_readable_colors`

@@ -16,6 +16,7 @@ AQE_RECORDING_FAILED = "AQE-RECORDING-001"
 AQE_PERSISTENT_UNDO_UNAVAILABLE = "AQE-UNDO-001"
 AQE_SETTINGS_INVALID_PAYLOAD = "AQE-SETTINGS-001"
 AQE_BATCH_INVALID_REQUEST = "AQE-BATCH-001"
+SUPPORT_REPORT_HINT = "Open Settings > Diagnostics to copy logs for the developer."
 
 SITE = "https://ganqqwerty.github.io/anki-audio-tools/"
 _HELP = f"{SITE}errors/"
