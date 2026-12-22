@@ -200,7 +200,7 @@ The Rust workspace is in `engine/`. The C and C++ libraries are built from **pin
 - **Neural.**
   - The `deep_filter` crate 0.5.6, with the same default model and flags as `deep-filter -D [--pf]`.
   - RNNoise 0.2, plus any pre- and post-processing `rnnoise-cli` did.
-  - sherpa-onnx 1.13.2 through its C API (Silero VAD, Spleeter), with onnxruntime 1.24.4 linked statically where its build allows. Otherwise its shared library ships in the pack.
+  - sherpa-onnx 1.13.2 through its C API (Silero VAD), with onnxruntime 1.24.4 (Spleeter runs on it directly, so that it can be cancelled) linked statically where its build allows. Otherwise its shared library ships in the pack.
   - DPDFNet with the same model files and pre- and post-processing as the `dpdfnet` tool.
 
   M3 starts by reading each original tool's source, pinned in `main:release_assets.lock.json`, and records its exact processing in `engine/crates/neural/NOTES.md`.

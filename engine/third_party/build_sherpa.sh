@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Make the static library Silero VAD runs on from sherpa-onnx 1.13.2's release (with onnxruntime 1.24.4), and fetch the
-# model.
+# Make the static library Silero VAD and Spleeter run on from sherpa-onnx 1.13.2's release (with onnxruntime 1.24.4), and
+# fetch the models.
 #
 # The result goes to engine/third_party/build/<target>/:
 #   sherpa/lib/libsherpa_c.a   one object; only the C API functions of sherpa/exports.txt are visible, and only what
 #                              they need is left
-#   silero_vad.onnx            the original's model file (SPEC D6)
+#   sherpa/include/            onnxruntime's C header
+#   silero_vad.onnx, spleeter_{vocals,accompaniment}.onnx   the original's model files (SPEC D6)
 #
 # Usage: build_sherpa.sh [--force]     (TARGET=<name> overrides the folder)
 # Linux and macOS.
@@ -17,7 +18,7 @@ OUT="$WORK/sherpa"
 STAMP="$OUT/.stamp"
 ARCHIVE="sherpa-$MACHINE-$(uname -s | tr '[:upper:]' '[:lower:]')"
 
-stamp_value() { stamp_of "$ARCHIVE silero" "$HERE/build_sherpa.sh" "$HERE/sherpa/exports.txt"; }
+stamp_value() { stamp_of "$ARCHIVE silero spleeter onnxruntime-header" "$HERE/build_sherpa.sh" "$HERE/sherpa/exports.txt"; }
 if [[ "${1:-}" != "--force" && -f "$STAMP" && "$(cat "$STAMP")" == "$(stamp_value)" ]]; then
   echo "third_party: $OUT is up to date"
   exit 0
@@ -25,10 +26,20 @@ fi
 
 archive="$(fetch "$ARCHIVE")"
 model="$(fetch silero)"
+spleeter="$(fetch spleeter)"
+header="$(fetch onnxruntime-header)"
 rm -rf "$OUT"
-mkdir -p "$OUT/lib" "$OUT/src"
+mkdir -p "$OUT/lib" "$OUT/src" "$OUT/include"
 tar -xf "$archive" -C "$OUT/src"
 cp "$model" "$WORK/silero_vad.onnx"
+mkdir "$OUT/spleeter"
+tar -xf "$spleeter" -C "$OUT/spleeter"
+for stem in vocals accompaniment; do
+  find "$OUT/spleeter" -name "$stem.fp16.onnx" -exec cp {} "$WORK/spleeter_$stem.onnx" \;
+done
+rm -rf "$OUT/spleeter"
+# its last line includes a header for writing execution providers
+grep -v '#include "onnxruntime_ep_c_api.h"' "$header" >"$OUT/include/onnxruntime_c_api.h"
 
 archives=()
 while IFS= read -r library; do archives+=("$library"); done < <(find "$OUT/src" -name '*.a')

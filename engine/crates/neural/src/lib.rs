@@ -3,13 +3,16 @@
 mod deep_filter;
 mod dpdfnet;
 mod litert;
+mod onnx;
 mod rnnoise;
 mod silero;
+mod spleeter;
 
 pub use deep_filter::DeepFilter;
 pub use dpdfnet::DpdfNet;
 pub use rnnoise::{rnnoise, RNNOISE_SAMPLE_RATE};
 pub use silero::{Hearing, Silero, SileroSettings};
+pub use spleeter::Spleeter;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeuralError {

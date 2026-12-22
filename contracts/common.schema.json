@@ -21,7 +21,7 @@
     },
     "DenoiseAlgorithm": {
       "type": "string",
-      "enum": ["standard", "rnnoise", "dpdfnet"],
+      "enum": ["standard", "rnnoise", "dpdfnet", "voice_only"],
       "description": "Denoise's algorithms (F-TB-14), in the menu's order; standard is DeepFilterNet (F-OPS-12)."
     },
     "PitchHumMode": {
@@ -31,7 +31,7 @@
     },
     "NeuralModel": {
       "type": "string",
-      "enum": ["standard", "rnnoise", "dpdfnet", "silero_vad"],
+      "enum": ["standard", "rnnoise", "dpdfnet", "voice_only", "silero_vad"],
       "description": "The models the engine loads: Denoise's, and what finds speech for Shorten Pauses."
     },
     "DpdfnetAttnLimitDb": {

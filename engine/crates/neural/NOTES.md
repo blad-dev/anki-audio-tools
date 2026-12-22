@@ -69,10 +69,23 @@ audio are identical for four settings.
   the ANSI code page:** the engine will need a UTF-8 active-code-page manifest.
 - Loading takes 12 ms (the first time in a process 70 ms), so the engine loads it ahead.
 
-## Spleeter (sherpa-onnx 1.13.2, CPU, 1 thread)
+## Spleeter (sherpa-onnx 1.13.2, CPU, 1 thread per model)
 
-- 44.1 kHz stereo; STFT 4096/1024 Hann, not centred; 1024 bins; frames padded to 512. Reads / 32768, writes
-  * 32767. The output probably ends on the hop grid **(inferred)**.
+- 44.1 kHz stereo; STFT 4096/1024, periodic Hann, not centred; the lower 1024 bins, the upper ones silent; stretches of
+  512 frames (11.9 s), the last one filled up with silence. Each model gives a spectrum; the vocals' share of the squares
+  is the mask. Reads / 32768, writes × 32767, truncated.
+- **Run on the same onnxruntime 1.24.4 from the sherpa-onnx library, without sherpa-onnx's code around it.** That code
+  takes a whole clip in one call that cannot be cancelled (4 s per minute of sound) and needs memory for all of it. Here
+  each stretch is a run of its own, stopped by onnxruntime's own flag, and both models run at once: 0.3 s instead of
+  0.6 s for a stretch.
+- In the background lane the models run one after the other: several files at once are work enough, and each run needs
+  about 100 MB. onnxruntime's own memory pool is off, and `main.rs` has glibc give large pieces back at once: 160 MB
+  while loaded instead of 500, 560 MB at the most with 4 files at once instead of 1.3 GB, for 10 % more time.
+- **The original's defects, not taken over:** a clip has no overlapping windows at its ends, so what the mask left there
+  was divided by nearly 0: a full-scale click at the start and at the end. And up to 23 ms went missing at the end. Here
+  silence stands around the clip and is cut off again; the golden is the original's program with the same silence.
+- The licence of the weights is not stated clearly (the paper says MIT, the README names only the code). The owner decided
+  to ship them, as the original does (2026-12-22).
 
 ## To verify
 

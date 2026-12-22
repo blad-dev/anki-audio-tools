@@ -225,7 +225,7 @@ These apply to every operation (`audio_operations.py`, `audio_rendering.py`, `au
 - **F-OPS-12: Standard denoise.** 48 kHz mono s16 WAV → DeepFilterNet (`-D`, plus the post-filter when `deep_filter_post_filter` is on) → re-encode.
 - **F-OPS-13: RNNoise.** 48 kHz mono s16 raw → RNNoise → encode.
 - **F-OPS-14: DPDFNet.** Attenuation limit 6, 12 or 18 dB (gentle / normal / aggressive; default 12) → encode.
-- **F-OPS-15: Spleeter ("voice only").** 44.1 kHz stereo → 2-stem Spleeter (fp16 models, 1 thread) → encode the vocals stem.
+- **F-OPS-15: Spleeter ("voice only").** 44.1 kHz stereo → 2-stem Spleeter (fp16 models, 1 thread) → encode the vocals stem. The original's click at both ends of the result, and the up to 23 ms missing at its end, are not taken over.
 - **F-OPS-16: Denoise failures.** A failure records a support incident and adds a "support report" hint to the status.
 - **F-OPS-17: Convert.** Targets mp3, m4a, wav, flac or source. Converting to the format the file already has is a no-op; in batch it is a SKIP.
 - **F-OPS-18: Compress Audio.**

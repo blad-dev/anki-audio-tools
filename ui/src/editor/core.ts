@@ -1021,7 +1021,7 @@ class Runtime implements MenuHost {
     if (kind === "denoise") {
       const algorithm = this.quickValue(field.ord, "denoise_algorithm");
       this.lock(field);
-      this.setStatus(field, "processing", `Denoising with ${DENOISE_NAMES[algorithm]}...`);
+      this.setStatus(field, "processing", `${algorithm === "voice_only" ? "Separating vocals" : "Denoising"} with ${DENOISE_NAMES[algorithm]}...`);
       const limit_db = this.quickValue(field.ord, "dpdfnet_attn_limit_db");
       this.send({ cmd: "denoise", note: this.note, ord: field.ord, file: field.file, algorithm, limit_db });
       return;

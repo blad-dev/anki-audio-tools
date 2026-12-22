@@ -131,6 +131,7 @@ export const SUPPRESSORS: ReadonlyArray<readonly [DenoiseAlgorithm, string, stri
   ["standard", DENOISE_NAMES.standard, "General cleanup for everyday background noise.\nStart here for most recordings."],
   ["rnnoise", DENOISE_NAMES.rnnoise, "Light, fast speech denoise.\nUse it for hiss, fan noise, or low-power machines."],
   ["dpdfnet", DENOISE_NAMES.dpdfnet, "Stronger modern denoise with an aggressiveness control.\nUse it when Standard leaves too much noise."],
+  ["voice_only", DENOISE_NAMES.voice_only, "Separates the vocals stem from accompaniment with Sherpa Spleeter.\nBest for mixed music or backing tracks, and less reliable for spoken-word isolation."],
 ];
 
 // The caps' names and help (F-TB-12).

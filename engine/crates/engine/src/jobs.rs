@@ -95,10 +95,13 @@ impl Scheduler {
             let (state, shared, queue) = (state.clone(), shared.clone(), queue.clone());
             std::thread::Builder::new()
                 .name("background".into())
-                .spawn(move || loop {
-                    let next = queue.lock().unwrap().recv();
-                    let Ok((request, cancel)) = next else { break };
-                    run(&state, &shared, request, cancel);
+                .spawn(move || {
+                    yield_to_others();
+                    loop {
+                        let next = queue.lock().unwrap().recv();
+                        let Ok((request, cancel)) = next else { break };
+                        run(&state, &shared, request, cancel);
+                    }
                 })
                 .expect("background thread");
         }
@@ -144,6 +147,7 @@ impl Scheduler {
             ControlKind::Shutdown => false,
             ControlKind::Release => {
                 self.shared.models.release();
+                give_back_memory();
                 true
             }
             ControlKind::Cancel => {
@@ -155,6 +159,15 @@ impl Scheduler {
                 true
             }
         }
+    }
+}
+
+/// Gives this thread, and those it starts, a lower priority. (Windows and macOS: M9.)
+fn yield_to_others() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: no conditions; 0 is the calling thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
     }
 }
 
@@ -203,7 +216,7 @@ fn dispatch(request: &Request, cancel: &AtomicI32, shared: &Shared) -> Result<Va
         }
         Method::Render => {
             let p: RenderParams = params(&request.params)?;
-            Ok(json!(render(request.id, &p, cancel, shared)?))
+            Ok(json!(render(request.id, request.lane, &p, cancel, shared)?))
         }
         Method::Analyze => {
             let p: AnalyzeParams = params(&request.params)?;
@@ -386,7 +399,7 @@ pub(crate) fn encode(
     result
 }
 
-fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Result<RenderResult, Failure> {
+fn render(id: u64, lane: Lane, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Result<RenderResult, Failure> {
     let source = Path::new(&p.source);
     let probed = shared.probes.get(source)?;
     if let [Step::Denoise {
@@ -402,7 +415,7 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Res
         };
         let started = Instant::now();
         let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
-        let denoised = denoise(p, &probed.meta, tool, &shared.models, cancel, &announce)?;
+        let denoised = denoise(p, &probed.meta, tool, lane, &shared.models, cancel, &announce)?;
         let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
         return Ok(RenderResult {
             output: denoised.output.to_string_lossy().into_owned(),
@@ -493,6 +506,15 @@ fn render(id: u64, p: &RenderParams, cancel: &AtomicI32, shared: &Shared) -> Res
         compute_ms,
         model_ms: None,
     })
+}
+
+/// What was freed goes back to the system.
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: no conditions.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 fn file_len(path: &Path) -> u64 {

@@ -11,9 +11,9 @@ PAUSE_AGGRESSIVENESS_LEVELS = {
     "normal": {"silencedetect_threshold_db": -45.0, "silencedetect_min_silence_seconds": 0.3, "silencedetect_min_speech_seconds": 0.1, "silero_threshold": 0.5, "silero_min_silence_seconds": 0.45, "silero_min_speech_seconds": 0.1},
     "aggressive": {"silencedetect_threshold_db": -52.0, "silencedetect_min_silence_seconds": 0.14, "silencedetect_min_speech_seconds": 0.04, "silero_threshold": 0.85, "silero_min_silence_seconds": 0.15, "silero_min_speech_seconds": 0.04},
 }
-DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise", "dpdfnet")
+DENOISE_ALGORITHM_VALUES = ("standard", "rnnoise", "dpdfnet", "voice_only")
 PITCH_HUM_MODE_VALUES = ("direct", "pitch_tier")
-NEURAL_MODEL_VALUES = ("standard", "rnnoise", "dpdfnet", "silero_vad")
+NEURAL_MODEL_VALUES = ("standard", "rnnoise", "dpdfnet", "voice_only", "silero_vad")
 DPDFNET_ATTN_LIMIT_DB_VALUES = (6, 12, 18)
 SIZE_REDUCTION_MODE_VALUES = ("gentle", "normal", "aggressive")
 SIZE_REDUCTION_LEVELS = {
@@ -83,13 +83,13 @@ if TYPE_CHECKING:
     PauseAggressiveness: TypeAlias = 'Literal["gentle", "normal", "aggressive"]'
 
 
-    DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet"]'
+    DenoiseAlgorithm: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet", "voice_only"]'
 
 
     PitchHumMode: TypeAlias = 'Literal["direct", "pitch_tier"]'
 
 
-    NeuralModel: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet", "silero_vad"]'
+    NeuralModel: TypeAlias = 'Literal["standard", "rnnoise", "dpdfnet", "voice_only", "silero_vad"]'
 
 
     DpdfnetAttnLimitDb: TypeAlias = 'Literal[6, 12, 18]'

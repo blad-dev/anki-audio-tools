@@ -1,4 +1,4 @@
-//! Denoise (F-OPS-12, F-OPS-13, F-OPS-14): the source as the model wants it, the model, then the output format's
+//! Denoise (F-OPS-12..15): the source as the model wants it, the model, then the output format's
 //! encoder, in the stages the original ran as separate programs.
 
 use std::path::{Path, PathBuf};
@@ -9,10 +9,10 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use snappy_media::Reader;
-use snappy_neural::{rnnoise, DeepFilter, DpdfNet, NeuralError, Silero, SileroSettings, RNNOISE_SAMPLE_RATE};
+use snappy_neural::{rnnoise, DeepFilter, DpdfNet, NeuralError, Silero, SileroSettings, Spleeter, RNNOISE_SAMPLE_RATE};
 use snappy_ops::{resolve_output_policy, OutputPolicy, SourceMeta};
 use snappy_protocol::{
-    DenoiseAlgorithm, ErrorCode, NeuralModel, OutputFormat, PauseAggressiveness, RenderParams, WarmParams,
+    DenoiseAlgorithm, ErrorCode, Lane, NeuralModel, OutputFormat, PauseAggressiveness, RenderParams, WarmParams,
 };
 
 use crate::jobs::{encode, Failure};
@@ -24,6 +24,8 @@ pub(crate) struct Models {
     deep_filter: Mutex<DeepFilters>,
     dpdfnet: Arc<Mutex<DpdfNets>>,
     silero: Arc<Mutex<Sileros>>,
+    /// Any number of jobs use it at the same time.
+    spleeter: Mutex<Option<Arc<Spleeter>>>,
 }
 
 /// A job takes a model out while it runs, so jobs at the same time have one each: a click never waits for a long
@@ -106,6 +108,15 @@ impl Models {
         }
     }
 
+    fn spleeter(&self) -> Result<Arc<Spleeter>, Failure> {
+        let mut loaded = self.spleeter.lock().unwrap();
+        let model = match loaded.take() {
+            Some(model) => model,
+            None => Arc::new(Spleeter::load()?),
+        };
+        Ok(loaded.insert(model).clone())
+    }
+
     pub(crate) fn warm(&self, p: &WarmParams) -> Result<(), Failure> {
         match p.model {
             NeuralModel::Standard => {
@@ -120,6 +131,9 @@ impl Models {
                 if pool.fresh.is_none() {
                     pool.fresh = Some(DpdfNet::load()?);
                 }
+            }
+            NeuralModel::VoiceOnly => {
+                self.spleeter()?;
             }
             NeuralModel::SileroVad => {
                 let mut pool = self.silero.lock().unwrap();
@@ -147,15 +161,18 @@ impl Models {
         let mut pool = self.silero.lock().unwrap();
         pool.idle = None;
         pool.releases += 1;
+        *self.spleeter.lock().unwrap() = None;
     }
 
     pub(crate) fn loaded(&self) -> Vec<NeuralModel> {
         let standard = !self.deep_filter.lock().unwrap().idle.is_empty();
         let dpdfnet = self.dpdfnet.lock().unwrap().fresh.is_some();
         let silero = self.silero.lock().unwrap().idle.is_some();
+        let spleeter = self.spleeter.lock().unwrap().is_some();
         let loaded = [
             (standard, NeuralModel::Standard),
             (dpdfnet, NeuralModel::Dpdfnet),
+            (spleeter, NeuralModel::VoiceOnly),
             (silero, NeuralModel::SileroVad),
         ];
         loaded.iter().filter(|(is, _)| *is).map(|(_, model)| *model).collect()
@@ -226,6 +243,7 @@ pub(crate) struct Tool {
 /// The original's command lines, the names of the files between them, and how the result is encoded.
 struct Stages {
     rate: u32,
+    channels: u16,
     /// Absent for DPDFNet, whose program read the source itself.
     prepare: Option<Vec<String>>,
     command: Vec<String>,
@@ -255,6 +273,7 @@ impl Stages {
                 let flags: &[&str] = if tool.post_filter { &["-D", "--pf"] } else { &["-D"] };
                 Stages {
                     rate: DeepFilter::SAMPLE_RATE,
+                    channels: 1,
                     prepare: Some(argv(&prepare)),
                     command: argv(&[&["deep-filter"], flags, &["-o", &p.output_dir, &noisy]].concat()),
                     clean: named("cleaned.wav"),
@@ -278,6 +297,7 @@ impl Stages {
                 let command = ["rnnoise-cli", "denoise", "--input", &noisy, "--output", &text(&clean)];
                 Stages {
                     rate: RNNOISE_SAMPLE_RATE,
+                    channels: 1,
                     prepare: Some(argv(&[&from_source[..], &raw].concat())),
                     command: argv(&command),
                     clean,
@@ -297,7 +317,30 @@ impl Stages {
                 ];
                 Stages {
                     rate: DpdfNet::SAMPLE_RATE,
+                    channels: 1,
                     prepare: None,
+                    command: argv(&command),
+                    clean,
+                    raw: false,
+                    policy: kept(),
+                }
+            }
+            DenoiseAlgorithm::VoiceOnly => {
+                let (mixed, clean) = (text(&named("input_44k_stereo.wav")), named("vocals.wav"));
+                let stereo = ["-ac", "2", "-ar", "44100", "-codec:a", "pcm_s16le", &mixed];
+                let command = [
+                    "sherpa-spleeter",
+                    "--spleeter-vocals=vocals.fp16.onnx",
+                    "--spleeter-accompaniment=accompaniment.fp16.onnx",
+                    &format!("--input-wav={mixed}"),
+                    &format!("--output-vocals-wav={}", text(&clean)),
+                    &format!("--output-accompaniment-wav={}", text(&named("accompaniment.wav"))),
+                    "--num-threads=1",
+                ];
+                Stages {
+                    rate: Spleeter::SAMPLE_RATE,
+                    channels: 2,
+                    prepare: Some(argv(&[&from_source[..], &stereo].concat())),
                     command: argv(&command),
                     clean,
                     raw: false,
@@ -325,6 +368,7 @@ pub(crate) fn denoise(
     p: &RenderParams,
     source: &SourceMeta,
     tool: Tool,
+    lane: Lane,
     models: &Models,
     cancel: &AtomicI32,
     announce: &dyn Fn(&[String]),
@@ -332,38 +376,47 @@ pub(crate) fn denoise(
     let stages = Stages::new(p, source, tool);
     announce(stages.prepare.as_ref().unwrap_or(&stages.command));
     let prepared = Path::new(&p.output_dir).join(format!("{}_noisy.wav", p.output_stem));
-    let noisy = prepare(Path::new(&p.source), &prepared, stages.rate, tool.algorithm, cancel)?;
-    if stages.prepare.is_some() {
+    let form = (stages.rate, stages.channels);
+    let source = Path::new(&p.source);
+    let samples = || {
+        let samples = prepare(source, &prepared, form, cancel)?;
         announce(&stages.command);
-    }
+        Ok::<_, Failure>(samples)
+    };
 
     let policy = &stages.policy;
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
     let encoding = || announce(&stages.encode_command(&output));
     let encoder = |reader: &mut Reader<'_>| encode(&stages.clean, Some(reader), &output, "anull", policy, cancel);
-    let i16s = || -> Vec<i16> { noisy.iter().map(|s| (s * 32768.0) as i16).collect() };
     let model_ms = match tool.algorithm {
         DenoiseAlgorithm::Standard => {
-            let noisy = i16s();
+            let noisy = samples()?;
             let (model, releases) = models.take_deep_filter(tool.post_filter)?;
             let clean = |sink: Sink<'_>| {
                 let result = model.clean(&noisy, cancel, sink);
                 models.put_back_deep_filter(tool.post_filter, model, releases);
                 result
             };
-            run(stages.rate, clean, encoder, &encoding)?
+            run(form, clean, encoder, &encoding)?
         }
         DenoiseAlgorithm::Rnnoise => {
-            let noisy = i16s();
-            run(stages.rate, |sink| rnnoise(&noisy, cancel, sink), encoder, &encoding)?
+            let noisy = samples()?;
+            run(form, |sink| rnnoise(&noisy, cancel, sink), encoder, &encoding)?
         }
         DenoiseAlgorithm::Dpdfnet => {
-            let noisy: Vec<f32> = noisy.iter().map(|&s| s as f32).collect();
+            let noisy = prepare_floats(source, &prepared, cancel)?;
             let (model, releases) = models.take_dpdfnet()?;
             let clean = |sink: Sink<'_>| model.clean(&noisy, tool.limit_db, cancel, sink);
-            let result = run(stages.rate, clean, encoder, &encoding);
+            let result = run(form, clean, encoder, &encoding);
             models.renew_dpdfnet(releases);
             result?
+        }
+        DenoiseAlgorithm::VoiceOnly => {
+            let mixed = samples()?;
+            let model = models.spleeter()?;
+            let at_once = lane == Lane::Interactive; // several files at once are enough in the background
+            let separate = |sink: Sink<'_>| model.separate(&mixed, at_once, cancel, sink);
+            run(form, separate, encoder, &encoding)?
         }
     };
     Ok(Denoised {
@@ -384,8 +437,7 @@ pub(crate) fn clean_for_detection(
     cancel: &AtomicI32,
     sink: Sink<'_>,
 ) -> Result<f64, Failure> {
-    let noisy = prepare(source, scratch, DpdfNet::SAMPLE_RATE, DenoiseAlgorithm::Dpdfnet, cancel)?;
-    let noisy: Vec<f32> = noisy.iter().map(|&s| s as f32).collect();
+    let noisy = prepare_floats(source, scratch, cancel)?;
     let (model, releases) = models.take_dpdfnet()?;
     let started = Instant::now();
     let result = model.clean(&noisy, limit_db, cancel, sink);
@@ -395,50 +447,77 @@ pub(crate) fn clean_for_detection(
     Ok(model_ms)
 }
 
-/// The source as the models want it: one channel at `rate`. It passes through a WAV at `file`, with 16 bits as in the
+/// The source as the models want it, 16 bits and the channels in turn. It passes through a WAV at `file`, as in the
 /// original.
+fn prepare(source: &Path, file: &Path, (rate, channels): (u32, u16), cancel: &AtomicI32) -> Result<Vec<i16>, Failure> {
+    let file = Prepared(file.to_owned());
+    write_wav(source, &file.0, (rate, channels, None), "anull", cancel)?;
+    let unreadable = || Failure::new(ErrorCode::AudioProcessingFailed, "Could not prepare the audio.");
+    let bytes = std::fs::read(&file.0).map_err(|_| unreadable())?;
+    let samples = wav_data(&bytes).ok_or_else(unreadable)?;
+    Ok(samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|s| i16::from_le_bytes(*s))
+        .collect())
+}
+
+/// The source as DPDFNet wants it: one channel of floats.
 ///
-/// DPDFNet's program asked ffmpeg for floats, and ffmpeg mixes channels down to floats without lowering their level: a
-/// stereo clip with the same sound on both sides comes out 3 dB louder and may go over full scale (the encoder's way
-/// back to stereo takes the 3 dB off again). So the mix happens in floats here too, and the 24-bit file has room for it.
-fn prepare(
+/// Its program asked ffmpeg for floats, and ffmpeg mixes channels down to floats without lowering their level: a stereo
+/// clip with the same sound on both sides comes out 3 dB louder and may go over full scale (the encoder's way back to
+/// stereo takes the 3 dB off again). So the mix happens in floats here too, and the 24-bit file has room for it.
+fn prepare_floats(source: &Path, file: &Path, cancel: &AtomicI32) -> Result<Vec<f32>, Failure> {
+    let rate = DpdfNet::SAMPLE_RATE;
+    let mix = format!("aformat=sample_fmts=fltp:sample_rates={rate}:channel_layouts=mono,volume=0.125");
+    let file = Prepared(file.to_owned());
+    write_wav(source, &file.0, (rate, 1, Some(24)), &mix, cancel)?;
+    let samples = snappy_media::decode(&file.0, cancel)?.channels.swap_remove(0);
+    Ok(samples.iter().map(|s| (s * 8.0) as f32).collect())
+}
+
+fn write_wav(
     source: &Path,
     file: &Path,
-    rate: u32,
-    algorithm: DenoiseAlgorithm,
+    (rate, channels, bits): (u32, u16, Option<u32>),
+    filters: &str,
     cancel: &AtomicI32,
-) -> Result<Vec<f64>, Failure> {
-    let floats = algorithm == DenoiseAlgorithm::Dpdfnet;
+) -> Result<(), Failure> {
     let wav = SourceMeta {
         sample_rate: Some(rate),
-        channels: Some(1),
-        bits_per_raw_sample: floats.then_some(24),
+        channels: Some(channels.into()),
+        bits_per_raw_sample: bits,
         ..SourceMeta::default()
     };
-    let (filters, room) = if floats {
-        let mix = format!("aformat=sample_fmts=fltp:sample_rates={rate}:channel_layouts=mono,volume=0.125");
-        (mix, 8.0)
-    } else {
-        ("anull".to_owned(), 1.0)
-    };
-    let file = Prepared(file.to_owned());
     let policy = resolve_output_policy(OutputFormat::Wav, &wav);
-    encode(source, None, &file.0, &filters, &policy, cancel)?;
-    let mut samples = snappy_media::decode(&file.0, cancel)?.channels.swap_remove(0);
-    samples.iter_mut().for_each(|s| *s *= room);
-    Ok(samples)
+    encode(source, None, file, filters, &policy, cancel)
+}
+
+/// The samples in a WAV file: its chunk "data".
+fn wav_data(bytes: &[u8]) -> Option<&[u8]> {
+    let mut rest = bytes.get(12..)?;
+    loop {
+        let (name, size) = (rest.get(..4)?, rest.get(4..8)?);
+        let size = u32::from_le_bytes(size.try_into().ok()?) as usize;
+        let chunk = &rest[8..];
+        if name == b"data" {
+            return Some(&chunk[..size.min(chunk.len())]);
+        }
+        rest = chunk.get(size + size % 2..)?;
+    }
 }
 
 /// Encodes the model's sound while the model makes it, so that the encoder's time is not added to the model's (P4).
 /// Calls `encoding` when only the encoder is left; returns the model's time.
 fn run(
-    rate: u32,
+    (rate, channels): (u32, u16),
     model: impl FnOnce(Sink<'_>) -> Result<(), NeuralError>,
     encoder: impl FnOnce(&mut Reader<'_>) -> Result<(), Failure> + Send,
     encoding: &dyn Fn(),
 ) -> Result<f64, Failure> {
     let (pieces, queue) = mpsc::channel::<Vec<u8>>();
-    let _ = pieces.send(wav_header(rate, 1, None));
+    let _ = pieces.send(wav_header(rate, channels, None));
     let failed = AtomicBool::new(false);
     let mut read = pieces_reader(queue, &failed);
     let (cleaned, model_ms, encoded) = std::thread::scope(|scope| {

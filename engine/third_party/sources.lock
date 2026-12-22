@@ -15,3 +15,5 @@ sherpa-aarch64-linux 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/downl
 sherpa-x86_64-darwin 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-osx-x64-static-no-tts-lib.tar.bz2 8da2dfb9d4298442ac3e9f02752f826d0b5d21799dcb7316a491ac91c89afae2
 sherpa-aarch64-darwin 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/sherpa-onnx-v1.13.2-osx-arm64-static-no-tts-lib.tar.bz2 9743b42993db4eb7dd42001ac748bf8ec3855bd42adf7177ad681c5af105a2c6
 silero 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6
+onnxruntime-header 1.24.4 https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/include/onnxruntime/core/session/onnxruntime_c_api.h 9ed0d7054a4e74249467365b25b415d36f51a44a6349e2a994a1812e4723d1e2
+spleeter 1.13.2 https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-fp16.tar.bz2 d54561979bd2e08a51e7dbd99ac36bb47564e089eefd403636dbca93e811bba2

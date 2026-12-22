@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 
 from tests.e2e.conftest import ffmpeg_tool
+from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import (
     basic_audio_note,
     button_selector,
@@ -204,6 +205,31 @@ def test_dpdfnet_from_the_menu_uses_the_chosen_aggressiveness_and_is_undoable(an
             probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)
         )
         assert generated_name.endswith(".mp3")
+        assert (after.sample_rate, after.channels) == (before.sample_rate, before.channels)
+        assert abs(after.duration_s - before.duration_s) < 0.1
+        undo_to(editor, note, source.name)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_spleeter_from_the_menu_makes_the_vocals_and_is_undoable(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = real_clip(anki_mw, name="editor_spleeter_source.ogg")
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw)
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        click_selector(editor.web, '.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]', timeout=10.0)
+        for choice in ("preset-voice_only", "run-denoise"):
+            click_selector(editor.web, f'[data-testid="sae-split-0-denoise-{choice}"]', timeout=5.0)
+        generated_name = wait_for_generated_file(note, media_dir, source.name)
+        wait_for_status(editor, "Cleaned audio with Spleeter.")
+
+        before, after = (
+            probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)
+        )
         assert (after.sample_rate, after.channels) == (before.sample_rate, before.channels)
         assert abs(after.duration_s - before.duration_s) < 0.1
         undo_to(editor, note, source.name)

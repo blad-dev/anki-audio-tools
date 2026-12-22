@@ -188,7 +188,7 @@ def region_summary(start_ms: int, end_ms: int, *, keep: bool) -> str:
     return f"{'Kept only' if keep else 'Deleted'} selection {start_ms}-{end_ms} ms."
 
 
-DENOISE_LABELS = {"standard": "Standard", "rnnoise": "RNNoise", "dpdfnet": "DPDFNet"}
+DENOISE_LABELS = {"standard": "Standard", "rnnoise": "RNNoise", "dpdfnet": "DPDFNet", "voice_only": "Spleeter"}
 DPDFNET_LEVELS = {6: "Gentle", 12: "Normal", 18: "Aggressive"}
 
 
@@ -202,7 +202,7 @@ def denoise_params(
     post_filter: bool,
     limit_db: int,
 ) -> dict[str, Any]:
-    """The engine `render` params that remove noise from the current file (F-OPS-12, F-OPS-13, F-OPS-14)."""
+    """The engine `render` params that remove noise from the current file (F-OPS-12, F-OPS-13, F-OPS-14, F-OPS-15)."""
     return {
         "source": source_path,
         "output_dir": output_dir,
@@ -210,6 +210,11 @@ def denoise_params(
         "steps": [{"op": "denoise", "algorithm": algorithm, "post_filter": post_filter, "limit_db": limit_db}],
         "format": output_format if output_format in OUTPUT_FORMAT_VALUES else "source",
     }
+
+
+def denoise_label(algorithm: str) -> str:
+    """What the status says while it runs."""
+    return f"{'Separating vocals' if algorithm == 'voice_only' else 'Denoising'} with {DENOISE_LABELS[algorithm]}"
 
 
 def denoise_summary(algorithm: str, limit_db: int) -> str:

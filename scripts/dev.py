@@ -8,7 +8,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   build-praat        build static Praat 6.1.38 from parselmouth 0.4.7's sources (needs cmake)
   build-rnnoise      unpack the RNNoise 0.2 sources that the engine compiles
   build-litert       build static LiteRT 2.1.5 and fetch DPDFNet's model (needs cmake and git)
-  build-sherpa       static sherpa-onnx 1.13.2 (Silero VAD) and its model, from the pinned release
+  build-sherpa       static sherpa-onnx 1.13.2 (Silero VAD, Spleeter) and the models, from the pinned release
   build              all of the above builds, the release engine and the UI bundles
   codegen            regenerate the contract types
   check              ruff, pyright, tsc, eslint, clippy, rustfmt, codegen freshness

@@ -1,5 +1,5 @@
 //! Compiles RNNoise 0.2 as the original's build did (its default configuration, without run-time CPU detection) and
-//! links the static LiteRT and sherpa-onnx that DPDFNet and Silero VAD run on. third_party/build_rnnoise.sh,
+//! links the static LiteRT and sherpa-onnx that DPDFNet, Silero VAD and Spleeter run on. third_party/build_rnnoise.sh,
 //! build_litert.sh and build_sherpa.sh make what this needs; SNAPPY_NEURAL_DIR overrides their folder (default:
 //! third_party/build/<arch>-<os>).
 
@@ -33,19 +33,29 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SNAPPY_NEURAL_DIR");
 
     let libraries = [
-        ("litert", "litert_c", "dpdfnet4.tflite", "SNAPPY_DPDFNET_MODEL"),
-        ("sherpa", "sherpa_c", "silero_vad.onnx", "SNAPPY_SILERO_MODEL"),
+        ("litert", "litert_c", &[("DPDFNET", "dpdfnet4.tflite")][..]),
+        (
+            "sherpa",
+            "sherpa_c",
+            &[
+                ("SILERO", "silero_vad.onnx"),
+                ("SPLEETER_VOCALS", "spleeter_vocals.onnx"),
+                ("SPLEETER_ACCOMPANIMENT", "spleeter_accompaniment.onnx"),
+            ],
+        ),
     ];
-    for (name, library, model, variable) in libraries {
-        let (folder, model) = (build.join(name).join("lib"), build.join(model));
+    for (name, library, models) in libraries {
+        let folder = build.join(name).join("lib");
         let archive = folder.join(format!("lib{library}.a"));
         assert!(
-            archive.exists() && model.exists(),
+            archive.exists() && models.iter().all(|(_, file)| build.join(file).exists()),
             "{name} not found in {}; run scripts/dev.py build-{name}",
             build.display()
         );
         println!("cargo:rerun-if-changed={}", archive.display());
-        println!("cargo:rustc-env={variable}={}", model.display());
+        for (model, file) in models {
+            println!("cargo:rustc-env=SNAPPY_{model}_MODEL={}", build.join(file).display());
+        }
         println!("cargo:rustc-link-search=native={}", folder.display());
         println!("cargo:rustc-link-lib=static={library}");
     }
@@ -58,6 +68,12 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=Foundation");
         println!("cargo:rustc-link-lib=framework=CoreFoundation");
     }
+
+    println!("cargo:rerun-if-changed=src/onnx.c");
+    cc::Build::new()
+        .file("src/onnx.c")
+        .include(build.join("sherpa/include"))
+        .compile("snappy_onnx");
 
     let dir = build.join("rnnoise");
     let source = dir.join("src");

@@ -16,6 +16,7 @@ from snappy_audio_editor.operations import (
     compress_summary,
     convert_params,
     convert_summary,
+    denoise_label,
     denoise_params,
     denoise_summary,
     make_output_stem,
@@ -264,6 +265,9 @@ def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
     assert (params["format"], params["steps"][0]["post_filter"]) == ("source", False)
     assert denoise_summary("standard", 12) == "Cleaned audio with Standard."
     assert denoise_summary("rnnoise", 6) == "Cleaned audio with RNNoise."
+    assert denoise_summary("voice_only", 12) == "Cleaned audio with Spleeter."
+    assert denoise_label("voice_only") == "Separating vocals with Spleeter"
+    assert denoise_label("rnnoise") == "Denoising with RNNoise"
     assert denoise_summary("dpdfnet", 18) == "Cleaned audio with DPDFNet at Aggressive aggressiveness."
 
 

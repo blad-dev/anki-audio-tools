@@ -384,7 +384,8 @@ def test_p3_click_until_field_holds_new_file(
 
 
 @pytest.mark.parametrize(
-    ("algorithm", "label"), [("standard", "Standard"), ("rnnoise", "RNNoise"), ("dpdfnet", "DPDFNet")]
+    ("algorithm", "label"),
+    [("standard", "Standard"), ("rnnoise", "RNNoise"), ("dpdfnet", "DPDFNet"), ("voice_only", "Spleeter")],
 )
 def test_p4_denoise_takes_the_models_own_time_and_little_more(
     anki_mw, load_probe, monkeypatch, algorithm: str, label: str

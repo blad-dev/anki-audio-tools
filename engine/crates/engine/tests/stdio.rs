@@ -709,6 +709,56 @@ fn denoise_with_dpdfnet_starts_afresh_for_every_clip() {
 }
 
 #[test]
+fn voice_only_gives_the_vocals_in_stereo_and_as_long_as_the_clip() {
+    // F-OPS-15. The sound itself is compared with the original program's in neural/tests/spleeter.rs.
+    let dir = temp_dir("voice_only");
+    let source = repo_path("engine/crates/praat/tests/fixtures/vertrag_44k_stereo.mp3");
+    let (mut engine, _, _) = Engine::start();
+    let warmed = engine.call(1, "warm", json!({"model": "voice_only", "post_filter": true}));
+    assert_eq!(warmed["ok"], json!({}));
+    assert_eq!(
+        engine.call(2, "stats", json!({}))["ok"]["models"],
+        json!(["voice_only"])
+    );
+    let mut params = denoise(&source, &dir, "vocals", true);
+    params["steps"][0]["algorithm"] = json!("voice_only");
+    params["format"] = json!("wav");
+    let (progress, reply) = engine.call_with_progress(3, "render", params);
+    let output = dir.join("vocals.wav");
+    assert_eq!(reply["ok"]["output"], output.to_str().unwrap(), "{reply}");
+    let probe = |engine: &mut Engine, id, path: &Path| engine.call(id, "probe", json!({"path": path}))["ok"].clone();
+    let (before, after) = (probe(&mut engine, 4, &source), probe(&mut engine, 5, &output));
+    assert_eq!((&after["sample_rate"], &after["channels"]), (&json!(44_100), &json!(2)));
+    let seconds = |of: &Value| of["duration_ms"].as_f64().unwrap() / 1000.0;
+    assert!((seconds(&before) - seconds(&after)).abs() < 0.06, "{before} {after}");
+    let loud = wav_samples(&output).iter().fold(0.0f64, |peak, s| peak.max(s.abs()));
+    assert!((1000.0..30_000.0).contains(&loud), "{loud}");
+    let (mixed, clean) = (dir.join("vocals_input_44k_stereo.wav"), dir.join("vocals_vocals.wav"));
+    let command = |index: usize| progress[index]["ffmpeg_equivalent"].clone();
+    assert_eq!(
+        command(0),
+        json!([
+            "ffmpeg",
+            "-y",
+            "-i",
+            source,
+            "-vn",
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            "-codec:a",
+            "pcm_s16le",
+            mixed
+        ])
+    );
+    assert_eq!(command(1)[0], "sherpa-spleeter");
+    assert_eq!(command(2)[3], clean.to_str().unwrap());
+    assert_eq!(reply["ok"]["ffmpeg_equivalent"], command(1));
+    assert_eq!(file_names(&dir), ["vocals.wav"], "files between the stages stay");
+}
+
+#[test]
 fn denoise_with_dpdfnet_keeps_the_level_of_a_stereo_clip() {
     // The original mixed down in floats, without ffmpeg's 3 dB off; the way back to stereo takes them off once.
     let dir = temp_dir("dpdfnet_stereo");

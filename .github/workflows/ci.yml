@@ -80,7 +80,7 @@ jobs:
         run: |
           command -v ninja >/dev/null || pipx install ninja
           bash engine/third_party/build_litert.sh
-      - name: Unpack static sherpa-onnx 1.13.2 and Silero VAD
+      - name: Unpack static sherpa-onnx 1.13.2, Silero VAD and Spleeter
         run: bash engine/third_party/build_sherpa.sh
       - name: Install Rust
         run: |
@@ -180,7 +180,7 @@ jobs:
         run: bash engine/third_party/build_rnnoise.sh
       - name: Build static LiteRT 2.1.5
         run: bash engine/third_party/build_litert.sh
-      - name: Unpack static sherpa-onnx 1.13.2 and Silero VAD
+      - name: Unpack static sherpa-onnx 1.13.2, Silero VAD and Spleeter
         run: bash engine/third_party/build_sherpa.sh
       - uses: actions/setup-python@v5
         with:

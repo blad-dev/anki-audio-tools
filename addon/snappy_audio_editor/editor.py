@@ -32,7 +32,6 @@ from .graph_prefetch import GraphPrefetch
 from .jobs import uses_model, with_parameters
 from .models import HOLDERS, ModelKeeper
 from .operations import (
-    DENOISE_LABELS,
     EDIT_OPS,
     PAUSE_KEYS,
     EditConfig,
@@ -42,6 +41,7 @@ from .operations import (
     compress_summary,
     convert_params,
     convert_summary,
+    denoise_label,
     denoise_params,
     denoise_summary,
     format_label,
@@ -686,7 +686,7 @@ def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, comman
 
 
 def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: object, requested_limit: object) -> None:
-    """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12..14)."""
+    """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12..15)."""
     config = _config()
     chosen = str(quick_value("denoise_algorithm", algorithm) or quick_settings(config)["denoise_algorithm"])
     post_filter = bool(config.get("deep_filter_post_filter", True))
@@ -703,7 +703,7 @@ def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: o
         limit_db=limit_db,
     )
     model_keeper().used()
-    summary, label = denoise_summary(chosen, limit_db), f"Denoising with {DENOISE_LABELS[chosen]}"
+    summary, label = denoise_summary(chosen, limit_db), denoise_label(chosen)
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
 
 

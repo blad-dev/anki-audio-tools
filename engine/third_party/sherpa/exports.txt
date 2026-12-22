@@ -7,3 +7,4 @@ SherpaOnnxVoiceActivityDetectorFront
 SherpaOnnxVoiceActivityDetectorPop
 SherpaOnnxVoiceActivityDetectorReset
 SherpaOnnxDestroySpeechSegment
+OrtGetApiBase

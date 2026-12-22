@@ -214,11 +214,12 @@ pub enum PauseAggressiveness {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum DenoiseAlgorithm {
     Standard,
     Rnnoise,
     Dpdfnet,
+    VoiceOnly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -227,6 +228,7 @@ pub enum NeuralModel {
     Standard,
     Rnnoise,
     Dpdfnet,
+    VoiceOnly,
     SileroVad,
 }
 

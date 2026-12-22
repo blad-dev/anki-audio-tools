@@ -1263,6 +1263,19 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(status(0).textContent).toBe("Denoising with RNNoise...");
   });
 
+  it("Spleeter separates the voices (F-OPS-15)", async () => {
+    await mounted();
+    document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
+    expect(part("preset-voice_only").textContent).toContain("Spleeter");
+    part("preset-voice_only").click();
+    expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, model: "voice_only" });
+    expect(button(0, "denoise").title).toBe("Create a new file cleaned with Spleeter");
+    expect(button(2, "denoise").title).toBe("Create a new file cleaned with Standard");
+    part("run-denoise").click();
+    expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "voice_only", limit_db: 12 });
+    expect(status(0).textContent).toBe("Separating vocals with Spleeter...");
+  });
+
   it("DPDFNet shows how strongly it cleans, and each field keeps its own strength (F-OPS-14)", async () => {
     await mounted();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();

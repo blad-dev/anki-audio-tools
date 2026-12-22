@@ -69,8 +69,19 @@ fn die_with_parent() {
 #[cfg(not(target_os = "linux"))]
 fn die_with_parent() {}
 
+/// Large pieces of memory go back to the system when they are freed. By itself glibc keeps up to 32 MB of each size it
+/// has seen, and in every thread's own heap.
+fn return_large_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: called before any other thread runs.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+    }
+}
+
 fn main() {
     die_with_parent();
+    return_large_memory();
     snappy_media::quiet_logs();
     emit(&ReadyEvent::new(VERSION, &CAPABILITIES));
 

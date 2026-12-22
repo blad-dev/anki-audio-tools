@@ -13,17 +13,17 @@ export const PAUSE_AGGRESSIVENESS_LEVELS = {
   aggressive: { silencedetect_threshold_db: -52.0, silencedetect_min_silence_seconds: 0.14, silencedetect_min_speech_seconds: 0.04, silero_threshold: 0.85, silero_min_silence_seconds: 0.15, silero_min_speech_seconds: 0.04 },
 } as const;
 
-export type DenoiseAlgorithm = "standard" | "rnnoise" | "dpdfnet";
+export type DenoiseAlgorithm = "standard" | "rnnoise" | "dpdfnet" | "voice_only";
 
-export const DENOISE_ALGORITHM_VALUES = ["standard", "rnnoise", "dpdfnet"] as const;
+export const DENOISE_ALGORITHM_VALUES = ["standard", "rnnoise", "dpdfnet", "voice_only"] as const;
 
 export type PitchHumMode = "direct" | "pitch_tier";
 
 export const PITCH_HUM_MODE_VALUES = ["direct", "pitch_tier"] as const;
 
-export type NeuralModel = "standard" | "rnnoise" | "dpdfnet" | "silero_vad";
+export type NeuralModel = "standard" | "rnnoise" | "dpdfnet" | "voice_only" | "silero_vad";
 
-export const NEURAL_MODEL_VALUES = ["standard", "rnnoise", "dpdfnet", "silero_vad"] as const;
+export const NEURAL_MODEL_VALUES = ["standard", "rnnoise", "dpdfnet", "voice_only", "silero_vad"] as const;
 
 export type DpdfnetAttnLimitDb = 6 | 12 | 18;
 
