@@ -16,24 +16,26 @@ fn main() {
     });
     let include = prefix.join("include");
     let lib = prefix.join("lib");
+    let windows = env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows";
+    let avcodec = lib.join(if windows { "avcodec.lib" } else { "libavcodec.a" });
     assert!(
-        lib.join("libavcodec.a").exists(),
+        avcodec.exists(),
         "static FFmpeg not found in {}; run scripts/dev.py build-ffmpeg",
         prefix.display()
     );
     println!("cargo:rerun-if-env-changed=SNAPPY_FFMPEG_PREFIX");
     println!("cargo:rerun-if-changed=csrc/sae_media.c");
     println!("cargo:rerun-if-changed=csrc/sae_media.h");
-    println!("cargo:rerun-if-changed={}", lib.join("libavcodec.a").display());
+    println!("cargo:rerun-if-changed={}", avcodec.display());
 
-    cc::Build::new()
-        .file("csrc/sae_media.c")
-        .include(&include)
-        .include("csrc")
-        .flag_if_supported("-Wall")
-        .flag_if_supported("-Wextra")
-        .warnings_into_errors(true)
-        .compile("sae_media");
+    let mut build = cc::Build::new();
+    build.file("csrc/sae_media.c").include(&include).include("csrc");
+    if windows {
+        build.std("c11"); // MSVC's -Wall warns about FFmpeg's and its own headers
+    } else {
+        build.flag("-Wall").flag("-Wextra").warnings_into_errors(true);
+    }
+    build.compile("sae_media");
 
     println!("cargo:rustc-link-search=native={}", lib.display());
     for name in [

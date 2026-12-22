@@ -94,10 +94,10 @@ fn main() {
     if target_os == "linux" {
         build.define("linux", None);
     }
-    build
-        .flag_if_supported("-Wall")
-        .flag_if_supported("-Wno-trigraphs")
-        .compile("sae_praat");
+    if target_os != "windows" {
+        build.flag("-Wall").flag("-Wno-trigraphs");
+    }
+    build.compile("sae_praat");
 
     println!("cargo:rustc-link-search=native={}", lib.display());
     println!("cargo:rustc-link-lib=static=praat");
