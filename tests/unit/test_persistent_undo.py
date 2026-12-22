@@ -175,6 +175,35 @@ def test_the_chain_stops_where_the_old_media_is_gone_or_changed(service: Service
     assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == []
 
 
+def test_an_edit_whose_old_file_goes_while_it_is_recorded_is_passed_over(
+    service: Service, media: Path, caplog, monkeypatch
+) -> None:
+    """There is nothing to go back to then, and that is no error."""
+    _file(media, "gone.mp3")
+    _file(media, "new.mp3")
+    load = persistent_undo._import_sqlite
+    monkeypatch.setattr(
+        persistent_undo, "_import_sqlite", lambda: ((media / "gone.mp3").unlink(missing_ok=True), load())[1]
+    )
+    service.undo.record(
+        Edit(
+            media_dir=media,
+            note_id=7,
+            ord=0,
+            old_html=_html("gone.mp3"),
+            new_html=_html("new.mp3"),
+            old_filename="gone.mp3",
+            new_filename="new.mp3",
+            base_filename="gone.mp3",
+            old_state=EditState(),
+            new_state=EditState(1.5),
+            summary="",
+        )
+    )
+    assert service.chain(Target(media, 7, 0, _html("new.mp3"))) == []
+    assert not [record for record in caplog.records if record.levelname == "ERROR"]
+
+
 def test_undone_rows_leave_the_chain(service: Service, media: Path) -> None:
     _three_edits(service, media)
     rows: list = []

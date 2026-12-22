@@ -403,8 +403,12 @@ class PersistentUndo:
             _import_sqlite()
         except ImportError:
             return
-        old_sha, old_size = fingerprint(old_path)
-        new_sha, new_size = fingerprint(new_path)
+        try:
+            old_sha, old_size = fingerprint(old_path)
+            new_sha, new_size = fingerprint(new_path)
+        except FileNotFoundError as gone:
+            log.info("an edit has no persistent undo: %s", gone)  # deleted since; there is nothing to go back to
+            return
         self._journal.append(
             {
                 "collection_id": collection_id(edit.media_dir),
