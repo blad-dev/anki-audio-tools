@@ -15,6 +15,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   test               Python unit tests, cargo tests, vitest
   test-e2e           acceptance scenarios in real Anki (pytest args pass through)
   perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
+  fuzz               suite #6 with cargo-fuzz: --seconds N for each target (needs `cargo install cargo-fuzz`)
   pack-engine        dist/snappy-engine-<version>-<target>.zip from the release engine, with every license (SPEC §7)
   pack-addon         dist/*.ankiaddon; the engine packs it downloads are those in dist/ or, with --lock, another file's
   release-version    the tag a release of this code has; --engine: that of its engine
@@ -205,6 +206,38 @@ def acceptance_status(_: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+FUZZ_EXTENSIONS = ("mp3", "wav", "ogg", "opus", "flac", "m4a", "webm", "mp4")  # as in fuzz_targets/media.rs
+FUZZ_SEEDS = {
+    "protocol": [
+        b'{"id":1,"method":"probe","params":{"path":"a.mp3"},"lane":"background","key":"1:0"}',
+        b'{"id":2,"method":"render","params":{"source":"a.mp3","output_dir":"b","output_stem":"c","format":"source",'
+        b'"steps":[{"op":"speed","factor":1.5},{"op":"volume","db":3}]}}',
+        b'{"control":"cancel","id":2}',
+        b'{"control":"shutdown"}',
+    ]
+}
+
+
+def fuzz(args: argparse.Namespace) -> None:
+    clips = [
+        path
+        for path in sorted((ROOT / "tests" / "e2e" / "fixtures" / "audio").iterdir())
+        if path.suffix[1:] in FUZZ_EXTENSIONS
+    ]
+    seeds = FUZZ_SEEDS | {
+        "media": [bytes([FUZZ_EXTENSIONS.index(clip.suffix[1:])]) + clip.read_bytes()[: 1 << 16] for clip in clips]
+    }
+    # cargo-fuzz asks for nightly's flags; the pinned compiler takes them too.
+    env = {**os.environ, "RUSTC_BOOTSTRAP": "1"}
+    for target, files in seeds.items():
+        corpus = ENGINE / "fuzz" / "corpus" / target
+        corpus.mkdir(parents=True, exist_ok=True)
+        for number, data in enumerate(files):
+            (corpus / f"seed{number}").write_bytes(data)
+        limits = (f"-max_total_time={args.seconds}", "-timeout=30", "-rss_limit_mb=4096", "-max_len=70000")
+        run("cargo", "fuzz", "run", target, "--", *limits, "-print_final_stats=1", cwd=ENGINE, env=env)
+
+
 def pack_engine(_: argparse.Namespace) -> None:
     import release
 
@@ -248,6 +281,9 @@ def main() -> None:
         ("acceptance-status", acceptance_status),
     ]:
         commands.add_parser(name).set_defaults(func=func)
+    sub = commands.add_parser("fuzz")
+    sub.add_argument("--seconds", type=int, default=600)
+    sub.set_defaults(func=fuzz)
     for name, func in [("check", check), ("test", test)]:
         sub = commands.add_parser(name)
         sub.add_argument("--no-rust-build", action="store_true", help="skip cargo (no FFmpeg build on this OS yet)")

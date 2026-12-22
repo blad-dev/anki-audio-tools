@@ -1,0 +1,33 @@
+# Suite #6 (SPEC §8.4), run nightly by cargo-fuzz: `scripts/dev.py fuzz [--seconds N]`.
+[package]
+name = "snappy-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+snappy-media = { path = "../crates/media" }
+snappy-protocol = { path = "../crates/protocol" }
+
+[[bin]]
+name = "protocol"
+path = "fuzz_targets/protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "media"
+path = "fuzz_targets/media.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+
+[profile.release]
+debug = 1
