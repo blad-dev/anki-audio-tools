@@ -293,6 +293,7 @@ class Runtime implements MenuHost {
   private pending: { field: FieldControls; run: (menus: Menus) => void } | null = null;
   // The field whose command Python is working on: one operation at a time locks every field (F-OPS-22).
   busy: FieldControls | null = null;
+  private focused: HTMLElement | null = null; // what the lock took the focus from
   engine = "";
   presets: readonly PresetOption[] = [];
   // The field whose Graph or Redraw the user waits for; a failed first analysis takes the graph back.
@@ -1069,6 +1070,11 @@ class Runtime implements MenuHost {
   // The lock itself: no command runs until ``field``'s result. showLock() disables the controls.
   hold(field: FieldControls): void {
     this.busy = field;
+    // The lock takes the focus from who works with the keys (a click with the mouse gives none): kept for unlock().
+    const active = document.activeElement;
+    this.focused = active?.closest(".sae-popover,.sae-menu")
+      ? document.querySelector<HTMLElement>(".sae-controls [data-sae-menu][aria-expanded=true]")
+      : (active?.closest<HTMLElement>(".sae-controls button") ?? null);
     this.closeMenus();
     this.quiet();
   }
@@ -1086,7 +1092,20 @@ class Runtime implements MenuHost {
     if (this.busy !== field) return;
     this.busy = null;
     for (const each of this.fields.values()) this.setLocked(each, false);
+    if (this.focused) this.focusAgain(field, this.focused);
     this.drawNext();
+  }
+
+  // Undo is off after the last step: Play then has the focus, so the keys go on from this toolbar.
+  private focusAgain(field: FieldControls, node: HTMLElement): void {
+    this.focused = null;
+    if (document.activeElement !== document.body && document.activeElement !== node) return; // it moved on meanwhile
+    const usable = node.isConnected && node.matches(":enabled");
+    (usable ? node : this.playButton(field))?.focus({ preventScroll: true });
+  }
+
+  private playButton(field: FieldControls): HTMLElement | null {
+    return field.root.querySelector('[data-sae-command="play"]');
   }
 
   private setLocked(field: FieldControls, locked: boolean): void {
@@ -1112,7 +1131,10 @@ class Runtime implements MenuHost {
       const node = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${direction}"]`);
       if (!node) continue;
       const disabled = !!this.busy || field.history[direction].length === 0;
-      if (node.disabled !== disabled) node.disabled = disabled;
+      if (node.disabled === disabled) continue;
+      const loses = !this.busy && node === document.activeElement;
+      node.disabled = disabled;
+      if (loses) this.focusAgain(field, node);
     }
   }
 

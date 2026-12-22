@@ -423,7 +423,7 @@ class SplitMenus implements Menus {
     } else if (button.dataset.saeRun === "preset") {
       host.runPreset(field);
     } else if (button.dataset.saeRun === "play") {
-      this.close(false);
+      this.close(true);
       host.playPause(field);
     } else if (button.dataset.saeFile !== undefined) {
       this.close(true);
@@ -431,7 +431,7 @@ class SplitMenus implements Menus {
     } else {
       const history = button.dataset.saeHistory;
       if (history === "undo" || history === "redo") {
-        this.close(false);
+        this.close(true);
         host.sendHistory(field, history, Number(button.dataset.saeSteps));
       }
     }
@@ -1045,6 +1045,19 @@ class SplitMenus implements Menus {
       event.preventDefault();
       event.stopPropagation();
       this.close(true);
+      return;
+    }
+    if (event.key === "Tab") {
+      // The focus stays in the menu (SPEC §5.3): from its last control on to the first, and back.
+      const all = Array.from(menu.node.querySelectorAll<HTMLElement>("button,a[href],input,select,summary")).filter((node) =>
+        node.matches(":not(:disabled)") && node.tabIndex >= 0 && node.checkVisibility({ visibilityProperty: true }),
+      );
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const edge = event.shiftKey ? 0 : all.length - 1;
+      if (at < 0 || at === edge) {
+        event.preventDefault();
+        all[event.shiftKey ? all.length - 1 : 0]?.focus();
+      }
       return;
     }
     const items = Array.from(menu.node.querySelectorAll<HTMLElement>("[role^=menuitem],[role=radio]"));
