@@ -6,12 +6,11 @@ import { t } from "../shared/t";
 import { BUTTONS } from "./buttons";
 import { icon } from "./icons";
 import { playbackWindow, type Range } from "./region";
-import type { FieldControls, Mark, Menus, PlayState } from "./shared";
+import { JUST_STARTED_MS, type FieldControls, type Mark, type Menus, type PlayState } from "./shared";
 
 const TEXT = { play: BUTTONS.play[0], pause: t`Pause`, noAudio: t`No [sound:...] reference found in the current field.` };
 // The clips Qt WebEngine can't be trusted to seek in: they seek in a WAV copy (seekable.ts).
 export const NO_SEEK = /\.(ogg|oga|opus)$/i;
-const JUST_STARTED_MS = 300;
 
 export abstract class Playback {
   protected menus: Menus | null = null; // once editor-lazy.js has arrived

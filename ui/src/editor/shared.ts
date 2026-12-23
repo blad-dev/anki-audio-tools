@@ -318,6 +318,9 @@ export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { stand
 const LEVEL_LABELS: Readonly<Record<SizeReductionMode, string>> = { gentle: t`Gentle`, normal: t`Normal`, aggressive: t`Aggressive` };
 export const levelLabel = (mode: SizeReductionMode): string => LEVEL_LABELS[mode];
 
+// Chromium may pause a sound by itself this soon after our start: then it is started again, once.
+export const JUST_STARTED_MS = 300;
+
 export function mediaUrl(filename: string): string {
   return encodeURIComponent(filename).replace(/%2F/g, "/");
 }

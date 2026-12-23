@@ -9,7 +9,7 @@ import { pitchRuns } from "./graph-model";
 import { TRASH } from "./help";
 import { icon, svgIcon } from "./icons";
 import { button, h } from "./popover";
-import { type FieldControls, type MenuHost, type PlayState, type TakeCommand, type TakeState, mediaUrl } from "./shared";
+import { JUST_STARTED_MS, type FieldControls, type MenuHost, type PlayState, type TakeCommand, type TakeState, mediaUrl } from "./shared";
 import { t } from "../shared/t";
 
 const TEXT = {
@@ -63,6 +63,7 @@ interface Voice {
   take: TakeEvent | null;
   audio: HTMLAudioElement | null;
   playback: PlayState;
+  asked: number; // when its playback was last started
   untilMs: number; // of the take: only a part is played beside a selected part of the clip
   partEndMs: number; // where the part of the clip ends that was selected when it was recorded
   rated: { track: FieldControls["track"]; startMs: number; score: number | null } | null; // the last closeness, and of what
@@ -130,7 +131,7 @@ export class Voices {
     host.showLock();
     const startMs = Math.min(field.track!.duration_ms, host.mark(field).cursorMs);
     const clipMs = field.track!.duration_ms;
-    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped", untilMs: Infinity, partEndMs: host.partial(field)?.endMs ?? Infinity, rated: null };
+    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped", asked: 0, untilMs: Infinity, partEndMs: host.partial(field)?.endMs ?? Infinity, rated: null };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
       const text = t`Recording starts in ${left}s`;
@@ -198,6 +199,7 @@ export class Voices {
     audio.preload = "auto";
     audio.src = mediaUrl(take.filename);
     audio.addEventListener("ended", () => this.stopTake(field));
+    audio.addEventListener("pause", () => this.onPaused(field, voice, audio));
     const runs = pitchRuns(take);
     if (this.drawn(field)) voice.startMs = alignedStart(pitchRuns(field.track!), runs, voice.startMs);
     this.host.setStatus(field, "info", runs.length ? TEXT.drag : "");
@@ -363,6 +365,7 @@ export class Voices {
       voice.untilMs = untilMs;
     }
     voice.playback = "playing";
+    voice.asked = performance.now();
     this.sync(field);
     void audio.play()?.catch((error: unknown) => {
       if ((error as Error | null)?.name === "AbortError" || voice.playback !== "playing") return; // our own pause
@@ -378,6 +381,19 @@ export class Voices {
       voice.frame = requestAnimationFrame(step);
     };
     voice.frame = requestAnimationFrame(step);
+  }
+
+  // The browser may pause by itself, as in the clip's playback (playback.ts).
+  private onPaused(field: FieldControls, voice: Voice, audio: HTMLAudioElement): void {
+    if (voice.playback !== "playing" || !audio.paused || audio.ended) return;
+    if (performance.now() - voice.asked < JUST_STARTED_MS) {
+      voice.asked = -JUST_STARTED_MS;
+      void audio.play()?.catch(() => this.onPaused(field, voice, audio));
+      return;
+    }
+    cancelAnimationFrame(voice.frame);
+    voice.playback = "paused";
+    this.sync(field);
   }
 
   /** The take falls silent, with the line back at the placed cursor. */

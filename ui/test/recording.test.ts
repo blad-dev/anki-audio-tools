@@ -629,3 +629,41 @@ describe("Play yours, Share yours and Show yours (F-TB-22..24)", () => {
     expect(enabled()).toEqual(RECORDING); // the take is still there
   });
 });
+
+describe("a pause that nobody asked for", () => {
+  const audios: HTMLAudioElement[] = [];
+  const pausedByTheBrowser = () => audios[audios.length - 1].dispatchEvent(new Event("pause")); // jsdom's are always paused
+
+  beforeEach(() => {
+    audios.length = 0;
+    const Real = window.Audio;
+    vi.stubGlobal("Audio", function (...args: []) {
+      const made = new Real(...args);
+      audios.push(made);
+      return made;
+    });
+    drawn();
+    recorded();
+    button("play-recording").click();
+  });
+
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("just after our start is played over once", () => {
+    const starts = vi.mocked(window.HTMLMediaElement.prototype.play).mock.calls.length;
+    pass(40);
+    pausedByTheBrowser();
+    expect(vi.mocked(window.HTMLMediaElement.prototype.play).mock.calls.length).toBe(starts + 1);
+    expect(graph().take?.playback).toBe("playing");
+    pausedByTheBrowser();
+    expect(graph().take?.playback).toBe("paused");
+  });
+
+  it("later, as by a media key, shows in the button, which plays on", () => {
+    pass(1000);
+    pausedByTheBrowser();
+    expect([graph().take?.playback, button("play-recording").textContent]).toEqual(["paused", "Play yours"]);
+    button("play-recording").click();
+    expect(graph().take?.playback).toBe("playing");
+  });
+});
