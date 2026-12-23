@@ -17,6 +17,7 @@ import platform
 import shutil
 import sys
 import time
+import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -352,6 +353,10 @@ def _fail_on_unexpected_error_channels(request):
     def qt_message_handler(message_type, _context, message) -> None:
         if message_type in {QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg}:
             qt_errors.append(str(message))
+        if message_type == QtMsgType.QtFatalMsg:  # Qt ends the process now: nothing else would tell why
+            with ORDER.open("a", encoding="utf-8") as order:
+                order.write(f"Qt: {message}\n")
+                traceback.print_stack(file=order)
 
     handler = _ErrorHandler()
     root_logger = logging.getLogger()

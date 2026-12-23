@@ -94,10 +94,10 @@ jobs:
         if: ${{ failure() && runner.os == 'macOS' }}
         shell: bash
         run: |
-          tail -n 3 e2e-artifacts/order.txt || true
+          tail -n 40 e2e-artifacts/order.txt || true
           sleep 20 # the system writes it after the process has ended
           mkdir -p e2e-artifacts/crash
-          cp ~/Library/Logs/DiagnosticReports/*.ips e2e-artifacts/crash/ || true
+          cp {~,}/Library/Logs/DiagnosticReports/*ython*.ips e2e-artifacts/crash/ || true
       - name: Screenshots
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.anki == 'stable' }} # approved for this system and version
         run: python scripts/dev.py screenshots -rfEs --tb=short
