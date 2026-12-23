@@ -22,6 +22,7 @@ __pycache__/
 .worktrees/
 tests/corpus/cache/
 e2e-artifacts/
+.mutation/
 
 # Editors
 .idea/

@@ -1,0 +1,52 @@
+# mutmut's config for `dev.py mutants python` (suite #13): scripts/mutants.py copies it as the pyproject.toml
+# of the folder it runs mutmut in, where snappy_audio_editor and tests/unit are links to the real ones.
+[tool.mutmut]
+source_paths = ["snappy_audio_editor"]
+# The pure modules: what the unit tests cover without Anki, processes, the network or the microphone.
+only_mutate = [
+  "snappy_audio_editor/batch.py",
+  "snappy_audio_editor/diagnostics.py",
+  "snappy_audio_editor/editor_mount.py",
+  "snappy_audio_editor/errors.py",
+  "snappy_audio_editor/export.py",
+  "snappy_audio_editor/field_session.py",
+  "snappy_audio_editor/graph_prefetch.py",
+  "snappy_audio_editor/models.py",
+  "snappy_audio_editor/operations.py",
+  "snappy_audio_editor/original_import.py",
+  "snappy_audio_editor/pause_artifacts.py",
+  "snappy_audio_editor/persistent_undo.py",
+  "snappy_audio_editor/presets.py",
+  "snappy_audio_editor/records.py",
+  "snappy_audio_editor/review_targets.py",
+  "snappy_audio_editor/settings.py",
+  "snappy_audio_editor/sound_refs.py",
+  "snappy_audio_editor/support_report.py",
+  "snappy_audio_editor/toolbar.py",
+  "snappy_audio_editor/triggers.py",
+]
+# "XXtextXX" shows whether a test reads a text; its upper and lower case would only ask the same again.
+disable_mutation_types = ["string.lower", "string.upper"]
+use_git_change_detection = false
+timeout_constant = 5.0
+pytest_add_cli_args = ["-p", "no:cacheprovider"]
+pytest_add_cli_args_test_selection = [
+  "tests/unit/test_batch.py",
+  "tests/unit/test_diagnostics.py",
+  "tests/unit/test_editor_mount.py",
+  "tests/unit/test_export.py",
+  "tests/unit/test_field_session.py",
+  "tests/unit/test_graph_prefetch.py",
+  "tests/unit/test_models.py",
+  "tests/unit/test_operations.py",
+  "tests/unit/test_original_import.py",
+  "tests/unit/test_pause_artifacts.py",
+  "tests/unit/test_persistent_undo.py",
+  "tests/unit/test_presets.py",
+  "tests/unit/test_review_targets.py",
+  "tests/unit/test_settings.py",
+  "tests/unit/test_sound_refs.py",
+  "tests/unit/test_toolbar.py",
+  "tests/unit/test_triggers.py",
+  "tests/unit/test_upgrade.py",
+]
