@@ -165,6 +165,18 @@ def test_settings_saved_during_an_edit_wait_for_it(anki_mw, monkeypatch) -> None
         wait_for_condition(lambda: name in note.fields[0], timeout=10.0, message="the edit was not undone")
 
 
+def test_audio_removed_during_an_edit_loses_its_toolbar_once_that_is_over(anki_mw, monkeypatch) -> None:
+    """Without a further click: it stayed until the next one."""
+    with _editor_with_tone(anki_mw, "editor_removed_meanwhile.wav") as (editor, _note):
+        held = HeldReplies(monkeypatch)
+        click_selector(editor.web, button_selector("faster"), timeout=5.0)
+        held.wait_arrived()
+        type_into_field(editor, "no audio", leave=True)
+        held.allow_completion()
+        shown = "document.querySelector('.sae-controls')?.dataset.saeSource ?? 'none'"
+        wait_for_js_condition(editor.web, shown, lambda source: source == "none", timeout=5.0)
+
+
 def test_settings_closed_during_a_recording_do_not_end_it(anki_mw, microphone) -> None:  # noqa: F811
     """The toolbar was free again then, without Stop, and the microphone went on."""
     record = button_selector("record-voice")

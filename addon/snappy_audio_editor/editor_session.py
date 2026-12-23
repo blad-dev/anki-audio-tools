@@ -65,6 +65,7 @@ class EditorSession:
         "takes",
         "token",
         "typed_at",
+        "behind",
         "unseen",
     )
 
@@ -83,6 +84,7 @@ class EditorSession:
         self.recorded: set[str] = set()  # the files the user recorded on this note (SPEC C27)
         # Each field's changes the page has not made yet: the files it had before, and the HTML it gets.
         self.unseen: dict[int, list[tuple[list[str], str]]] = {}
+        self.behind = False  # a field was changed during an operation, and is followed after it
         self.typed_at = float("-inf")  # when the page last said that the user types
 
     @property

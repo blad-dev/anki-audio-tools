@@ -24,6 +24,7 @@ from tests.e2e.editor_helpers import (
 from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import click_selector, generate_tone, run_js, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure, trusted_click
+from tests.e2e.race_helpers import HeldReplies
 from tests.e2e.test_editor_voice_recording_comparison_workflow import microphone  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not hasattr(aqt.editor, "NewEditor"), reason="this Anki has only the classic editor")
@@ -208,6 +209,21 @@ def test_nothing_plays_or_records_once_the_browser_has_hidden_the_editor(anki_mw
         wait_for_condition(lambda: microphone.calls == ["start", "cancel"], timeout=5.0)
     finally:
         close_browser(browser)
+
+
+def test_audio_pasted_during_an_edit_gets_its_toolbar_once_that_is_over(anki_mw, new_editor, monkeypatch) -> None:
+    names = [tone(anki_mw, f"new_editor_meanwhile_{side}.wav") for side in ("front", "back")]
+    note = basic_audio_note(anki_mw, names[0])
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, names[0], timeout=15.0)
+    held = HeldReplies(monkeypatch)
+    click_selector(new_editor.web, button_selector("volume-up"), timeout=5.0)
+    held.wait_arrived()
+    put_in(new_editor, 1, f"[sound:{names[1]}]")
+    a_moment(1.0)
+    held.allow_completion()
+    wait_for_js_condition(new_editor.web, SOURCES, lambda found: found[1:] == names[1:], timeout=5.0)
 
 
 def test_an_answer_for_a_window_that_has_closed_is_dropped(anki_mw, new_editor) -> None:

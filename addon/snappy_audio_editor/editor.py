@@ -75,7 +75,7 @@ SPLIT_DEFAULTS_INVALID = tr("Could not save those quick settings.")
 GRAPH_STALE = tr("The selected graph no longer matches the current audio.")
 RECOVERY_STALE = tr("The audio changed before conversion. Try playing it again, then convert the current file.")
 FILE_GONE = tr("This audio file is no longer in the field.")
-SETTINGS_RETRY_MS = 300
+RETRY_MS = 300
 COMMANDS = frozenset(
     {
         "edit",
@@ -222,7 +222,7 @@ def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
             return  # another note by now, without audio
         if session.busy:  # any word of ours would unlock the page now, and end a recording there without its Stop
             if saved:  # with the new settings once that is done; nothing is taken from under it
-                later(SETTINGS_RETRY_MS, lambda: closed(saved))
+                later(RETRY_MS, lambda: closed(saved))
             return
         if saved:
             session = _show_settings(editor, session)
@@ -433,15 +433,40 @@ def _picked(files: list[FieldSession], index: int, name: object, *, changed: boo
 def on_field_changed_by_user(note: Any) -> None:
     """Anki stored a field the user changed (typing timer, or leaving the field): follow its audio file.
 
-    While an operation runs nothing changes here; the check before the next command catches up.
+    While an operation runs nothing changes here; afterwards ``_catch_up`` does it.
     """
     for editor, session in list(SESSIONS.items()):
         if editor.note is not note or session_of(editor) is not session:
             continue
         drop_late_saves(note, session)
-        if not session.busy:
-            for ord_ in list(session.fields):
-                follow(editor, session, ord_)
+        if session.busy:
+            _catch_up(editor, session)
+            continue
+        for ord_ in list(session.fields):
+            follow(editor, session, ord_)
+
+
+def _catch_up(editor: Any, session: EditorSession) -> None:
+    """Follow what the user changed during an operation, once that is over."""
+    if session.behind:
+        return
+    session.behind = True
+    editor_ref = weakref.ref(editor)
+
+    def look() -> None:
+        session.behind = False
+        editor = editor_ref()
+        if editor is None or session_of(editor) is not session:
+            return
+        if session.busy:
+            _catch_up(editor, session)
+            return
+        for ord_ in list(session.fields):
+            follow(editor, session, ord_)
+        if isinstance(editor, new_editor.NewEditorNote):
+            show_new_audio(editor)
+
+    later(RETRY_MS, look)
 
 
 def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: object) -> None:
