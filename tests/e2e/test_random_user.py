@@ -190,7 +190,19 @@ class User:
         configure(self.mw, show_graph_by_default=graph, editor_history_size=history)
         return f"settings graph={graph} history={history}"
 
+    def leave_a_broken_note(self) -> None:
+        """Anki 26.12b1: a change of the note before that comes late gives the next note a field too many, for as long
+        as it is shown. Anki could not store it, and the add-on leaves it alone."""
+        while self.new and self.shown.note is None:
+            page = wait_for_js(self.editor.web, "getNoteInfo()")
+            stored = self.mw.col.get_note(int(page["id"]))
+            if len(page["fields"]) > len(stored.fields):
+                self.show(stored.id)
+                self.done.append("again")
+            QTest.qWait(300)
+
     def step(self) -> None:
+        self.leave_a_broken_note()
         actions = {
             self.click: 50, self.select: 14, self.press: 10, self.type: 8, self.change_note: 8,
             self.lose_file: 3, self.bring_back: 4, self.take_out: 3, self.second_window: 2, self.settings: 2,
@@ -203,10 +215,14 @@ class User:
 
     def check(self) -> None:
         """Once everything is over, all agree. A recording goes on until someone stops it."""
-        session = import_runtime_addon_module(".editor").SESSIONS.get(self.shown)
-        assert session is not None
+        self.wait(600)
+        self.leave_a_broken_note()
+        sessions = import_runtime_addon_module(".editor").SESSIONS
 
         def told() -> str:
+            session = sessions.get(self.shown)
+            if session is None:
+                return f"{self.done[-14:]}\nno session, fields {self.fields}"
             shown = wait_for_js(self.editor.web, SHOWN)
             saved = self.mw.col.get_note(self.shown.note.id).fields
             return (
@@ -216,6 +232,9 @@ class User:
             )
 
         def agrees() -> bool:
+            session = sessions.get(self.shown)  # of the next note, if the page is still on its way there
+            if session is None:
+                return False
             if session.take is not None:
                 stop = button_selector("record-voice", session.take.ord)
                 run_js(self.editor.web, f"document.querySelector({json.dumps(stop)})?.click()")

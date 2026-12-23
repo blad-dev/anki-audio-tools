@@ -46,7 +46,8 @@ export class NotePage {
     const before = this.shown;
     // Anki changes the fields of a note in place; the next note in the Add window, which has the same id, brings its own.
     const other = !before || before.id !== now.id || before.mid !== now.mid || (now.id === NEW && before.fields !== now.fields);
-    if (!other && answers === undefined && now.fields.every((text, ord) => text === this.said[ord])) return;
+    const same = now.fields.length === this.said.length && now.fields.every((text, ord) => text === this.said[ord]);
+    if (!other && answers === undefined && same) return;
     this.shown = now;
     this.said = [...now.fields];
     if (other) this.load += 1;

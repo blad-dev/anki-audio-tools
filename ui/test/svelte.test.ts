@@ -68,6 +68,14 @@ describe("what Python is told", () => {
     ]);
   });
 
+  it("a field too many, left over from the note before, is corrected", () => {
+    page.note = { id: "8", mid: "2", fields: ["[sound:b.mp3]", "back", "left over"] };
+    notes.look();
+    page.note = { id: "8", mid: "2", fields: ["[sound:b.mp3]", "back"] };
+    notes.look();
+    expect(said.map(({ load, fields }) => [load, fields.length])).toEqual([[1, 3], [1, 2]]);
+  });
+
   it("the next note in the Add window is another one, although neither has an id", () => {
     page.note = { id: "0", mid: "1", fields: ["", ""] };
     notes.look();

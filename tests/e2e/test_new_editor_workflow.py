@@ -152,6 +152,22 @@ def test_the_next_note_gets_its_own_toolbar(anki_mw, new_editor) -> None:
     wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
 
 
+def test_a_note_told_with_a_field_of_the_one_before_gets_its_toolbar_once_that_is_corrected(
+    anki_mw, new_editor
+) -> None:
+    """From three fields to two, Anki's page has the third one for a moment more. The note stayed without a toolbar."""
+    note = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_left_over.wav"))
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, "new_editor_left_over.wav", timeout=15.0)
+    ours = import_runtime_addon_module(".new_editor").of(new_editor)
+    said = {"load": ours._load + 1, "writes": ours._writes, "id": str(note.id), "mid": str(note.mid)}
+    ours.told({**said, "fields": [*note.fields, "left over"]})
+    assert ours.note is None
+    ours.told({**said, "fields": list(note.fields)})
+    assert ours.note is not None and ours.note.id == note.id
+    wait_for_single_controls(new_editor, "new_editor_left_over.wav", timeout=15.0)
+
+
 def test_anki_undo_takes_the_edit_back_in_the_toolbar_too(anki_mw, new_editor) -> None:
     name = tone(anki_mw, "new_editor_anki_undo.wav")
     note = basic_audio_note(anki_mw, name)

@@ -77,7 +77,7 @@ class NewEditorNote(StandIn):
         from . import editor as editor_glue
 
         fields = [str(text) for text in said["fields"]]
-        if said["load"] != self._load:
+        if said["load"] != self._load or self.note is None:  # none: it was told with a field of the note before
             if self.added and self.note is not None and self.note.mid == int(said["mid"]):
                 _on_added(self.added)  # the page starts the next note once it has added one
             self._load, self._known = said["load"], fields
