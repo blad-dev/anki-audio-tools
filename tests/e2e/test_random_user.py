@@ -20,7 +20,14 @@ from PyQt6.QtWidgets import QApplication
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, import_runtime_addon_module
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, real_clip, shift_drag
-from tests.e2e.editor_helpers import activate, basic_audio_note, open_editor, press_shortcut, three_audio_field_note
+from tests.e2e.editor_helpers import (
+    activate,
+    basic_audio_note,
+    button_selector,
+    open_editor,
+    press_shortcut,
+    three_audio_field_note,
+)
 from tests.e2e.helpers import run_js, wait_for_condition, wait_for_js
 from tests.e2e.playback_helpers import configure
 from tests.e2e.test_editor_voice_recording_comparison_workflow import Microphone, dismiss_offer
@@ -128,10 +135,35 @@ class User:
         self.editor.set_note(note, hide=False, focusTo=0)
         return f"change field {ord_}"
 
+    def second_window(self) -> str:
+        """The same note in another window, where its first sound is edited; both know of it afterwards."""
+        saved: list[bool] = []
+        self.editor.call_after_note_saved(lambda: saved.append(True))
+        wait_for_condition(lambda: bool(saved))
+        editor, parent = open_editor(self.mw, self.mw.col.get_note(self.editor.note.id))
+        try:
+            self.wait(700)
+            run_js(editor.web, "document.querySelector('[data-sae-command=slower]')?.click()")
+            self.wait(900)
+            editor.call_after_note_saved(lambda: saved.append(True))
+            wait_for_condition(lambda: len(saved) == 2)
+        finally:
+            parent.close()
+            activate(self.editor)
+        # As Anki's windows do after a change in another one.
+        self.editor.set_note(self.mw.col.get_note(self.editor.note.id), hide=False, focusTo=0)
+        return "second window"
+
+    def settings(self) -> str:
+        """Settings were saved: what the toolbar shows and how the graph is drawn."""
+        graph, history = self.random.random() < 0.5, self.random.choice([1, 3, 10])
+        configure(self.mw, show_graph_by_default=graph, editor_history_size=history)
+        return f"settings graph={graph} history={history}"
+
     def step(self) -> None:
         actions = {
             self.click: 50, self.select: 14, self.press: 10, self.type: 8, self.change_note: 8,
-            self.lose_file: 3, self.bring_back: 4, self.take_out: 3,
+            self.lose_file: 3, self.bring_back: 4, self.take_out: 3, self.second_window: 2, self.settings: 2,
         }  # fmt: skip
         ((action, _),) = self.random.choices(list(actions.items()), weights=list(actions.values()))
         self.done.append(action())
@@ -155,7 +187,9 @@ class User:
 
         def agrees() -> bool:
             if session.take is not None:
-                run_js(self.editor.web, "document.querySelector('[data-sae-command=record-voice]')?.click()")
+                stop = button_selector("record-voice", session.take.ord)
+                run_js(self.editor.web, f"document.querySelector({json.dumps(stop)})?.click()")
+                self.wait(500)
                 return False
             if session.busy:
                 return False
