@@ -120,6 +120,7 @@
  "The referenced audio file was not found in Anki's media folder.": "在 Anki 媒體資料夾中找不到參照的音訊檔。",
  "The selected cards do not expose any note fields.": "選取卡片沒有可用的筆記欄位。",
  "The selected graph no longer matches the current audio.": "選取圖表與目前音訊不再相符。",
+ "This audio file is no longer in the field.": "此音訊檔案已不在此欄位中。",
  "The support report file was not found.": "找不到支援報告檔案。",
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "系統不允許執行音訊引擎。請關閉 Anki，在終端機中執行此命令，然後重新啟動 Anki：{0}",
  "There is no audio engine for this computer ({0}).": "沒有適用於此電腦的音訊引擎 ({0})。",

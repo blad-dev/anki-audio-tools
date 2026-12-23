@@ -71,3 +71,12 @@ def placed_text(text: str, token: str, shown: Collection[int]) -> str:
         text,
     )
     return text + "".join(f'<div id="sae-{token}-{ord_}"></div>' for ord_ in sorted(shown) if ord_ not in buttons)
+
+
+def renumbered(old: str, new: str) -> str:
+    """The script that gives the places of session ``old`` still on screen to ``new``, which shows the same fields."""
+    return (
+        f"for(const name of ['id','data-sae-open','data-sae-place']){{const old=(name==='id'?'sae-':'')+'{old}-';"
+        'for(const node of document.querySelectorAll(`[${name}^="${old}"]`))'
+        f"node.setAttribute(name,node.getAttribute(name).replace('{old}-','{new}-'))}}"
+    )

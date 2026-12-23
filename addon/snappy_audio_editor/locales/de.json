@@ -120,6 +120,7 @@
  "The referenced audio file was not found in Anki's media folder.": "Die referenzierte Audiodatei wurde im Medienordner von Anki nicht gefunden.",
  "The selected cards do not expose any note fields.": "Die ausgewählten Karten geben keine Notizfelder frei.",
  "The selected graph no longer matches the current audio.": "Das ausgewählte Diagramm passt nicht mehr zum aktuellen Audio.",
+ "This audio file is no longer in the field.": "Diese Audiodatei ist nicht mehr im Feld.",
  "The support report file was not found.": "Die Supportbericht-Datei wurde nicht gefunden.",
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "Das System lässt die Audio-Engine nicht laufen. Schließen Sie Anki, führen Sie diesen Befehl in einem Terminal aus und starten Sie Anki neu: {0}",
  "There is no audio engine for this computer ({0}).": "Für diesen Computer gibt es keine Audio-Engine ({0}).",

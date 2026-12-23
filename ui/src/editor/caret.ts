@@ -8,7 +8,8 @@ interface CodeMirror {
   replaceRange(text: string, from: unknown, to: unknown): void;
 }
 
-const SOUND = /\[sound:[^\]]*\]/g;
+// As Python reads them: a name may have a ] itself, before its extension.
+const SOUND = /\[sound:(?:(?:(?!\[sound:)[^])*\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav|webm)[\s.]*|[^\]]*)\]/gi;
 
 /** Every sound that differs from ``wanted``, last first; none if there are more or fewer: that text is another one. */
 function outdated<T>(found: [string, T][], wanted: readonly string[]): [string, T, string][] {

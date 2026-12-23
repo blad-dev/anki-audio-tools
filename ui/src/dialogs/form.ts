@@ -80,13 +80,19 @@ export interface NumberOptions {
   testId?: string;
 }
 
-/** A number with its unit. ``set`` gets what is typed, brought into the range; nothing for what is no number. */
+/** A number with its unit. ``set`` gets what is typed, brought into the range; ``value`` for what is no number. */
 export function number(value: number, options: NumberOptions, set: (value: number) => void): HTMLElement {
   const [low, high] = options.range;
   const input = h("input", { type: "number", min: String(low), max: String(high), step: String(options.step), value: String(value) });
   if (options.testId) input.dataset.testid = options.testId;
+  let stored = value;
   input.addEventListener("input", () => {
-    if (Number.isFinite(input.valueAsNumber)) set(Math.min(high, Math.max(low, input.valueAsNumber)));
+    const typed = input.valueAsNumber;
+    set((stored = Number.isFinite(typed) ? Math.min(high, Math.max(low, typed)) : value));
+  });
+  // Who leaves the field sees what will be saved.
+  input.addEventListener("change", () => {
+    input.value = String(stored);
   });
   const unit = options.unit ? h("span", { class: "sae-unit" }, options.unit) : null;
   return h("span", { class: "sae-number" }, ...(options.before ? [unit, input] : [input, unit]));

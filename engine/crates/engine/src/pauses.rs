@@ -254,10 +254,11 @@ pub(crate) fn shorten_pauses(
         "final_output",
         json!({"path": text(&output), "artifact_path": text(&kept_copy), "duration_ms": duration_ms}),
     );
-    let written = run.write_manifest();
-    let shortened = result?;
-    written?;
-    Ok(shortened)
+    let shortened = run.write_manifest().and(result);
+    if shortened.is_err() {
+        let _ = std::fs::remove_file(&output); // its caller never hears of it
+    }
+    shortened
 }
 
 #[allow(clippy::too_many_arguments)]

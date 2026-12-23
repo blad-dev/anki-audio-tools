@@ -25,7 +25,6 @@ import type {
   StatusKind,
   ToolbarButton,
 } from "../shared/contracts";
-import { showSounds } from "./caret";
 import { icon } from "./icons";
 import { errorPage } from "./links";
 import { playbackWindow, type Range } from "./region";
@@ -95,38 +94,6 @@ const SHOW_ANALYZING_MS = 20;
 // Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
 const DRAW_BY_ITSELF_MS = 50;
 const TYPING_EVERY_MS = 500;
-
-const DEFAULT_QUICK: QuickSettings = {
-  speed_step: 1.5,
-  volume_step_db: 15,
-  output_format: "source",
-  share_target: "litterbox",
-  size_reduction_mode: "normal",
-  size_reduction_bitrate_kbps: 64,
-  size_reduction_sample_rate_hz: 32000,
-  size_reduction_channels: 1,
-  denoise_algorithm: "standard",
-  dpdfnet_attn_limit_db: 12,
-  pause_aggressiveness: "normal",
-  pause_detection_algorithm: "silencedetect",
-  pause_silencedetect_threshold_db: -45,
-  pause_silencedetect_min_silence_seconds: 0.3,
-  pause_silencedetect_min_speech_seconds: 0.1,
-  pause_silencedetect_preprocess_denoise: true,
-  pause_silero_threshold: 0.5,
-  pause_silero_min_silence_seconds: 0.45,
-  pause_silero_min_speech_seconds: 0.1,
-  pause_silero_preprocess_denoise: false,
-  pitch_hum_mode: "direct",
-  chorusing_auto_advance_by_default: false,
-  chorusing_auto_advance_repeats: 3,
-  voice_recording_countdown_seconds: 0,
-  graph_voice_range: "general",
-  graph_recording_condition: "auto",
-  graph_smoothness: "very_smooth",
-  graph_voice_lock: "balanced",
-  graph_connect_short_dropouts_ms: 240,
-};
 
 export interface MountTiming {
   note: string;
@@ -278,7 +245,7 @@ class Runtime implements MenuHost {
   markerStrip = false;
   note = "";
   private play: PlaySettings = { repeat: true, pause: 0 };
-  private quick: QuickSettings = DEFAULT_QUICK;
+  private quick = {} as QuickSettings; // Python sends all of them with the first note
   // The values each field position set in its popovers; they outlive the note, as in the original.
   private local = new Map<number, Partial<QuickSettings>>();
   private pauses = new Map<number, number>(); // the pause between repeats set in a Play menu, likewise
@@ -338,7 +305,7 @@ class Runtime implements MenuHost {
     this.typedAt = -Infinity;
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
-    this.quick = { ...DEFAULT_QUICK, ...data.quick };
+    this.quick = { ...this.quick, ...data.quick };
     this.presets = data.presets ?? [];
     const toolbar = data.toolbar ?? ALL_TEXT;
     this.template = this.templateFor(toolbar.filter(isRowButton));
@@ -466,7 +433,7 @@ class Runtime implements MenuHost {
   // New defaults reach every field position that has not set its own value (F-SPL-06); a value equal to the
   // new default is no longer the field's own.
   private applyDefaults(quick: QuickSettings, play: PlaySettings): void {
-    quick = { ...DEFAULT_QUICK, ...quick };
+    quick = { ...this.quick, ...quick };
     this.quick = quick;
     for (const values of this.local.values()) {
       for (const key of Object.keys(values) as QuickKey[]) {
@@ -1002,7 +969,9 @@ class Runtime implements MenuHost {
   }
 
   send(command: BridgeCommand): void {
-    win.pycmd?.("snappy:" + JSON.stringify(command));
+    // The field can have other files by the time Python reads the command: it says which one was meant.
+    const name = "file" in command ? this.fields.get(command.ord)?.files[command.file] : undefined;
+    win.pycmd?.("snappy:" + JSON.stringify({ ...command, name }));
   }
 
   // An edit carries the field's own Speed or Volume value (F-SPL-01); Python clamps it again (F-SPL-03).
@@ -1409,7 +1378,8 @@ class Runtime implements MenuHost {
       this.select(field, event.file);
     }
     const container = field.root.previousElementSibling;
-    if (container && event.html !== undefined) showSounds(container, event.html);
+    const html = event.html;
+    if (container?.contains(document.activeElement) && html !== undefined) this.withMenus(field, (menus) => menus.showSounds(container, html));
     this.setStatus(field, "info", event.text ?? "");
     this.unlock(field);
     this.startPlayback(field, true, true); // play after an edit, undo or redo (F-PLY-03, F-HIS-01)

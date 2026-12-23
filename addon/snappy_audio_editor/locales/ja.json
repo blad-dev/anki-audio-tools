@@ -120,6 +120,7 @@
  "The referenced audio file was not found in Anki's media folder.": "参照された音声ファイルが Anki のメディアフォルダに見つかりません。",
  "The selected cards do not expose any note fields.": "選択したカードには利用可能なノートフィールドがありません。",
  "The selected graph no longer matches the current audio.": "選択したグラフは現在の音声と一致しません。",
+ "This audio file is no longer in the field.": "この音声ファイルはもうフィールドにありません。",
  "The support report file was not found.": "サポートレポートファイルが見つかりませんでした。",
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "システムが音声エンジンの実行を許可していません。Anki を閉じ、ターミナルで次のコマンドを実行してから、Anki を再起動してください: {0}",
  "There is no audio engine for this computer ({0}).": "このコンピューター用の音声エンジンはありません ({0})。",

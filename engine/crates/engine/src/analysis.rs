@@ -4,6 +4,8 @@
 //! `parselmouth.Sound(path)` did in the original; the rest is decoded with FFmpeg and handed to
 //! Praat as samples (SPEC §5.1). The series then go through the original's postprocessing.
 
+use std::fs::File;
+use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -111,11 +113,41 @@ fn check(cancel: &AtomicI32) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Whether a WAV's header promises more sound than the file has, as of a program that wrote to a pipe or was stopped.
+/// Praat believes it: it takes the memory for all of it (8 GB for a placeholder of 2 GB) and draws the rest as silence.
+/// Sizes this close to the largest are "to the end of the file" for Praat too.
+fn overstates_its_length(path: &Path) -> bool {
+    const TO_THE_END: u32 = u32::MAX - 100;
+    let data = || -> std::io::Result<Option<(u32, u64)>> {
+        let mut file = BufReader::new(File::open(path)?);
+        let mut form = [0; 12];
+        file.read_exact(&mut form)?;
+        if &form[..4] != b"RIFF" || &form[8..] != b"WAVE" {
+            return Ok(None);
+        }
+        loop {
+            let mut head = [0; 8];
+            file.read_exact(&mut head)?;
+            let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+            if &head[..4] == b"data" {
+                let left = file.get_ref().metadata()?.len() - file.stream_position()?;
+                return Ok(Some((size, left)));
+            }
+            file.seek_relative(i64::from(size) + i64::from(size % 2))?;
+        }
+    };
+    matches!(data(), Ok(Some((size, left))) if size <= TO_THE_END && u64::from(size) > left)
+}
+
 /// Praat's own readers first, as parselmouth; FFmpeg for what they refuse (Ogg, MP4/m4a, WebM…).
 fn load(path: &Path, cancel: &AtomicI32) -> Result<(Sound, AnalysisDecoder), Failure> {
-    let praat_error = match Sound::read(path) {
-        Ok(sound) => return Ok((sound, AnalysisDecoder::Praat)),
-        Err(error) => error,
+    let praat_error = if overstates_its_length(path) {
+        "The WAV header promises more sound than the file has.".to_owned()
+    } else {
+        match Sound::read(path) {
+            Ok(sound) => return Ok((sound, AnalysisDecoder::Praat)),
+            Err(error) => error.to_string(),
+        }
     };
     check(cancel)?;
     let pcm = snappy_media::decode(path, cancel).map_err(|error| match error {

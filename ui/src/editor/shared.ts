@@ -186,6 +186,8 @@ export interface Menus {
   setViewport(field: FieldControls, startMs: number, endMs: number): void;
   /** Back or Forward (F-CHO-03). */
   step(field: FieldControls, direction: "previous" | "next"): void;
+  /** Shows the sounds of a field's new ``html`` in the input of ``container`` that has the caret. */
+  showSounds(container: Element, html: string): void;
   /** The buttons with reasons of their own to be disabled: Back, Forward and the recording panel's. */
   syncButtons(field: FieldControls): void;
   /** Auto-advance: the selection goes back a marker; false when none is left. */

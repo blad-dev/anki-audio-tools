@@ -105,6 +105,31 @@ def _click_and_wait_for_file(editor, note, command: str, index: int) -> str:
     return _names(note)[index]
 
 
+def test_a_command_is_for_the_file_the_toolbar_shows(anki_mw) -> None:
+    """The field can change without the page knowing yet: before Anki saves it, or while something runs."""
+    media_dir = Path(anki_mw.col.media.dir())
+    first, second, third = _tones(media_dir, "multi_moved", (1.0, 1.0, 1.0))
+    note = _two_file_note(anki_mw, first.name, second.name, f"[sound:{third.name}]")
+    editor, parent = open_editor(anki_mw, note)  # first, third, second
+    try:
+        wait_for_single_controls(editor, first.name)
+        _pick(editor, 1)
+        _chip_is(editor, "2/3", third.name)
+        editor.note.fields[0] = f"[sound:{third.name}] [sound:{second.name}]"
+        made = _click_and_wait_for_file(editor, note, "faster", 0)
+        assert _names(note) == [made, second.name] and made.startswith(third.stem)
+
+        _chip_is(editor, "1/2", made)
+        editor.note.fields[0] = f"[sound:{second.name}]"  # which one the click means nobody knows
+        click_selector(editor.web, button_selector("faster"), timeout=5.0)
+        wait_for_js_condition(editor.web, status_js(), lambda text: "no longer in the field" in (text or ""))
+        assert _names(note) == [second.name]
+        wait_for_js_condition(editor.web, SOURCE_JS, lambda name: name == second.name)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 def _history_labels(editor, direction: str) -> list[str]:
     toggle = f'.sae-controls[data-sae-ord="0"] [data-sae-menu="{direction}"]'
     click_selector(editor.web, toggle, timeout=5.0)

@@ -303,6 +303,17 @@ pub(crate) fn probe(path: &Path) -> Result<Probed, Failure> {
     Ok(Probed { result, meta })
 }
 
+/// How long a file just written is. One that cannot be read again is deleted: its caller never hears of it.
+pub(crate) fn finished_ms(output: &Path) -> Result<u64, Failure> {
+    match probe(output) {
+        Ok(probed) => Ok(probed.result.duration_ms),
+        Err(failure) => {
+            let _ = std::fs::remove_file(output);
+            Err(failure)
+        }
+    }
+}
+
 type ProbeKey = (PathBuf, u64, Option<SystemTime>);
 
 /// LRU of 32 probe results keyed by path, size and mtime (SPEC §5.1 caches).
@@ -439,7 +450,7 @@ pub(crate) fn render(
         let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
         return Ok(RenderResult {
             output: denoised.output.to_string_lossy().into_owned(),
-            duration_ms: probe(&denoised.output)?.result.duration_ms,
+            duration_ms: finished_ms(&denoised.output)?,
             format: denoised.format,
             ffmpeg_equivalent: denoised.command,
             compute_ms,
@@ -472,7 +483,7 @@ pub(crate) fn render(
         let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
         return Ok(RenderResult {
             output: hummed.output.to_string_lossy().into_owned(),
-            duration_ms: probe(&hummed.output)?.result.duration_ms,
+            duration_ms: finished_ms(&hummed.output)?,
             format: hummed.format,
             ffmpeg_equivalent: hummed.command,
             compute_ms,
@@ -524,7 +535,7 @@ pub(crate) fn render(
             "Size reduction did not make a smaller file; note was left unchanged.",
         ));
     }
-    let duration_ms = probe(&output)?.result.duration_ms;
+    let duration_ms = finished_ms(&output)?;
 
     Ok(RenderResult {
         output: output.to_string_lossy().into_owned(),

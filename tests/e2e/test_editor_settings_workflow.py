@@ -10,14 +10,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from tests.e2e.conftest import ADDON_NUMERIC_ID
-from tests.e2e.dialog_helpers import save_settings, settings_dialog
+from tests.e2e.conftest import ADDON_NUMERIC_ID, import_runtime_addon_module
+from tests.e2e.dialog_helpers import open_settings_dialog, save_settings, settings_dialog
 from tests.e2e.editor_helpers import (
     basic_audio_note,
     button_selector,
     click_and_wait_for_new_file,
     open_editor,
     status_js,
+    type_into_field,
 )
 from tests.e2e.graph_helpers import wait_for_track
 from tests.e2e.helpers import (
@@ -25,10 +26,14 @@ from tests.e2e.helpers import (
     generate_tone,
     run_js,
     wait_for_condition,
+    wait_for_js,
     wait_for_js_condition,
     wait_for_selector,
 )
 from tests.e2e.playback_helpers import configure, wait_for_playback
+from tests.e2e.race_helpers import HeldReplies
+
+REPEAT = "repeat-playback-by-default"
 
 
 @contextmanager
@@ -127,3 +132,68 @@ def test_an_edit_can_still_be_undone_after_settings_were_saved(anki_mw) -> None:
         _wait_for_status(editor, "Closed settings.")
         click_selector(editor.web, button_selector("undo"), timeout=5.0)
         wait_for_condition(lambda: name in note.fields[0], timeout=10.0, message="the edit was not undone")
+
+
+def test_the_editor_may_show_a_note_without_audio_when_settings_close(anki_mw) -> None:
+    other = basic_audio_note(anki_mw, "none.wav")
+    other.fields[0] = "no audio"
+    anki_mw.col.update_note(other)
+    with _editor_with_tone(anki_mw, "editor_settings_other_note.wav") as (editor, _note):
+        dialog = _open_from_toolbar(editor)
+        heard: list[bool] = []
+        import_runtime_addon_module(".settings_dialog")._open[1].waiting.append(heard.append)  # another editor
+        editor.set_note(other)
+        click_selector(dialog, '[data-testid="repeat-playback-by-default"]', timeout=5.0)
+        save_settings(dialog)
+        assert heard == [True]
+
+
+def test_settings_saved_during_an_edit_wait_for_it(anki_mw, monkeypatch) -> None:
+    name = "editor_settings_busy.wav"
+    with _editor_with_tone(anki_mw, name) as (editor, note):
+        dialog = _open_from_toolbar(editor)
+        held = HeldReplies(monkeypatch)
+        click_selector(editor.web, button_selector("faster"), timeout=5.0)
+        held.wait_arrived()
+        click_selector(dialog, f'[data-testid="{REPEAT}"]', timeout=5.0)
+        save_settings(dialog)
+        held.allow_completion()
+        wait_for_condition(lambda: name not in note.fields[0], timeout=10.0, message="the edit was dropped")
+        _wait_for_status(editor, "Closed settings.")
+        click_selector(editor.web, button_selector("undo"), timeout=5.0)
+        wait_for_condition(lambda: name in note.fields[0], timeout=10.0, message="the edit was not undone")
+
+
+def test_audio_removed_by_hand_does_not_come_back_with_new_settings(anki_mw) -> None:
+    shown = "document.querySelector('.sae-controls').dataset.saeSource ?? 'none'"
+    with _editor_with_tone(anki_mw, "editor_settings_removed.wav") as (editor, _note):
+        dialog = _open_from_toolbar(editor)
+        type_into_field(editor, "no audio")
+        wait_for_js_condition(editor.web, shown, lambda source: source == "none")
+        click_selector(dialog, f'[data-testid="{REPEAT}"]', timeout=5.0)
+        save_settings(dialog)
+        _wait_for_status(editor, "Closed settings.")
+        assert wait_for_js(editor.web, shown) == "none"
+
+
+def test_a_hidden_window_keeps_what_was_changed(anki_mw) -> None:
+    """Minimizing hides the page as closing does."""
+    dialog = open_settings_dialog(anki_mw)
+    checked = f"document.querySelector('[data-testid=\"{REPEAT}\"]')?.checked"
+    before = wait_for_js(dialog, checked)
+    click_selector(dialog, f'[data-testid="{REPEAT}"]', timeout=5.0)
+    dialog.web.hide()
+    wait_for_js_condition(dialog, "document.visibilityState", lambda state: state == "hidden")
+    dialog.web.show()
+    wait_for_js_condition(dialog, "document.visibilityState", lambda state: state == "visible")
+    assert wait_for_js(dialog, checked) is not before
+    dialog.close()
+    wait_for_js_condition(dialog, "document.querySelector('.sae-settings') === null")
+
+
+def test_another_profile_closes_the_window(anki_mw) -> None:
+    dialog = open_settings_dialog(anki_mw)
+    import_runtime_addon_module(".dialog_host").host().shutdown()
+    assert settings_dialog() is None and not dialog.isVisible()
+    assert open_settings_dialog(anki_mw) is dialog
+    dialog.close()

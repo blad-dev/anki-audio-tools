@@ -2028,3 +2028,139 @@ fn analyze_errors_are_coded_as_the_originals() {
         "praat"
     );
 }
+
+/// A clip of two halves joined byte by byte, as `cat a.mp3 b.mp3` does.
+fn joined(dir: &Path, name: &str, halves: [&[&str]; 2]) -> PathBuf {
+    let extension = name.rsplit('.').next().unwrap();
+    let mut bytes = Vec::new();
+    for (index, extra) in halves.iter().enumerate() {
+        bytes.extend(std::fs::read(tone(dir, &format!("half{index}.{extension}"), 1.0, extra)).unwrap());
+    }
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_clip_that_changes_its_channels_and_rate_midway_can_be_edited_and_drawn() {
+    let dir = temp_dir("joined");
+    let plain: &[&str] = &["-write_xing", "0", "-id3v2_version", "0"];
+    let mono = [plain, &["-ac", "1", "-ar", "44100"]].concat();
+    let stereo = [plain, &["-ac", "2", "-ar", "48000"]].concat();
+    let mp3 = joined(&dir, "joined.mp3", [&mono, &stereo]);
+    let aac = joined(
+        &dir,
+        "joined.aac",
+        [&["-ac", "2", "-ar", "44100"], &["-ac", "1", "-ar", "22050"]],
+    );
+    let (mut engine, _, _) = Engine::start();
+    for (id, source) in [(1, &mp3), (2, &aac)] {
+        let edit = json!({"source": source, "output_dir": dir, "output_stem": format!("louder{id}"), "format": "wav",
+                          "steps": [{"op": "volume", "db": 3.0}]});
+        let reply = engine.call(id, "render", edit);
+        let ms = reply["ok"]["duration_ms"].as_u64().unwrap_or_else(|| panic!("{reply}"));
+        assert!((1950..2150).contains(&ms), "{reply}");
+        // the second half is there, and not silent
+        let samples = wav_samples(Path::new(reply["ok"]["output"].as_str().unwrap()));
+        let tail = &samples[samples.len() * 3 / 4..samples.len() * 7 / 8];
+        assert!(tail.iter().any(|sample| sample.abs() > 1000.0), "{}", source.display());
+    }
+    let reply = engine.call(
+        3,
+        "analyze",
+        json!({"path": aac, "settings": graph_settings(json!({}))}),
+    );
+    let times = reply["ok"]["times_ms"].as_array().unwrap_or_else(|| panic!("{reply}"));
+    assert!(times.last().unwrap().as_f64().unwrap() > 1800.0);
+}
+
+#[test]
+fn an_edit_keeps_the_end_of_a_clip_whose_length_is_guessed() {
+    // Raw AAC says no length: FFmpeg guesses it from the bit rate of the start, here noise before a quiet second half.
+    let dir = temp_dir("guessed");
+    let path = dir.join("guessed.aac");
+    let mut noise = 1_u32;
+    let mut sample = |index: u32| {
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        if index < 20 * 44100 {
+            ((noise >> 16) as i32 % 20000 - 10000) as i16
+        } else {
+            0
+        }
+    };
+    let data: Vec<u8> = (0..80 * 44100).flat_map(|index| sample(index).to_le_bytes()).collect();
+    let wav = dir.join("guessed.wav");
+    std::fs::write(&wav, wav_44100(&data)).unwrap();
+    ffmpeg(&[
+        "-y",
+        "-i",
+        wav.to_str().unwrap(),
+        "-b:a",
+        "64k",
+        "-f",
+        "adts",
+        path.to_str().unwrap(),
+    ]);
+    let (mut engine, _, _) = Engine::start();
+    assert!(
+        ffprobe_duration_ms(&path) < 70_000,
+        "the guess is not short: the test proves nothing"
+    );
+    let probed = engine.call(1, "probe", json!({"path": path}))["ok"]["duration_ms"]
+        .as_u64()
+        .unwrap();
+    assert!((79_900..80_200).contains(&probed), "{probed}");
+    let edit = json!({"source": path, "output_dir": dir, "output_stem": "louder", "format": "wav",
+                      "steps": [{"op": "volume", "db": 1.0}]});
+    let ms = engine.call(2, "render", edit)["ok"]["duration_ms"].as_u64().unwrap();
+    assert!((79_900..80_200).contains(&ms), "{ms}");
+}
+
+#[test]
+fn high_resolution_and_surround_clips_convert_to_mp3() {
+    let dir = temp_dir("high-resolution");
+    let (mut engine, _, _) = Engine::start();
+    for (id, (name, extra)) in [("high.flac", ["-ar", "96000"]), ("surround.m4a", ["-ac", "6"])]
+        .iter()
+        .enumerate()
+    {
+        let source = tone(&dir, name, 1.0, extra);
+        let convert = json!({"source": source, "output_dir": dir, "output_stem": format!("out{id}"), "format": "mp3", "steps": []});
+        let reply = engine.call(id as u64 + 1, "render", convert);
+        assert_eq!(reply["ok"]["format"], "mp3", "{reply}");
+    }
+}
+
+#[test]
+fn a_wav_that_promises_more_sound_than_it_has_is_drawn_as_long_as_it_is() {
+    let dir = temp_dir("promises");
+    let source = tone(&dir, "whole.wav", 3.0, &["-ac", "1", "-ar", "22050"]);
+    let bytes = std::fs::read(&source).unwrap();
+    let at = bytes.windows(4).position(|w| w == b"data").unwrap() + 4;
+    let (mut engine, _, _) = Engine::start();
+    // a program that writes to a pipe, one that was stopped, a download that broke off, and "to the end of the file"
+    for (id, size) in [(1, 0x7fff_f000_u32), (2, 0x8000_0000), (3, 200_000), (4, u32::MAX)] {
+        let path = dir.join(format!("promise{id}.wav"));
+        let mut bytes = bytes.clone();
+        bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        let reply = engine.call(
+            id,
+            "analyze",
+            json!({"path": path, "settings": graph_settings(json!({}))}),
+        );
+        let last = reply["ok"]["times_ms"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{reply}"))
+            .last()
+            .unwrap()
+            .as_f64()
+            .unwrap();
+        assert!((2800.0..3001.0).contains(&last), "{size:#x}: {last}");
+        assert_eq!(
+            reply["ok"]["decoder"],
+            if id == 4 { "praat" } else { "ffmpeg" },
+            "{size:#x}"
+        );
+    }
+}

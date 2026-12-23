@@ -362,6 +362,9 @@ if TYPE_CHECKING:
     BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
 
 
+    MeantFile: TypeAlias = 'str'
+
+
     class SettingsCommand(TypedDict):
         """Open the Settings window (F-TB-20)."""
 
@@ -377,6 +380,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         settings: GraphSettings
 
 
@@ -395,6 +399,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         id: str
 
 
@@ -419,6 +424,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         mode: PitchHumMode
         settings: GraphSettings
 
@@ -430,6 +436,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         algorithm: DenoiseAlgorithm
         limit_db: DpdfnetAttnLimitDb
 
@@ -450,6 +457,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         aggressiveness: PauseAggressiveness
         detector: PauseDetector
         threshold: float
@@ -481,6 +489,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         mode: SizeReductionMode
         bitrate_kbps: float
         sample_rate_hz: float
@@ -494,6 +503,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         source: str
         start_ms: int
         end_ms: int
@@ -507,6 +517,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         settings: GraphSettings
 
 
@@ -517,6 +528,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
 
 
     ShareTarget: TypeAlias = 'Literal["catbox", "litterbox"]'
@@ -529,6 +541,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         take: NotRequired[bool]
         target: ShareTarget
 
@@ -543,6 +556,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         format: ConvertFormat
         source: NotRequired[str]
 
@@ -554,6 +568,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         take: NotRequired[bool]
 
 
@@ -562,6 +577,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         op: EditOp
         value: NotRequired[float]
 
@@ -588,6 +604,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         file: int
+        name: NotRequired[MeantFile]
         direction: HistoryDirection
         steps: int
 

@@ -1,5 +1,6 @@
 // The inline graph as the page sees it: the Graph/Redraw button, the analyze command, the drawn series, the
 // graph area's own controls and the Graph popover (F-TB-07, F-GRA-01, F-GRA-03, F-GRA-11).
+import { unnamed, withDefaults } from "./defaults";
 import type { FieldControls, Mark } from "../src/editor/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +23,7 @@ async function loadRuntime(lazy = true): Promise<Runtime> {
   if (lazy) await import("../src/editor/lazy");
   await import("../src/editor/test-api");
   await import("../src/editor/core");
-  return (window as unknown as { __snappy: Runtime }).__snappy;
+  return withDefaults((window as unknown as { __snappy: Runtime }).__snappy);
 }
 
 function api(): GraphApi {
@@ -68,7 +69,7 @@ let sent: string[];
 
 beforeEach(() => {
   sent = [];
-  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(message);
+  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(unnamed(message));
   delete (window as { __snappyQ?: unknown }).__snappyQ;
   delete (window as { __snappyE?: unknown }).__snappyE;
   delete (window as { __snappyTest?: unknown }).__snappyTest;

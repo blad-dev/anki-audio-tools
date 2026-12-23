@@ -326,6 +326,8 @@ export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] a
 
 export type BridgeCommand = PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
 
+export type MeantFile = string;
+
 /** Open the Settings window (F-TB-20). */
 export interface SettingsCommand {
   cmd: "settings";
@@ -339,6 +341,7 @@ export interface RecordCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   settings: GraphSettings;
 }
 
@@ -355,6 +358,7 @@ export interface PresetCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   id: string;
 }
 
@@ -377,6 +381,7 @@ export interface PitchHumCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   mode: PitchHumMode;
   settings: GraphSettings;
 }
@@ -387,6 +392,7 @@ export interface DenoiseCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   algorithm: DenoiseAlgorithm;
   limit_db: DpdfnetAttnLimitDb;
 }
@@ -409,6 +415,7 @@ export interface RemovePausesCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   aggressiveness: PauseAggressiveness;
   detector: PauseDetector;
   threshold: number;
@@ -437,6 +444,7 @@ export interface CompressCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   mode: SizeReductionMode;
   bitrate_kbps: number;
   sample_rate_hz: number;
@@ -449,6 +457,7 @@ export interface RegionCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   source: string;
   start_ms: number;
   end_ms: number;
@@ -461,6 +470,7 @@ export interface AnalyzeCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   settings: GraphSettings;
 }
 
@@ -470,6 +480,7 @@ export interface SourceInfoCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
 }
 
 export type ShareTarget = "catbox" | "litterbox";
@@ -482,6 +493,7 @@ export interface ShareCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   take?: boolean;
   target: ShareTarget;
 }
@@ -496,6 +508,7 @@ export interface ConvertCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   format: ConvertFormat;
   source?: string;
 }
@@ -506,6 +519,7 @@ export interface RevealCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   take?: boolean;
 }
 
@@ -514,6 +528,7 @@ export interface EditCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   op: EditOp;
   value?: number;
 }
@@ -540,6 +555,7 @@ export interface HistoryCommand {
   note: string;
   ord: number;
   file: number;
+  name?: MeantFile;
   direction: HistoryDirection;
   steps: number;
 }

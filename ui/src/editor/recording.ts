@@ -102,6 +102,7 @@ export class Voices {
         host.setStatus(field, "processing", text);
         voice.timer = window.setTimeout(() => tick(left - 1), 1000);
       } else {
+        voice.timer = 0;
         host.send({ cmd: "record", note: host.note, ord: field.ord, file: field.file, settings: host.graphSettings(field.ord) });
       }
     };
@@ -220,6 +221,7 @@ export class Voices {
     this.voices.delete(field);
     clearTimeout(voice.timer);
     cancelAnimationFrame(voice.frame);
+    if (voice.timer) this.host.unlock(field); // still counting down: Python knows nothing of it
     if (voice.audio) {
       voice.audio.pause();
       voice.audio.removeAttribute("src"); // frees the media player now

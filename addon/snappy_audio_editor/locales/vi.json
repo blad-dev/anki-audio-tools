@@ -120,6 +120,7 @@
  "The referenced audio file was not found in Anki's media folder.": "Không tìm thấy tệp âm thanh được tham chiếu trong thư mục media của Anki.",
  "The selected cards do not expose any note fields.": "Các thẻ đã chọn không có trường ghi chú khả dụng.",
  "The selected graph no longer matches the current audio.": "Biểu đồ đã chọn không còn khớp với âm thanh hiện tại.",
+ "This audio file is no longer in the field.": "Tệp âm thanh này không còn trong trường nữa.",
  "The support report file was not found.": "Không tìm thấy tệp báo cáo hỗ trợ.",
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "Hệ thống không cho phép chạy bộ xử lý âm thanh. Hãy đóng Anki, chạy lệnh này trong terminal rồi khởi động lại Anki: {0}",
  "There is no audio engine for this computer ({0}).": "Không có bộ xử lý âm thanh cho máy tính này ({0}).",

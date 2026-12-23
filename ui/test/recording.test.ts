@@ -2,6 +2,7 @@
 // take's pitch line and its playback (F-REC-01, F-REC-03, F-TB-21..24, F-GRA-02).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { unnamed, withDefaults } from "./defaults";
 import type { MountData } from "../src/shared/contracts";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
@@ -59,7 +60,7 @@ async function mount(extra: Partial<MountData> = {}, lazy = true): Promise<void>
   if (lazy) await import("../src/editor/lazy");
   await import("../src/editor/test-api");
   await import("../src/editor/core");
-  runtime = (window as unknown as { __snappy: Runtime }).__snappy;
+  runtime = withDefaults((window as unknown as { __snappy: Runtime }).__snappy);
   runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 1, files: ["b.wav"] }], test: true, ...extra });
 }
 
@@ -67,7 +68,7 @@ beforeEach(async () => {
   sent = [];
   frames = [];
   now = 1000;
-  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(JSON.parse(message.slice("snappy:".length)));
+  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(JSON.parse(unnamed(message).slice("snappy:".length)));
   document.body.innerHTML = '<div class="fields"><div class="field-container" data-index="0"></div><div class="field-container" data-index="1"></div></div>';
   vi.spyOn(window.HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
   vi.spyOn(window.HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
@@ -303,6 +304,18 @@ describe("The countdown before a recording (F-TB-21)", () => {
     receive({ type: "defaults", ord: 1, quick: { voice_recording_countdown_seconds: 5 }, play: { repeat: false, pause: 0 } });
     const pressed = root().querySelectorAll('.sae-popover [data-sae-preset][aria-pressed="true"]');
     expect(Array.from(pressed, (node) => node.textContent)).toEqual(["5s"]);
+  });
+
+  it("another sound in the field ends it, and the toolbar works again", () => {
+    drawn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { voice_recording_countdown_seconds: 2 }, play: { repeat: false, pause: 0 } });
+    button("record-voice").click();
+    expect(button("slower").disabled).toBe(true);
+    receive({ type: "source", files: ["b.wav"] });
+    expect([button("slower").disabled, graph().status]).toEqual([false, ""]);
+    vi.advanceTimersByTime(5000);
+    expect(commands("record")).toEqual([]);
   });
 
   it("another note ends it", () => {

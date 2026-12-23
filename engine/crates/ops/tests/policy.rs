@@ -62,10 +62,11 @@ fn every_preservable_source_format_has_the_originals_codec() {
         ("webm", "opus", &["-codec:a", "libopus", "-b:a", "128k"]),
     ];
     for (ext, codec, expected) in cases {
-        let (format, argv) = args(OutputFormat::Source, &meta(ext, codec, 22050, 1, None));
+        let rate = if codec == "opus" { 48000 } else { 22050 }; // Opus decodes at 48 kHz, whatever was recorded
+        let (format, argv) = args(OutputFormat::Source, &meta(ext, codec, rate, 1, None));
         assert_eq!(format, ext);
         let mut want: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
-        want.extend(["-ar", "22050", "-ac", "1"].map(String::from));
+        want.extend(["-ar", &rate.to_string(), "-ac", "1"].map(String::from));
         assert_eq!(argv, want, "{ext}/{codec}");
     }
 }
@@ -145,4 +146,27 @@ fn a_zero_in_the_sources_facts_is_as_good_as_unknown() {
     for format in [OutputFormat::Source, OutputFormat::Mp3, OutputFormat::M4a] {
         assert_eq!(args(format, &zero), args(format, &unknown));
     }
+}
+
+#[test]
+fn a_rate_or_channels_the_encoder_has_not_become_the_next_it_has() {
+    let fitted = |format, rate, channels| {
+        let policy = resolve_output_policy(format, &meta("flac", "flac", rate, channels, None));
+        let after = |name: &str| {
+            let at = policy.codec_args.iter().position(|arg| arg == name).unwrap();
+            policy.codec_args[at + 1].parse::<u32>().unwrap()
+        };
+        assert_eq!(
+            (policy.sample_rate, policy.channels),
+            (Some(after("-ar")), Some(after("-ac")))
+        );
+        (after("-ar"), after("-ac"))
+    };
+    assert_eq!(fitted(OutputFormat::Mp3, 96000, 6), (48000, 2));
+    assert_eq!(fitted(OutputFormat::Mp3, 37800, 1), (44100, 1));
+    assert_eq!(fitted(OutputFormat::Mp3, 6000, 2), (8000, 2));
+    assert_eq!(fitted(OutputFormat::M4a, 192000, 6), (96000, 6));
+    assert_eq!(fitted(OutputFormat::Flac, 192000, 6), (192000, 6));
+    let ogg = resolve_output_policy(OutputFormat::Source, &meta("oga", "flac", 44100, 2, None));
+    assert_eq!((ogg.encoder.as_str(), ogg.sample_rate), ("libopus", Some(48000)));
 }

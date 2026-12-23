@@ -162,7 +162,8 @@ class HostDialog(QDialog):
             self.web.evalWithCallback(expr, callback)
 
     def done(self, result: int) -> None:
-        super().done(result)  # hidden first: the page clears its view
+        super().done(result)  # hidden first: nobody sees the page clear its view
+        self.run_js("window.__snappyDialogClosed&&__snappyDialogClosed()")
         controller, self.controller = self.controller, None
         self._view = None
         self.in_use = False
@@ -174,6 +175,7 @@ class HostDialog(QDialog):
 class DialogHost:
     def __init__(self) -> None:
         self._kept: HostDialog | None = None  # the session's window
+        self._shown: list[HostDialog] = []
 
     def prepare(self) -> None:
         """Build the session's window in idle steps, once."""
@@ -214,6 +216,7 @@ class DialogHost:
                 dialog.session_window = True
             self.schedule_build(dialog)
         dialog.in_use = True
+        self._shown.append(dialog)
         dialog.opened_at = time.perf_counter()
         dialog.setWindowTitle(title)
         dialog.setMinimumSize(*(size or MINIMUM))
@@ -230,6 +233,8 @@ class DialogHost:
 
     def closed(self, dialog: HostDialog) -> None:
         """Keep the session's window (hidden, its page clears its view); destroy any other."""
+        if dialog in self._shown:
+            self._shown.remove(dialog)
         if dialog is not self._kept:
             self._destroy(dialog)
 
@@ -240,9 +245,9 @@ class DialogHost:
             self._destroy(dialog)
 
     def shutdown(self) -> None:
-        """Anki is closing: whatever runs stops."""
-        if self._kept is not None and self._kept.controller is not None:
-            self._kept.controller.on_close()
+        """Anki closes, or another profile opens: whatever runs stops, and no window stays on the old collection."""
+        for dialog in list(self._shown):
+            dialog.done(0)
 
     def _destroy(self, dialog: HostDialog) -> None:
         dialog.stop_building()

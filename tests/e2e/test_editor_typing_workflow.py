@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.editor_helpers import (
     basic_audio_note,
     button_selector,
@@ -15,7 +16,11 @@ from tests.e2e.editor_helpers import (
     sound_filename,
     wait_for_single_controls,
 )
+from tests.e2e.graph_helpers import wait_for_track
 from tests.e2e.helpers import generate_tone, run_js, wait_for_condition, wait_for_js_condition
+from tests.e2e.persistent_undo_helpers import reset_persistent_undo_db
+from tests.e2e.playback_helpers import configure
+from tests.e2e.test_editor_processing_presets import preset
 
 
 def _editable(ord_: int) -> str:
@@ -99,7 +104,7 @@ def test_typing_on_in_the_audio_field_keeps_the_new_file(anki_mw, view: str) -> 
         wait_for_js_condition(editor.web, f"!!{_editable(0)}")
         if view == "HTML":
             run_js(editor.web, "document.querySelector('.field-container[data-index=\"0\"] .plain-text-badge').click()")
-            wait_for_js_condition(editor.web, f"!!{cm}")
+            wait_for_js_condition(editor.web, f"!!{cm}?.getValue()")  # Anki fills it in later, caret at the start
             run_js(editor.web, f"{cm}.focus(); {cm}.setCursor({{ line: 0, ch: 3 }})")
             wait_for_js_condition(editor.web, f"{cm}.hasFocus()")
             shown, write = f"{cm}.getValue()", f"{cm}.replaceSelection(' typed')"
@@ -107,6 +112,8 @@ def test_typing_on_in_the_audio_field_keeps_the_new_file(anki_mw, view: str) -> 
             run_js(editor.web, _type(0, ""))
             shown, write = f"{_editable(0)}.textContent", "document.execCommand('insertText', false, ' typed')"
         _settle(editor)
+        if view == "HTML":
+            assert wait_for_js_condition(editor.web, f"{cm}.getCursor().ch") == 3
         made = click_and_wait_for_new_file(editor, note, media_dir, "faster", first)
         text = wait_for_js_condition(editor.web, shown, lambda text: made in text and first not in text)
         assert second in text
@@ -118,6 +125,59 @@ def test_typing_on_in_the_audio_field_keeps_the_new_file(anki_mw, view: str) -> 
             assert sound_filename(html) == made
             assert f"[sound:{second}]" in html
             assert view == "rich text" or html.startswith("Pro typedmpt"), html
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_the_undo_of_an_earlier_session_goes_on_while_typing(anki_mw, monkeypatch) -> None:
+    reset_persistent_undo_db(anki_mw)
+    media_dir = Path(anki_mw.col.media.dir())
+    source = "editor_typing_old_undo.wav"
+    generate_tone(media_dir / source, 1.0)
+    note = basic_audio_note(anki_mw, source)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source)
+        click_and_wait_for_new_file(editor, note, media_dir, "faster", source)
+    finally:
+        editor.set_note(None)
+        parent.close()
+    editor, parent = open_editor(anki_mw, note)
+    undo = f"document.querySelector({json.dumps(button_selector('undo'))})"
+    try:
+        wait_for_js_condition(editor.web, f"!!{_editable(0)} && {undo}?.disabled === false")
+        undo_log = import_runtime_addon_module(".runtime").persistent_undo()
+        chain = undo_log.chain
+
+        def slow_chain(target, limit, done) -> None:
+            chain(target, limit, lambda rows: anki_mw.progress.single_shot(300, lambda: done(rows), False))
+
+        monkeypatch.setattr(undo_log, "chain", slow_chain)
+        run_js(editor.web, _click("undo") + _type(0, " typed"))
+        wait_for_condition(lambda: sound_filename(note.fields[0]) == source, message="undo")
+        _settle(editor)
+        assert "typed" in note.fields[0] and sound_filename(note.fields[0]) == source
+        wait_for_js_condition(editor.web, "document.querySelector('.sae-controls').dataset.busy !== 'true'")
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_presets_graph_is_drawn_while_typing(anki_mw) -> None:
+    media_dir = Path(anki_mw.col.media.dir())
+    source = "editor_typing_preset.wav"
+    generate_tone(media_dir / source, 1.0)
+    note = basic_audio_note(anki_mw, source)
+    configure(anki_mw, audio_processing_presets=[preset("Slow graph", ("slower", {"speed_step": 1.25}), graph=True)])
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source)
+        wait_for_js_condition(editor.web, f"!!{_editable(1)}")
+        run_js(editor.web, _type(1, " typed") + _click("preset"))
+        wait_for_condition(lambda: sound_filename(note.fields[0]) != source, message="the preset")
+        wait_for_track(editor, lambda state: state["sourceFilename"] == sound_filename(note.fields[0]))
+        assert "typed" in note.fields[1]
     finally:
         editor.set_note(None)
         parent.close()

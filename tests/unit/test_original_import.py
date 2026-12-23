@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from snappy_audio_editor import original_import as imports
 from snappy_audio_editor.persistent_undo import Journal
+from snappy_audio_editor.presets import read_presets
 from snappy_audio_editor.triggers import read_rules
 
 OURS = json.loads((Path(imports.__file__).parent / "config.json").read_text(encoding="utf-8"))
@@ -202,3 +203,35 @@ def test_a_broken_undo_history_leaves_ours_alone(tmp_path: Path) -> None:
     assert len(ours.recent_undoable("x", 1, 0, limit=9)) == 1
     ours.append(row(1, "b", "c"))
     ours.close()
+
+
+def test_presets_and_rules_made_here_since_stay_beside_the_originals() -> None:
+    """The original can be installed long after this add-on."""
+    [shipped] = OURS["audio_processing_presets"]
+
+    def preset(id_: str, name: str) -> dict[str, Any]:
+        return {**shipped, "id": id_, "name": name}
+
+    changed = {**shipped, "name": "Shipped, changed there"}
+    ours = {
+        **OURS,
+        "audio_processing_presets": [shipped, preset("mine", "Same name"), preset("both", "Mine")],
+        "audio_trigger_rules": [{"id": "rule", "name": "Rule"}],
+    }
+    theirs = {
+        "audio_processing_presets": [changed, preset("theirs", "same NAME"), preset("both", "Theirs")],
+        "audio_trigger_rules": [],
+    }
+
+    config = imports.merged_config(theirs, ours, OURS)
+
+    names = [(item["id"], item["name"]) for item in config["audio_processing_presets"]]
+    assert names == [
+        (shipped["id"], "Shipped, changed there"),
+        ("theirs", "same NAME"),
+        ("mine", "Same name 2"),
+        ("both", "Mine"),
+    ]
+    assert len(read_presets(config)) == 4
+    assert config["audio_trigger_rules"] == [{"id": "rule", "name": "Rule"}]
+    assert ours["audio_processing_presets"][1]["name"] == "Same name"

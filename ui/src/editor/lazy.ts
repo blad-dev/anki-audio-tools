@@ -22,6 +22,7 @@ import {
   SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
 } from "../shared/contracts";
 import { Commands } from "./commands";
+import { showSounds } from "./caret";
 import { seekableCopy } from "./seekable";
 import { DROPOUTS, FieldGraph, GRAPH_CHOICES, GRAPH_STYLE, GRAPH_TEXT, clampDropouts } from "./graph";
 import { HELP_STYLE, helpBody } from "./help";
@@ -490,6 +491,8 @@ class SplitMenus implements Menus {
   progress(field: FieldControls, ms: number | null): void {
     this.graphs.get(field)?.progress(ms);
   }
+
+  showSounds = showSounds;
 
   seekable(url: string): Promise<string | null> {
     return seekableCopy(url);

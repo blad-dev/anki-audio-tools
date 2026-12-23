@@ -121,6 +121,7 @@ pub fn resolve_output_policy(requested: OutputFormat, meta: &SourceMeta) -> Outp
             }
         }
     }
+    policy.fit_encoder();
     if let Some(rate) = policy.sample_rate {
         policy.codec_args.extend(["-ar".to_owned(), rate.to_string()]);
     }
@@ -130,7 +131,30 @@ pub fn resolve_output_policy(requested: OutputFormat, meta: &SourceMeta) -> Outp
     policy
 }
 
+/// The sample rates an encoder takes, from low to high; None for one that takes any.
+fn rates_of(encoder: &str) -> Option<&'static [u32]> {
+    match encoder {
+        "libmp3lame" => Some(&[8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]),
+        "aac" => Some(&[
+            7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000,
+        ]),
+        "libopus" => Some(&[8000, 12000, 16000, 24000, 48000]),
+        _ => None,
+    }
+}
+
 impl OutputPolicy {
+    /// A rate or a channel count the encoder has not becomes the next it has: a 96 kHz FLAC or a 5.1 M4A converts to
+    /// MP3 too (the original's command failed).
+    fn fit_encoder(&mut self) {
+        if let (Some(rate), Some(rates)) = (self.sample_rate, rates_of(&self.encoder)) {
+            self.sample_rate = rates.iter().find(|one| **one >= rate).or(rates.last()).copied();
+        }
+        if self.encoder == "libmp3lame" {
+            self.channels = self.channels.map(|channels| channels.min(2));
+        }
+    }
+
     fn encode(&mut self, encoder: &str) {
         self.encoder = encoder.to_owned();
         self.codec_args.extend(["-codec:a".to_owned(), encoder.to_owned()]);

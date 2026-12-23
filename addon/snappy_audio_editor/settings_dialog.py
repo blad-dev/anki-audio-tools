@@ -147,7 +147,10 @@ class SettingsController:
         global _open
         _open = None
         for closed in self.waiting:
-            closed(self.saved)
+            try:
+                closed(self.saved)
+            except Exception:  # the window closes all the same, and the other editors hear of it
+                logger.exception("an editor does not show the new settings")
 
     def _save(self, dialog: HostDialog, sent: object) -> None:
         try:

@@ -1,5 +1,6 @@
 // The editor runtime as the page sees it: mount, toolbar, Play, edits and status (SPEC §5.3).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_QUICK, unnamed, withDefaults } from "./defaults";
 import type { FieldControls, MenuHost } from "../src/editor/shared";
 
 import type { MountData, ToolbarButton } from "../src/shared/contracts";
@@ -39,7 +40,7 @@ async function loadRuntime(lazy = true): Promise<Runtime> {
   if (lazy) await import("../src/editor/lazy");
   await import("../src/editor/test-api");
   await import("../src/editor/core");
-  return (window as Window).__snappy as Runtime;
+  return withDefaults((window as Window).__snappy as Runtime);
 }
 
 function controls(): HTMLElement[] {
@@ -63,7 +64,7 @@ let sent: string[];
 
 beforeEach(() => {
   sent = [];
-  window.pycmd = (message: string) => sent.push(message);
+  window.pycmd = (message: string) => sent.push(unnamed(message));
   delete window.__snappyQ;
   delete (window as unknown as { __snappyE?: unknown }).__snappyE;
   delete window.__snappyTest;
@@ -208,7 +209,7 @@ describe("mounting", () => {
   it("mounts notes queued by the bootstrap before the script loaded", async () => {
     window.__snappyQ = [
       { note: "old", fields: [{ ord: 0, files: ["old.mp3"] }] },
-      { note: "new", fields: [{ ord: 1, files: ["new.mp3"] }], test: true },
+      { note: "new", fields: [{ ord: 1, files: ["new.mp3"] }], quick: DEFAULT_QUICK, test: true },
     ];
     await loadRuntime();
     expect(controls().map((node) => node.dataset.saeSource)).toEqual(["new.mp3"]);
@@ -1029,6 +1030,15 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     calls.length = 0;
     button(0, "play").click();
     expect(calls).toEqual(["play c%20d.mp3 at 0"]);
+  });
+
+  it("a command names the file it is for, as the field may have others by now", async () => {
+    const runtime = await mounted(false);
+    const raw: string[] = [];
+    window.pycmd = (message: string) => raw.push(message);
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["c.mp3", "d.mp3"] });
+    button(0, "faster").click();
+    expect(JSON.parse(raw[0].slice("snappy:".length))).toMatchObject({ cmd: "edit", file: 0, name: "c.mp3" });
   });
 
   it("a field whose audio was removed by hand stops and explains on Play, and plays again once audio is back", async () => {

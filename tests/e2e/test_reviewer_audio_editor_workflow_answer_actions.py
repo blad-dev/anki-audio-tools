@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID
-from tests.e2e.dialog_helpers import tools_menu
+from tests.e2e.dialog_helpers import save_settings, settings_dialog, tools_menu
 from tests.e2e.editor_helpers import button_selector, sound_filename, status_js
 from tests.e2e.graph_helpers import wait_for_track
 from tests.e2e.helpers import (
@@ -183,4 +183,19 @@ def test_an_edit_keeps_what_was_changed_in_the_note_since_the_card_came(anki_mw)
 
     text = anki_mw.col.get_note(note.id).fields[ord_]
     assert "changed elsewhere" in text and name in text
+    leave_review(anki_mw)
+
+
+def test_the_toolbar_works_on_after_settings_were_saved(anki_mw) -> None:
+    configure(anki_mw, enable_reviewer_editor=True)
+    reviewer, note, clip, ord_ = prepare_reviewer(anki_mw, "reviewer_settings.mp3")
+    show_answer(reviewer)
+    wait_for_controls(reviewer.web)
+    click_selector(reviewer.web, button_selector("settings", ord_), timeout=5.0)
+    wait_for_condition(lambda: settings_dialog() is not None, message="Settings did not open")
+    dialog = settings_dialog()
+    click_selector(dialog, '[data-testid="repeat-playback-by-default"]', timeout=5.0)
+    save_settings(dialog)
+    wait_for_js_condition(reviewer.web, status_js(ord_), lambda text: text == "Closed settings.")
+    _faster(reviewer, anki_mw, note, clip, ord_)
     leave_review(anki_mw)

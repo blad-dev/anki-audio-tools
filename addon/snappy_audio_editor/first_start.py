@@ -58,7 +58,9 @@ def _found(future: Future[Path | None]) -> None:
 def _import(original: Path) -> None:
     assert mw is not None
     theirs = mw.addonManager.addonMeta(original.name).get("config")
-    config = original_import.merged_config(theirs if isinstance(theirs, dict) else {}, runtime.config())
+    defaults = mw.addonManager.addonConfigDefaults(mw.addonManager.addonFromModule(__name__))
+    theirs = theirs if isinstance(theirs, dict) else {}
+    config = original_import.merged_config(theirs, runtime.config(), defaults)
     runtime.save_config(config)
     history = original_import.undo_history(original)
     if history is not None:

@@ -1,6 +1,7 @@
 // The Preset button: its menu, the command it sends, and the graph a preset can end with (F-TB-04, F-TB-10, F-PRE-02).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { unnamed, withDefaults } from "./defaults";
 import type { GraphSettings, MountData } from "../src/shared/contracts";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
@@ -27,7 +28,7 @@ function menu(): { select: HTMLSelectElement; run: HTMLButtonElement } {
 
 beforeEach(async () => {
   sent = [];
-  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(JSON.parse(message.slice("snappy:".length)));
+  (window as unknown as { pycmd: (message: string) => void }).pycmd = (message) => sent.push(JSON.parse(unnamed(message).slice("snappy:".length)));
   document.body.innerHTML = '<div class="fields"><div class="field-container" data-index="0"></div><div class="field-container" data-index="1"></div></div>';
   vi.spyOn(window.HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
   vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
@@ -36,7 +37,7 @@ beforeEach(async () => {
   for (const name of ["__snappy", "__snappyLazy", "__snappyTest"]) delete (window as unknown as Record<string, unknown>)[name];
   await import("../src/editor/lazy");
   await import("../src/editor/core");
-  runtime = (window as unknown as { __snappy: Runtime }).__snappy;
+  runtime = withDefaults((window as unknown as { __snappy: Runtime }).__snappy);
   runtime.mount(note("n1"));
 });
 

@@ -26,6 +26,7 @@
 #include <libavutil/channel_layout.h>
 #include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
+#include <libswresample/swresample.h>
 
 #include <limits.h>
 #include <stdio.h>
@@ -98,6 +99,19 @@ static int first_audio_stream(const AVFormatContext *ic) {
     return -1;
 }
 
+// How long the packets of the stream are together, in microseconds; 0 when they do not say.
+static int64_t packets_us(AVFormatContext *ic, int idx) {
+    AVPacket *pkt = av_packet_alloc();
+    int64_t sum = 0;
+    if (!pkt) return 0;
+    while (av_read_frame(ic, pkt) >= 0) {
+        if (pkt->stream_index == idx) sum += pkt->duration;
+        av_packet_unref(pkt);
+    }
+    av_packet_free(&pkt);
+    return av_rescale_q(sum, ic->streams[idx]->time_base, AV_TIME_BASE_Q);
+}
+
 int sae_probe(const char *path, SaeProbe *out, char *err, int errlen) {
     memset(out, 0, sizeof(*out));
     AVFormatContext *ic = NULL;
@@ -117,8 +131,85 @@ int sae_probe(const char *path, SaeProbe *out, char *err, int errlen) {
         out->bits_per_raw_sample = par->bits_per_raw_sample;
         const char *fmt = av_get_sample_fmt_name((enum AVSampleFormat)par->format);
         av_strlcpy(out->sample_fmt, fmt ? fmt : "", sizeof(out->sample_fmt));
+        // Without a length in the file (raw AAC, some MP3s, what a browser recorded) FFmpeg guesses it from the bit rate
+        // of the start, or not at all. When that is too short, every edit would cut off the clip's end.
+        if (!out->has_duration || ic->duration_estimation_method == AVFMT_DURATION_FROM_BITRATE) {
+            int64_t counted = packets_us(ic, idx);
+            if (counted > 0 && (!out->has_duration || counted > out->duration_us)) {
+                out->duration_us = counted;
+                out->has_duration = 1;
+            }
+        }
     }
     avformat_close_input(&ic);
+    return 0;
+}
+
+// ---- one format for the whole clip ---------------------------------------------------
+
+// A clip put together of several can change its channels, rate or sample format on the way. What follows is brought
+// into the format of its first frame, as the ffmpeg CLI goes on after such a change.
+typedef struct Uniform {
+    AVFrame *first;  // without samples: the format
+    AVFrame *made;
+    SwrContext *swr;
+    AVFrame *from;  // the format `swr` takes, without samples
+} Uniform;
+
+static void uniform_free(Uniform *u) {
+    av_frame_free(&u->first);
+    av_frame_free(&u->made);
+    av_frame_free(&u->from);
+    swr_free(&u->swr);
+}
+
+static int same_format(const AVFrame *a, const AVFrame *b) {
+    return a->format == b->format && a->sample_rate == b->sample_rate &&
+           a->ch_layout.nb_channels == b->ch_layout.nb_channels;
+}
+
+static int keep_format(AVFrame **kept, const AVFrame *f) {
+    av_frame_free(kept);
+    if (!(*kept = av_frame_alloc())) return AVERROR(ENOMEM);
+    (*kept)->format = f->format;
+    (*kept)->sample_rate = f->sample_rate;
+    int ret = av_channel_layout_copy(&(*kept)->ch_layout, &f->ch_layout);
+    if (ret >= 0 && f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
+        av_channel_layout_default(&(*kept)->ch_layout, f->ch_layout.nb_channels);
+    return ret;
+}
+
+// `frame`, or the same sound in the first frame's format; `*frame` stays the caller's either way.
+static int uniform(Uniform *u, AVFrame **frame) {
+    AVFrame *f = *frame;
+    int ret;
+    if (!u->first) return keep_format(&u->first, f);
+    if (same_format(u->first, f)) return 0;
+    if (!u->from || !same_format(u->from, f)) {
+        swr_free(&u->swr);
+        if ((ret = keep_format(&u->from, f)) < 0) return ret;
+        ret = swr_alloc_set_opts2(&u->swr, &u->first->ch_layout, u->first->format, u->first->sample_rate,
+                                  &u->from->ch_layout, u->from->format, u->from->sample_rate, 0, NULL);
+        if (ret >= 0) ret = swr_init(u->swr);
+        if (ret < 0) {
+            av_frame_free(&u->from);
+            return ret;
+        }
+    }
+    av_frame_free(&u->made);
+    if ((ret = keep_format(&u->made, u->first)) < 0) return ret;
+    AVFrame *made = u->made;
+    if ((made->nb_samples = swr_get_out_samples(u->swr, f->nb_samples)) <= 0) return AVERROR(EINVAL);
+    if ((ret = av_frame_get_buffer(made, 0)) < 0) return ret;
+    if (f->pts != AV_NOPTS_VALUE && f->time_base.num == 1 && f->time_base.den == f->sample_rate) {
+        made->time_base = (AVRational){1, made->sample_rate};
+        // as aresample: without gaps, although the counts of samples are rounded
+        made->pts = av_rescale(swr_next_pts(u->swr, f->pts * made->sample_rate), 1, f->sample_rate);
+    }
+    ret = swr_convert(u->swr, made->extended_data, made->nb_samples, (const uint8_t **)f->extended_data, f->nb_samples);
+    if (ret < 0) return ret;
+    made->nb_samples = made->duration = ret;
+    *frame = made;
     return 0;
 }
 
@@ -164,9 +255,6 @@ static int append_frame(SaePcm *out, int64_t *capacity, const AVFrame *f, char *
         }
         out->planes = av_calloc(out->channels, sizeof(*out->planes));
         if (!out->planes) return AVERROR(ENOMEM);
-    } else if (f->ch_layout.nb_channels != out->channels || f->sample_rate != out->sample_rate) {
-        set_err(err, errlen, "The audio stream changes its channels or sample rate", 0);
-        return AVERROR_PATCHWELCOME;
     }
     if (out->frames + f->nb_samples > *capacity) {
         int64_t grown = FFMAX(out->frames + f->nb_samples, *capacity * 2);
@@ -185,7 +273,7 @@ static int append_frame(SaePcm *out, int64_t *capacity, const AVFrame *f, char *
     return 0;
 }
 
-static int decode_into(AVCodecContext *dec, const AVPacket *pkt, AVFrame *frame, SaePcm *out, int64_t *capacity,
+static int decode_into(AVCodecContext *dec, const AVPacket *pkt, AVFrame *frame, Uniform *format, SaePcm *out, int64_t *capacity,
                        const volatile int32_t *cancel, char *err, int errlen) {
     int ret = avcodec_send_packet(dec, pkt);
     if (ret < 0 && ret != AVERROR_EOF && ret != AVERROR_INVALIDDATA) return ret;
@@ -194,7 +282,9 @@ static int decode_into(AVCodecContext *dec, const AVPacket *pkt, AVFrame *frame,
         ret = avcodec_receive_frame(dec, frame);
         if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
         if (ret < 0) continue;  // as ffmpeg: a damaged frame is skipped
-        ret = append_frame(out, capacity, frame, err, errlen);
+        AVFrame *even = frame;
+        ret = uniform(format, &even);
+        if (ret >= 0) ret = append_frame(out, capacity, even, err, errlen);
         av_frame_unref(frame);
         if (ret < 0) return ret;
     }
@@ -207,6 +297,7 @@ int sae_decode(const char *path, const volatile int32_t *cancel, SaePcm *out, ch
     AVPacket *pkt = av_packet_alloc();
     AVFrame *frame = av_frame_alloc();
     int64_t capacity = 0;
+    Uniform format = {0};
     int ret = (!pkt || !frame) ? AVERROR(ENOMEM) : open_input(path, NULL, cancel, &ic, err, errlen);
     if (ret < 0) goto done;
     int idx = av_find_best_stream(ic, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
@@ -246,11 +337,11 @@ int sae_decode(const char *path, const volatile int32_t *cancel, SaePcm *out, ch
             else set_err(err, errlen, "Could not read the input", ret);
             goto done;
         }
-        if (pkt->stream_index == idx) ret = decode_into(dec, pkt, frame, out, &capacity, cancel, err, errlen);
+        if (pkt->stream_index == idx) ret = decode_into(dec, pkt, frame, &format, out, &capacity, cancel, err, errlen);
         av_packet_unref(pkt);
         if (ret < 0) goto done;
     }
-    ret = decode_into(dec, NULL, frame, out, &capacity, cancel, err, errlen);
+    ret = decode_into(dec, NULL, frame, &format, out, &capacity, cancel, err, errlen);
     if (ret >= 0 && !out->planes) {
         set_err(err, errlen, "The audio stream has no samples", 0);
         ret = AVERROR_INVALIDDATA;
@@ -260,6 +351,7 @@ done:
     if (ret == AVERROR_EXIT) set_err(err, errlen, "cancelled", 0);
     else if (ret < 0 && err && !err[0]) set_err(err, errlen, "Could not decode the audio", ret);
     if (ret < 0) sae_pcm_free(out);
+    uniform_free(&format);
     avcodec_free_context(&dec);
     av_frame_free(&frame);
     av_packet_free(&pkt);
@@ -285,6 +377,7 @@ typedef struct Render {
     int64_t last_frame_pts, last_frame_duration_est, last_filter_in_rescale_delta;
     int64_t ts_offset;
     int64_t samples_out;
+    Uniform format;
     AVIOContext *io;     // spec->read's
     int64_t last_dts;  // of the packets written
     int filters_done;  // the filters take no more input
@@ -647,7 +740,9 @@ static int decode_packet(Render *r, const AVPacket *pkt, const AVCodec *enc_code
         r->dec_bits_per_raw_sample = r->dec->bits_per_raw_sample;
         r->frame->time_base = r->dec->pkt_timebase;
         audio_ts_process(r, r->frame);
-        ret = filter_frame(r, r->frame, enc_codec, err, errlen);
+        AVFrame *even = r->frame;
+        ret = uniform(&r->format, &even);
+        if (ret >= 0) ret = filter_frame(r, even, enc_codec, err, errlen);
         av_frame_unref(r->frame);
         if (ret < 0) return ret;
         if (r->filters_done) return 0;
@@ -742,6 +837,7 @@ done:
     }
     avfilter_graph_free(&r.graph);
     listening = NULL;
+    uniform_free(&r.format);
     avcodec_free_context(&r.enc);
     avcodec_free_context(&r.dec);
     av_frame_free(&r.frame);

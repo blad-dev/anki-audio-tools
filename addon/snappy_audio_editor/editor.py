@@ -67,6 +67,7 @@ from .operations import (
 from .pause_artifacts import new_run
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .presets import preset_by_id, preset_options, run_steps
+from .review_targets import renumbered
 from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
 from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
@@ -102,6 +103,7 @@ OPENED, CLOSED = tr("Opened settings."), tr("Closed settings.")
 SPLIT_DEFAULTS_INVALID = tr("Could not save those quick settings.")
 GRAPH_STALE = tr("The selected graph no longer matches the current audio.")
 RECOVERY_STALE = tr("The audio changed before conversion. Try playing it again, then convert the current file.")
+FILE_GONE = tr("This audio file is no longer in the field.")
 REFERENCED_AUDIO_MISSING = tr("The referenced audio file was not found in Anki's media folder.")
 SHARE_INVALID_TARGET = tr("Unsupported share target.")
 SOURCE_INFO_FAILED = tr("Could not inspect source info.")
@@ -111,6 +113,7 @@ PRESET_NO_CHANGES = tr("Preset made no changes.")
 NO_RECORDING = tr("No voice recording is active.")
 CANCELLED = "AQE-ENGINE-CANCELLED"
 PROCESSING_LABEL = tr("Processing with ffmpeg")
+SETTINGS_RETRY_MS = 300
 TYPING_S = 1.5  # the page says so every 0.5 s at most, and Anki saves 0.6 s after the last key
 COMMANDS = frozenset(
     {
@@ -292,20 +295,39 @@ def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
     def closed(saved: bool) -> None:
         editor = editor_ref()
         session = _session(editor)
-        if editor is None or session is None:
+        if editor is None or session is None or not session.fields:
+            return  # another note by now, without audio
+        if saved and session.busy:  # with the new settings once that is done; nothing is taken from under it
+            _later(SETTINGS_RETRY_MS, lambda: closed(saved))
             return
         if saved:
-            found: list[MountField] = [
-                {"ord": ord_, "files": [fs.current_filename for fs in files]} for ord_, files in session.fields.items()
-            ]
-            token, script = open_note(editor, editor.note, found, session.fields)
-            editor.web.eval(script)
-            _send(editor, *(_history_event(token, fs) for files in session.fields.values() for fs in files))
-            session = SESSIONS[editor]
+            session = _show_settings(editor, session)
         _send_status(editor, session.token, ord_ if ord_ in session.fields else min(session.fields), "info", CLOSED)
 
     open_settings(closed)
     _send_status(editor, session.token, ord_, "info", OPENED)
+
+
+def _show_settings(editor: Any, session: EditorSession) -> EditorSession:
+    """Show the same note with the settings just saved; every file keeps its history."""
+    for ord_ in list(session.fields):
+        _follow(editor, session, ord_)
+    found: list[MountField] = [
+        {"ord": ord_, "files": [fs.current_filename for fs in files]} for ord_, files in session.fields.items()
+    ]
+    token, script = open_note(editor, editor.note, found, session.fields)
+    editor.web.eval(f"{renumbered(session.token, token)}\n{script}")
+    _send(editor, *(_history_event(token, fs) for files in session.fields.values() for fs in files))
+    # A field whose audio the user removed stays without: its toolbar waits for the next clip.
+    lost, session = session.lost, SESSIONS[editor]
+    session.lost = lost
+    _send(editor, *(_source_event(token, ord_, []) for ord_ in sorted(lost)))
+    return session
+
+
+def _later(ms: int, work: Callable[[], None]) -> None:
+    assert mw is not None
+    mw.progress.single_shot(ms, runtime.main_thread_work("editor_later")(work), False)
 
 
 def _prefetch(editor: Any, config: dict[str, Any], files: list[FieldSession]) -> None:
@@ -468,19 +490,22 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         return
     assert isinstance(index, int)
     if command["cmd"] == "source-info":
-        files = session.fields[ord_]
-        if index < len(files):
-            _source_info(editor, session, files[index])
+        fs = _picked(session.fields[ord_], index, command.get("name"))
+        if fs is not None:
+            _source_info(editor, session, fs)
         return
     if session.busy:
         _send_status(editor, session.token, ord_, "processing", STILL_PROCESSING)
         return
+    count = len(session.fields[ord_])
     html = _follow(editor, session, ord_)
-    files = session.fields[ord_]
-    if html is None or index >= len(files):
+    if html is None:
         _send_error(editor, session.token, ord_, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return
-    fs = files[index]
+    fs = _picked(session.fields[ord_], index, command.get("name"), changed=len(session.fields[ord_]) != count)
+    if fs is None:
+        _send_error(editor, session.token, ord_, FILE_GONE, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        return
     _check_disk(editor, session, fs)
     if command["cmd"] == "edit" and command.get("op") in EDIT_OPS:
         _start_edit(editor, session, fs, command["op"], command.get("value"))
@@ -508,6 +533,15 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _analyze(editor, session, fs, command.get("settings"))
     elif command["cmd"] == "record":
         _record(editor, session, fs, command.get("settings"))
+
+
+def _picked(files: list[FieldSession], index: int, name: object, *, changed: bool = False) -> FieldSession | None:
+    """The file a command means: the one the page showed at ``index``, wherever it is by now. With another file in its
+    place, that one, unless the field has more or fewer files than before (``changed``): then nobody knows."""
+    same = [fs for fs in files if fs.current_filename == name]
+    if same:
+        return min(same, key=lambda fs: abs(fs.index - index))
+    return files[index] if index < len(files) and (not changed or name is None) else None
 
 
 def _is_index(value: object) -> bool:
@@ -703,6 +737,13 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
         session.restoring = False
         editor = _field_for(editor_ref, token, fs, generation, html)
         if editor is None:
+            editor = _field_for(editor_ref, token, fs, generation, None)
+            if editor is not None:  # the user typed around the audio meanwhile: the same on the field as it is now
+                _restore_persistent(editor, session, fs, editor.note.fields[fs.ord], steps)
+                return
+            editor = editor_ref()
+            if (now := _session(editor)) is not None and now.token == token:
+                _send_status(editor, token, fs.ord, "info", HISTORY_ITEM_UNAVAILABLE)
             return
         if rows is None:
             _send_error(editor, token, fs.ord, PERSISTENT_UNDO_UNAVAILABLE, AQE_PERSISTENT_UNDO_UNAVAILABLE)
@@ -1235,11 +1276,7 @@ def _render(
             if _is_current(editor_ref, token, fs, generation):
                 request(reply["next"])
             return
-        _on_render_done(editor_ref, token, fs, key, generation, reply, summary, denoises=denoises)
-        if draw is not None and "ok" in reply and fs.current_filename == reply["media"]:
-            editor = editor_ref()
-            if editor is not None:
-                _send(editor, draw)
+        _on_render_done(editor_ref, token, fs, key, generation, reply, summary, denoises=denoises, draw=draw)
 
     def progress(update: dict[str, Any]) -> None:
         argv = update.get("ffmpeg_equivalent")
@@ -1309,6 +1346,7 @@ def _on_render_done(
     summary: str,
     *,
     denoises: bool = False,
+    draw: DrawEvent | None = None,
 ) -> None:
     editor = editor_ref()
     session = _session(editor)
@@ -1332,6 +1370,8 @@ def _on_render_done(
     def apply() -> None:
         if _is_current(editor_ref, token, fs, generation):
             _apply_output(editor, fs, generation, reply["media"], token, summary)
+            if draw is not None and fs.current_filename == reply["media"]:
+                _send(editor, draw)
         else:
             _trash(reply["media"])
 

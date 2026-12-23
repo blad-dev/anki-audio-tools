@@ -16,6 +16,7 @@ import { t } from "../shared/t";
 const host = window as Window & {
   __snappyDialogReady?: number;
   __snappyDialogFrame?: number | null;
+  __snappyDialogClosed?: () => void;
   __snappyDialog?: (message: DialogView | DialogEvent) => void;
   pycmd?: (message: string) => void;
 };
@@ -62,15 +63,18 @@ function ready(): void {
   if (document.visibilityState === "visible") frame();
 }
 
-// The window is kept for the session: hiding it (closing the dialog) clears the view.
+// The window is kept for the session: closing it clears the view. A minimized one is hidden too, and keeps it.
+host.__snappyDialogClosed = () => {
+  dialog = null;
+  tooltips?.hide();
+  document.getElementById("sae-dialog")?.replaceChildren();
+};
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     frame();
   } else {
     host.__snappyDialogFrame = null;
-    dialog = null;
     tooltips?.hide();
-    document.getElementById("sae-dialog")?.replaceChildren();
   }
 });
 if (document.body) ready();

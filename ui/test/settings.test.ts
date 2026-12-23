@@ -55,6 +55,21 @@ describe("The Settings window (F-SET-01)", () => {
     expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("General");
   });
 
+  it("a number field shows what it saves", async () => {
+    await show();
+    const field = box("volume-step-db");
+    const before = field.value;
+    type(field, "3");
+    type(field, ""); // cleared: as it was
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(field.value).toBe(before);
+    const limit = box("max-speed");
+    type(limit, "900");
+    limit.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(limit.value).toBe(limit.max);
+    expect(saved()).toEqual({}); // both are what they were
+  });
+
   it("saves nothing new when nothing was changed", async () => {
     await show();
     expect(saved()).toEqual({});
