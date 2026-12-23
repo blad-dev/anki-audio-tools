@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: An idea or a question
+    url: https://github.com/blad-dev/snappy-audio-editor/discussions
+    about: What the add-on could do, and how to use it
+  - name: A security problem
+    url: https://github.com/blad-dev/snappy-audio-editor/security/advisories/new
+    about: Only the maintainer can read it

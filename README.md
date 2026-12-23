@@ -131,6 +131,10 @@ Your audio is edited on your own computer, and the add-on collects nothing. It g
 
 Your recordings are files in Anki's media folder, so AnkiWeb syncs them like any other sound, until they are in the trash. A support report from Settings → Diagnostics is written to a file on your computer and sent nowhere. It leaves out your user name, but has the names of audio files: read it before you post it.
 
+## What is new
+
+[CHANGELOG.md](CHANGELOG.md) lists it for each version.
+
 ## Where it comes from
 
 Snappy Audio Editor is based on [Anki Audio Quick Editor](https://github.com/ganqqwerty/anki-audio-tools) by Iurii Katkov: the idea, the features and the look come from there. This one is written anew, to run at Anki's own speed on every system, and goes its own way from here.

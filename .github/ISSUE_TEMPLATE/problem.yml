@@ -1,0 +1,33 @@
+name: Something does not work
+description: An error, a wrong result, or something slow
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Any language is fine. A security problem goes a [different way](https://github.com/blad-dev/snappy-audio-editor/blob/main/SECURITY.md), and ideas and questions into the [Discussions](https://github.com/blad-dev/snappy-audio-editor/discussions).
+  - type: textarea
+    id: happened
+    attributes:
+      label: What did you do, and what happened?
+      description: Step by step if you can, and what you expected instead. An error's code (AQE-...) helps, a picture too.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Your system and Anki's version
+      description: Anki's version is in Help → About.
+      placeholder: Windows 11, Anki 25.09.2
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The support report
+      description: Settings → Diagnostics → Reveal Support Report shows the file; drag it in here. It leaves out your user name, but has the names of audio files, so read it first.
+  - type: textarea
+    id: audio
+    attributes:
+      label: The audio file
+      description: Only if the problem is about one file and you may share it. GitHub takes sounds only inside a .zip.
