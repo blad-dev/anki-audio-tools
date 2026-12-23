@@ -73,7 +73,7 @@ def glyph_data(shape: list[Box]) -> bytes:
         return b""
     # Clockwise, as TrueType fills them.
     points = [
-        (x * CELL, y * CELL) for l, b, r, t in shape for x, y in ((l, b), (l, t), (r, t), (r, b))
+        (x * CELL, y * CELL) for x1, y1, x2, y2 in shape for x, y in ((x1, y1), (x1, y2), (x2, y2), (x2, y1))
     ]  # fmt: skip
     xs, ys = [x for x, _ in points], [y for _, y in points]
     data = struct.pack(">5h", len(shape), min(xs), min(ys), max(xs), max(ys))
