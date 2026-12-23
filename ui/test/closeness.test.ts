@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { Runs } from "../src/editor/align";
 import { closeness } from "../src/editor/closeness";
 
+declare const process: { env: Record<string, string | undefined> };
+
 type Points = Array<[number, number]>;
 /** A run of voice from ``from``, ``ms`` long, whose pitch in semitones over 100 Hz is ``melody`` of the share passed. */
 const run = (from: number, ms: number, melody: (share: number) => number): Points =>
@@ -54,7 +56,7 @@ describe("The closeness of two melodies", () => {
     expect(closeness(clip, clip, 5000)).toBeNull();
   });
 
-  it("takes no time to notice, even for two minutes", () => {
+  it.skipIf(process.env.MUTANTS)("takes no time to notice, even for two minutes", () => {
     const long = Array.from({ length: 60 }, (_, index) => run(index * 2000, 1500, index % 2 ? bends : falls));
     const start = performance.now();
     expect(closeness(long, long, 0)).toBeGreaterThan(90);

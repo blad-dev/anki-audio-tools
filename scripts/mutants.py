@@ -230,7 +230,18 @@ def rust(jobs: int, packages: list[str]) -> list[Mutant]:
     engine = ROOT / "engine"
     tool = WORK / "cargo"
     if not (tool / "bin" / "cargo-mutants").exists():
-        run("cargo", "install", "-q", "--locked", "--root", tool, "cargo-mutants", "--version", CARGO_MUTANTS)
+        run(
+            "cargo",
+            "install",
+            "-q",
+            "--locked",
+            "--root",
+            tool,
+            "cargo-mutants",
+            "--version",
+            CARGO_MUTANTS,
+            cwd=engine,
+        )
     out = WORK / "rust"
     shutil.rmtree(out, ignore_errors=True)
     scratch = WORK / "tmp"  # the copies of engine/, each with its own target folder
