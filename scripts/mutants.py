@@ -33,6 +33,7 @@ UI: dict[str, tuple[str, ...]] = {
     "editor/region.ts": (),
     "editor/seekable.ts": (),
     "editor/links.ts": (),
+    "editor/caret.ts": (),
     "shared/t.ts": (),
     "editor/options.ts": ("pauseNumbersOf", "pausePreset", "pauseNumber", "clampCap"),
     "editor/markers.ts": ("defaultMarkers", "toggleMarker", "shiftEdge"),

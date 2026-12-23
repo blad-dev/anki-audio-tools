@@ -18,7 +18,7 @@ like = 'strict=⟦|⟦strict=(True|False)'
 why = "Both sides have the same length by construction; strict only says so."
 
 [[python]]
-like = 'ensure_ascii=⟦False → None⟧'
+like = '(ensure_ascii|strict_timestamps|quote)=⟦False → None⟧'
 why = "Both are false."
 
 [[python]]
@@ -26,6 +26,11 @@ like = 'self\.\w+ = ⟦False → None⟧'
 why = "A flag that is only asked whether it is true."
 
 # --- Python: single places
+
+[[python]]
+where = "triggers.Triggers._store"
+like = 'source_field, "⟦ → XXXX⟧"'
+why = "Neither is the name of an audio file, so a note without the field is never written to."
 
 [[python]]
 where = "persistent_undo.Journal.recent_undoable"

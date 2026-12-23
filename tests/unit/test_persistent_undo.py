@@ -227,13 +227,18 @@ def test_undone_rows_leave_the_chain(service: Service, media: Path, tmp_path: Pa
     assert undone[0] is None and all(abs(at - time.time() * 1000) < 60_000 for at in undone[1:])
 
 
-def test_older_history_goes_on_behind_edits_undone_in_the_editor(service: Service, media: Path) -> None:
+def test_older_history_goes_on_behind_edits_undone_in_the_editor(service: Service, media: Path, tmp_path: Path) -> None:
     _three_edits(service, media)  # the last one is undone, then made again
     everything = service.chain(Target(media, 7, 0, _html("c.mp3"))) or []
     assert len(everything) == 3
     field = Target(media, 7, 0, _html("c.mp3"))
     service.undo.mark_edits(field, [("b.mp3", "c.mp3")], undone=True)
     assert service.chain(Target(media, 7, 0, _html("b.mp3"))) == everything[1:]
+    journal = Journal(tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3")
+    times = [row[0] for row in journal._connect().execute("select undone_at_ms from persistent_undo_operations")]
+    journal.close()
+    [at] = [each for each in times if each is not None]
+    assert abs(at - time.time() * 1000) < 60_000
     service.undo.mark_edits(Target(media, 8, 0, ""), [("b.mp3", "c.mp3")], undone=False)  # another note
     service.undo.mark_edits(Target(media, 7, 1, ""), [("b.mp3", "c.mp3")], undone=False)  # another field
     assert service.chain(field) != everything

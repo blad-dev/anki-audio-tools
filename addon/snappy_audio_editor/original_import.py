@@ -40,13 +40,14 @@ def merged_config(
     """``ours`` with every setting the user changed in the original. What it no longer has is left out (C1, C5); what
     is no value of its setting is passed over where the setting is read. The question can come after weeks: presets and
     rules made here since, which are not among the ``defaults``, stay beside the original's."""
-    config = copy.deepcopy(ours)
+    theirs, config = copy.deepcopy((theirs, ours))
     for key in ours.keys() & theirs.keys() - {"_config_version"}:
-        value = copy.deepcopy(theirs[key])
+        value = theirs[key]
         config[key] = {**config[key], **value} if isinstance(value, dict) and isinstance(config[key], dict) else value
     for key in (PRESETS, RULES):
         if isinstance(theirs.get(key), list) and isinstance(ours.get(key), list):
-            config[key] = _beside(theirs[key], ours[key], (ours if defaults is None else defaults).get(key) or [])
+            made = copy.deepcopy(ours[key])
+            config[key] = _beside(theirs[key], made, (ours if defaults is None else defaults).get(key) or [])
     buttons = config.get(BUTTONS)
     version = theirs.get("_config_version")
     if BUTTONS in theirs and isinstance(buttons, list) and not (isinstance(version, int) and version >= 2):
@@ -56,9 +57,9 @@ def merged_config(
 
 def _beside(theirs: list[Any], ours: list[Any], defaults: list[Any]) -> list[Any]:
     """``theirs``, then what the user made here. The same id twice is the one made here; the same name gets a number."""
-    made = [copy.deepcopy(item) for item in ours if isinstance(item, dict) and item not in defaults]
+    made = [item for item in ours if isinstance(item, dict) and item not in defaults]
     ids = {item.get("id") for item in made}
-    kept = [copy.deepcopy(item) for item in theirs if not (isinstance(item, dict) and item.get("id") in ids)]
+    kept = [item for item in theirs if not (isinstance(item, dict) and item.get("id") in ids)]
     names = {str(item.get("name")).casefold() for item in kept if isinstance(item, dict)}
     for item in made:
         name, number = item.get("name"), 2

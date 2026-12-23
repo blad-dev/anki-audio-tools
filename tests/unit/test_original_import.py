@@ -215,11 +215,23 @@ def test_presets_and_rules_made_here_since_stay_beside_the_originals() -> None:
     changed = {**shipped, "name": "Shipped, changed there"}
     ours = {
         **OURS,
-        "audio_processing_presets": [shipped, preset("mine", "Same name"), preset("both", "Mine")],
+        "audio_processing_presets": [
+            shipped,
+            preset("mine", "Same name"),
+            preset("also mine", "same name 2"),
+            preset("both", "Mine"),
+            preset("third", "Taken"),
+        ],
         "audio_trigger_rules": [{"id": "rule", "name": "Rule"}],
     }
     theirs = {
-        "audio_processing_presets": [changed, preset("theirs", "same NAME"), preset("both", "Theirs")],
+        "audio_processing_presets": [
+            changed,
+            preset("theirs", "same NAME"),
+            preset("both", "Theirs"),
+            preset("taken", "taken"),
+            preset("taken 2", "Taken 2"),
+        ],
         "audio_trigger_rules": [],
     }
 
@@ -229,9 +241,13 @@ def test_presets_and_rules_made_here_since_stay_beside_the_originals() -> None:
     assert names == [
         (shipped["id"], "Shipped, changed there"),
         ("theirs", "same NAME"),
+        ("taken", "taken"),
+        ("taken 2", "Taken 2"),
         ("mine", "Same name 2"),
+        ("also mine", "same name 2 2"),
         ("both", "Mine"),
+        ("third", "Taken 3"),
     ]
-    assert len(read_presets(config)) == 4
+    assert len(read_presets(config)) == 8
     assert config["audio_trigger_rules"] == [{"id": "rule", "name": "Rule"}]
     assert ours["audio_processing_presets"][1]["name"] == "Same name"
