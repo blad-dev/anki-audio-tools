@@ -76,8 +76,10 @@ def test_an_edit_shows_no_tooltip_at_a_pointer_that_rests_on_the_button_clicked_
     try:
         trusted_pointer_to_selector(editor.web, button_selector("play"), click=False)
         wait_for_js_condition(editor.web, TOOLTIP, lambda text: text and text.startswith("Play"), 5.0)
-        for _ in range(2):  # played and paused
+        for name in ("Pause", "Play"):  # played and paused; a slow machine still has a click on its way after the call
             trusted_pointer_to_selector(editor.web, button_selector("play"), click=True)
+            label = f"document.querySelector({button_selector('play')!r}).textContent.trim()"
+            wait_for_js_condition(editor.web, label, lambda text, name=name: text == name, 5.0)
         # The focus alone may show it, where the system's pointer is not over the window; a key hides it.
         run_js(editor.web, f"document.querySelector({button_selector('play')!r}).focus()")
         run_js(editor.web, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }))")

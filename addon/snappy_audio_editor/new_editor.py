@@ -26,6 +26,7 @@ class NewEditorNote(StandIn):
         self.note: Any | None = None
         self.unsaved = False  # the page has changed a field, and Anki may not have stored it yet
         self.newest = _newest_note()  # of the collection, for the Add window
+        self.added = 0  # a note that is new there, perhaps from this Add window
         self._known: list[str] = []  # the fields as the page has them
         self._load = 0  # which of the page's notes ``note`` is
         self._writes = 0
@@ -70,6 +71,8 @@ class NewEditorNote(StandIn):
 
         fields = [str(text) for text in said["fields"]]
         if said["load"] != self._load:
+            if self.added and self.note is not None and self.note.mid == int(said["mid"]):
+                _on_added(self.added)  # the page starts the next note once it has added one
             self._load, self._known = said["load"], fields
             self.note = _note(int(said["id"]), int(said["mid"]), fields)
             if self.note is None:
@@ -85,6 +88,9 @@ class NewEditorNote(StandIn):
         work = self._waiting.pop(said.get("answers", 0), None)
         if work is not None:
             work()
+
+
+_open: weakref.WeakSet[NewEditorNote] = weakref.WeakSet()
 
 
 def _note(note_id: int, notetype_id: int, fields: list[str]) -> Any | None:
@@ -123,24 +129,36 @@ def on_editor_did_init(editor: Any) -> None:
     """The page of an editor is ready: a new one gets our script."""
     if not is_new_editor(editor) or editor.web is None:
         return
-    setattr(editor, ATTRIBUTE, NewEditorNote(editor))
+    note = NewEditorNote(editor)
+    setattr(editor, ATTRIBUTE, note)
+    _open.add(note)
     url = json.dumps(runtime.web_url("editor-svelte.js"))
     editor.web.eval(f"(s=>{{s.src={url};document.head.append(s)}})(document.createElement('script'))")
 
 
-def on_operation(changes: Any, initiator: Any) -> None:
-    """Anki stored something for a page. It names the window, not the editor in it."""
-    editor = of(getattr(initiator, "editor", None))
-    if editor is None:
-        return
-    if not editor.adding:
-        saved(editor)
-    elif changes.card and (newest := _newest_note()) > editor.newest:
-        from . import trigger_hooks
+def on_operation(changes: Any) -> None:
+    """Anki stored something, perhaps for a page: it names the window that is active by then, which may be any."""
+    for editor in list(_open):
+        if not editor.adding:
+            saved(editor)
+        elif changes.card and (newest := _newest_note()) > editor.newest:
+            editor.newest = editor.added = newest
 
-        assert mw is not None and mw.col is not None
-        editor.newest = newest
-        trigger_hooks.on_note_added(mw.col.get_note(newest))  # type: ignore[arg-type]
+
+def _on_added(note_id: int) -> None:
+    from anki.errors import NotFoundError
+    from anki.notes import NoteId
+
+    from . import trigger_hooks
+
+    for editor in _open:
+        editor.added = 0  # it is not from another Add window too
+    assert mw is not None and mw.col is not None
+    try:
+        note = mw.col.get_note(NoteId(note_id))
+    except NotFoundError:
+        return
+    trigger_hooks.on_note_added(note)
 
 
 def saved(editor: NewEditorNote) -> None:

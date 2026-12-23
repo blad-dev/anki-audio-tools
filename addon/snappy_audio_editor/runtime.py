@@ -232,8 +232,16 @@ def output_dir() -> Path:
 
 
 def run_on_main(fn: Callable[[], None]) -> None:
+    """On the main thread, and never before the caller there goes on: Anki's own runs it at once in that case, so that
+    the answer to a request came before its number, and with the client's lock held."""
     assert mw is not None
-    mw.taskman.run_on_main(main_thread_work("engine-callback")(fn))
+    work = main_thread_work("engine-callback")(fn)
+    if threading.current_thread() is threading.main_thread():
+        from aqt.qt import QTimer
+
+        QTimer.singleShot(0, work)
+    else:
+        mw.taskman.run_on_main(work)
 
 
 def persistent_undo() -> PersistentUndo:

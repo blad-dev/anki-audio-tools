@@ -141,7 +141,7 @@ def _on_operation(changes: Any, initiator: Any) -> None:
         from . import new_editor, trigger_hooks
 
         trigger_hooks.on_operation(initiator)
-        new_editor.on_operation(changes, initiator)
+        new_editor.on_operation(changes)
 
 
 def _on_main_window_did_init() -> None:

@@ -194,6 +194,27 @@ def test_a_field_gets_its_toolbar_when_audio_comes_and_loses_it_when_it_goes(ank
     wait_for_js_condition(new_editor.web, SOURCES, lambda found: names[0] not in found, timeout=5.0)
 
 
+def test_a_note_that_anki_stops_loading_is_no_error(anki_mw, new_editor) -> None:
+    """When the next one comes. It is Anki's error, but goes through our script; the fixtures look into the log."""
+    configure(anki_mw)
+    name = tone(anki_mw, "new_editor_stopped.wav")
+    new_editor.set_note(basic_audio_note(anki_mw, name))
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    reason = "Object.assign(new DOMException('stopped', 'AbortError'), {stack: 'at http://x/web/editor-svelte.js:1:1'})"
+    event = f"new PromiseRejectionEvent('unhandledrejection', {{promise: Promise.resolve(), reason: {reason}}})"
+    run_js(new_editor.web, f"window.dispatchEvent({event})")
+    a_moment()
+
+
+@pytest.fixture
+def another_window(anki_mw, monkeypatch) -> None:
+    """The user has gone on to another window: Anki takes the active one for the origin of what a page stores."""
+    from aqt import mediasrv
+
+    monkeypatch.setattr(mediasrv, "active_window_or_main", lambda: anki_mw)
+
+
+@pytest.mark.usefixtures("another_window")
 def test_a_note_in_the_add_window(anki_mw, add_window, monkeypatch) -> None:
     """There Python has no note at all: neither its id nor a hook when it is added."""
     trigger_hooks = import_runtime_addon_module(".trigger_hooks")
@@ -208,16 +229,22 @@ def test_a_note_in_the_add_window(anki_mw, add_window, monkeypatch) -> None:
     louder = wait_for_js_condition(
         editor.web, SOURCES, lambda names: len(names) == 1 and names != [name], timeout=20.0
     )[0]
+    basic_audio_note(anki_mw, name)  # by another add-on
+    anki_mw.reset()
     before = anki_mw.col.note_count()
     a_moment()
+    assert ran == []
     run_js(editor.web, "[...document.querySelectorAll('button.primary')].find((b) => b.innerText === 'Add').click()")
     wait_for_condition(lambda: anki_mw.col.note_count() == before + 1, timeout=10.0, message="Anki added no note")
     added = anki_mw.col.get_note(anki_mw.col.db.scalar("select max(id) from notes"))
     assert added.fields[0] == f"word [sound:{louder}]"
     wait_for_js_condition(editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+    wait_for_condition(lambda: bool(ran), timeout=5.0, message="no trigger ran")
+    a_moment()
     assert ran == [("add", added.fields)]
 
 
+@pytest.mark.usefixtures("another_window")
 def test_triggers_run_once_the_page_has_saved(anki_mw, new_editor, monkeypatch) -> None:
     trigger_hooks = import_runtime_addon_module(".trigger_hooks")
     ran: list[tuple[str, str]] = []

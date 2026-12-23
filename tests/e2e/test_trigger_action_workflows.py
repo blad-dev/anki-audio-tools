@@ -47,10 +47,15 @@ def convert(anki_mw, event: str) -> dict[str, Any]:
     return rule(anki_mw, f"e2e-{event}-convert", event, operation="convert", parameters={"target_format": "mp3"})
 
 
-def state_entry(anki_mw, note_id: int, rule_id: str) -> dict[str, Any]:
-    triggers = import_runtime_addon_module(".triggers")
-    folder = import_runtime_addon_module(".runtime").artifact_root()
-    entries: dict[str, Any] = triggers.State(folder, str(anki_mw.col.path)).entries
+def state_entry(_anki_mw, note_id: int, rule_id: str) -> dict[str, Any]:
+    """Read from the lines that the jobs add. Not with State: it clears them away, under the job that writes one."""
+    folder = import_runtime_addon_module(".runtime").artifact_root() / import_runtime_addon_module(".triggers").FOLDER
+    entries: dict[str, Any] = {}
+    for path in folder.glob("*.jsonl"):
+        for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
+            if line.endswith("\n"):
+                key, entry = json.loads(line)
+                entries[key] = entry
     return entries.get(json.dumps([note_id, rule_id, "Front"], separators=(",", ":")), {})
 
 

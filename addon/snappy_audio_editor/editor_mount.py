@@ -63,12 +63,14 @@ def _json(data: Any) -> str:
     return text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-# Once per page: our scripts' uncaught errors go into the log (F-RUN-02); Anki's and other add-ons' are not ours.
+# Once per page: our scripts' uncaught errors go into the log (F-RUN-02); Anki's and other add-ons' are not ours. Nor is
+# an AbortError: Anki's new editor, whose loadNote we wrap, stops loading a note that way when the next one comes.
 _WATCH = (
     "window.__snappyW||(window.__snappyW=1,(function(w){function f(t,s){/\\/web\\/editor-/.test(s)&&"
     "pycmd('snappy:'+JSON.stringify({cmd:'page-error',text:String(t),stack:s}))}"
     "w.addEventListener('error',function(e){f(e.message,e.error&&e.error.stack||e.filename)});"
-    "w.addEventListener('unhandledrejection',function(e){f(e.reason,e.reason&&e.reason.stack)})})(window));"
+    "w.addEventListener('unhandledrejection',function(e){var r=e.reason||{};"
+    "r.name==='AbortError'||f(e.reason,r.stack)})})(window));"
 )
 
 

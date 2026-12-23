@@ -11,6 +11,7 @@ from pathlib import Path
 import aqt
 import pytest
 
+from tests.e2e.browser_helpers import no_keys_held
 from tests.e2e.editor_helpers import button_selector
 from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js, wait_for_js_condition
 from tests.e2e.reviewer_helpers import (
@@ -54,7 +55,8 @@ def _open_filtered_reviewer_for_note(anki_mw, note, deck_id: int):
 
 
 def _open_edit_current_from_reviewer_link(reviewer, note):
-    reviewer._linkHandler("edit")
+    with no_keys_held("aqt.main"):
+        reviewer._linkHandler("edit")
     edit_current = aqt.dialogs._dialogs["EditCurrent"][1]
     wait_for_condition(
         lambda: edit_current.editor.note is not None and edit_current.editor.note.id == note.id,

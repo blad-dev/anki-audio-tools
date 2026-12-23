@@ -33,13 +33,18 @@ def test_id(name: str) -> str:
 test_id.__test__ = False  # type: ignore[attr-defined]
 
 
+@contextmanager
+def no_keys_held(module_name: str, *, shift: bool = False) -> Iterator[None]:
+    """With Shift Anki opens its experimental editor, and Qt may believe a key held that an earlier test pressed."""
+    held = SimpleNamespace(shift=shift, control=False, alt=False, meta=False)
+    with patch.object(importlib.import_module(module_name), "KeyboardModifiersPressed", lambda: held, create=True):
+        yield
+
+
 def open_browser(anki_mw, notes: tuple[Any, ...], *, new_editor: bool = False) -> Any:
     """The browser with exactly ``notes``, all selected."""
     wanted = {int(note.id) for note in notes}
-    module = importlib.import_module("aqt.browser.browser")
-    # With Shift Anki opens its experimental editor, and under X11 Qt believes a key held that an earlier test pressed.
-    held = SimpleNamespace(shift=new_editor, control=False, alt=False, meta=False)
-    with patch.object(module, "KeyboardModifiersPressed", lambda: held, create=True):
+    with no_keys_held("aqt.browser.browser", shift=new_editor):
         browser = aqt.dialogs.open("Browser", anki_mw, search=(SearchNode(nids={"ids": sorted(wanted)}),))
     browser.show()
     wait_for_condition(
