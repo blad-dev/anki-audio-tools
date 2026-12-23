@@ -177,6 +177,8 @@ export interface Menus {
   key(command: ToolbarCommand | KeyCommand): void;
   /** ``field``'s status says that something runs, or no longer: a long one can be stopped (SPEC C32). */
   working(field: FieldControls, busy: boolean): void;
+  /** No tooltip until the pointer or the focus reaches something again. */
+  untip(): void;
   /** After a copy its status offers to remove it again (SPEC C18). */
   offerRemoval(field: FieldControls, copied: Copied): void;
   /** A click anywhere: closes the menu when outside it; true when the click belonged to the menu. */

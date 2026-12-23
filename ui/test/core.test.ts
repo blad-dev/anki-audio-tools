@@ -2151,6 +2151,20 @@ describe("Tooltips and Help (F-STA-02, F-STA-03)", () => {
     await vi.waitFor(() => expect(bubble()).toBe("Slower\nCreate a new file with slower audio")); // under the resting pointer
   });
 
+  it("the focus that comes back after an edit shows none", async () => {
+    const runtime = await mounted();
+    button(0, "slower").focus();
+    expect(bubble()).not.toBeNull(); // as by Tab
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    button(0, "slower").click();
+    button(0, "slower").blur(); // as a browser does with a disabled button
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "" });
+    expect(document.activeElement).toBe(button(0, "slower"));
+    expect(bubble()).toBeNull();
+    reach(button(0, "slower"));
+    expect(bubble()).not.toBeNull();
+  });
+
   it("a click or a key hides it until the pointer comes back", async () => {
     await mounted();
     reach(button(0, "slower"));

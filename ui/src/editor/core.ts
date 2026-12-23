@@ -896,6 +896,7 @@ class Runtime extends Playback implements MenuHost {
     if (document.activeElement !== document.body && document.activeElement !== node) return; // it moved on meanwhile
     const usable = node.isConnected && node.matches(":enabled");
     (usable ? node : this.playButton(field))?.focus({ preventScroll: true });
+    this.menus?.untip(); // the user has not moved
   }
 
   private playButton(field: FieldControls): HTMLElement | null {

@@ -73,7 +73,7 @@ export class Tooltips {
     this.show();
   }
 
-  private leave(): void {
+  leave(): void {
     this.hide();
     this.watch.disconnect();
     if (this.node && this.title && !this.node.title) this.node.title = this.title;

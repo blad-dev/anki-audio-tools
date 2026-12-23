@@ -517,6 +517,10 @@ class SplitMenus implements Menus {
     hidden.remove();
   }
 
+  untip(): void {
+    this.tooltips.leave();
+  }
+
   working(field: FieldControls, busy: boolean): void {
     if (this.host.busy && this.host.busy !== field) return; // a graph that another field draws by itself
     if (!busy) {
