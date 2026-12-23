@@ -36,6 +36,16 @@ fn a_frame_that_jumps_an_octave_loses_its_pitch() {
 }
 
 #[test]
+fn a_jump_from_only_one_neighbour_is_no_mistake() {
+    // 180 is just as far from 100 as is still allowed, and farther from 99 and 95.
+    for around in [(100.0, 99.0), (99.0, 100.0), (110.0, 95.0), (95.0, 110.0)] {
+        let points = [(0.0, Some(around.0)), (0.01, Some(180.0)), (0.02, Some(around.1))];
+        let median = f64::max(around.0, around.1);
+        assert_eq!(cleaned(&points, 500.0)[1], Some(median), "{around:?}");
+    }
+}
+
+#[test]
 fn three_voiced_frames_in_a_row_give_their_median() {
     let points = [
         (0.0, Some(200.0)),
@@ -65,6 +75,12 @@ fn voiced_parts_under_30_ms_are_dropped_unless_the_clip_cuts_them() {
     let mut want = vec![None; 4];
     want.extend([Some(230.0), Some(240.0), Some(250.0), None, Some(200.0)]);
     assert_eq!(cleaned(&points, 500.0), want);
+}
+
+#[test]
+fn a_voiced_part_of_exactly_30_ms_stays() {
+    let points = [(0.0, None), (0.01, Some(200.0)), (0.02, Some(210.0)), (0.04, None)];
+    assert_eq!(cleaned(&points, 500.0), [None, Some(200.0), Some(210.0), None]);
 }
 
 #[test]

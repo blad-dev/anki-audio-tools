@@ -330,3 +330,33 @@ why = "The last frame has no neighbour after it, so nothing is bridged there."
 where = "crates/ops/src/pauses.rs general"
 like = 'exponent <⟦ → =⟧ 0'
 why = "An exponent of 0 is written without one."
+
+[[rust]]
+where = "crates/ops/src/hum.rs without_short_islands"
+like = 'while index <⟦ → =⟧ frames\.len\(\) \{|index >⟦ → =⟧ start'
+why = "Another turn beyond the last frame, or a part without a frame, changes nothing."
+
+[[rust]]
+where = "crates/ops/src/hum.rs Reading<'a>::at"
+like = 'next\.time_s >⟦ → =⟧ frame\.time_s'
+why = "A next frame of the same time has been stepped to already."
+
+[[rust]]
+where = "crates/ops/src/hum.rs advance"
+like = '⟦% → \+⟧ TAU'
+why = "A full turn more is the same sound; the remainder only keeps the number small."
+
+[[rust]]
+where = "crates/ops/src/hum.rs Envelope::towards"
+like = 'self\.level <⟦ → =⟧ target'
+why = "At the target, both ways stay there."
+
+[[rust]]
+where = "crates/ops/src/hum.rs hum_of_sine"
+like = 'if s >⟦ → =⟧ peak'
+why = "Of two equal numbers, either is the same."
+
+[[rust]]
+where = "crates/ops/src/hum.rs hum_of_sine"
+like = 'if peak >⟦ → =⟧ 0\.0'
+why = "0 / 0 is no number, which becomes a silent sample as well."
