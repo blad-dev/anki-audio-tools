@@ -152,18 +152,37 @@ def jobs_for(event: str, note: Any, config: dict[str, Any], tools: Callable[[], 
 
 
 class State:
-    """What the rules last did to the notes of one collection."""
+    """What the rules last did to the notes of one collection.
+
+    Each job adds a line to a second file, whose lines the next start puts in place: writing them all for each job
+    would take longer with every note.
+    """
 
     def __init__(self, folder: Path, collection: str) -> None:
         digest = hashlib.sha256(collection.encode()).hexdigest()[:16]
         self.path = folder / FOLDER / f"{digest}.json"
+        self.added = self.path.with_suffix(".jsonl")
         self.entries: dict[str, dict[str, Any]] = {}
         try:
             entries = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return
+            entries = None
         if isinstance(entries, dict):
             self.entries = {key: entry for key, entry in entries.items() if isinstance(entry, dict)}
+        try:
+            lines = self.added.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return
+        for line in lines:
+            try:
+                key, entry = json.loads(line)
+            except (TypeError, ValueError):
+                continue  # cut off by a crash
+            self.entries[key] = entry
+        written = self.path.with_suffix(".tmp")
+        written.write_text(json.dumps(self.entries, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(written, self.path)
+        self.added.unlink()
 
     def handled(self, job: Job) -> bool:
         entry = self.entries.get(job.key, {})
@@ -183,9 +202,8 @@ class State:
             "updated_at": datetime.now(UTC).isoformat(),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        written = self.path.with_suffix(".tmp")
-        written.write_text(json.dumps(self.entries, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(written, self.path)
+        with self.added.open("a", encoding="utf-8") as added:
+            added.write(json.dumps([job.key, self.entries[job.key]]) + "\n")
 
 
 class Triggers:

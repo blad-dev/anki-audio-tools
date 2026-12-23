@@ -444,3 +444,32 @@ def test_only_the_reading_and_writing_of_the_note_has_the_collection_to_itself(w
     assert world.save() == 1
     world.work()
     assert events == ["read", "engine", "alone", "read", "write", "done"]
+
+
+def test_the_record_of_a_big_collection_is_not_written_anew_for_each_job(tmp_path: Path) -> None:
+    """20 ms and 3 MB a job at 10,000 notes, as it was: a line is added, and the next start puts them in place."""
+    job = SimpleNamespace(rule=SimpleNamespace(fingerprint="f"))
+    state = State(tmp_path, "/c.anki2")
+    for number in range(300):
+        job.key = f'[{number},"r","Front"]'
+        state.done(job, f"{number}.mp3", None)  # type: ignore[arg-type]
+    written = [path for path in state.path.parent.iterdir() if path != state.path]
+    assert not state.path.exists() and [path.read_text(encoding="utf-8").count("\n") for path in written] == [300]
+    state.done(job, None, "it broke")  # type: ignore[arg-type]
+    again = State(tmp_path, "/c.anki2")
+    assert again.entries == state.entries and len(again.entries) == 300
+    assert again.entries[job.key]["last_error"] == "it broke"
+    assert json.loads(state.path.read_text(encoding="utf-8")) == state.entries
+    assert list(state.path.parent.iterdir()) == [state.path]
+
+
+def test_a_line_cut_off_by_a_crash_costs_only_itself(tmp_path: Path) -> None:
+    job = SimpleNamespace(rule=SimpleNamespace(fingerprint="f"), key='[1,"r","Front"]')
+    state = State(tmp_path, "/c.anki2")
+    state.done(job, "1.mp3", None)  # type: ignore[arg-type]
+    with state.added.open("a", encoding="utf-8") as added:
+        added.write('["[2,\\"r\\",\\"Front\\"]", {"status": "succ')
+    again = State(tmp_path, "/c.anki2")
+    assert again.entries == state.entries
+    again.done(job, "2.mp3", None)  # type: ignore[arg-type]
+    assert State(tmp_path, "/c.anki2").entries[job.key]["last_handled_field_filename"] == "2.mp3"
