@@ -118,3 +118,46 @@ def test_reset_asks_first_and_then_restores_the_defaults(anki_mw, monkeypatch) -
     assert asked[1] == "Reset all Snappy Audio Editor settings to their defaults?"
     defaults = anki_mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID)
     assert anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID) == defaults
+
+
+def test_closing_over_unsaved_changes_asks_first(anki_mw, monkeypatch) -> None:
+    """SPEC C25: Cancel, Esc and the title bar's button; an unchanged window closes at once."""
+    from aqt.qt import QMessageBox
+
+    button = QMessageBox.StandardButton
+    answers, asked = [], []
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: asked.append(args[2]) or answers.pop(0))
+    configure(anki_mw, repeat_playback_by_default=False)
+    saved = lambda: anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID)["repeat_playback_by_default"]  # noqa: E731
+    repeat, cancel = '[data-testid="repeat-playback-by-default"]', '[data-testid="settings-cancel"]'
+
+    def changed():
+        dialog = open_settings_dialog(anki_mw)
+        click_selector(dialog, repeat, timeout=5)
+        wait_for_condition(lambda: dialog.controller.unsaved, timeout=5, message="the change was not told")
+        return dialog
+
+    dialog = open_settings_dialog(anki_mw)
+    dialog.close()
+    assert not dialog.isVisible() and not asked
+
+    dialog = changed()
+    answers[:] = [button.Cancel, button.Cancel, button.Discard]
+    dialog.close()
+    click_selector(dialog, cancel, timeout=5)
+    wait_for_condition(lambda: len(asked) == 2, timeout=5, message="Cancel did not ask")
+    assert dialog.isVisible()
+    dialog.close()
+    assert not dialog.isVisible() and len(asked) == 3 and saved() is False
+
+    dialog = changed()
+    answers[:] = [button.Save]
+    dialog.close()
+    wait_for_condition(lambda: not dialog.isVisible(), timeout=5, message="Save did not close the window")
+    assert saved() is True
+
+    dialog = changed()
+    click_selector(dialog, repeat, timeout=5)  # as it was
+    wait_for_condition(lambda: not dialog.controller.unsaved, timeout=5, message="the way back was not told")
+    dialog.close()
+    assert not dialog.isVisible() and len(asked) == 4

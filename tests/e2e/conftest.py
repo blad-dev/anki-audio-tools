@@ -421,6 +421,8 @@ def _no_modal_dialogs(monkeypatch):
 
     monkeypatch.setattr(QDialog, "exec", refuse)
     monkeypatch.setattr(QMessageBox, "exec", refuse)
+    # Settings closed over changes (SPEC C25): a test that only wants the window gone.
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args, **_more: QMessageBox.StandardButton.Discard)
 
 
 def pytest_sessionstart() -> None:

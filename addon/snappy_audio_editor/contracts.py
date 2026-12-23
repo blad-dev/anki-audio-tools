@@ -1048,6 +1048,13 @@ if TYPE_CHECKING:
         config: SettingsConfig
 
 
+    class SettingsChangedCommand(TypedDict):
+        """Whether the window now shows something that is not saved: closing it asks then (SPEC C25)."""
+
+        cmd: Literal["settings-changed"]
+        unsaved: bool
+
+
     class SettingsActionCommand(TypedDict):
         """note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons."""
 
@@ -1062,7 +1069,7 @@ if TYPE_CHECKING:
         stack: str
 
 
-    DialogCommand: TypeAlias = 'PageErrorCommand | BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand'
+    DialogCommand: TypeAlias = 'PageErrorCommand | BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsChangedCommand | SettingsActionCommand'
 
 
     class RunProgressEvent(TypedDict):

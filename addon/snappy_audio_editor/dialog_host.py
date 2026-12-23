@@ -58,6 +58,7 @@ class HostDialog(QDialog):
         self.session_window = False  # the window kept for the session, not a second one
         self.opened_at: float | None = None
         self.controller: Controller | None = None
+        self.may_close: Callable[[], bool] | None = None  # asked when the user closes the window
         self._early: list[DialogView | DialogEvent] = []  # waits for the page of a window built cold
         # A web view's first navigation costs Qt 3-4 ms of main-thread work, the page after it
         # about 1 ms: so about:blank first, as its own step, and the page once that has loaded.
@@ -185,11 +186,17 @@ class HostDialog(QDialog):
         if context is not None:
             context.doneCurrent()  # whoever draws next makes its own window the current one
 
+    def reject(self) -> None:
+        """Esc, the title bar's button, Cancel."""
+        if self.may_close is None or self.may_close():
+            super().reject()
+
     def done(self, result: int) -> None:
         super().done(result)  # hidden first: nobody sees the page clear its view
         self._stop_drawing()
         self.run_js("window.__snappyDialogClosed&&__snappyDialogClosed()")
         controller, self.controller = self.controller, None
+        self.may_close = None
         self._early = []
         self.in_use = False
         if controller is not None:

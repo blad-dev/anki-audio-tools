@@ -134,3 +134,31 @@ def test_a_preset_that_can_not_run_is_not_saved_and_the_window_stays(anki_mw) ->
         if dialog.isVisible():
             dialog.close()
     wait_for_condition(lambda: _config(anki_mw)["audio_processing_presets"] != saved, timeout=5.0, message="not saved")
+
+
+def test_a_preset_step_is_dragged_to_another_place(anki_mw) -> None:
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+
+    configure(anki_mw, audio_processing_presets=[preset("Three", ("slower", {}), ("convert", {}), ("volume_up", {}))])
+    dialog = _open_tab(anki_mw, "presets")
+    steps = "[...document.querySelectorAll('.sae-preset-step strong')].map((n) => n.textContent.slice(3))"
+    before = wait_for_js_condition(dialog, steps, lambda names: len(names) == 3)
+    boxes = """(() => [...document.querySelectorAll('.sae-preset-step')].map((step) => {
+      const box = step.getBoundingClientRect(), grip = step.querySelector('.sae-grip').getBoundingClientRect();
+      return [grip.left + grip.width / 2, grip.top + grip.height / 2, box.top + box.height / 2];
+    }))()"""
+    places = wait_for_js_condition(dialog, boxes, lambda found: found[2][2] < 900)
+    pointer, left = dialog.web.focusProxy(), Qt.MouseButton.LeftButton
+    x, y, _middle = places[0]
+    QTest.mousePress(pointer, left, pos=QPoint(round(x), round(y)))
+    for part in range(1, 11):
+        QTest.mouseMove(pointer, QPoint(round(x), round(y + (places[1][2] - places[0][2] + 10) * part / 10)))
+        QTest.qWait(20)
+    moved = "getComputedStyle(document.querySelectorAll('.sae-preset-step')[1]).transform"
+    wait_for_js_condition(dialog, moved, lambda value: value != "none")  # it makes room
+    QTest.mouseRelease(pointer, left, pos=QPoint(round(x), round(y + places[1][2] - places[0][2] + 10)))
+    wait_for_js_condition(dialog, steps, lambda names: names == [before[1], before[0], before[2]], timeout=5.0)
+    save_settings(dialog)
+    [saved] = _config(anki_mw)["audio_processing_presets"]
+    assert [step["operation"] for step in saved["steps"]] == ["convert", "slower", "volume_up"]

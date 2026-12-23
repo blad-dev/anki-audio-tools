@@ -1,6 +1,7 @@
 // The parts the dialogs' forms are built from, with the original's look (settings_ui/src/batch/*.svelte).
 import { icon } from "../editor/icons";
 import { errorPage } from "../editor/links";
+import { named } from "../editor/options";
 import { button, h, link } from "../editor/popover";
 import { t } from "../shared/t";
 
@@ -60,7 +61,7 @@ export function choices<T extends string | number>(
   choose: (value: T) => void,
 ): HTMLElement {
   const buttons = values.map(([v, text, tip]) => {
-    const node = button({ class: "sae-choice", role: "radio", "aria-checked": String(v === value), "data-testid": `${testId}-${v}`, title: tip }, text);
+    const node = button({ class: "sae-choice", role: "radio", "aria-checked": String(v === value), "data-testid": `${testId}-${v}`, title: tip }, named(v, text));
     node.addEventListener("click", () => {
       for (const other of buttons) other.setAttribute("aria-checked", String(other === node));
       choose(v);

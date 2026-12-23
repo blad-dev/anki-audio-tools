@@ -13,7 +13,7 @@ export function convertTitle(format: ConvertFormat): string {
 }
 
 export function denoiseTitle(algorithm: DenoiseAlgorithm): string {
-  return t`Create a new file cleaned with ${DENOISE_NAMES[algorithm]}`;
+  return t`Create a new cleaned file: ${DENOISE_NAMES[algorithm]}`;
 }
 
 export function compressTitle(mode: SizeReductionMode): string {

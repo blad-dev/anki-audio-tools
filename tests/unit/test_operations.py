@@ -271,12 +271,12 @@ def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
     assert (params["format"], params["steps"][0]["post_filter"]) == ("source", False)
     params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "mp3", post_filter=False, limit_db=12)
     assert params["format"] == "mp3"
-    assert denoise_summary("standard", 12) == "Cleaned audio with Standard."
-    assert denoise_summary("rnnoise", 6) == "Cleaned audio with RNNoise."
-    assert denoise_summary("voice_only", 12) == "Cleaned audio with Spleeter."
-    assert denoise_label("voice_only") == "Separating vocals with Spleeter"
-    assert denoise_label("rnnoise") == "Denoising with RNNoise"
-    assert denoise_summary("dpdfnet", 18) == "Cleaned audio with DPDFNet at Aggressive aggressiveness."
+    assert denoise_summary("standard", 12) == "Cleaned audio: Standard."
+    assert denoise_summary("rnnoise", 6) == "Cleaned audio: Light, fast."
+    assert denoise_summary("voice_only", 12) == "Cleaned audio: Voice without music."
+    assert denoise_label("voice_only") == "Separating the voice from the music"
+    assert denoise_label("rnnoise") == "Denoising: Light, fast"
+    assert denoise_summary("dpdfnet", 18) == "Cleaned audio: Speech, strong (Aggressive)."
 
 
 def test_pitch_hum_renders_the_current_file_with_the_graphs_settings() -> None:

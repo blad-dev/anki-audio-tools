@@ -82,6 +82,8 @@ export const OPTION_STYLE = ".sae-controls option{background:var(--canvas-elevat
 export const FIELD_STYLE =
   ".sae-controls :is(input,select){text-align:center;text-align-last:center}.sae-controls input[type=number]{position:relative}" +
   ".sae-controls input[type=number]::-webkit-inner-spin-button{position:absolute;inset:0 2px 0 auto;height:auto;margin:0}";
+export const NAMED_STYLE = ".sae-named{display:grid;justify-items:center;line-height:1.2}.sae-named small{font-size:.82em;font-weight:400;opacity:.8}";
+
 export const POPOVER_STYLE =
   OPTION_STYLE +
   // An error is marked in red; its text stays as readable as any other.
@@ -127,7 +129,8 @@ export const POPOVER_STYLE =
   ".sae-menu .sae-pop-button{display:inline-flex;align-items:center;justify-content:center;margin:0;min-height:24px;padding:3px 6px;border:1px solid var(--sae-border);border-radius:7px;" +
   "background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}.sae-pop-button>svg{display:block}" +
   '.sae-menu .sae-pop-button:is([aria-checked="true"],[aria-pressed="true"]){border-color:var(--sae-accent-line);box-shadow:inset 0 0 0 1px var(--sae-accent-line);color:var(--sae-accent-text)}' +
-  ".sae-menu .sae-pop-run{min-width:62px;min-height:26px;padding:4px 8px;font-size:12px}" +
+  ".sae-menu .sae-pop-run{min-width:62px;min-height:26px;padding:4px 8px;font-size:12px;font-weight:700;background:var(--sae-accent-soft);border-color:var(--sae-accent-line);box-shadow:inset 0 0 0 1px var(--sae-accent-line);color:var(--sae-accent-text)}" +
+  NAMED_STYLE +
   ".sae-menu .sae-pop-save{flex:0 0 auto;width:24px;padding:3px;justify-content:center}" +
   ".sae-menu .sae-pop-save.saved{background:var(--sae-accent-soft);border-color:var(--sae-accent-line);box-shadow:inset 0 0 0 1px var(--sae-accent-line)}" +
   ".sae-pop-group{display:grid;gap:4px}.sae-pop-extra[hidden]{display:none}.sae-pop-group h4{margin:0;font-size:11px;font-weight:700}.sae-pop-group .sae-pop-row{margin-top:2px}.sae-pop-field{margin-top:10px}.sae-pop-field h4{font-size:.8rem}" +

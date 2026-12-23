@@ -200,9 +200,9 @@ def region_summary(start_ms: int, end_ms: int, *, keep: bool, beside: bool = Fal
 
 DENOISE_LABELS = {
     "standard": tr("Standard"),
-    "rnnoise": tr("RNNoise"),
-    "dpdfnet": tr("DPDFNet"),
-    "voice_only": tr("Spleeter"),
+    "rnnoise": tr("Light, fast"),
+    "dpdfnet": tr("Speech, strong"),
+    "voice_only": tr("Voice without music"),
 }
 LEVELS = {"gentle": tr("Gentle"), "normal": tr("Normal"), "aggressive": tr("Aggressive")}
 DPDFNET_LEVELS = {6: LEVELS["gentle"], 12: LEVELS["normal"], 18: LEVELS["aggressive"]}
@@ -231,15 +231,15 @@ def denoise_params(
 def denoise_label(algorithm: str) -> str:
     """What the status says while it runs."""
     if algorithm == "voice_only":
-        return tr("Separating vocals with Spleeter")
-    return tr("Denoising with {0}", DENOISE_LABELS[algorithm])
+        return tr("Separating the voice from the music")
+    return tr("Denoising: {0}", DENOISE_LABELS[algorithm])
 
 
 def denoise_summary(algorithm: str, limit_db: int) -> str:
     label = DENOISE_LABELS[algorithm]
     if algorithm == "dpdfnet":
-        return tr("Cleaned audio with {0} at {1} aggressiveness.", label, DPDFNET_LEVELS[limit_db])
-    return tr("Cleaned audio with {0}.", label)
+        return tr("Cleaned audio: {0} ({1}).", label, DPDFNET_LEVELS[limit_db])
+    return tr("Cleaned audio: {0}.", label)
 
 
 def loudness_params(source_path: str, output_dir: str, output_stem: str, output_format: object) -> dict[str, Any]:

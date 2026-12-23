@@ -78,7 +78,7 @@ The English locale `original-1.9:addon/anki_audio_quick_editor/locales/en.json` 
 - **F-TB-11: Convert.** A split button with a format picker. Converting to the format the file already has is a no-op with the status "Already in X format."
 - **F-TB-12: Compress Audio.** A split button with level gentle / normal / aggressive and advanced caps (bitrate, sample rate, channels). The menu shows the source's current metadata.
 - **F-TB-13: Shorten Pauses.** A split button with aggressiveness, detector and advanced parameters.
-- **F-TB-14: Denoise.** A split button with algorithm Standard / RNNoise / DPDFNet / Spleeter and the DPDFNet aggressiveness. It dispatches denoise-standard, rnnoise, dpdfnet or voice-only.
+- **F-TB-14: Denoise.** A split button with algorithm Standard / RNNoise / DPDFNet / Spleeter and the DPDFNet aggressiveness (with plain names: SPEC C28). It dispatches denoise-standard, rnnoise, dpdfnet or voice-only.
 - **F-TB-15: Pitch Hum.** A split button with mode Pitch-to-hum or PitchTier and a "Hum it now" button.
 - **F-TB-16: Slower / Faster.** The grouped split "Speed": a shared speed-step menu with "Make slower" and "Make faster".
 - **F-TB-17: Volume − / +.** The grouped split "Volume": a shared dB-step menu with "Make quieter" and "Make louder".

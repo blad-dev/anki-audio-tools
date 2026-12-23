@@ -263,6 +263,10 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_editor_voice_recording_comparison_workflow`
   - [x] `test_a_take_starts_with_the_words_voice_and_can_be_dragged` (v2): C23; the voice of a take goes where the clip's starts, the mouse drags it, and Play yours starts at its new place.
   - [x] `test_attempts_are_kept_heard_and_removed` (v2): C24; three recordings stay, a number chooses the one that is played and shown in its folder, and the bin puts one into the trash.
+  - [x] `test_compare_plays_the_selected_part_of_the_speaker_and_then_of_the_attempt` (v2): C26, with real sound in both turns.
+  - [x] `test_leaving_the_note_offers_to_trash_its_recordings` (v2): C27; the same note again asks nothing, a file that a note uses stays, and Anki's trash brings the others back.
+  - [x] `test_closing_over_unsaved_changes_asks_first` (v2): C25; Cancel, Discard and Save, and no question when nothing changed.
+  - [x] `test_a_preset_step_is_dragged_to_another_place` (v2): C29, with the mouse.
 
 ## M5
 

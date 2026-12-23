@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from anki.utils import int_version
 from aqt import mw
 
-from . import file_reveal, file_sharing, recording, reviewer, runtime, shortcuts
+from . import file_reveal, file_sharing, recording, recordings_offer, reviewer, runtime, shortcuts
 from .contracts import CONVERT_FORMAT_VALUES, NEURAL_MODEL_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
@@ -179,6 +179,8 @@ class EditorSession:
         "copies",
         "fields",
         "lost",
+        "note",
+        "recorded",
         "requests",
         "restoring",
         "sharing",
@@ -189,8 +191,9 @@ class EditorSession:
         "unseen",
     )
 
-    def __init__(self, token: str, fields: dict[int, list[FieldSession]]) -> None:
+    def __init__(self, token: str, fields: dict[int, list[FieldSession]], note: Any = None) -> None:
         self.token = token
+        self.note = note
         self.fields = fields  # each audio field's files in field order (SPEC C8)
         self.requests: dict[str, int] = {}  # running engine requests by field key
         self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
@@ -200,6 +203,7 @@ class EditorSession:
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
         self.take: Take | None = None  # being recorded, written or analyzed
         self.takes: dict[int, dict[str, Path]] = {}  # each field's finished ones, by file name
+        self.recorded: set[str] = set()  # the files the user recorded on this note (SPEC C27)
         # Each field's changes the page has not made yet: the files it had before, and the HTML it gets.
         self.unseen: dict[int, list[tuple[list[str], str]]] = {}
         self.typed_at = float("-inf")  # when the page last said that the user types
@@ -249,11 +253,22 @@ def _let_go(editor: Any) -> None:
         _PREFETCHES[editor].clear()
 
 
+def _same_note(one: Any, other: Any) -> bool:
+    return one is other or bool(getattr(one, "id", 0) and one.id == getattr(other, "id", 0))
+
+
+def _left(recorded: set[str], window: Any = None) -> None:
+    """The user has left a note: what becomes of their recordings there (SPEC C27)."""
+    if recorded:
+        recordings_offer.offer(set(recorded), window)
+        recorded.clear()  # also for the window's end
+
+
 def close(editor: Any) -> None:
     """``editor`` shows no note any more; its page takes the toolbars away."""
     if editor in SESSIONS:
         _let_go(editor)
-        del SESSIONS[editor]
+        _left(SESSIONS.pop(editor).recorded, getattr(editor, "parentWindow", None))
         shortcuts.remove(editor)
         editor.web.eval(bootstrap_js({"note": "", "fields": []}, ""))
 
@@ -269,13 +284,19 @@ def open_note(
     """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page.
     ``kept``: the files' sessions so far, to go on with."""
     _let_go(editor)
+    previous = SESSIONS.get(editor)
     note_id = int(getattr(note, "id", 0) or 0)
     token = str(next(_tokens))
     fields = kept or {
         item["ord"]: [FieldSession(note_id, item["ord"], name, index) for index, name in enumerate(item["files"])]
         for item in found
     }
-    session = SESSIONS[editor] = EditorSession(token, fields)
+    session = SESSIONS[editor] = EditorSession(token, fields, note)
+    if previous is not None and previous.recorded:
+        if _same_note(previous.note, note):
+            session.recorded = previous.recorded
+        else:
+            _left(previous.recorded, getattr(editor, "parentWindow", None))
     config = _config() if found else {}
     if note_id > 0:
         history_size = normalize_history_size(config.get("editor_history_size"))
@@ -524,7 +545,9 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         return
     if command["cmd"] == "remove-take":
         path = session.takes.get(ord_, {}).pop(str(command.get("take")), None)
-        _trash(path.name if path else None)
+        if path is not None:
+            session.recorded.discard(path.name)
+            _trash(path.name)
         return
     if command["cmd"] == "remove-copy" and not session.busy:
         copied = command.get("copied")
@@ -1234,6 +1257,9 @@ def _analyze_take(editor: Any, session: EditorSession, take: Take) -> None:
         else:
             session.take = None
             session.takes.setdefault(take.ord, {})[path.name] = path
+            if not session.recorded:  # closing the window leaves the note as well, and no hook of Anki's tells
+                editor.web.destroyed.connect(lambda _web, recorded=session.recorded: _left(recorded))
+            session.recorded.add(path.name)
 
     _request_series(editor, session, f"take:{take.ord}", path, take.settings, (event, TAKE_FIELDS), done)
 

@@ -2,7 +2,7 @@
 // In test mode the perf harness reads __snappyDialogFrame: when the first frame after the page
 // became visible was rendered (requestAnimationFrame, then the next task), as epoch milliseconds.
 import type { DialogCommand, DialogEvent, DialogView } from "../shared/contracts";
-import { h } from "../editor/popover";
+import { NAMED_STYLE, h } from "../editor/popover";
 import { TOOLTIP_STYLE, Tooltips } from "../editor/tooltip";
 import { BATCH_TEXTS, BatchForm } from "./batch";
 import { EXPORT_STYLE, EXPORT_TEXTS, ExportForm } from "./export";
@@ -17,6 +17,7 @@ const host = window as Window & {
   __snappyDialogReady?: number;
   __snappyDialogFrame?: number | null;
   __snappyDialogClosed?: () => void;
+  __snappyDialogSave?: () => void;
   __snappyDialog?: (message: DialogView | DialogEvent) => void;
   pycmd?: (message: string) => void;
 };
@@ -45,6 +46,10 @@ host.__snappyDialog = (message) => {
   void root.offsetHeight; // lays the view out now, while the window is still on its way to the screen (P10)
 };
 
+host.__snappyDialogSave = () => {
+  if (dialog instanceof SettingsDialog) dialog.save();
+};
+
 function frame(): void {
   requestAnimationFrame(() => {
     setTimeout(() => {
@@ -55,7 +60,7 @@ function frame(): void {
 
 function ready(): void {
   const style = document.createElement("style");
-  style.textContent = RUN_STYLE + EXPORT_STYLE + SETTINGS_STYLE + TOOLTIP_STYLE;
+  style.textContent = RUN_STYLE + EXPORT_STYLE + SETTINGS_STYLE + NAMED_STYLE + TOOLTIP_STYLE;
   document.head.append(style);
   tooltips = new Tooltips((node, title) => [title, dialog?.reason(node) ?? "", node.dataset.saeDemo ? demo(node.dataset.saeDemo) : undefined]);
   host.__snappyDialogReady = performance.now();

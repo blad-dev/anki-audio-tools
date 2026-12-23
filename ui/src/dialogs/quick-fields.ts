@@ -21,7 +21,7 @@ export function denoiseFields(quick: QuickSettings, ids: Ids, name: string, chos
       quick.denoise_algorithm = value;
       chosen?.();
     }),
-    limit: choices(t`DPDFNet Aggressiveness`, `${ids.choice}dpdfnet-attn-limit-db`, limits, quick[LIMIT], (value) => (quick[LIMIT] = value)),
+    limit: choices(t`Cleaning strength`, `${ids.choice}dpdfnet-attn-limit-db`, limits, quick[LIMIT], (value) => (quick[LIMIT] = value)),
   };
 }
 

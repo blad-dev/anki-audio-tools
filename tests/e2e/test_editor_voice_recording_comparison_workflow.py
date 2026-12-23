@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.conftest import import_runtime_addon_module
-from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, wait_for_graph
+from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, shift_drag, wait_for_graph
 from tests.e2e.editor_helpers import activate, basic_audio_note, button_selector, open_editor
 from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import run_js, wait_for_condition, wait_for_js_condition
-from tests.e2e.playback_helpers import trusted_click
+from tests.e2e.playback_helpers import set_repeat, trusted_click
 
 RECORDING = ("record-voice", "play-recording", "share-recording", "show-recording-file")
 PANEL = ["aqe:play", "aqe:analyze", "aqe:slower", "aqe:share", "aqe:record-voice", "aqe:play-recording"]
@@ -61,7 +61,15 @@ def microphone(anki_mw, tmp_path, monkeypatch) -> Microphone:
     ffmpeg_convert(SPEECH, tmp_path / "voice.wav", "-af", "atrim=start=0.4:duration=1.6,asetpts=N/SR/TB", "-ac", "1")
     fake = Microphone(tmp_path / "voice.wav")
     monkeypatch.setattr(import_runtime_addon_module(".recording"), "new_recorder", fake)
+    dismiss_offer()
     return fake
+
+
+def dismiss_offer() -> None:
+    """The line about an earlier test's recordings (SPEC C27) goes, and those files stay."""
+    offers = import_runtime_addon_module(".recordings_offer")
+    if offers._shown is not None:
+        offers._shown.leave()
 
 
 def open_target(anki_mw, name: str, seconds: float = 1.0, **config: object):
@@ -330,3 +338,87 @@ def test_attempts_are_kept_heard_and_removed(anki_mw, microphone, monkeypatch) -
     finally:
         editor.set_note(None)
         parent.close()
+
+
+def test_compare_plays_the_selected_part_of_the_speaker_and_then_of_the_attempt(anki_mw, microphone) -> None:
+    """SPEC C26, with real sound in both turns."""
+    editor, parent = open_target(anki_mw, "editor_voice_recording_compare.wav", 2.0)
+    try:
+        activate(editor)
+        set_repeat(editor, True)
+        record_from(editor, 0)
+        start = finish(editor)["take"]["startMs"]
+        shift_drag(editor, 0.3, 0.6)
+        part = wait_for_graph(editor, lambda s: s["selection"] and s["selection"]["startMs"] > 0)["selection"]
+        run_js(
+            editor.web,
+            """
+            window.__heard = [];
+            const play = HTMLMediaElement.prototype.play;
+            HTMLMediaElement.prototype.play = function () {
+              const at = [this.src.includes('__aqe_voice_'), this.currentTime * 1000];
+              const pause = () => { window.__heard.push([...at, this.currentTime * 1000]); };
+              this.addEventListener('pause', pause, { once: true });
+              return play.call(this);
+            };
+            """,
+        )
+        trusted_click(editor, '[data-testid="sae-compare-0"]')
+        heard = wait_for_js_condition(editor.web, "window.__heard", lambda value: len(value) == 2, timeout=10.0)
+        assert [mine for mine, _from, _to in heard] == [False, True]
+        for (_mine, begin, end), offset in zip(heard, (0, start), strict=True):
+            assert begin + offset == pytest.approx(part["startMs"], abs=30)
+            assert end + offset == pytest.approx(part["endMs"], abs=150)
+        wait_for_graph(editor, lambda s: not s["take"]["comparing"] and s["take"]["playback"] == "stopped")
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_leaving_the_note_offers_to_trash_its_recordings(anki_mw, microphone) -> None:
+    """SPEC C27: nothing happens without a word; the trash is Anki's own, and what a note uses stays."""
+    offers = import_runtime_addon_module(".recordings_offer")
+    media = anki_mw.col.media
+    shown = lambda: offers._shown  # noqa: E731
+
+    def record(editor, times: int) -> list[Path]:
+        paths = []
+        for _ in range(times):
+            record_from(editor, 0)
+            finish(editor)
+            paths.append(microphone.path)
+        return paths
+
+    editor, parent = open_target(anki_mw, "editor_voice_recording_left.wav")
+    try:
+        activate(editor)
+        first, second = record(editor, 2)
+        editor.set_note(editor.note)  # the same note again
+        wait_for_condition(lambda: True, timeout=1.0, message="")
+        assert shown() is None
+
+        other = basic_audio_note(anki_mw, "editor_voice_recording_left.wav")
+        other["Back"] = f"[sound:{second.name}]"
+        anki_mw.col.update_note(other)
+        editor.set_note(other)
+        wait_for_condition(lambda: shown() is not None, timeout=5.0, message="nothing was offered")
+        assert shown().isVisible() and shown().window() is parent.window()
+        assert shown().names == {first.name, second.name}
+        assert first.exists() and second.exists()
+        shown().trash.click()
+        wait_for_condition(lambda: not first.exists(), timeout=5.0, message="the recording is still there")
+        assert second.exists(), "a note uses this one"
+        assert shown() is None
+        assert (Path(media.dir()).parent / "media.trash" / first.name).exists()
+        media.restore_trash()
+        assert first.exists()
+
+        click_graph_and_wait(editor, lambda state: state["pitchPaths"] > 0)
+        [third] = record(editor, 1)
+    finally:
+        editor.set_note(None)
+        parent.close()
+    wait_for_condition(lambda: shown() is not None, timeout=5.0, message="the closed window offered nothing")
+    assert shown().window() is anki_mw and shown().names == {third.name}
+    shown().keep.click()
+    assert shown() is None and third.exists()

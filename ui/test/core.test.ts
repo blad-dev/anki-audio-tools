@@ -1396,10 +1396,10 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
 
   it("cleans the field's file, says so and locks the toolbar until Python answers", async () => {
     const runtime = await mounted();
-    expect(titleOf(button(0, "denoise"))).toBe("Create a new file cleaned with Standard");
+    expect(titleOf(button(0, "denoise"))).toBe("Create a new cleaned file: Standard");
     button(0, "denoise").click();
     expect(commands()).toEqual([{ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard", limit_db: 12 }]);
-    expect(status(0).textContent).toBe("Denoising with Standard...");
+    expect(status(0).textContent).toBe("Denoising: Standard...");
     expect(button(2, "denoise").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Invalid data", code: "AQE-AUDIO-001" });
     expect(button(2, "denoise").disabled).toBe(false);
@@ -1411,7 +1411,7 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(commands()).toEqual([{ cmd: "warm", note: "n1", ord: 0, model: "standard" }]);
     expect(document.querySelector(".sae-menu")!.textContent).toContain("Removes noise and sometimes music from the audio.");
     expect(part("preset-standard").getAttribute("aria-checked")).toBe("true");
-    expect(part("run-denoise").title).toBe("Create a new file cleaned with Standard");
+    expect(part("run-denoise").title).toBe("Create a new cleaned file: Standard");
     part("run-denoise").click();
     expect(document.querySelector(".sae-menu")).toBeNull();
     expect(commands()[1]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard", limit_db: 12 });
@@ -1420,27 +1420,27 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
   it("RNNoise is a choice of the field's own (F-OPS-13)", async () => {
     await mounted();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
-    expect(part("preset-rnnoise").textContent).toContain("RNNoise");
+    expect(part("preset-rnnoise").textContent).toBe("Light, fast RNNoise");
     part("preset-rnnoise").click();
     expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, model: "rnnoise" });
-    expect(titleOf(button(0, "denoise"))).toBe("Create a new file cleaned with RNNoise");
-    expect(titleOf(button(2, "denoise"))).toBe("Create a new file cleaned with Standard");
+    expect(titleOf(button(0, "denoise"))).toBe("Create a new cleaned file: Light, fast");
+    expect(titleOf(button(2, "denoise"))).toBe("Create a new cleaned file: Standard");
     part("run-denoise").click();
     expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "rnnoise", limit_db: 12 });
-    expect(status(0).textContent).toBe("Denoising with RNNoise...");
+    expect(status(0).textContent).toBe("Denoising: Light, fast...");
   });
 
   it("Spleeter separates the voices (F-OPS-15)", async () => {
     await mounted();
     document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="denoise"]')!.click();
-    expect(part("preset-voice_only").textContent).toContain("Spleeter");
+    expect(part("preset-voice_only").textContent).toBe("Voice without music Spleeter");
     part("preset-voice_only").click();
     expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, model: "voice_only" });
-    expect(titleOf(button(0, "denoise"))).toBe("Create a new file cleaned with Spleeter");
-    expect(titleOf(button(2, "denoise"))).toBe("Create a new file cleaned with Standard");
+    expect(titleOf(button(0, "denoise"))).toBe("Create a new cleaned file: Voice without music");
+    expect(titleOf(button(2, "denoise"))).toBe("Create a new cleaned file: Standard");
     part("run-denoise").click();
     expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "voice_only", limit_db: 12 });
-    expect(status(0).textContent).toBe("Separating vocals with Spleeter...");
+    expect(status(0).textContent).toBe("Separating the voice from the music...");
   });
 
   it("DPDFNet shows how strongly it cleans, and each field keeps its own strength (F-OPS-14)", async () => {
@@ -1454,10 +1454,10 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(part("dpdfnet-aggressiveness-12").getAttribute("aria-checked")).toBe("true");
     part("dpdfnet-aggressiveness-18").click();
     expect(part("dpdfnet-aggressiveness-18").getAttribute("aria-checked")).toBe("true");
-    expect(part("run-denoise").title).toBe("Create a new file cleaned with DPDFNet");
+    expect(part("run-denoise").title).toBe("Create a new cleaned file: Speech, strong");
     part("run-denoise").click();
     expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "dpdfnet", limit_db: 18 });
-    expect(status(0).textContent).toBe("Denoising with DPDFNet...");
+    expect(status(0).textContent).toBe("Denoising: Speech, strong...");
   });
 
   it("Promote saves the field's algorithm (F-SPL-04)", async () => {
@@ -1566,7 +1566,7 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
     const detector = (name: string) => part(`pause-detection-algorithm-${name}`);
     const group = part("pause-detection-algorithm");
     expect(group.parentElement!.textContent).toContain("Pause detection");
-    expect([...group.querySelectorAll("button")].map((node) => node.textContent)).toEqual(["Silencedetect", "Silero VAD"]);
+    expect([...group.querySelectorAll("button")].map((node) => node.textContent)).toEqual(["By volume FFmpeg", "By voice Silero VAD"]);
     expect(detector("silencedetect").getAttribute("aria-checked")).toBe("true");
     set("pause-threshold", "-35");
     part<HTMLDetailsElement>("pause-advanced-params").open = true;

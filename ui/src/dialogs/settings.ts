@@ -28,6 +28,8 @@ export class SettingsDialog {
   private about: SettingsAbout;
   private meta: HTMLElement;
   private resources: HTMLElement | undefined;
+  private readonly before: string; // the settings as they are saved
+  private unsaved = false;
 
   constructor(
     root: HTMLElement,
@@ -35,6 +37,7 @@ export class SettingsDialog {
     private send: (command: DialogCommand) => void,
   ) {
     this.config = view.config;
+    this.before = JSON.stringify(view.config);
     this.about = view.about;
     this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
@@ -45,27 +48,28 @@ export class SettingsDialog {
       { name: t`Diagnostics & About`, testId: "diagnostics", panel: () => this.diagnosticsPanel() },
     ];
     this.tabs = h("div", { class: "sae-tabs", role: "tablist", "aria-label": t`Settings sections` }, ...tabs.map((tab) => this.tab(tab)));
-    root.replaceChildren(
+    const page = h(
+      "div",
+      { class: "sae-controls sae-settings" },
       h(
-        "div",
-        { class: "sae-controls sae-settings" },
+        "header",
+        { class: "sae-hero" },
         h(
-          "header",
-          { class: "sae-hero" },
-          h(
-            "div",
-            {},
-            h("p", { class: "sae-eyebrow" }, t`Snappy Audio Editor`),
-            h("h1", {}, t`Snappy Audio Editor Settings`),
-            h("p", { class: "sae-summary" }, t`Tune quick inline audio edits while keeping original Anki media untouched.`),
-          ),
-          this.meta,
+          "div",
+          {},
+          h("p", { class: "sae-eyebrow" }, t`Snappy Audio Editor`),
+          h("h1", {}, t`Snappy Audio Editor Settings`),
+          h("p", { class: "sae-summary" }, t`Tune quick inline audio edits while keeping original Anki media untouched.`),
         ),
-        this.tabs,
-        this.panel,
-        this.footer(),
+        this.meta,
       ),
+      this.tabs,
+      this.panel,
+      this.footer(),
     );
+    // After whatever control it was has written its value.
+    for (const type of ["input", "change", "click", "keydown", "pointerup"]) page.addEventListener(type, () => this.compare());
+    root.replaceChildren(page);
     (this.tabs.firstElementChild as HTMLElement).click();
   }
 
@@ -138,7 +142,13 @@ export class SettingsDialog {
     return this.diagnostics.node;
   }
 
-  private save(): void {
+  // Python asks before it closes the window over unsaved changes (SPEC C25).
+  private compare(): void {
+    const unsaved = JSON.stringify(this.config) !== this.before;
+    if (unsaved !== this.unsaved) this.send({ cmd: "settings-changed", unsaved: (this.unsaved = unsaved) });
+  }
+
+  save(): void {
     this.error.remove();
     settleRules(this.config);
     this.send({ cmd: "settings-save", config: this.config });

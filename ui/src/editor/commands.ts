@@ -33,7 +33,7 @@ export class Commands {
       host.send({ cmd: "loudness", ...at });
     } else if (kind === "denoise") {
       const algorithm = host.quickValue(ord, "denoise_algorithm");
-      this.start(field, algorithm === "voice_only" ? t`Separating vocals with Spleeter...` : t`Denoising with ${DENOISE_NAMES[algorithm]}...`);
+      this.start(field, algorithm === "voice_only" ? t`Separating the voice from the music...` : t`Denoising: ${DENOISE_NAMES[algorithm]}...`);
       host.send({ cmd: "denoise", ...at, algorithm, limit_db: host.quickValue(ord, "dpdfnet_attn_limit_db") });
     } else if (kind === "pitch-hum") {
       this.start(field, t`Rendering pitch hum...`);

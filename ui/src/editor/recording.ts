@@ -22,6 +22,8 @@ const TEXT = {
   analyzing: t`Analyzing...`,
   unavailable: t`Browser audio is unavailable.`,
   attempts: t`Your attempts`,
+  compare: [t`Compare`, t`Play the speaker, then your attempt`],
+  comparing: [t`Stop`, t`Stop comparing`],
   remove: t`Remove this attempt: its file goes to the trash of Anki's media`,
   active: t`Stop the current recording before using this control.`,
 } as const;
@@ -57,6 +59,7 @@ interface Voice {
   take: TakeEvent | null;
   audio: HTMLAudioElement | null;
   playback: PlayState;
+  untilMs: number; // of the take: only a part is played beside a selected part of the clip
 }
 
 function show(button: HTMLButtonElement | null, [label, title]: readonly [string, string], picture: string, disabled: boolean): void {
@@ -88,6 +91,7 @@ function free(voice: Voice): void {
 export class Voices {
   private readonly voices = new Map<FieldControls, Voice>(); // the one being recorded, or chosen
   private readonly attempts = new Map<FieldControls, Voice[]>(); // all finished ones, with the chosen one (SPEC C24)
+  private comparing: FieldControls | null = null; // where the speaker and the attempt play in turn (SPEC C26)
 
   constructor(
     private readonly host: MenuHost,
@@ -119,7 +123,7 @@ export class Voices {
     host.showLock();
     const startMs = Math.min(field.track!.duration_ms, host.mark(field).cursorMs);
     const clipMs = field.track!.duration_ms;
-    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
+    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped", untilMs: Infinity };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
       const text = t`Recording starts in ${left}s`;
@@ -221,27 +225,32 @@ export class Voices {
     };
     const kept = this.kept(field);
     this.graphOf(field)?.setVoice(voice && line(voice), kept.filter((each) => each !== voice).map(line));
-    this.graphOf(field)?.choice(kept.length > 1 ? this.numbers(field, kept, voice) : null);
+    this.graphOf(field)?.choice(kept.length ? this.numbers(field, kept, voice) : null);
     this.sync(field);
   }
 
-  // The attempts' numbers, under the graph from the second one on.
+  // The attempts' numbers, under the graph.
   private numbers(field: FieldControls, kept: readonly Voice[], chosen: Voice | null): HTMLElement {
     const nodes = kept.map((each) => {
       const title = t`Attempt ${each.attempt}`;
       const node = button({ class: "sae-button", title, "aria-label": title, "aria-pressed": String(each === chosen), "data-testid": `sae-attempt-${field.ord}-${each.attempt}` }, String(each.attempt));
       node.addEventListener("click", () => {
         const playing = this.voices.get(field)?.playback === "playing";
+        const waiting = this.comparing === field && !playing; // the speaker's turn: this one comes next
         this.choose(field, each);
         this.focus(field);
         if (playing) this.playPause(field, each);
+        if (waiting) this.compares(field);
       });
       return node;
     });
+    const compare = button({ class: "sae-button sae-compare", title: TEXT.compare[1], "data-testid": `sae-compare-${field.ord}` }, TEXT.compare[0]);
+    compare.disabled = chosen === null;
+    compare.addEventListener("click", () => this.compare(field));
     const remove = button({ class: "sae-button", title: TEXT.remove, "aria-label": TEXT.remove, "data-testid": `sae-attempt-remove-${field.ord}` });
     remove.innerHTML = TRASH;
     remove.addEventListener("click", () => this.remove(field));
-    return h("span", { class: "sae-attempts", role: "group", "aria-label": TEXT.attempts }, h("span", {}, TEXT.attempts), ...nodes, remove);
+    return h("span", { class: "sae-attempts", role: "group", "aria-label": TEXT.attempts }, h("span", {}, TEXT.attempts), ...nodes, compare, remove);
   }
 
   // The numbers are made anew: the keyboard stays on the chosen one.
@@ -263,7 +272,32 @@ export class Voices {
     host.send({ cmd: "remove-take", note: host.note, ord: field.ord, take: voice.take!.filename });
   }
 
-  private playPause(field: FieldControls, voice: Voice): void {
+  // SPEC C26: the speaker's pass, then the chosen attempt; of both only the selected part.
+  private compare(field: FieldControls): void {
+    if (this.comparing === field) {
+      this.host.quiet();
+      return;
+    }
+    this.stopTake(field);
+    this.host.playOnce(field, () => {
+      const voice = this.voices.get(field);
+      if (voice?.phase !== "ready") return;
+      const part = this.host.partial(field);
+      const length = voice.take!.duration_ms;
+      const [from, to] = part ? [part.startMs - voice.startMs, part.endMs - voice.startMs] : [0, length];
+      const heard = from < length && to > 0; // else the attempt has nothing there: all of it is played
+      this.playPause(field, voice, heard ? Math.max(0, from) : 0, heard && to < length ? to : Infinity);
+      this.compares(field);
+    });
+    if (field.state === "playing") this.compares(field);
+  }
+
+  private compares(field: FieldControls): void {
+    this.comparing = field;
+    this.sync(field);
+  }
+
+  private playPause(field: FieldControls, voice: Voice, fromMs = 0, untilMs = Infinity): void {
     const audio = voice.audio!;
     if (voice.playback === "playing") {
       audio.pause();
@@ -274,7 +308,8 @@ export class Voices {
     }
     if (voice.playback === "stopped") {
       this.host.quiet();
-      if (audio.currentTime > 0) audio.currentTime = 0;
+      if (audio.currentTime * 1000 !== fromMs) audio.currentTime = fromMs / 1000;
+      voice.untilMs = untilMs;
     }
     voice.playback = "playing";
     this.sync(field);
@@ -284,6 +319,10 @@ export class Voices {
       this.host.setStatus(field, "error", TEXT.unavailable);
     });
     const step = (): void => {
+      if (audio.currentTime * 1000 >= voice.untilMs) {
+        this.stopTake(field);
+        return;
+      }
       if (!audio.paused) this.graphOf(field)?.progress(voice.startMs + audio.currentTime * 1000);
       voice.frame = requestAnimationFrame(step);
     };
@@ -293,7 +332,12 @@ export class Voices {
   /** The take falls silent, with the line back at the placed cursor. */
   stopTake(field: FieldControls): void {
     const voice = this.voices.get(field);
-    if (!voice || voice.playback === "stopped") return;
+    const compared = this.comparing === field;
+    if (compared) this.comparing = null;
+    if (!voice || voice.playback === "stopped") {
+      if (compared) this.sync(field);
+      return;
+    }
     voice.audio?.pause();
     cancelAnimationFrame(voice.frame);
     voice.playback = "stopped";
@@ -350,6 +394,9 @@ export class Voices {
     const silent = locked || voice?.phase !== "ready";
     show(find("record-voice"), recording ? TEXT.stop : TEXT.record, recording ? SQUARE : icon("circle"), locked && !recording);
     show(find("play-recording"), playing ? TEXT.pause : TEXT.play, icon(playing ? "pause" : "play"), silent);
+    const compare = field.root.querySelector<HTMLButtonElement>(".sae-compare");
+    const [name, title] = this.comparing === field ? TEXT.comparing : TEXT.compare;
+    if (compare && compare.textContent !== name) [compare.textContent, compare.title] = [name, title];
     for (const command of ["share-recording", "show-recording-file"] as const) {
       const button = find(command);
       if (button && button.disabled !== silent) button.disabled = silent;
@@ -374,6 +421,7 @@ export class Voices {
       endMs: startMs + (take?.duration_ms ?? 0),
       pitchPaths: take ? pitchRuns(take).length : 0,
       playback,
+      comparing: this.comparing === field,
       src: audio?.getAttribute("src") ?? null,
     };
   }

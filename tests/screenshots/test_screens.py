@@ -253,6 +253,10 @@ def test_recording(anki_mw, camera, monkeypatch, tmp_path) -> None:
                 wait_for_graph(editor, lambda s, phase=phase: (s["take"] or {}).get("phase") == phase, timeout=15.0)
             camera.elements(editor.web, picture)
             run_js(editor.web, "__snappyTest.setCursor(0, 900)")
+    offers = import_runtime_addon_module(".recordings_offer")
+    wait_for_condition(lambda: offers._shown is not None, timeout=5.0, message="no offer to trash the recordings")
+    camera.widget(offers._shown, "recordings-offer")
+    offers._shown.leave()
 
 
 def test_playing(anki_mw, camera) -> None:

@@ -26,7 +26,7 @@ from tests.e2e.playback_helpers import configure
 from tests.media_oracles import probe_audio
 
 SAMPLE = Path(__file__).parent / "fixtures" / "audio" / "3d8ca69aee6_input_48k_mono.wav"
-CLEANED = "Cleaned audio with Standard."
+CLEANED = "Cleaned audio: Standard."
 
 
 def wait_for_status(editor, text: str) -> None:
@@ -172,7 +172,7 @@ def test_rnnoise_from_the_menu_keeps_the_sources_format_and_is_undoable(anki_mw)
         click_selector(editor.web, '[data-testid="sae-split-0-denoise-preset-rnnoise"]', timeout=5.0)
         click_selector(editor.web, '[data-testid="sae-split-0-denoise-run-denoise"]', timeout=5.0)
         generated_name = wait_for_generated_file(note, media_dir, source.name)
-        wait_for_status(editor, "Cleaned audio with RNNoise.")
+        wait_for_status(editor, "Cleaned audio: Light, fast.")
 
         before, after = (
             probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)
@@ -199,7 +199,7 @@ def test_dpdfnet_from_the_menu_uses_the_chosen_aggressiveness_and_is_undoable(an
         for choice in ("preset-dpdfnet", "dpdfnet-aggressiveness-18", "run-denoise"):
             click_selector(editor.web, f'[data-testid="sae-split-0-denoise-{choice}"]', timeout=5.0)
         generated_name = wait_for_generated_file(note, media_dir, source.name)
-        wait_for_status(editor, "Cleaned audio with DPDFNet at Aggressive aggressiveness.")
+        wait_for_status(editor, "Cleaned audio: Speech, strong (Aggressive).")
 
         before, after = (
             probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)
@@ -225,7 +225,7 @@ def test_spleeter_from_the_menu_makes_the_vocals_and_is_undoable(anki_mw) -> Non
         for choice in ("preset-voice_only", "run-denoise"):
             click_selector(editor.web, f'[data-testid="sae-split-0-denoise-{choice}"]', timeout=5.0)
         generated_name = wait_for_generated_file(note, media_dir, source.name)
-        wait_for_status(editor, "Cleaned audio with Spleeter.")
+        wait_for_status(editor, "Cleaned audio: Voice without music.")
 
         before, after = (
             probe_audio(ffmpeg_tool("ffprobe"), media_dir / name) for name in (source.name, generated_name)

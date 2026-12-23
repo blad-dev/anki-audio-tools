@@ -110,6 +110,20 @@ describe("The Presets tab (F-SET-03)", () => {
     expect(find<HTMLInputElement>("preset-name").value).toBe("Faster");
   });
 
+  it("says when something is unsaved, and when it is as before again (SPEC C25)", () => {
+    const told = () => sent.filter(({ cmd }) => cmd === "settings-changed").map(({ unsaved }) => unsaved);
+    show("presets", { audio_processing_presets: [FASTER] });
+    for (const tab of ["triggers", "shortcuts", "diagnostics", "general", "presets"]) click(`settings-tab-${tab}`);
+    expect(told()).toEqual([]); // looking changes nothing
+    type("preset-name", "Fast");
+    type("preset-name", "Faster!");
+    expect(told()).toEqual([true]);
+    type("preset-name", "Faster");
+    expect(told()).toEqual([true, false]);
+    click("preset-add-step");
+    expect(told()).toEqual([true, false, true]);
+  });
+
   it("adds, moves and removes steps", () => {
     show("presets", { audio_processing_presets: [FASTER] });
     expect(options("preset-add-step-operation")).toEqual(["Denoise", "Shorten Pauses", "Convert", "Slower", "Faster", "Volume -", "Volume +", "Same Loudness"]);
@@ -117,12 +131,16 @@ describe("The Presets tab (F-SET-03)", () => {
     click("preset-add-step");
     click("preset-add-step");
     expect(texts(".sae-preset-step strong")).toEqual(["1. Faster", "2. Volume +", "3. Volume +"]);
-    expect(find<HTMLButtonElement>("preset-step-0-up").disabled).toBe(true);
-    expect(find<HTMLButtonElement>("preset-step-2-down").disabled).toBe(true);
-    find("preset-step-1-up").focus();
-    click("preset-step-1-up");
+    const press = (id: string, key: string) => {
+      find(id).focus();
+      find(id).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    };
+    press("preset-step-0-move", "ArrowUp"); // it is the first
+    press("preset-step-2-move", "ArrowDown");
+    expect(texts(".sae-preset-step strong")).toEqual(["1. Faster", "2. Volume +", "3. Volume +"]);
+    press("preset-step-1-move", "ArrowUp");
     expect(texts(".sae-preset-step strong")).toEqual(["1. Volume +", "2. Faster", "3. Volume +"]);
-    expect(document.activeElement).toBe(find("preset-step-0-down")); // "Move up" is off for the first
+    expect(document.activeElement).toBe(find("preset-step-0-move"));
     click("preset-step-2-remove");
     expect(presets()[0]!.steps.map((step) => [step.operation, step.parameters])).toEqual([["volume_up", { volume_step_db: CONFIG.volume_step_db }], ["faster", { speed_step: 1.25 }]]);
   });

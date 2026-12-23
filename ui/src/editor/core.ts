@@ -374,6 +374,7 @@ class Runtime implements MenuHost {
         moved: false,
         due: false,
         held: false,
+        once: null,
         copy: null,
         graph: false,
         track: null,
@@ -969,6 +970,11 @@ class Runtime implements MenuHost {
     this.quiet();
   }
 
+  playOnce(field: FieldControls, then: () => void): void {
+    this.startPlayback(field, true, false, true);
+    if (field.state === "playing") field.once = then;
+  }
+
   quiet(): void {
     for (const each of this.fields.values()) this.stopPlayback(each);
   }
@@ -1155,6 +1161,7 @@ class Runtime implements MenuHost {
   // Every start, pause and stop of a field's playback comes through here, so its recording falls silent here too.
   private clearWait(field: FieldControls): void {
     field.held = false;
+    field.once = null;
     this.menus?.stopTake(field);
     if (field.wait !== null) {
       clearTimeout(field.wait);
@@ -1182,6 +1189,12 @@ class Runtime implements MenuHost {
   private passEnded(field: FieldControls, audio: HTMLAudioElement): void {
     if (field.state !== "playing" || field.wait !== null) return; // or its end was seen already
     audio.pause();
+    const { once } = field;
+    if (once) {
+      this.stopPlayback(field);
+      once();
+      return;
+    }
     let repeats = field.repeat;
     const { passes } = field;
     if (repeats && passes && ++passes.done >= passes.of) {

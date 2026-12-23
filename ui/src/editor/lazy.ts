@@ -35,6 +35,7 @@ import { VIDEOS } from "./links";
 import { POPOVER_STYLE, button, h, link, placePopover, slider, syncPin } from "./popover";
 import { MARKERS_STYLE } from "./markers";
 import {
+  named,
   ADVANCED,
   ALL_PAUSE_KEYS,
   CAP_TEXT,
@@ -839,7 +840,7 @@ class SplitMenus implements Menus {
   // Options to pick one of; ``data`` names the attribute that holds each one's value.
   private options(label: string, data: string, options: ReadonlyArray<readonly [string, string, string, string]>): HTMLElement {
     const nodes = options.map(([value, text, title, testid]) =>
-      button({ class: "sae-pop-button", role: "radio", "aria-checked": "false", [data]: value, "data-testid": testid, title }, text),
+      button({ class: "sae-pop-button", role: "radio", "aria-checked": "false", [data]: value, "data-testid": testid, title }, named(value, text)),
     );
     return h("div", { class: "sae-pop-row", role: "radiogroup", "aria-label": label }, ...nodes);
   }
@@ -883,7 +884,7 @@ class SplitMenus implements Menus {
   }
 
   private limits(menu: OpenMenu): HTMLElement {
-    const title = t`DPDFNet Aggressiveness`;
+    const title = t`Cleaning strength`;
     const id = `sae-split-${menu.field.ord}-denoise-dpdfnet-aggressiveness`;
     const options = LIMITS.map(([limit, level, tooltip]) => [String(limit), levelLabel(level), tooltip, `${id}-${limit}`] as const);
     const row = this.options(title, "data-sae-limit", options);

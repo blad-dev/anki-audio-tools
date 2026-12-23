@@ -74,6 +74,7 @@ export interface FieldControls {
   exhausted: boolean;
   due: boolean; // a gesture held it back while the next pass, or the first one's file, was on its way
   held: boolean; // a gesture holds the playback: it is paused, and goes on afterwards
+  once: (() => void) | null; // this pass is the only one, whatever Repeat says, and what follows it (SPEC C26)
   moved: boolean; // the cursor or selection moved while the audio was paused: the next Play starts from there
   copy: AudioCopy | null;
   // The graph (F-TB-07, F-GRA-01): asked for on this note, the analysis drawn, and how many were drawn.
@@ -145,6 +146,8 @@ export interface MenuHost {
   analyze(field: FieldControls, wait: boolean): void;
   endWait(field: FieldControls): void;
   graphSettings(ord: number): GraphSettings;
+  /** One pass, of the selection or the whole clip, whatever Repeat says; then ``then``, unless anything stops it. */
+  playOnce(field: FieldControls, then: () => void): void;
   /** Every field falls silent. */
   quiet(): void;
   /** ``field``'s command begins: silence, and no other command until ``unlock``. showLock() disables the controls. */
@@ -217,6 +220,7 @@ export interface TakeState {
   endMs: number;
   pitchPaths: number;
   playback: PlayState;
+  comparing: boolean;
   src: string | null;
 }
 
@@ -304,7 +308,7 @@ export function formatLabel(format: ConvertFormat): string {
   return format === "source" ? t`Same as source` : format.toUpperCase();
 }
 
-export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: t`Standard`, rnnoise: t`RNNoise`, dpdfnet: t`DPDFNet`, voice_only: t`Spleeter` };
+export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: t`Standard`, rnnoise: t`Light, fast`, dpdfnet: t`Speech, strong`, voice_only: t`Voice without music` };
 
 const LEVEL_LABELS: Readonly<Record<SizeReductionMode, string>> = { gentle: t`Gentle`, normal: t`Normal`, aggressive: t`Aggressive` };
 export const levelLabel = (mode: SizeReductionMode): string => LEVEL_LABELS[mode];

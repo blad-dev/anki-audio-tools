@@ -18,6 +18,7 @@ import {
   PAUSE_THRESHOLD_RANGE,
   PAUSE_SECONDS_RANGE,
 } from "../shared/contracts";
+import { h } from "./popover";
 import { PAUSE_KEYS, DENOISE_NAMES } from "./shared";
 import { t } from "../shared/t";
 
@@ -47,8 +48,8 @@ export const PAUSE_LEVELS: ReadonlyArray<readonly [PauseAggressiveness, string]>
   ["aggressive", t`Cuts shorter pauses too, often above about 150 ms. Can make speech feel rushed.`],
 ];
 export const DETECTORS: ReadonlyArray<readonly [PauseDetector, string, string]> = [
-  ["silencedetect", t`Silencedetect`, t`Uses ffmpeg silence detection with optional denoise preprocessing.\nGood default for noisy cards.`],
-  ["silero_vad", t`Silero VAD`, t`Uses a speech detector trained to separate voice from silence.\nOften faster and better for normal speech clips.`],
+  ["silencedetect", t`By volume`, t`Uses ffmpeg silence detection with optional denoise preprocessing.\nGood default for noisy cards.`],
+  ["silero_vad", t`By voice`, t`Uses a speech detector trained to separate voice from silence.\nOften faster and better for normal speech clips.`],
 ];
 export type PauseNumberKey = (typeof PAUSE_KEYS)[PauseDetector][0 | 1 | 2];
 export type PreprocessKey = (typeof PAUSE_KEYS)[PauseDetector][3];
@@ -128,6 +129,15 @@ export const LIMITS: ReadonlyArray<readonly [QuickSettings[typeof LIMIT], SizeRe
   [12, "normal", t`Balanced cleanup.\nGood default when noise is present but the voice is still clear.`],
   [18, "aggressive", t`Strong cleanup.\nUse when noise is distracting, but expect a higher chance of metallic artifacts.`],
 ];
+
+// What stands in small print under a plain name: the method, by the name it has elsewhere.
+export const METHODS: Readonly<Record<string, string>> = { standard: "DeepFilterNet", rnnoise: "RNNoise", dpdfnet: "DPDFNet", voice_only: "Spleeter", silencedetect: "FFmpeg", silero_vad: "Silero VAD" };
+
+/** A choice's name, with its method in small print if it has one. */
+export function named(value: string | number, name: string): string | HTMLElement {
+  const method = METHODS[value];
+  return method ? h("span", { class: "sae-named" }, name, " ", h("small", {}, method)) : name;
+}
 
 // The suppressors: value, name, tooltip (F-TB-14).
 export const SUPPRESSORS: ReadonlyArray<readonly [DenoiseAlgorithm, string, string]> = [

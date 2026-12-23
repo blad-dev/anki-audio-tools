@@ -973,6 +973,12 @@ export interface SettingsSaveCommand {
   config: SettingsConfig;
 }
 
+/** Whether the window now shows something that is not saved: closing it asks then (SPEC C25). */
+export interface SettingsChangedCommand {
+  cmd: "settings-changed";
+  unsaved: boolean;
+}
+
 /** note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons. */
 export interface SettingsActionCommand {
   cmd: "note-types" | "settings-reset" | "check-media" | "health-check" | "repair-engine" | "install-engine" | "support-report" | "show-log";
@@ -985,7 +991,7 @@ export interface PageErrorCommand {
   stack: string;
 }
 
-export type DialogCommand = PageErrorCommand | BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsActionCommand;
+export type DialogCommand = PageErrorCommand | BatchStartCommand | ExportStartCommand | ChooseDestinationCommand | DialogActionCommand | SettingsSaveCommand | SettingsChangedCommand | SettingsActionCommand;
 
 /** How far a run is, and the log lines since the last such event (F-BAT-06). */
 export interface RunProgressEvent {

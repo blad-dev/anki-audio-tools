@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 TITLE = tr("Snappy Audio Editor - Settings")
 SIZE = (900, 640)
+UNSAVED_QUESTION = tr("Save your changes to the settings?")
 RESET = tr("Reset Defaults")
 RESET_QUESTION = tr("Reset all Snappy Audio Editor settings to their defaults?")
 logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ def open_settings(on_closed: Closed | None = None) -> HostDialog:
             controller,
             size=SIZE,
         )
+        dialog.may_close = lambda: controller.may_close(dialog)
         _open = dialog, controller
     dialog, controller = _open
     if on_closed is not None:
@@ -67,6 +69,7 @@ class SettingsController:
     def __init__(self, shown: SettingsConfig) -> None:
         self.shown = shown
         self.saved = False
+        self.unsaved = False  # the page shows changes that are not saved
         self.waiting: list[Closed] = []
         self._running: set[str] = set()
 
@@ -88,14 +91,16 @@ class SettingsController:
             self._note_types(dialog)
         elif name in ("health-check", "repair-engine", "support-report", "show-log"):
             self._run(dialog, name)
-        elif name == "close":
+        elif name == "settings-changed":
+            self.unsaved = command["unsaved"]
+        elif name == "close" and not self.unsaved:
             dialog.reject()
-        elif name in ("settings-reset", "check-media", "install-engine"):
+        elif name in ("close", "settings-reset", "check-media", "install-engine"):
             from aqt.qt import QTimer
 
-            # Both open a window with an event loop of its own: not inside the page's call.
+            # They open a window with an event loop of its own: not inside the page's call.
             act = {"settings-reset": self._reset, "check-media": check_media}.get(name, self._choose_engine)
-            QTimer.singleShot(0, lambda: act(dialog))
+            QTimer.singleShot(0, dialog.reject if name == "close" else lambda: act(dialog))
 
     def _choose_engine(self, dialog: HostDialog) -> None:
         from aqt.qt import QFileDialog
@@ -165,6 +170,18 @@ class SettingsController:
             return
         self._write({**runtime.config(), **changed})
         dialog.accept()
+
+    def may_close(self, dialog: HostDialog) -> bool:
+        """Changes are not lost without a word (SPEC C25)."""
+        if not self.unsaved:
+            return True
+        from aqt.qt import QMessageBox
+
+        save, discard, cancel = (getattr(QMessageBox.StandardButton, name) for name in ("Save", "Discard", "Cancel"))
+        answer = QMessageBox.question(dialog, TITLE, UNSAVED_QUESTION, save | discard | cancel, save)
+        if answer == save and dialog.controller is self:
+            dialog.run_js("__snappyDialogSave()")  # it closes the window, unless something in it can't be saved
+        return answer == discard and dialog.controller is self
 
     def _reset(self, dialog: HostDialog) -> None:
         from aqt.qt import QMessageBox

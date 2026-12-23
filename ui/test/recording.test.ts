@@ -243,7 +243,7 @@ describe("Recording (F-REC-01)", () => {
     it("each stays, the newest is meant, and a number chooses another", () => {
       page().setCursor(0, 100);
       again(1, { duration_ms: 500 });
-      expect(numbers()).toEqual([]); // one alone needs no number
+      expect(chosen()).toEqual(["1"]);
       again(2, { duration_ms: 1400 });
       expect(chosen()).toEqual(["2"]);
       expect(graph()).toMatchObject({ durationMs: 1500, take: { attempt: 2, attempts: [1, 2], src: "take2.wav" } });
@@ -278,7 +278,7 @@ describe("Recording (F-REC-01)", () => {
       expect(commands("remove-take")).toEqual([{ cmd: "remove-take", note: "n1", ord: 0, take: "take2.wav" }]);
       expect(graph().take).toMatchObject({ attempt: 3, attempts: [1, 3] });
       root().querySelector<HTMLButtonElement>('[data-testid="sae-attempt-remove-0"]')!.click();
-      expect(numbers()).toEqual([]);
+      expect(chosen()).toEqual(["1"]);
       expect(graph().take).toMatchObject({ attempt: 1, attempts: [1] });
       again(2);
       expect(graph().take).toMatchObject({ attempt: 2, attempts: [1, 2] });
@@ -297,6 +297,56 @@ describe("Recording (F-REC-01)", () => {
       drawn();
       expect(graph().take).toBeNull();
       expect(numbers()).toEqual([]);
+    });
+
+    describe("Compare (SPEC C26)", () => {
+      const compare = () => root().querySelector<HTMLButtonElement>(".sae-compare")!;
+      const clip = () => vi.mocked(window.HTMLMediaElement.prototype.play).mock.contexts.map((audio) => (audio as HTMLAudioElement).getAttribute("src"));
+      // The clip's audio reaches its end; its element is the first one that played.
+      const ended = () => (vi.mocked(window.HTMLMediaElement.prototype.play).mock.contexts[0] as HTMLAudioElement).dispatchEvent(new Event("ended"));
+
+      it("plays the speaker once, whatever Repeat says, and then the chosen attempt", () => {
+        again(1);
+        again(2);
+        attempt(1).click();
+        compare().click();
+        expect([compare().textContent, compare().title]).toEqual(["Stop", "Stop comparing"]);
+        expect(clip()).toEqual(["a.wav"]);
+        expect(graph().take).toMatchObject({ comparing: true, playback: "stopped" });
+        ended();
+        expect(clip()).toEqual(["a.wav", "take1.wav"]);
+        expect(graph()).toMatchObject({ take: { comparing: true, playback: "playing" } });
+        (vi.mocked(window.HTMLMediaElement.prototype.play).mock.contexts[1] as HTMLAudioElement).dispatchEvent(new Event("ended"));
+        expect(graph().take).toMatchObject({ comparing: false, playback: "stopped" });
+        expect(compare().textContent).toBe("Compare");
+      });
+
+      it("stops at once in either turn, and another number is meant from then on", () => {
+        again(1);
+        again(2);
+        compare().click();
+        attempt(1).click();
+        expect(graph().take).toMatchObject({ attempt: 1, comparing: true });
+        compare().click();
+        expect(graph().take).toMatchObject({ comparing: false, playback: "stopped" });
+        ended();
+        expect(clip()).toEqual(["a.wav"]);
+        compare().click();
+        ended();
+        expect(clip().slice(-1)).toEqual(["take1.wav"]);
+        compare().click();
+        expect(graph().take).toMatchObject({ comparing: false, playback: "stopped" });
+      });
+
+      it("the toolbar's Play takes over", () => {
+        again(1);
+        compare().click();
+        button("play").click(); // it is Pause now
+        expect(graph().take).toMatchObject({ comparing: false });
+        button("play").click();
+        ended();
+        expect(clip()).not.toContain("take1.wav");
+      });
     });
 
     it("the oldest goes when there are more than ten", () => {

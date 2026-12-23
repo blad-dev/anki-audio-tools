@@ -930,6 +930,13 @@
         "config": { "$ref": "#/$defs/SettingsConfig" }
       }
     },
+    "SettingsChangedCommand": {
+      "type": "object",
+      "description": "Whether the window now shows something that is not saved: closing it asks then (SPEC C25).",
+      "required": ["cmd", "unsaved"],
+      "additionalProperties": false,
+      "properties": { "cmd": { "const": "settings-changed" }, "unsaved": { "type": "boolean" } }
+    },
     "SettingsActionCommand": {
       "type": "object",
       "description": "note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons.",
@@ -958,6 +965,7 @@
         { "$ref": "#/$defs/ChooseDestinationCommand" },
         { "$ref": "#/$defs/DialogActionCommand" },
         { "$ref": "#/$defs/SettingsSaveCommand" },
+        { "$ref": "#/$defs/SettingsChangedCommand" },
         { "$ref": "#/$defs/SettingsActionCommand" }
       ]
     },

@@ -52,7 +52,7 @@ The graph shows pitch and loudness, measured by [Praat](https://www.praat.org), 
 
 ### Compare your own voice
 
-Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. Record as often as you like: your last ten attempts stay in the graph, so you can hear and compare them. While you speak, the graph shows that the microphone hears you.
+Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. Record as often as you like: your last ten attempts stay in the graph, and Compare plays the speaker and then you. While you speak, the graph shows that the microphone hears you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">

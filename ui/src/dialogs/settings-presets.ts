@@ -1,10 +1,12 @@
 // Settings, Presets tab: chains of operations with settings of their own, and a graph of the result (F-SET-03).
 import type { BatchOperation, PauseAggressiveness, PauseDetector, PresetConfig, SettingsConfig } from "../shared/contracts";
 import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph";
-import { DETECTORS, FORMATS, LIMIT, LIMITS, PAUSE_LENGTHS, PAUSE_LEVELS, PREPROCESS, SUPPRESSORS, THRESHOLDS, pauseNumber, pausePreset } from "../editor/options";
-import { h } from "../editor/popover";
+import { DETECTORS, FORMATS, LIMIT, LIMITS, METHODS, PAUSE_LENGTHS, PAUSE_LEVELS, PREPROCESS, SUPPRESSORS, THRESHOLDS, pauseNumber, pausePreset } from "../editor/options";
+import { svgIcon } from "../editor/icons";
+import { button, h } from "../editor/popover";
 import { formatLabel, levelLabel } from "../editor/shared";
 import { check, choices, labelled, number } from "./form";
+import { draggable } from "./drag";
 import { SPEED, operationLabel, stepParameters, type Parameters } from "./operations";
 import { ListTab, action, chooser, copyOf, newId, tipped, type ListTexts } from "./settings-list";
 import { t } from "../shared/t";
@@ -26,6 +28,8 @@ const TEXTS: ListTexts = {
 const TRANSFORMS = (["denoise", "remove_pauses", "convert", "slower", "faster", "volume_down", "volume_up", "loudness"] as const).map((operation) => [operation, operationLabel(operation)] as const);
 const PAUSE_NUMBERS = ["pause_threshold", "pause_min_silence_seconds", "pause_min_speech_seconds"] as const;
 const GRAPH_KEYS = ["graph_voice_range", "graph_recording_condition", "graph_smoothness", DROPOUTS.key, "graph_voice_lock"] as const;
+
+const GRIP = svgIcon("grip-vertical", [9, 15].flatMap((x) => [5, 12, 19].map((y) => `<circle cx="${x}" cy="${y}" r="1"/>`)).join(""));
 
 type Step = PresetConfig["steps"][number];
 
@@ -104,12 +108,17 @@ export class PresetsTab extends ListTab<PresetConfig> {
 
   private stepEditor(steps: Step[], step: Step, index: number): HTMLElement {
     const id = `preset-step-${index}`;
-    const move = (by: -1 | 1): void => {
+    const move = (to: number): void => {
       steps.splice(index, 1);
-      steps.splice(index + by, 0, step);
-      const [way, back] = by < 0 ? ["up", "down"] : ["down", "up"];
-      this.build(`preset-step-${index + by}-${way}`, `preset-step-${index + by}-${back}`);
+      steps.splice(to, 0, step);
+      this.build(`preset-step-${to}-move`);
     };
+    const grip = button({ class: "sae-grip", "aria-label": t`Move this step`, "data-testid": `${id}-move`, ...(steps.length < 2 && { disabled: "" }) });
+    grip.innerHTML = GRIP;
+    grip.addEventListener("keydown", ({ key }) => {
+      const to = index + (key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : NaN);
+      if (steps[to]) move(to);
+    });
     const remove = (): void => {
       steps.splice(index, 1);
       this.build();
@@ -119,23 +128,24 @@ export class PresetsTab extends ListTab<PresetConfig> {
       step.parameters = stepParameters(step.operation, this.config);
       this.build();
     });
-    return h(
+    const node = h(
       "section",
       { class: "sae-preset-step", "data-testid": id },
       h(
         "header",
         {},
+        h("span", { title: t`Drag this step to another place, or move it with the arrow keys.` }, grip),
         h("strong", {}, `${index + 1}. ${operationLabel(step.operation)}`),
         h(
           "span",
           { class: "sae-preset-actions" },
-          action(t`Move up`, `${id}-up`, t`Run this step earlier in the preset.`, () => move(-1), index === 0),
-          action(t`Move down`, `${id}-down`, t`Run this step later in the preset.`, () => move(1), index === steps.length - 1),
           action(t`Remove`, `${id}-remove`, t`Remove this step from the preset.`, remove),
         ),
       ),
       h("div", { class: "sae-cells" }, operation, ...this.settings(step, id)),
     );
+    draggable(grip, node, move);
+    return node;
   }
 
   // Shown as the step runs; written into it only once they are changed.
@@ -156,10 +166,10 @@ export class PresetsTab extends ListTab<PresetConfig> {
           this.build();
         });
         const levels = LIMITS.map(([value, level, tip]) => [value, levelLabel(level), tip] as const);
-        const limit = (): HTMLElement => choices<number>(t`DPDFNet Aggressiveness`, `${id}-dpdfnet`, levels, values[LIMIT] as number, (value) => set({ [LIMIT]: value }));
+        const limit = (): HTMLElement => choices<number>(t`Cleaning strength`, `${id}-dpdfnet`, levels, values[LIMIT] as number, (value) => set({ [LIMIT]: value }));
         return [
           tipped(algorithm, t`Choose the noise reduction engine for this step.`),
-          ...(values.denoise_algorithm === "dpdfnet" ? [tipped(limit(), t`Choose how strongly DPDFNet reduces noise. Stronger settings remove more noise but can change the voice more.`)] : []),
+          ...(values.denoise_algorithm === "dpdfnet" ? [tipped(limit(), t`Choose how strongly the noise is reduced. Stronger settings remove more noise but can change the voice more.`)] : []),
         ];
       }
       case "remove_pauses":
@@ -203,7 +213,7 @@ export class PresetsTab extends ListTab<PresetConfig> {
         choices(t`Shorten pauses level`, `${id}-pause-aggressiveness`, levels, level, (value) => apply(detector, value)),
         t`Choose how boldly the pause remover cuts silence.`,
       ),
-      chooser(t`Pause detection`, `${id}-pause-detector`, DETECTORS.map(([value, text]) => [value, text] as const), detector, t`Choose how pauses are detected before they are shortened.`, (value) => apply(value as PauseDetector, level)),
+      chooser(t`Pause detection`, `${id}-pause-detector`, DETECTORS.map(([value, text]) => [value, `${text} (${METHODS[value]})`] as const), detector, t`Choose how pauses are detected before they are shortened.`, (value) => apply(value as PauseDetector, level)),
       amount(threshold, label, help, range, 0.01),
       ...lengths.map((key, index) => {
         const spec = PAUSE_LENGTHS[index]!;
