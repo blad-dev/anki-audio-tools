@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 import threading
+import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -59,15 +62,21 @@ def test_debug_logging_adds_details_and_the_events_file(made: list[Diagnostics],
     assert events_file(tmp_path) == []
     diagnostics.set_debug(True)
     log.debug("edit %s", 1)
+    logging.getLogger(f"{NAME}.a.b").debug("naïve")
     diagnostics.set_debug(False)
     log.debug("edit 2")
     log.info("after")
     assert [(event["level"], event["source"], event["event"]) for event in events_file(tmp_path)] == [
-        ("DEBUG", "editor", "edit 1")
+        ("DEBUG", "editor", "edit 1"),
+        ("DEBUG", "a.b", "naïve"),
     ]
+    assert "naïve" in (tmp_path / "snappy_audio_editor_events.jsonl").read_text(encoding="utf-8")
     assert events_file(tmp_path)[0]["session"] == diagnostics.session
     recent = [event["event"] for event in diagnostics.recent]
-    assert recent[-3:] == ["before", "edit 1", "after"]
+    assert recent[-4:] == ["before", "edit 1", "naïve", "after"]
+    diagnostics.stop()
+    log.info("after the end")
+    assert diagnostics.recent[-1]["event"] == "after"
 
 
 def test_only_the_last_events_are_kept_and_more_of_them_when_debugging(made: list[Diagnostics], tmp_path: Path) -> None:
@@ -103,6 +112,8 @@ def test_a_session_that_did_not_end_is_noticed_by_the_next(made: list[Diagnostic
     second = start(made, tmp_path)
     assert second.unfinished is not None
     assert second.unfinished["session"] == first.session
+    assert second.unfinished.keys() == {"session", "process", "time", "ended"}
+    assert f"WARNING - the session before did not end: {second.unfinished}\n" in second.log_path.read_text("utf-8")
     second.finish()
     assert start(made, tmp_path).unfinished is None
 
@@ -114,6 +125,8 @@ def test_a_broken_session_file_is_no_problem(made: list[Diagnostics], tmp_path: 
 
 def test_a_folder_that_cannot_be_written_does_not_stop_the_add_on(made: list[Diagnostics], tmp_path: Path) -> None:
     diagnostics = start(made, tmp_path / "gone")
+    diagnostics.finish()
+    assert str(diagnostics.recent[-1]["event"]).startswith("the session is not noted: [Errno 2] ")
     logging.getLogger(NAME).info("still kept")
     assert diagnostics.recent[-1]["event"] == "still kept"
 
@@ -142,7 +155,7 @@ def test_uncaught_errors_of_ours_are_logged_and_everyones_go_on(
     made: list[Diagnostics], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     passed_on: list[object] = []
-    monkeypatch.setattr(sys, "excepthook", lambda kind, *_: passed_on.append(kind))
+    monkeypatch.setattr(sys, "excepthook", lambda *args: passed_on.append(args))
     monkeypatch.setattr(threading, "excepthook", lambda args: passed_on.append(args.exc_type))
     diagnostics = start(made, tmp_path)
 
@@ -153,7 +166,9 @@ def test_uncaught_errors_of_ours_are_logged_and_everyones_go_on(
     ours = raised_in(tmp_path)
     sys.excepthook(ValueError, ours, ours.__traceback__)
     assert diagnostics.latest_error is not None
+    assert str(diagnostics.latest_error["event"]).startswith("uncaught\nTraceback ")
     assert "ValueError: ours" in str(diagnostics.latest_error["event"])
+    diagnostics.latest_error = None
 
     def fail() -> None:
         raise raised_in(tmp_path)
@@ -161,7 +176,9 @@ def test_uncaught_errors_of_ours_are_logged_and_everyones_go_on(
     thread = threading.Thread(target=fail)
     thread.start()
     thread.join()
-    assert passed_on == [KeyError, ValueError, ValueError]
+    assert diagnostics.latest_error is not None
+    threading.excepthook(threading.ExceptHookArgs((ValueError, None, None, None)))
+    assert passed_on == [(KeyError, theirs, None), (ValueError, ours, ours.__traceback__), ValueError, ValueError]
     assert "ValueError: ours" in diagnostics.log_path.read_text(encoding="utf-8")
 
 
@@ -170,13 +187,18 @@ def test_failures_are_kept_by_what_failed(made: list[Diagnostics], tmp_path: Pat
     voice = {**DENOISE, "steps": [{**DENOISE["steps"][0], "algorithm": "voice_only"}]}  # type: ignore[index, dict-item]
     diagnostics.job_failed("render", DENOISE, ERROR, [["ffmpeg", "-i", "a word.mp3"]])
     diagnostics.job_failed("render", voice, ERROR, [])
-    diagnostics.job_failed("render", {"source": "a.mp3", "steps": [{"op": "shorten_pauses"}]}, ERROR, [])
+    cut = {"op": "shorten_pauses", "detector": "silero_vad"}
+    diagnostics.job_failed("render", {"source": "naïve.mp3", "steps": [cut]}, ERROR, [])
     diagnostics.job_failed("analyze", {"path": "/media/b.mp3"}, ERROR, [])
     assert sorted(diagnostics.failures) == ["denoise", "other", "pauses", "voice_only"]
     assert diagnostics.failures["denoise"]["file"] == "/media/word.mp3"
     assert diagnostics.failures["denoise"]["commands"] == ["ffmpeg -i 'a word.mp3'"]
-    assert diagnostics.failures["other"]["job"] == "analyze"
-    assert "Invalid data" in diagnostics.log_path.read_text(encoding="utf-8")
+    assert (diagnostics.failures["other"]["job"], diagnostics.failures["other"]["file"]) == ("analyze", "/media/b.mp3")
+    assert diagnostics.failures["pauses"]["job"] == "shorten_pauses (silero_vad)"
+    log = diagnostics.log_path.read_text(encoding="utf-8")
+    assert "Invalid data" in log and "WARNING - denoise (rnnoise) failed: {" in log and "naïve.mp3" in log
+    diagnostics.job_failed("analyze", {}, {}, [])
+    assert (diagnostics.failures["other"]["file"], diagnostics.failures["other"]["message"]) == ("", ": ")
 
 
 def test_the_report_has_all_a_developer_needs(made: list[Diagnostics], tmp_path: Path) -> None:
@@ -210,13 +232,15 @@ def test_the_report_has_all_a_developer_needs(made: list[Diagnostics], tmp_path:
         f"Log (last {LOG_TAIL_LINES} lines)",
     ):
         assert part in text, part
+    latest = text.split("Latest error\n")[1].splitlines()[0]
+    assert latest.endswith(": page error in settings: x is undefined")
 
 
 def test_the_report_goes_into_a_file_of_its_own(tmp_path: Path) -> None:
     first, second = write_report(tmp_path, "one"), write_report(tmp_path, "zwei ü")
     assert first != second
     assert first.parent == tmp_path / "support_reports"
-    assert first.name.startswith("support-report-") and first.suffix == ".txt"
+    assert re.fullmatch(r"support-report-\d{8}-\d{6}-[0-9a-f]{8}\.txt", first.name)
     assert second.read_text(encoding="utf-8") == "zwei ü"
 
 
@@ -227,3 +251,86 @@ def test_the_end_of_a_file(tmp_path: Path) -> None:
     assert tail(path, 2) == "(empty)"
     path.write_bytes(b"1\n2\n\xff3\n")
     assert tail(path, 2) == "2\n\ufffd3"
+
+
+REPORT = """\
+Snappy Audio Editor Support Report
+Generated: (now)
+Add-on version: 1.0
+
+Audio engine
+{
+  "state": "naïve"
+}
+
+Latest denoise failure
+Time: (now)
+Job: denoise (rnnoise)
+File: /media/word.mp3
+Message: AQE-AUDIO-001: Invalid data found when processing input
+The same by hand:
+(it failed before the first command)
+
+Latest Voice Only failure
+None in this session.
+
+Latest pause-shortening failure
+None in this session.
+
+Latest failure of another audio job
+None in this session.
+
+Latest error
+None in this session.
+
+Recent events
+(now) INFO : 2
+(now) INFO : 3
+
+Crash data
+This session: (session)
+Previous session ended cleanly: no, {"session": "before", "ended": false}
+Anki's crash log ((folder)/crash.log):
+File not found: (folder)/crash.log
+
+Log (last 200 lines)
+File not found: (folder)/snappy_audio_editor.log
+"""
+
+
+def test_the_whole_report(made: list[Diagnostics], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("snappy_audio_editor.support_report.EVENT_COUNT", 2)
+    before = '{"session": "before", "ended": false}'
+    (tmp_path / "snappy_audio_editor_session.json").write_text(before, encoding="utf-8")
+    diagnostics = start(made, tmp_path)
+    diagnostics.job_failed("render", DENOISE, ERROR, [])
+    for number in range(4):
+        logging.getLogger(NAME).info("%s", number)
+    diagnostics.release_files()
+    diagnostics.log_path.unlink()
+    about, crash_log = {"Add-on version": "1.0"}, tmp_path / "crash.log"
+    text = report_text(diagnostics, about=about, engine={"state": "naïve"}, crash_log=crash_log)
+    text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?\+00:00", "(now)", text)
+    assert text.replace(str(tmp_path), "(folder)").replace(diagnostics.session, "(session)") == REPORT
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="time zones can't be set there")
+def test_every_time_is_utc_wherever_the_user_lives(
+    made: list[Diagnostics], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        diagnostics = start(made, tmp_path)
+        diagnostics.job_failed("render", DENOISE, ERROR, [])
+        report = write_report(tmp_path, "").name
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{8}", diagnostics.session)
+    times = [datetime.strptime(diagnostics.session[:15], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)]
+    times.append(datetime.strptime(report[15:30], "%Y%m%d-%H%M%S").replace(tzinfo=UTC))
+    for text in (diagnostics.recent[-1]["time"], diagnostics.failures["denoise"]["time"]):
+        times.append(datetime.fromisoformat(str(text)))
+        assert str(text).endswith("+00:00")
+    assert all(abs(each - datetime.now(UTC)) < timedelta(minutes=1) for each in times)

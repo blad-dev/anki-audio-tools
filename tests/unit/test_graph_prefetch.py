@@ -122,3 +122,13 @@ def test_new_settings_replace_the_running_analysis_of_the_file(setup) -> None:
     prefetch.fire()
     client.reply(3, {"duration_ms": 3000})
     assert client.sent[-1][1]["settings"] == OTHER
+
+
+def test_an_analysis_that_is_done_is_not_cancelled_when_the_clip_goes(setup) -> None:
+    prefetch, client, _ = setup
+    prefetch.add("a.mp3", SETTINGS)
+    prefetch.fire()
+    client.reply(1, {"duration_ms": 3000})
+    client.reply(2, {})
+    prefetch.drop("a.mp3")
+    assert client.cancelled == []

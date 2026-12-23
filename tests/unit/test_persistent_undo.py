@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import sqlite3
+import sys
+import threading
+import time
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -146,7 +150,7 @@ def test_an_edit_is_recorded_like_the_original_records_it(service: Service, medi
     assert (row["old_media_sha256"], row["old_media_size"]) == (hashlib.sha256(source).hexdigest(), len(source))
     assert (row["new_media_sha256"], row["new_media_size"]) == (hashlib.sha256(output).hexdigest(), len(output))
     assert row["status_summary"] == "Increased speed to x1.5."
-    assert row["created_at_ms"] > 1_700_000_000_000
+    assert abs(row["created_at_ms"] - time.time() * 1000) < 60_000
     assert (row["undone_at_ms"], row["expired_at_ms"]) == (None, None)
     assert json.loads(row["new_state_json"]) == {
         "left_trim_ms": 0,
@@ -162,6 +166,7 @@ def test_the_chain_runs_newest_first_from_the_field_as_it_is(service: Service, m
     _three_edits(service, media)
     assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == ["c.mp3", "b.mp3", "a.mp3"]
     assert service.chain(Target(media, 7, 0, _html("c.mp3")), limit=2) == ["c.mp3", "b.mp3"]
+    assert service.chain(Target(media, 7, 0, _html("c.mp3")), limit=0) == []
     assert service.chain(Target(media, 7, 0, "Other text [sound:c.mp3]")) == ["c.mp3", "b.mp3", "a.mp3"]
     assert service.chain(Target(media, 7, 0, _html("b.mp3"))) == []  # the newest row no longer applies
     assert service.chain(Target(media, 7, 1, _html("c.mp3"))) == []
@@ -180,6 +185,7 @@ def test_an_edit_whose_old_file_goes_while_it_is_recorded_is_passed_over(
     service: Service, media: Path, caplog, monkeypatch
 ) -> None:
     """There is nothing to go back to then, and that is no error."""
+    caplog.set_level(logging.INFO)
     _file(media, "gone.mp3")
     _file(media, "new.mp3")
     load = persistent_undo._import_sqlite
@@ -204,15 +210,21 @@ def test_an_edit_whose_old_file_goes_while_it_is_recorded_is_passed_over(
     )
     assert service.chain(Target(media, 7, 0, _html("new.mp3"))) == []
     assert not [record for record in caplog.records if record.levelname == "ERROR"]
+    (said,) = caplog.messages
+    assert said.startswith("an edit has no persistent undo: ") and "gone.mp3" in said
 
 
-def test_undone_rows_leave_the_chain(service: Service, media: Path) -> None:
+def test_undone_rows_leave_the_chain(service: Service, media: Path, tmp_path: Path) -> None:
     _three_edits(service, media)
     rows: list = []
     service.undo.chain(Target(media, 7, 0, _html("c.mp3")), 2, lambda found: rows.extend(found or []))
     service.run()
     service.undo.mark_undone([row.id for row in rows])
     assert service.chain(Target(media, 7, 0, _html("a.mp3"))) == ["a.mp3"]
+    journal = Journal(tmp_path / "user_files" / "persistent_undo.sqlite3")
+    undone = [row[0] for row in journal._connect().execute("select undone_at_ms from persistent_undo_operations")]
+    journal.close()
+    assert undone[0] is None and all(abs(at - time.time() * 1000) < 60_000 for at in undone[1:])
 
 
 def test_restored_field_html_prefers_the_recorded_html_and_else_swaps_the_reference(
@@ -313,6 +325,8 @@ def test_without_sqlite_nothing_is_recorded_and_the_chain_is_none(
         ("not json", ("old.mp3", EditState())),
         # The original's trims have no v2 state: start fresh from the restored file.
         ('{"source_file":"s.wav","speed":1.5,"volume_db":0,"left_trim_ms":120}', ("old.mp3", EditState())),
+        ('{"source_file":"s.wav","speed":1.5,"volume_db":0,"right_trim_ms":120}', ("old.mp3", EditState())),
+        ('{"source_file":"s.wav"}', ("s.wav", EditState())),
         (
             '{"source_file":"s.wav","speed":1.5,"remove_internal_pauses_enabled":true}',
             ("s.wav", EditState(1.5, 0.0, ())),
@@ -365,3 +379,90 @@ def test_undo_of_an_edit_that_became_the_base_goes_back_to_the_base_before(servi
 
 def test_collection_id_is_the_sha256_of_the_resolved_media_folder(media: Path) -> None:
     assert collection_id(media / ".." / media.name) == hashlib.sha256(str(media.resolve()).encode()).hexdigest()
+
+
+def _edit(media: Path, old: str, new: str, note_id: int = 7) -> Edit:
+    return Edit(
+        media_dir=media,
+        note_id=note_id,
+        ord=0,
+        old_html=_html(old),
+        new_html=_html(new),
+        old_filename=old,
+        new_filename=new,
+        old_base=old,
+        new_base=old,
+        old_state=EditState(),
+        new_state=EditState(1.5),
+        summary="",
+    )
+
+
+def test_an_edit_that_could_not_be_undone_is_not_recorded(service: Service, media: Path, tmp_path: Path, caplog):
+    """Of a note that is not in the collection yet, or whose new file is gone already."""
+    _file(media, "a.mp3")
+    _file(media, "b.mp3")
+    service.undo.record(_edit(media, "a.mp3", "b.mp3", note_id=0))
+    service.undo.record(_edit(media, "a.mp3", "gone.mp3"))
+    assert service.chain(Target(media, 7, 0, _html("gone.mp3"))) == []
+    with closing(sqlite3.connect(tmp_path / "user_files" / "persistent_undo.sqlite3")) as connection:
+        assert connection.execute("select count(*) from persistent_undo_operations").fetchone() == (0,)
+    assert caplog.messages == []
+
+
+def test_a_long_file_is_compared_whole(media: Path) -> None:
+    content = b"x" * (2 * 1024 * 1024 + 7)
+    _file(media, "long.wav", content)
+    assert persistent_undo.fingerprint(media / "long.wav") == (hashlib.sha256(content).hexdigest(), len(content))
+
+
+def test_the_chain_stops_at_media_that_cannot_be_read(
+    service: Service, media: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _three_edits(service, media)
+
+    def locked(_path: Path) -> tuple[str, int]:
+        raise PermissionError("another program has it open")
+
+    monkeypatch.setattr(persistent_undo, "fingerprint", locked)
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == []
+
+
+def test_the_originals_history_is_taken_over_behind_the_worker(service: Service, media: Path, tmp_path: Path) -> None:
+    theirs = Service(tmp_path / "theirs.sqlite3")
+    _three_edits(theirs, media)
+    theirs.undo.close()
+    service.undo.copy_from(tmp_path / "theirs.sqlite3")
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == ["c.mp3", "b.mp3", "a.mp3"]
+
+
+def test_work_that_fails_is_logged_and_the_next_still_runs(service: Service, media: Path, tmp_path: Path, caplog):
+    (tmp_path / "broken.sqlite3").write_text("no database, but long enough to be looked at" * 40, encoding="utf-8")
+    service.undo.copy_from(tmp_path / "broken.sqlite3")
+    _three_edits(service, media)
+    assert service.chain(Target(media, 7, 0, _html("a.mp3")), limit=1) == []
+    assert service.chain(Target(media, 7, 0, _html("c.mp3")), limit=1) == ["c.mp3"]
+    assert caplog.messages == ["persistent undo failed"]
+
+
+def _workers() -> list[threading.Thread]:
+    return [thread for thread in threading.enumerate() if thread.name == "snappy-persistent-undo"]
+
+
+def test_closing_ends_the_worker_and_lets_go_of_the_file(service: Service, media: Path, tmp_path: Path) -> None:
+    """Anki must be able to end, and Windows to delete the folder; the next profile uses the history again."""
+    _three_edits(service, media)
+    assert [thread.daemon for thread in _workers()] == [True]
+    service.undo.close()
+    assert _workers() == []
+    if sys.platform == "linux":
+        opened = [str(link.readlink()) for link in Path("/proc/self/fd").iterdir() if link.is_symlink()]
+        assert not [path for path in opened if path.startswith(str(tmp_path))]
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == ["c.mp3", "b.mp3", "a.mp3"]
+
+
+def test_a_closed_journal_opens_again(tmp_path: Path) -> None:
+    journal = Journal(tmp_path / "undo.sqlite3")
+    for _ in range(2):
+        assert journal.recent_undoable("c", 1, 0, limit=1) == []
+        journal.close()

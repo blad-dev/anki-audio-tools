@@ -298,6 +298,13 @@ describe("The countdown before a recording (F-TB-21)", () => {
     expect(commands("record")).toHaveLength(1);
   });
 
+  it("a new default shows at once in the open popover", () => {
+    root().querySelector<HTMLButtonElement>('[data-sae-menu="record-voice"]')!.click();
+    receive({ type: "defaults", ord: 1, quick: { voice_recording_countdown_seconds: 5 }, play: { repeat: false, pause: 0 } });
+    const pressed = root().querySelectorAll('.sae-popover [data-sae-preset][aria-pressed="true"]');
+    expect(Array.from(pressed, (node) => node.textContent)).toEqual(["5s"]);
+  });
+
   it("another note ends it", () => {
     drawn();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

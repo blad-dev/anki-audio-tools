@@ -62,3 +62,12 @@ def test_places_carry_the_sessions_token_and_a_button_stands_for_its_field() -> 
 def test_a_button_whose_field_lost_its_audio_stays_dead() -> None:
     text = filter_html("[sound:a.mp3]", "Back", NAMES)
     assert placed_text(text, "7", set()) == text
+
+
+def test_a_file_of_the_first_field_is_not_given_again_after_other_fields() -> None:
+    found = audio_fields(["[sound:a.mp3]", "[sound:b.mp3]", "[sound:a.mp3]"])
+    assert fields_on_side(found, "", ["a.mp3", "b.mp3"]) == {0, 1}
+
+
+def test_each_field_without_a_button_gets_a_place_at_the_end() -> None:
+    assert placed_text("x", "7", {2, 0}) == 'x<div id="sae-7-0"></div><div id="sae-7-2"></div>'

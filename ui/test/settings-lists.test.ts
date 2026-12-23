@@ -246,6 +246,27 @@ describe("The Triggers tab (F-SET-04)", () => {
     expect(find<HTMLSelectElement>("trigger-note-type").selectedIndex).toBe(-1);
   });
 
+  it("knows a note type by its name where the rule has no id for it", () => {
+    show("triggers", { audio_trigger_rules: [{ ...RULE, note_type: { id: null, name: "Vocabulary" } }] });
+    expect(find("trigger-validation")).toBeNull();
+    expect(find<HTMLSelectElement>("trigger-note-type").selectedOptions[0]!.text).toBe("Vocabulary");
+    show("triggers", { audio_trigger_rules: [{ ...RULE, note_type: { id: null, name: "Gone" } }] });
+    expect(texts('[data-testid="trigger-validation"] p')).toEqual(["Convert has an unavailable note type."]);
+  });
+
+  it("knows a note type by its id where both have one, also once it was renamed", () => {
+    show("triggers", { audio_trigger_rules: [{ ...RULE, note_type: { id: 22, name: "Basic" } }] });
+    expect(find("trigger-validation")).toBeNull();
+    expect(find<HTMLSelectElement>("trigger-note-type").selectedOptions[0]!.text).toBe("Vocabulary");
+  });
+
+  it("loses the target field with the preset that drew into it", () => {
+    show("triggers", { audio_trigger_rules: [{ ...RULE, action_type: "preset", operation: null, preset_id: "p2", target_field: "Word", parameters: {} }], audio_processing_presets: [DRAWN] });
+    click("settings-tab-presets");
+    click("preset-delete");
+    expect(rules()[0]).toMatchObject({ preset_id: "p2", target_field: null });
+  });
+
   it("switches, copies and deletes a rule", () => {
     show("triggers", { audio_trigger_rules: [RULE] });
     click("trigger-duplicate");

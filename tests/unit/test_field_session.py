@@ -205,3 +205,32 @@ def test_the_same_file_twice_gets_two_sessions() -> None:
     a = FieldSession(7, 0, "a.mp3", 0)
     files = follow_files([a], ["a.mp3", "a.mp3"], lambda index, name: FieldSession(7, 0, name, index))
     assert files[0] is a and files[1] is not a and files[1].index == 1
+
+
+def test_an_edit_that_was_cancelled_never_becomes_current_again() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    assert not fs.is_current(0)
+    stale = fs.begin_edit(EditState(speed=1.5))
+    fs.cancel()
+    assert not fs.busy
+    fs.abandon(stale)  # its failure arrives late
+    newer = fs.begin_edit(EditState(speed=2.0))
+    assert fs.is_current(newer) and not fs.is_current(stale)
+
+
+def test_undo_makes_work_started_before_it_stale() -> None:
+    fs = _session_with_three_edits()
+    seen = {fs.generation}
+    for direction in ("undo", "undo", "redo"):
+        fs.jump(direction, 1)
+        assert fs.generation not in seen
+        seen.add(fs.generation)
+    assert fs.begin_edit(EditState()) not in seen
+
+
+def test_a_state_without_a_summary_is_named_in_the_menu_and_the_status() -> None:
+    fs = FieldSession(7, 0, "source.wav")
+    _edit(fs, 1.5, "a.mp3", " ")
+    fs.jump("undo", 1)
+    assert fs.menus() == ([], ["Restored edit"])
+    assert fs.restore("b.mp3", "source.wav", EditState(speed=1.5), "") == "Undid: b.mp3"

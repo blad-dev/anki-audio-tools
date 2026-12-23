@@ -1,0 +1,10 @@
+{
+  "testRunner": "vitest",
+  "vitest": { "configFile": "../vitest.config.mjs" },
+  "plugins": ["../.mutation/stryker/node_modules/@stryker-mutator/vitest-runner/dist/src/index.js"],
+  "ignorePatterns": ["/node_modules", "/dist"],
+  "symlinkNodeModules": false,
+  "tempDirName": "../.mutation/ui",
+  "reporters": ["json"],
+  "jsonReporter": { "fileName": "../.mutation/ui.json" }
+}

@@ -2,9 +2,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canPan,
   fullViewport,
+  isFull,
   maxSpanMs,
   panViewport,
+  sameViewport,
   visibleSlice,
   wheelZoomFactor,
   zoomAround,
@@ -25,6 +28,36 @@ describe("the zoom model", () => {
     expect((1000 - near.startMs) / (near.endMs - near.startMs)).toBeCloseTo(0.25, 2);
   });
 
+  it("keeps the anchor's place in a view that is zoomed in already", () => {
+    expect(zoomViewport({ startMs: 1000, endMs: 3000, durationMs: 4000 }, 1500, 2)).toEqual({ startMs: 1250, endMs: 2250, durationMs: 4000 });
+  });
+
+  it("stays as it is for a factor that is no zoom", () => {
+    const view = { startMs: 1000, endMs: 3000, durationMs: 4000 };
+    for (const factor of [1, 0, -2, Number.NaN]) expect(zoomViewport(view, 1500, factor)).toEqual(view);
+  });
+
+  it("goes back to the whole clip from a view without any width", () => {
+    const none = { startMs: 1000, endMs: 1000, durationMs: 4000 };
+    expect(zoomViewport(none, 1000, 1.25)).toEqual(fullViewport(4000));
+    expect(panViewport(none, 100)).toEqual(fullViewport(4000));
+  });
+
+  it("knows the whole clip from a part of it, whichever end is missing", () => {
+    expect(isFull(fullViewport(4000))).toBe(true);
+    expect(canPan(fullViewport(4000))).toBe(false);
+    for (const [startMs, endMs] of [[0, 3000], [1000, 4000], [1000, 3000]]) {
+      const view = { startMs, endMs, durationMs: 4000 };
+      expect([isFull(view), canPan(view)]).toEqual([false, true]);
+    }
+  });
+
+  it("is another view as soon as one end or the clip's length differs", () => {
+    const view = { startMs: 1000, endMs: 3000, durationMs: 4000 };
+    expect(sameViewport(view, { ...view })).toBe(true);
+    for (const other of [{ startMs: 900 }, { endMs: 3100 }, { durationMs: 5000 }]) expect(sameViewport(view, { ...view, ...other })).toBe(false);
+  });
+
   it("never shows less than 250 ms", () => {
     let view = fullViewport(4000);
     for (let index = 0; index < 40; index++) view = zoomViewport(view, 1000, 1.25);
@@ -41,6 +74,7 @@ describe("the zoom model", () => {
 
   it("zooms out at most to 25 ms per pixel, as the original's limit of the zoomed-out density", () => {
     expect(maxSpanMs(600)).toBe(15000);
+    expect(maxSpanMs(1000)).toBe(25000);
     expect(maxSpanMs(0)).toBe(15000); // an unmeasured plot counts as 600 px
     const long = fullViewport(60000);
     expect(zoomViewport(long, 30000, 1.25, { maxSpanMs: 15000 })).toEqual({ startMs: 22500, endMs: 37500, durationMs: 60000 });

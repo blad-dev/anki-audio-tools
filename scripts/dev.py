@@ -18,6 +18,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   screenshots        suite #7: pictures of the UI's states beside the approved ones; --approve takes them as approved
   diff               suite #1: the original's own code and the engine on every clip of tests/corpus (SPEC §8.3)
   fuzz               suite #6 with cargo-fuzz: --seconds N for each target (needs `cargo install cargo-fuzz`)
+  mutants            suite #13: mutation tests: python (mutmut), ui (Stryker), rust (cargo-mutants), or all of them
   pack-engine        dist/snappy-engine-<version>-<target>.zip from the release engine, with every license (SPEC §7)
   pack-addon         dist/*.ankiaddon; the engine packs it downloads are those in dist/ or, with --lock, another file's
   release-version    the tag a release of this code has; --engine: that of its engine
@@ -250,6 +251,12 @@ def fuzz(args: argparse.Namespace) -> None:
         run("cargo", "fuzz", "run", target, "--", *limits, "-print_final_stats=1", cwd=ENGINE, env=env)
 
 
+def mutants(args: argparse.Namespace) -> None:
+    import mutants
+
+    mutants.main([args.part] if args.part else ["python", "ui", "rust"], args.jobs, args.package or [])
+
+
 def pack_engine(_: argparse.Namespace) -> None:
     import release
 
@@ -299,6 +306,11 @@ def main() -> None:
     sub = commands.add_parser("fuzz")
     sub.add_argument("--seconds", type=int, default=600)
     sub.set_defaults(func=fuzz)
+    sub = commands.add_parser("mutants")
+    sub.add_argument("part", nargs="?", choices=["python", "ui", "rust"])
+    sub.add_argument("--jobs", type=int, default=2)
+    sub.add_argument("--package", action="append", help="rust: only this crate, e.g. snappy-ops")
+    sub.set_defaults(func=mutants)
     for name, func in [("check", check), ("test", test)]:
         sub = commands.add_parser(name)
         sub.add_argument("--no-rust-build", action="store_true", help="skip cargo (no FFmpeg build on this OS yet)")

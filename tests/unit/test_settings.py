@@ -51,6 +51,8 @@ def test_an_empty_or_broken_config_shows_the_defaults() -> None:
     ("key", "value", "saved"),
     [
         ("min_speed", 0.05, 0.2),
+        ("min_speed", 0.256, 0.26),
+        ("editor_history_size", 5, 5),
         ("max_volume_db", 99, 40.0),
         ("chorusing_marker_interval_ms", 1, 50),
         ("editor_history_size", 1000, 100),
@@ -127,3 +129,34 @@ def test_only_what_the_user_changed_is_saved() -> None:
     before = shown()
     assert changes(before, checked(before)) == {}
     assert changes(before, {**before, "speed_step": 2.0}) == {"speed_step": 2.0}
+
+
+@pytest.mark.parametrize(
+    ("key", "saved", "seen"),
+    [
+        ("min_speed", 0.5, 0.5),
+        ("max_volume_db", -3, -3.0),
+        ("editor_history_size", 30, 30),
+        ("editor_history_size", "30", 30),
+    ],
+)
+def test_a_saved_number_is_shown(key: str, saved: object, seen: object) -> None:
+    assert shown(**{key: saved})[key] == seen
+
+
+def test_the_saved_button_modes_are_shown_and_unknown_ones_left_out() -> None:
+    before = shown()["editor_button_modes"]
+    assert before["aqe:play"] == "icon"
+    saved = {"aqe:play": "text", "aqe:undo": "picture", "aqe:nonsense": "text"}
+    assert shown(editor_button_modes=saved)["editor_button_modes"] == {**before, "aqe:play": "text"}
+
+
+@pytest.mark.parametrize("change", [{"id": 1}, {"note_type": None}, {"event": "open"}, {"action_type": "share"}])
+def test_a_rule_the_window_could_not_edit_is_left_out(change: dict[str, Any]) -> None:
+    assert shown(audio_trigger_rules=[{**RULE, **change}])["audio_trigger_rules"] == []
+
+
+def test_a_rule_with_gaps_is_shown_with_empty_texts() -> None:
+    rule = {**RULE, "event": "edit", "note_type": {"id": "5"}, "source_field": None}
+    (seen,) = shown(audio_trigger_rules=[rule])["audio_trigger_rules"]
+    assert seen == {**RULE, "event": "edit", "note_type": {"id": None, "name": ""}, "source_field": ""}
