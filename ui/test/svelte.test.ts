@@ -94,7 +94,7 @@ describe("what Python is told", () => {
 describe("our change", () => {
   it("is stored at once and does not come back as the user's", async () => {
     notes.look();
-    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
     await settled();
     notes.look();
     expect(page.note?.fields).toEqual(["[sound:b.mp3]", "back"]);
@@ -103,7 +103,7 @@ describe("our change", () => {
 
   it("is put in again when Anki's page was just reading the note as it was before", async () => {
     notes.look();
-    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
     await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
     page.note = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] };
     await settled();
@@ -112,7 +112,7 @@ describe("our change", () => {
 
   it("does not take away what the user does to the field afterwards", async () => {
     notes.look();
-    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
     await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
     page.note!.fields[0] = "";
     await settled();
@@ -122,10 +122,20 @@ describe("our change", () => {
   it("does not reach another note that the user has gone on to", async () => {
     notes.look();
     page.note = { id: "8", mid: "1", fields: ["[sound:c.mp3]", ""] };
-    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
     await settled();
     expect(page.note.fields).toEqual(["[sound:c.mp3]", ""]);
     expect(said[said.length - 1]).toMatchObject({ load: 2, id: "8" });
+  });
+
+  it("leaves what the user typed into another field since, and tells Python of it", async () => {
+    notes.look();
+    page.typed.set(1, "typed");
+    notes.typed();
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect(page.note?.fields).toEqual(["[sound:b.mp3]", "typed"]);
+    expect(said[said.length - 1]).toMatchObject({ writes: 1, fields: ["[sound:b.mp3]", "typed"] });
   });
 
   it("that fails does not keep the next one from the page", async () => {
@@ -134,10 +144,10 @@ describe("our change", () => {
     page.setFields = () => {
       throw new Error("no");
     };
-    notes.write(1, 1, ["Front", "Back"], ["x", "back"]);
+    notes.write(1, 1, ["Front", "Back"], { 0: "x" });
     await vi.advanceTimersByTimeAsync(0).catch(() => undefined);
     page.setFields = right;
-    notes.write(2, 1, ["Front", "Back"], ["y", "back"]);
+    notes.write(2, 1, ["Front", "Back"], { 0: "y" });
     await settled();
     expect(page.note?.fields[0]).toBe("y");
   });

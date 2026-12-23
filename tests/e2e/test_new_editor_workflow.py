@@ -113,6 +113,28 @@ def test_what_was_just_typed_stays(anki_mw, new_editor) -> None:
     assert stored(anki_mw, note)[1] == "typed"
 
 
+def test_what_is_typed_while_an_edit_is_on_its_way_stays(anki_mw, new_editor) -> None:
+    """Between our question what the fields have and our change to one of them."""
+    name = tone(anki_mw, "new_editor_meanwhile.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    script = """(() => { const write = __snappyN.write.bind(__snappyN);
+        __snappyN.write = (...change) => {
+            __snappyN.write = write;
+            setFields(['Front', 'Back'], getNoteInfo().fields.map((old, at) => at === 1 ? 'typed' : old));
+            document.querySelector('.field-container').dispatchEvent(new Event('input', { bubbles: true }));
+            write(...change);
+        } })()"""
+    run_js(new_editor.web, script)
+    louder = edit(anki_mw, new_editor, note, "volume-up")
+    a_moment()
+    assert stored(anki_mw, note) == [f"Prompt [sound:{louder}]", "typed"]
+    assert edit(anki_mw, new_editor, note, "undo") == name
+    assert stored(anki_mw, note)[1] == "typed"
+
+
 def test_the_next_note_gets_its_own_toolbar(anki_mw, new_editor) -> None:
     first, second = (basic_audio_note(anki_mw, tone(anki_mw, f"new_editor_{name}.wav")) for name in ("a", "b"))
     silent = basic_audio_note(anki_mw)

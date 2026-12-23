@@ -27,6 +27,7 @@ export class NotePage {
   private said: string[] = [];
   private load = 0;
   private writes = 0;
+  private unsaved = false; // the user has typed since Anki's page last stored something for us
   private last: Promise<void> = Promise.resolve();
 
   constructor(
@@ -56,28 +57,39 @@ export class NotePage {
   /** Python's ``answers``th question what the fields have now; ``typed``: with what the user has just typed. */
   ask(answers: number, typed: boolean): void {
     this.next(async () => {
-      if (typed) await this.anki.saveNow();
+      if (typed) await this.save();
       this.look(answers);
     });
   }
 
-  /** Our ``writes``th change, made for the note that was Python's ``load``th. */
-  write(writes: number, load: number, names: string[], values: string[]): void {
+  typed(): void {
+    this.unsaved = true;
+  }
+
+  /** Our ``writes``th change, made for the note that was Python's ``load``th: ``changes`` by the fields' positions. */
+  write(writes: number, load: number, names: string[], changes: Record<number, string>): void {
     this.next(async () => {
+      if (this.unsaved) await this.save(); // setFields takes all fields
+      const known = this.said;
       this.look();
       this.writes = writes;
       if (load !== this.load) return; // the user has gone on to another note
-      const before = this.said;
+      const changed = (fields: string[]) => fields.map((text, ord) => changes[ord] ?? text);
       for (let tries = 0; tries < TRIES; tries += 1) {
-        this.anki.setFields(names, values);
+        this.anki.setFields(names, changed(this.anki.getNoteInfo().fields));
         await this.anki.saveNow();
-        this.said = [...values];
-        this.look(); // Anki may store it a little differently
+        this.said = changed(known);
+        this.look(); // Anki may store it a little differently, and the user may have typed elsewhere
         await new Promise((done) => setTimeout(done, RELOAD_MS));
         this.look();
-        if (load !== this.load || !this.said.some((text, ord) => text === before[ord] && text !== values[ord])) return;
+        if (load !== this.load || !this.said.some((text, ord) => text === known[ord] && text !== (changes[ord] ?? text))) return;
       }
     });
+  }
+
+  private save(): Promise<void> {
+    this.unsaved = false;
+    return this.anki.saveNow();
   }
 
   private next(work: () => Promise<void>): void {
@@ -99,6 +111,7 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
     };
   }
   notes.look();
+  document.addEventListener("input", () => notes.typed(), true);
   setInterval(() => document.hidden || notes.look(), LOOK_MS);
 }
 

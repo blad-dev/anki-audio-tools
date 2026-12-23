@@ -26,6 +26,7 @@ class NewEditorNote(StandIn):
         self.note: Any | None = None
         self.unsaved = False  # the page has changed a field, and Anki may not have stored it yet
         self.newest = _newest_note()  # of the collection, for the Add window
+        self._known: list[str] = []  # the fields as the page has them
         self._load = 0  # which of the page's notes ``note`` is
         self._writes = 0
         self._asked = 0
@@ -54,9 +55,14 @@ class NewEditorNote(StandIn):
     def write(self) -> None:
         assert mw is not None and mw.col is not None and self.note is not None
         self._writes += 1
-        names, values = list(self.note.keys()), list(self.note.fields)
-        escaped = [mw.col.media.escape_media_filenames(value) for value in values]
-        self.web.eval(f"__snappyN.write({self._writes},{self._load},{json.dumps(names)},{json.dumps(escaped)})")
+        changes = {
+            ord_: mw.col.media.escape_media_filenames(value)
+            for ord_, (value, known) in enumerate(zip(self.note.fields, self._known, strict=True))
+            if value != known
+        }
+        self._known = list(self.note.fields)
+        names = json.dumps(list(self.note.keys()))
+        self.web.eval(f"__snappyN.write({self._writes},{self._load},{names},{json.dumps(changes)})")
 
     def told(self, said: dict[str, Any]) -> None:
         """The page has another note, other fields, or answers a question."""
@@ -64,14 +70,14 @@ class NewEditorNote(StandIn):
 
         fields = [str(text) for text in said["fields"]]
         if said["load"] != self._load:
-            self._load = said["load"]
+            self._load, self._known = said["load"], fields
             self.note = _note(int(said["id"]), int(said["mid"]), fields)
             if self.note is None:
                 editor_glue.close(self)
             else:
                 self.web.eval(editor_glue.on_will_load_note("", self.note, self))
         elif self.note is not None and said["writes"] == self._writes and fields != self.note.fields:
-            self.note.fields[:] = fields
+            self.note.fields[:] = self._known = fields
             self.unsaved = True
             editor_glue.on_field_changed_by_user(self.note)
             editor_glue.show_new_audio(self)
