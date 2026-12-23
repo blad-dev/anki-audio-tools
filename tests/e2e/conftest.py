@@ -412,3 +412,9 @@ def _no_modal_dialogs(monkeypatch):
 
     monkeypatch.setattr(QDialog, "exec", refuse)
     monkeypatch.setattr(QMessageBox, "exec", refuse)
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
+    """The order is random; a failure that depends on it comes back with the same seed."""
+    if exitstatus and (seed := config.getoption("randomly_seed", None)) is not None:
+        terminalreporter.write_line(f"order: -p randomly --randomly-seed={seed}")

@@ -235,6 +235,8 @@ def rust(jobs: int, packages: list[str]) -> list[Mutant]:
     scratch = WORK / "tmp"  # the copies of engine/, each with its own target folder
     shutil.rmtree(scratch, ignore_errors=True)
     scratch.mkdir(parents=True)
+    for folder in ("contracts", "engine", "tests"):  # the tests find these from the repository's root
+        (scratch / folder).symlink_to(ROOT / folder)
     env = {**os.environ, "TMPDIR": str(scratch)}
     env.pop("CARGO_TARGET_DIR", None)
     chosen = [flag for package in packages for flag in ("--package", package)]

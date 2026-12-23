@@ -43,26 +43,27 @@ def _install_click_fixture(web, variant: str) -> None:
     )
 
 
+@pytest.fixture
+def dialog(anki_mw):
+    dialog = open_settings_dialog(anki_mw)
+    yield dialog
+    # The window and its page are kept for the next opening: what covers it would take the clicks of later tests.
+    run_js(dialog, "document.querySelector('#sae-click-fixture').remove()")
+    dialog.close()
+
+
 @pytest.mark.parametrize("variant", ["hidden", "disabled", "pointer-none", "covered"])
-def test_click_helper_rejects_non_user_clickable_targets(anki_mw, variant: str) -> None:
-    dialog = open_settings_dialog(anki_mw)
-    try:
-        _install_click_fixture(dialog, variant)
-        with pytest.raises(TimeoutError, match="Timed out clicking selector"):
-            click_selector(dialog, "#sae-click-target", timeout=0.3)
-    finally:
-        dialog.close()
+def test_click_helper_rejects_non_user_clickable_targets(dialog, variant: str) -> None:
+    _install_click_fixture(dialog, variant)
+    with pytest.raises(TimeoutError, match="Timed out clicking selector"):
+        click_selector(dialog, "#sae-click-target", timeout=0.3)
 
 
-def test_click_helper_scrolls_offscreen_target_then_checks_real_hit_target(anki_mw) -> None:
-    dialog = open_settings_dialog(anki_mw)
-    try:
-        _install_click_fixture(dialog, "offscreen")
-        click_selector(dialog, "#sae-click-target", timeout=2.0)
-        wait_for_js_condition(
-            dialog,
-            "window.__saeHarnessClicked === true",
-            lambda value: value is True,
-        )
-    finally:
-        dialog.close()
+def test_click_helper_scrolls_offscreen_target_then_checks_real_hit_target(dialog) -> None:
+    _install_click_fixture(dialog, "offscreen")
+    click_selector(dialog, "#sae-click-target", timeout=2.0)
+    wait_for_js_condition(
+        dialog,
+        "window.__saeHarnessClicked === true",
+        lambda value: value is True,
+    )
