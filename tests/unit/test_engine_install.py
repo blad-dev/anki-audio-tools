@@ -9,6 +9,7 @@ import json
 import os
 import random
 import shutil
+import sys
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,6 +19,7 @@ from snappy_audio_editor import engine_install
 from snappy_audio_editor.engine_install import InstallError, Pack, install, intact, load_pack, remove_others
 
 from tests.fake_server import (
+    CAN_TRUST,
     CERTIFICATE,
     PORTAL,
     Answer,
@@ -421,10 +423,11 @@ def test_a_certificate_nobody_vouches_for_is_refused(server, pack, folder, monke
     secure = FakeServer(file(server.data), tls=True)
     try:
         there = pack._replace(url=f"{secure.url}/pack.zip")
-        fails(there, folder, "CERTIFICATE_VERIFY_FAILED")
+        fails(there, folder, "certificate" if sys.platform != "linux" else "CERTIFICATE_VERIFY_FAILED")
         assert secure.asked == []
-        monkeypatch.setenv("SSL_CERT_FILE", str(CERTIFICATE))
-        works(there, folder)
+        if CAN_TRUST:
+            monkeypatch.setenv("SSL_CERT_FILE", str(CERTIFICATE))
+            works(there, folder)
     finally:
         secure.close()
 
@@ -438,6 +441,7 @@ def test_a_plain_proxy(server, pack, folder, monkeypatch) -> None:
     assert server.asked[0].headers["Proxy-Authorization"] == "Basic bWU6c2VjcmV0"
 
 
+@pytest.mark.skipif(not CAN_TRUST, reason="the system does not trust the test's certificate")
 def test_a_proxy_for_https(server, pack, folder, monkeypatch) -> None:
     secure, proxy = FakeServer(file(server.data), tls=True), FakeServer(reply())
     proxy.tunnel = secure.port

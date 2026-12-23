@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .l10n import tr
+
+if TYPE_CHECKING:
+    from urllib.error import URLError
 
 AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING = "AQE-MEDIA-001"
 AQE_MEDIA_REFERENCED_AUDIO_MISSING = "AQE-MEDIA-002"
@@ -36,3 +41,14 @@ class AudioEditorError(Exception):
 
 class UnsupportedAudioError(AudioEditorError):
     """The first sound reference has an extension the editor does not handle."""
+
+
+def why_no_connection(error: URLError) -> object:
+    """The reason to show. Windows' and macOS' own certificate checks (Anki's truststore) give a text that Python
+    would show as ``('…',)``."""
+    from ssl import SSLError
+
+    reason = error.reason
+    if isinstance(reason, SSLError) and len(reason.args) == 1:
+        return reason.args[0]
+    return reason

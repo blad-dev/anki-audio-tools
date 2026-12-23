@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import inspect
 import socket
+import ssl
 import threading
+import urllib.error
 from collections.abc import Callable, Iterator
 from email.parser import BytesParser
 from pathlib import Path
@@ -13,6 +15,7 @@ from typing import cast
 
 import pytest
 from snappy_audio_editor import file_sharing
+from snappy_audio_editor.errors import why_no_connection
 from snappy_audio_editor.file_sharing import (
     CATBOX_UPLOAD_URL,
     LITTERBOX_RETENTION,
@@ -23,6 +26,7 @@ from snappy_audio_editor.file_sharing import (
 )
 
 from tests.fake_server import (
+    CAN_TRUST,
     CERTIFICATE,
     PORTAL,
     Answer,
@@ -215,11 +219,12 @@ def test_no_connection(serve: Serve, source: Path, monkeypatch) -> None:
 
 def test_a_certificate_nobody_vouches_for_is_refused(serve: Serve, source: Path, monkeypatch) -> None:
     server = serve(reply(LINK.encode()), tls=True)
-    with pytest.raises(FileSharingError, match=r"^Upload failed: .*CERTIFICATE_VERIFY_FAILED"):
+    with pytest.raises(FileSharingError, match=r"^Upload failed: [^(].*(CERTIFICATE_VERIFY_FAILED|certificate)"):
         upload_file(source, "catbox")
     assert server.asked == []
-    monkeypatch.setenv("SSL_CERT_FILE", str(CERTIFICATE))
-    assert upload_file(source, "catbox") == LINK
+    if CAN_TRUST:
+        monkeypatch.setenv("SSL_CERT_FILE", str(CERTIFICATE))
+        assert upload_file(source, "catbox") == LINK
 
 
 def test_a_plain_proxy(serve: Serve, source: Path, monkeypatch) -> None:
@@ -231,6 +236,7 @@ def test_a_plain_proxy(serve: Serve, source: Path, monkeypatch) -> None:
     assert form(proxy.asked[0])["fileToUpload"] == ("clip.mp3", AUDIO)
 
 
+@pytest.mark.skipif(not CAN_TRUST, reason="the system does not trust the test's certificate")
 def test_a_proxy_for_https(serve: Serve, source: Path, monkeypatch) -> None:
     host = serve(reply(LINK.encode()), tls=True)
     proxy = serve(reply(b"", 403), hosts=False)
@@ -286,3 +292,8 @@ def test_uploads_at_the_same_time_do_not_mix(serve: Serve, source: Path) -> None
     for thread in threads:
         thread.join(10)
     assert links == {path.name: f"https://files.catbox.moe/{path.name}" for path in paths}
+
+
+def test_a_certificate_refused_by_windows_or_macos_is_told_in_plain_words() -> None:
+    refused = ssl.SSLCertVerificationError("The certificate is not trusted.")
+    assert why_no_connection(urllib.error.URLError(refused)) == "The certificate is not trusted."

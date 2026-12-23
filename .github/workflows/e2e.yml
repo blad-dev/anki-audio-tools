@@ -62,6 +62,7 @@ jobs:
           name: engine-${{ inputs.target }}
           path: engine
       - name: The engine starts
+        id: engine
         shell: bash
         run: |
           case "$RUNNER_OS" in Windows) platform=windows ;; macOS) platform=cocoa ;; *) platform=xcb ;; esac
@@ -73,6 +74,7 @@ jobs:
         shell: bash
         run: python -m pytest -q --tb=short tests/unit
       - name: Acceptance scenarios
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }} # also after a failed unit test: one run tells all
         shell: bash
         run: |
           screen=(); [ "$RUNNER_OS" = Linux ] && screen=(xvfb-run -a -s "-screen 0 1920x1080x24")

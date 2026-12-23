@@ -24,6 +24,7 @@ from contextlib import AbstractContextManager, nullcontext, suppress
 from pathlib import Path
 from typing import NamedTuple
 
+from .errors import why_no_connection
 from .l10n import tr
 
 CHUNK = 1 << 18
@@ -188,7 +189,7 @@ def _download(pack: Pack, part: Path, tell: Percent, pauses: Sequence[float], st
 
 def _reason(error: Exception) -> object:
     if isinstance(error, urllib.error.URLError) and not isinstance(error, urllib.error.HTTPError):
-        return error.reason
+        return why_no_connection(error)
     return error
 
 

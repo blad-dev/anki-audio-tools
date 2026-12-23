@@ -11,6 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Final
 
+from .errors import why_no_connection
+
 CATBOX_UPLOAD_URL: Final[str] = "https://catbox.moe/user/api.php"
 LITTERBOX_UPLOAD_URL: Final[str] = "https://litterbox.catbox.moe/resources/internals/api.php"
 LITTERBOX_RETENTION: Final[str] = "72h"
@@ -58,7 +60,7 @@ def upload_file(path: Path, target: str, timeout_s: float = DEFAULT_TIMEOUT_SECO
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, TimeoutError):  # it ran out while connecting or sending
             raise FileSharingError("Upload timed out") from exc
-        raise FileSharingError(f"Upload failed: {exc.reason}") from exc
+        raise FileSharingError(f"Upload failed: {why_no_connection(exc)}") from exc
     except (OSError, http.client.HTTPException) as exc:
         raise FileSharingError(f"Upload failed: {exc}") from exc
 

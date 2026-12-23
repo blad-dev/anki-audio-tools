@@ -9,6 +9,7 @@ import re
 import select
 import socket
 import ssl
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -19,6 +20,8 @@ import pytest
 
 # Its own authority, for 127.0.0.1, localhost, engine.invalid and share.invalid. Nothing else trusts it.
 CERTIFICATE = Path(__file__).with_name("fake_server.pem")
+# Windows and macOS judge certificates themselves (Anki's truststore), and a test cannot add one to their store.
+CAN_TRUST = sys.platform == "linux"
 PORTAL = b"<!DOCTYPE html><html><head><title>Hotel Wi-Fi</title></head><body>Please sign in</body></html>"
 
 
