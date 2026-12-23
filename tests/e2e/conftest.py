@@ -7,6 +7,7 @@ window.__snappyTest and the main-thread timing used by the perf tests.
 
 from __future__ import annotations
 
+import atexit
 import compileall
 import copy
 import importlib
@@ -60,6 +61,15 @@ def import_runtime_addon_module(module_suffix: str = ""):
     if module_suffix and not module_suffix.startswith("."):
         raise ValueError("module_suffix must be empty or start with '.'")
     return importlib.import_module(f"{ADDON_NUMERIC_ID}{module_suffix}")
+
+
+def pytest_sessionfinish() -> None:
+    """The add-on ends before pytest removes the folder it is in, not at the end of the process."""
+    runtime = sys.modules.get(f"{ADDON_NUMERIC_ID}.runtime")
+    if runtime is not None and runtime._diagnostics is not None:
+        atexit.unregister(runtime._diagnostics.finish)
+        runtime._diagnostics.finish()
+        runtime._diagnostics.release_files()
 
 
 # The original's e2e toolbar (its e2e/editor_note_helpers.py): more buttons than a user's default, as text.
