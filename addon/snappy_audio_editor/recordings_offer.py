@@ -26,6 +26,7 @@ class Offer(QFrame):
     def __init__(self, window: QWidget, names: set[str]) -> None:
         super().__init__(window)
         self.names = names
+        self.over = window
         self.setObjectName("sae-recordings")
         colors = self.palette()
         self.setStyleSheet(STYLE.format(colors.window().color().name(), colors.highlight().color().name()))
@@ -57,7 +58,7 @@ class Offer(QFrame):
 
     def _trash(self) -> None:
         self.leave()
-        trash(self.names, self.window())
+        trash(self.names, self.over)
 
 
 def _check_media() -> str:
