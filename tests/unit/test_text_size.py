@@ -14,5 +14,6 @@ def test_only_the_sizes_offered_count(value: object, percent: int) -> None:
 def test_a_window_grows_with_its_page_as_far_as_the_screen_has_room() -> None:
     assert fitted((700, 500), 100, (1000, 800)) == (700, 500)
     assert fitted((700, 500), 125, (1000, 800)) == (875, 625)
+    assert fitted((701, 501), 125, (1000, 800)) == (876, 626)  # Qt takes whole pixels only
     assert fitted((700, 500), 200, (1000, 800)) == (1000, 800)
     assert fitted((700, 500), 200, (640, 480)) == (700, 500)  # never smaller than usual

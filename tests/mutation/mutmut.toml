@@ -50,6 +50,7 @@ pytest_add_cli_args_test_selection = [
   "tests/unit/test_review_targets.py",
   "tests/unit/test_settings.py",
   "tests/unit/test_sound_refs.py",
+  "tests/unit/test_text_size.py",
   "tests/unit/test_toolbar.py",
   "tests/unit/test_triggers.py",
   "tests/unit/test_upgrade.py",
