@@ -105,7 +105,7 @@ jobs:
             engine/third_party/build/x86_64-windows/prefix/bin/*.exe
             engine/third_party/build/x86_64-windows/*/lib/*.dll
           if-no-files-found: error
-      - name: Memory of the idle release build
+      - name: P9 and P11 of the release build (30 MB idle, ready in 30 ms)
         shell: pwsh
         working-directory: engine
         run: |
@@ -113,6 +113,7 @@ jobs:
           $env:PATH = "$build/litert/lib;$build/sherpa/lib;$env:PATH"
           $start = [System.Diagnostics.ProcessStartInfo]::new("$PWD/target/release/snappy-engine.exe")
           $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+          $times = @(); $most = 0
           foreach ($i in 1..5) {
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
             $engine = [System.Diagnostics.Process]::Start($start)
@@ -121,10 +122,13 @@ jobs:
             Start-Sleep 1
             $engine.Refresh()
             "ready after $ready ms; working set {0:n1} MB, private {1:n1} MB" -f ($engine.WorkingSet64 / 1MB), ($engine.PrivateMemorySize64 / 1MB)
-            if ($i -eq 5) { $engine.Modules | Sort-Object ModuleMemorySize -Descending | Select-Object -First 25 ModuleName, @{ n = "MB"; e = { $_.ModuleMemorySize / 1MB } } | Format-Table }
+            $times += $ready
+            $most = [Math]::Max($most, [Math]::Max($engine.WorkingSet64, $engine.PrivateMemorySize64) / 1MB)
             $engine.StandardInput.Close()
             $null = $engine.WaitForExit(5000)
           }
+          $median = ($times | Sort-Object)[2]
+          if ($median -gt 30 -or $most -gt 30) { throw "over the limit: ready after $median ms, $most MB" }
       - name: Praat goldens from this platform's parselmouth
         shell: bash
         run: |

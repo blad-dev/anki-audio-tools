@@ -132,9 +132,17 @@ def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) ->
     field = f'.field-container[data-index="{ord_}"]'
     editable = f"document.querySelector('{field} .rich-text-editable')?.shadowRoot?.querySelector('anki-editable')"
     wait_for_js_condition(editor.web, f"!!{editable}", bool, timeout=10.0)
-    trusted_pointer_to_selector(editor.web, f"{field} .rich-text-input", click=True)
-    # The field itself, not whatever else of the window has the focus: the keys go there.
-    wait_for_js_condition(editor.web, f"!!document.querySelector('{field}').contains(document.activeElement)", bool)
+    # The field itself, not whatever else of the window has the focus: the keys go there. A toolbar that appears just
+    # then moves the field from under the pointer; a user clicks again.
+    focused = f"!!document.querySelector('{field}').contains(document.activeElement)"
+    for last in (False, False, True):
+        trusted_pointer_to_selector(editor.web, f"{field} .rich-text-input", click=True)
+        try:
+            wait_for_js_condition(editor.web, focused, bool)
+            break
+        except TimeoutError:
+            if last:
+                raise
 
     def in_page() -> bool:
         widget = QApplication.focusWidget()
