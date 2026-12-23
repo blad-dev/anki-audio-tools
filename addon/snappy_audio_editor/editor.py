@@ -155,7 +155,7 @@ class Take(NamedTuple):
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "take", "takes", "token")
+    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "take", "takes", "token", "unseen")
 
     def __init__(self, token: str, fields: dict[int, list[FieldSession]]) -> None:
         self.token = token
@@ -166,6 +166,8 @@ class EditorSession:
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
         self.take: Take | None = None  # being recorded, written or analyzed
         self.takes: dict[int, Path] = {}  # each field's latest finished one
+        # Each field's changes the page has not made yet: the files it had before, and the HTML it gets.
+        self.unseen: dict[int, list[tuple[list[str], str]]] = {}
 
     @property
     def busy(self) -> bool:
@@ -499,9 +501,21 @@ def on_field_changed_by_user(note: Any) -> None:
     While an operation runs nothing changes here; the check before the next command catches up.
     """
     for editor, session in list(SESSIONS.items()):
-        if editor.note is note and _session(editor) is session and not session.busy:
+        if editor.note is not note or _session(editor) is not session:
+            continue
+        _drop_late_saves(note, session)
+        if not session.busy:
             for ord_ in list(session.fields):
                 _follow(editor, session, ord_)
+
+
+def _drop_late_saves(note: Any, session: EditorSession) -> None:
+    """The page saves a field 600 ms after it changed. The save of an edit that comes when the next one is in the note,
+    but not in the page yet, is no change of the user's: the next edit stays, and the page saves it soon."""
+    for ord_, changes in session.unseen.items():
+        names = [ref.filename for ref in supported_sound_references(note.fields[ord_])]
+        if any(names == before for before, _html in changes):
+            note.fields[ord_] = changes[-1][1]
 
 
 def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
@@ -1310,6 +1324,7 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
 def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: str) -> None:
     """Put ``fs.current_filename`` in the field and the page, with ``text`` as status and the new history."""
     assert mw is not None and mw.col is not None
+    before = [ref.filename for ref in supported_sound_references(editor.note.fields[fs.ord])]
     editor.note.fields[fs.ord] = new_html
     if isinstance(editor, reviewer.ReviewerEditor):
         editor.save()
@@ -1322,7 +1337,12 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
         # Before Anki 26.08 it takes [name, value] pairs; with two lists it would take "Back" for a pair and write "a".
         # The page cannot tell: another add-on may have wrapped the function.
         arguments = [names, values] if int_version() >= 260800 else [list(zip(names, values, strict=True))]
-        editor.web.eval(f"setFields({', '.join(map(json.dumps, arguments))})")
+        session = _session(editor)
+        assert session is not None
+        changes = session.unseen.setdefault(fs.ord, [])
+        changes.append((before, new_html))
+        script = f"setFields({', '.join(map(json.dumps, arguments))})"
+        editor.web.evalWithCallback(script, lambda _: changes.pop(0))
     name = fs.current_filename
     fs.mtime_ns = _mtime_ns(name)  # one stat: a later change on disk resets the history (F-HIS-01)
     field: FieldEvent = {
