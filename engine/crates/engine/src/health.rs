@@ -40,8 +40,8 @@ struct Bench<'a> {
 type Test = fn(&Bench) -> Result<(), Failure>;
 
 pub(crate) fn health(id: u64, cancel: &AtomicI32) -> Result<HealthResult, Failure> {
-    let folder = std::env::temp_dir().join(format!("snappy-health-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder); // of a process that crashed and had the same number
+    let folder = std::env::temp_dir().join(format!("snappy-health-{}-{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder); // of a process that crashed and had the same numbers
     let bench = Bench {
         id,
         sound: folder.join("sound.wav"),
