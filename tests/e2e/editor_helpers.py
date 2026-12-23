@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -130,11 +131,13 @@ def activate(editor) -> None:
 
 
 def press_shortcut(editor, key: str) -> None:
-    """Press Ctrl+Shift with the letter or ``Space``, wherever the focus is."""
+    """Press Ctrl+Shift with the letter or ``Space``, wherever the focus is; on a Mac with the letter it has there."""
     from PyQt6.QtCore import Qt
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
+    if sys.platform == "darwin":
+        key = {"Z": "J", "Y": "K", "K": "E"}.get(key, key)
     held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
     QTest.keyClick(QApplication.focusWidget(), getattr(Qt.Key, f"Key_{key}"), held)
 

@@ -456,3 +456,22 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
     """The order is random; a failure that depends on it comes back with the same seed."""
     if exitstatus and (seed := config.getoption("randomly_seed", None)) is not None:
         terminalreporter.write_line(f"order: -p randomly --randomly-seed={seed}")
+
+
+if sys.platform == "darwin":
+    import ctypes
+    import ctypes.util
+
+    _objc = ctypes.CDLL(ctypes.util.find_library("objc"))
+    _objc.objc_autoreleasePoolPush.restype = ctypes.c_void_p
+    _objc.objc_autoreleasePoolPop.argtypes = [ctypes.c_void_p]
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_runtest_protocol(item, nextitem):
+        """macOS lets go of what a window drew with once Qt's event loop has gone round. Anki runs that loop, and the
+        tests do not: after about 100 of them the graphics driver of GitHub's Macs ended the process."""
+        pool = _objc.objc_autoreleasePoolPush()
+        try:
+            return (yield)
+        finally:
+            _objc.objc_autoreleasePoolPop(pool)

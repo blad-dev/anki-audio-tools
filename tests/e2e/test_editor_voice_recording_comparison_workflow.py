@@ -502,7 +502,7 @@ def test_practice_with_the_keyboard_alone(anki_mw, microphone) -> None:
         wait_for_graph(editor, lambda state: not state["take"]["comparing"])
         trusted_pointer_to_selector(editor.web, '[data-testid="sae-compare-0"]', click=False)
         tip = "document.querySelector('.sae-tooltip:not([hidden])')?.textContent || ''"
-        wait_for_js_condition(editor.web, tip, lambda text: "(Ctrl+Shift+L)" in text)
+        wait_for_js_condition(editor.web, tip, lambda text: "(Ctrl+Shift+L)" in text or "(⌘⇧L)" in text)
     finally:
         configure(anki_mw, compare_after_recording=False)
         editor.set_note(None)
