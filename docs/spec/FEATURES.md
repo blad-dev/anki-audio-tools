@@ -112,7 +112,7 @@ These rules are in `original-1.9:EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`. 
   - a playback progress line
   - a spinner while analyzing
   - an analyzer warning
-- **F-GRA-02: Learner overlay.** The learner's pitch is drawn over the graph, aligned at `startCursorMs`.
+- **F-GRA-02: Learner overlay.** The learner's pitch is drawn over the graph, aligned at `startCursorMs`. In v2 its voice starts where the clip's does, and it can be dragged sideways or moved with Alt and an arrow key (SPEC C23).
 - **F-GRA-03: Graph area controls.** An inline Play button, and a live settings bar with voice range and a "Connect holes" slider.
 - **F-GRA-04: Zoom.**
   - Buttons: fit, zoom in, zoom out, zoom to selection.

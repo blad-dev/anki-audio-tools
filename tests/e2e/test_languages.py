@@ -5,7 +5,7 @@ from __future__ import annotations
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor
-from tests.e2e.helpers import wait_for_condition, wait_for_js_condition
+from tests.e2e.helpers import trusted_pointer_to_selector, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 
 
@@ -17,9 +17,12 @@ def test_the_editor_and_the_settings_are_in_ankis_language(anki_mw, monkeypatch)
     note = basic_audio_note(anki_mw, real_clip(anki_mw, name="german.ogg").name)
     editor, parent = open_editor(anki_mw, note)
     try:
-        play = f"document.querySelector('{button_selector('play')}')?.title"
-        wait_for_js_condition(editor.web, play, lambda title: title is not None and "abspielen" in title, timeout=10.0)
-        # The menus are in a script of their own.
+        play = button_selector("play")
+        wait_for_js_condition(editor.web, f"!!document.querySelector({play!r})", bool, timeout=10.0)
+        # The tooltips and the menus are in a script of their own, which comes with the pointer.
+        trusted_pointer_to_selector(editor.web, play, click=False)
+        tooltip = "document.querySelector('.sae-tooltip:not([hidden])')?.textContent ?? ''"
+        wait_for_js_condition(editor.web, tooltip, lambda text: "abspielen" in text, timeout=10.0)
         menu = "document.querySelector('[data-sae-menu=\"play\"]')"
         editor.web.eval(f"{menu}.click()")
         text = "document.querySelector('.sae-popover')?.textContent ?? ''"

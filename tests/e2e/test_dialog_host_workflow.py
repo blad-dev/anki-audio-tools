@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from tests.e2e.conftest import import_runtime_addon_module
-from tests.e2e.dialog_helpers import open_settings_dialog
-from tests.e2e.helpers import wait_for_condition
+from tests.e2e.dialog_helpers import open_settings_dialog, settings_dialog, tools_menu_action
+from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
 
 
 def _page_builds() -> int:
@@ -48,3 +48,18 @@ def test_the_session_window_is_shown_once_off_screen_before_the_first_open(anki_
         dialog.close()
     wait_for_condition(lambda: not dialog.isVisible(), timeout=5, message="dialog did not close")
     assert _first_shows() == shows + 1, "opening showed the window off screen again"
+
+
+def test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view(anki_mw) -> None:
+    host = import_runtime_addon_module(".dialog_host").host()
+    host.discard()  # so the window is built while it is open
+    tools_menu_action(anki_mw, "Settings").trigger()
+    dialog = settings_dialog()
+    assert dialog is not None and not dialog.loaded
+    try:
+        dialog.send({"type": "engine-status", "text": "Told early"})
+        click_selector(dialog, '[data-testid="settings-tab-diagnostics"]', timeout=5.0)
+        page = "document.querySelector('.sae-tab-panel').textContent"
+        wait_for_js_condition(dialog, page, lambda text: "Told early" in text, timeout=5.0)
+    finally:
+        dialog.close()

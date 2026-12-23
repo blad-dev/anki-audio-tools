@@ -1,18 +1,93 @@
+<div align="center">
+
 # Snappy Audio Editor
 
-An Anki add-on for quick audio edits right in the note editor. Every edit is saved as a new file; the original stays untouched, and undo and redo work even after Anki was closed.
+**Edit, compare and practise audio right in Anki's note editor.**
 
-It is a rewrite of [Anki Audio Quick Editor](https://github.com/ganqqwerty/anki-audio-tools) by Iurii Katkov, with the same features and the same look, made to run at Anki's own speed on Linux, Windows and macOS.
+[![Tests](https://github.com/blad-dev/anki-audio-tools/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blad-dev/anki-audio-tools/actions/workflows/ci.yml)
+[![Anki 25.09+](https://img.shields.io/badge/Anki-25.09%2B-2f6fdb)](https://apps.ankiweb.net)
+![Linux, Windows, macOS](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-555)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-3da639)](LICENSE)
+
+[Install](#install) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Questions and problems](https://github.com/blad-dev/anki-audio-tools/issues)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-dark.png">
+  <img src="docs/images/editor-light.png" width="760" alt="A card in Anki's editor: under the field with the word there is the toolbar, and under that the pitch graph with a selected part">
+</picture>
+
+</div>
+
+You found the perfect recording, but it is too fast, too quiet, or the word you need is in the middle of a sentence. Fix it where you are: under every field with audio there is a toolbar. Each edit makes a new file, the original stays as it is, and Undo still works after Anki was closed.
+
+## See it
+
+Play the word, select a part of it, and copy that part beside it:
+
+<img src="docs/images/demo.webp" width="760" alt="Moving picture: the word plays, a part of the graph is selected, and Copy Region adds it to the field as a second sound">
 
 ## What it does
 
-- **In the editor**, for each field with a `[sound:…]`: play, cut, change speed and volume, shorten pauses, denoise, hum the pitch, convert, compress, share.
-- **Graph** of pitch and intensity (Praat's), with a cursor, a selection to play, repeat or cut, and markers for shadowing.
-- **Recording** of your own voice, drawn next to the clip.
-- **Reviewer**: the same tools on a card's answer.
-- **Presets** of several steps, and **triggers** that run one when a note is added or edited.
-- **Browser**: Batch edits of the selected notes, and Export of their audio as one file.
-- In English, German, Japanese, Russian, Vietnamese, and simplified and traditional Chinese.
+### Make a clip right for your card
+
+| | |
+|---|---|
+| **Cut** | Delete the selected region, or everything else. |
+| **Copy** | Put the selected region, or the whole file, beside the clip or into another field: the word and its sentence on one card. |
+| **Tempo and volume** | Slower, Faster, Volume − and +, or **Same Loudness**, so that no card is louder than the next. |
+| **Clean up** | Remove noise and background music, shorten pauses. |
+| **Files** | Convert, compress, share a link, show the file in its folder. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
+  <img src="docs/images/menu-light.png" width="640" alt="A right-click on the selected region opens a menu: Play selection, Copy Region, Copy to field, Delete Region, Delete the rest">
+</picture>
+
+### Hear and see the pitch
+
+The graph shows pitch and loudness, measured by [Praat](https://www.praat.org), the tool phoneticians use. Click to place the cursor, drag with Shift to select, repeat a part, or set markers and go through a sentence piece by piece. The Play menu slows playback down without changing the file.
+
+### Compare your own voice
+
+Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. While you speak, the graph shows that the microphone hears you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">
+  <img src="docs/images/recording-light.png" width="760" alt="The graph with two pitch lines: the speaker's, and the user's own in another colour">
+</picture>
+
+### Do it once for a thousand cards
+
+- **Batch** edits the audio of all the notes selected in the browser.
+- **Export** joins their audio into one file, for a walk.
+- **Presets** run several steps with one click.
+- **Triggers** run a step or a preset whenever a note is added or edited.
+- The same toolbar works **while reviewing**, on the card's answer, if you turn it on.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-presets-dark.png">
+  <img src="docs/images/settings-presets-light.png" width="760" alt="The Settings window with a preset and its steps">
+</picture>
+
+### Set it up your way
+
+Show only the buttons you use, as text or icons, with a preview of your toolbar. Choose your shortcuts, and make text and buttons larger. In English, German, Japanese, Russian, Vietnamese, and simplified and traditional Chinese, in the light and the dark theme.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-general-dark.png">
+  <img src="docs/images/settings-general-light.png" width="760" alt="The Settings window with the preview of the toolbar above the settings of each button">
+</picture>
+
+## Shortcuts
+
+| | Linux, Windows | macOS |
+|---|---|---|
+| Play, pause | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> |
+| Graph | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> |
+| Undo | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>J</kbd> |
+| Redo | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Y</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>K</kbd> |
+
+After a click on the graph, <kbd>Space</kbd> plays and pauses too. Settings → Shortcuts changes them and gives any other button one.
 
 ## Install
 
@@ -21,23 +96,35 @@ It needs Anki 25.09 or newer, on Linux (x86-64), Windows (x86-64) or macOS (Appl
 1. Get the `.ankiaddon` file from the [releases](https://github.com/blad-dev/anki-audio-tools/releases) and open it with Anki, or choose it in Tools → Add-ons → Install from file.
 2. Restart Anki. The audio engine for your system downloads in the background once; the editor says when it is ready.
 
-Without a connection, get your system's engine pack (`snappy-engine-….zip`) from the newest `engine-v…` release and choose it in Settings → Diagnostics → Install engine from file.
+<details>
+<summary>Without a connection</summary>
 
-If Anki Audio Quick Editor is installed, the first start offers to take over its settings, presets, triggers and undo history, and to turn it off.
+Get your system's engine pack (`snappy-engine-….zip`) from the newest `engine-v…` release and choose it in Settings → Diagnostics → Install engine from file.
+</details>
 
-## How it is built
+<details>
+<summary>You use Anki Audio Quick Editor</summary>
+
+The first start offers to take over its settings, presets, triggers and undo history, and to turn it off.
+</details>
+
+## Where it comes from
+
+Snappy Audio Editor is based on [Anki Audio Quick Editor](https://github.com/ganqqwerty/anki-audio-tools) by Iurii Katkov: the idea, the features and the look come from there. This one is written anew, to run at Anki's own speed on every system, and goes its own way from here.
+
+## For developers
 
 - `engine/`: the audio engine in Rust, with FFmpeg, Praat and the denoisers built in. One process that stays ready.
 - `addon/`: a thin Python layer between Anki and the engine.
 - `ui/`: the toolbar, graph and windows in TypeScript, without a framework.
-
-[SPEC.md](docs/spec/SPEC.md) has the design and the speed limits that the tests enforce, [FEATURES.md](docs/spec/FEATURES.md) every feature. [AGENTS.md](AGENTS.md) says how to work on the code.
 
 ```bash
 python3 scripts/dev.py setup
 .venv/bin/python scripts/dev.py check
 .venv/bin/python scripts/dev.py test-e2e
 ```
+
+[SPEC.md](docs/spec/SPEC.md) has the design and the speed limits that the tests enforce, [FEATURES.md](docs/spec/FEATURES.md) every feature, and [AGENTS.md](AGENTS.md) says how to work on the code.
 
 ## License
 

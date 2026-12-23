@@ -16,6 +16,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   try                an Anki of its own (dist/try) with the add-on as it is now, to use by hand
   test-e2e           acceptance scenarios in real Anki (pytest args pass through)
   perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
+  readme-pictures    take the pictures of README.md again, into docs/images/
   screenshots        suite #7: pictures of the UI's states beside the approved ones; --approve takes them as approved
   diff               suite #1: the original's own code and the engine on every clip of tests/corpus (SPEC §8.3)
   fuzz               suite #6 with cargo-fuzz: --seconds N for each target (needs `cargo install cargo-fuzz`)
@@ -186,6 +187,11 @@ def screenshots(args: argparse.Namespace) -> None:
     run(anki_python(), *options, "tests/screenshots", *args.rest, env=env)
 
 
+def readme_pictures(args: argparse.Namespace) -> None:
+    options = ("-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider", "-W", "ignore")
+    run(anki_python(), *options, "tests/readme/readme_pictures.py", *args.rest, env=_anki_env(False))
+
+
 TEST_LINE = re.compile(r"^\s*- \[( |x)\] `(test_\w+)`")
 
 
@@ -345,6 +351,9 @@ def main() -> None:
     sub = commands.add_parser("try")
     sub.add_argument("--fresh", action="store_true", help="forget the last one's profile, notes and settings")
     sub.set_defaults(func=try_out)
+    sub = commands.add_parser("readme-pictures")
+    sub.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.set_defaults(func=readme_pictures)
     sub = commands.add_parser("screenshots")
     sub.add_argument("--approve", action="store_true", help="the pictures as they are now become the approved ones")
     sub.add_argument("rest", nargs=argparse.REMAINDER)

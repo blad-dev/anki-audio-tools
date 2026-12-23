@@ -2164,7 +2164,7 @@ describe("Tooltips and Help (F-STA-02, F-STA-03)", () => {
     expect(help().getAttribute("aria-expanded")).toBe("true");
     expect(Array.from(body.querySelectorAll("h4"), (node) => node.textContent)).toEqual(["Graph and regions", "Buttons", "Resources"]);
     expect(Array.from(body.querySelectorAll(".sae-help-item > .sae-help-command"), (node) => node.textContent)).toEqual([
-      "Play", "Graph", "Folder", "Share", "Convert", "Compress Audio", "Shorten Pauses", "Pitch Hum", "Denoise", "Slower", "Faster", "Volume -", "Volume +", "Undo", "Redo", "Delete Region / Delete the rest",
+      "Play", "Graph", "Folder", "Share", "Copy to field", "Convert", "Compress Audio", "Shorten Pauses", "Pitch Hum", "Denoise", "Slower", "Faster", "Volume -", "Volume +", "Same Loudness", "Undo", "Redo", "Copy Region", "Delete Region / Delete the rest",
     ]);
     expect(body.querySelector("a")!.href).toBe("https://ganqqwerty.github.io/anki-audio-tools/go/video-play/");
     help().click();

@@ -99,7 +99,9 @@ type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "
 type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
 
 // The cards that fill the window at its first frame (P10): the others, far below its edge, follow right after it.
-const FIRST = 2;
+const FIRST = 1;
+// The preview comes with those others. Until then its place is kept: the height it has with the buttons shown at first.
+const ROOM = "91px";
 
 const testId = (key: string): string => key.replaceAll("_", "-");
 
@@ -117,6 +119,7 @@ class General {
     private config: SettingsConfig,
     shown: () => void,
   ) {
+    this.toolbar.style.minHeight = ROOM;
     const cards = h("div", { "data-testid": "toolbar-visibility-buttons" }, ...CARDS.slice(0, FIRST).map((card) => this.card(card)));
     const [language, addLanguages] = languageField(config);
     // In the second frame's callback: the first one is on the screen by then.
@@ -127,6 +130,7 @@ class General {
         cards.after(batchCard(config));
         addLanguages();
         this.preview();
+        this.toolbar.style.minHeight = "";
         shown();
       }),
     );
@@ -164,7 +168,6 @@ class General {
 
   // The toolbar as it will be, which stays in sight above the cards.
   private preview(): void {
-    if (!this.toolbar.isConnected) return;
     const shown = TOOLBAR_COMMAND_VALUES.filter((command) => this.shows(command) && (command !== "preset" || this.config.audio_processing_presets.length > 0));
     const asIcon = (command: ToolbarCommand): boolean => this.config.editor_button_modes[configId(command)] === "icon";
     const row = shown.flatMap((command) => (command in BUTTONS ? [{ command, mode: asIcon(command) ? "icon" : "text" } as RowButton] : []));

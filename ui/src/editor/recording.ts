@@ -1,6 +1,7 @@
 // Recording the user's voice over a field's graph, part of editor-lazy.js: the countdown, the running recording, and the
 // take's pitch line, playback and buttons (F-REC-01, F-REC-03, F-TB-21..24). Python holds the microphone.
 import type { RecordingEvent, TakeEvent } from "../shared/contracts";
+import { alignedStart } from "./align";
 import type { Commands } from "./commands";
 import { type FieldGraph, pitchRuns } from "./graph";
 import { icon, svgIcon } from "./icons";
@@ -13,6 +14,8 @@ const TEXT = {
   play: [t`Play yours`, t`Play your latest recording`],
   pause: [t`Pause yours`, t`Pause your recording`],
   recording: t`Recording...`,
+  silence: t`Recording... The microphone hears nothing yet.`,
+  drag: t`Drag your line sideways if it does not start with the voice.`,
   stopping: t`Stopping recording...`,
   analyzing: t`Analyzing...`,
   unavailable: t`Browser audio is unavailable.`,
@@ -39,6 +42,7 @@ interface Voice {
   phase: TakeState["phase"];
   startMs: number;
   clipMs: number; // the clip's length then // the cursor when Record was pressed
+  loudest: number; // what the microphone has heard so far, 0 to 1
   since: number; // when the recording started
   timer: number;
   frame: number;
@@ -60,6 +64,9 @@ function show(button: HTMLButtonElement | null, [label, title]: readonly [string
 }
 
 const SAME_LENGTH_MS = 120;
+// A level of 0 is -60 dB or less, 1 as loud as it gets; a quiet room is below the first one.
+const HEARD = 0.25;
+const SILENT_MS = 2000;
 
 export class Voices {
   private readonly voices = new Map<FieldControls, Voice>();
@@ -93,7 +100,7 @@ export class Voices {
     host.showLock();
     const startMs = Math.min(field.track!.duration_ms, host.mark(field).cursorMs);
     const clipMs = field.track!.duration_ms;
-    const voice: Voice = { phase: "counting", startMs, clipMs, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
+    const voice: Voice = { phase: "counting", startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
       const text = t`Recording starts in ${left}s`;
@@ -125,6 +132,8 @@ export class Voices {
     if (!voice || voice.phase === "ready") return;
     if (event.type === "take") {
       this.finish(field, voice, event);
+    } else if (event.level !== undefined) {
+      this.hear(field, voice, event.level);
     } else if (event.state === "recording") {
       voice.phase = "recording";
       voice.since = performance.now();
@@ -141,6 +150,16 @@ export class Voices {
     }
   }
 
+  // SPEC C23: the volume under the running line, and a word when there is none.
+  private hear(field: FieldControls, voice: Voice, level: number): void {
+    if (voice.phase !== "recording") return;
+    const ms = performance.now() - voice.since;
+    voice.loudest = Math.max(voice.loudest, level);
+    this.graphOf(field)?.heard(voice.startMs + ms, level);
+    const text = voice.loudest < HEARD && ms > SILENT_MS ? TEXT.silence : TEXT.recording;
+    if (field.status.textContent !== text) this.host.setStatus(field, "processing", text);
+  }
+
   private finish(field: FieldControls, voice: Voice, take: TakeEvent): void {
     cancelAnimationFrame(voice.frame);
     voice.phase = "ready";
@@ -149,12 +168,18 @@ export class Voices {
     audio.preload = "auto";
     audio.src = mediaUrl(take.filename);
     audio.addEventListener("ended", () => this.stopTake(field));
-    this.host.setStatus(field, "info", "");
+    const runs = pitchRuns(take);
+    if (this.drawn(field)) voice.startMs = alignedStart(pitchRuns(field.track!), runs, voice.startMs);
+    this.host.setStatus(field, "info", runs.length ? TEXT.drag : "");
     this.host.unlock(field);
     this.graphOf(field)?.setVoice({
       startMs: voice.startMs,
       endMs: voice.startMs + take.duration_ms,
-      runs: pitchRuns(take),
+      runs,
+      moved: (startMs) => {
+        this.stopTake(field);
+        voice.startMs = startMs;
+      },
       lowHz: take.pitch_min_hz,
       highHz: take.pitch_max_hz,
     });

@@ -61,8 +61,10 @@ def test_a_disabled_button_shows_its_tooltip_with_the_reason_under_a_real_pointe
             lambda value: value is not None,
         )
         trusted_pointer_to_selector(editor.web, undo, click=False)
-        reason = "Undo\nUndo the last action and restore the previous file\n\nNothing to undo yet"
-        wait_for_js_condition(editor.web, TOOLTIP, lambda text: text == reason, 5.0)
+        start, reason = "Undo\nUndo the last action and restore the previous file (", ")\n\nNothing to undo yet"
+        wait_for_js_condition(  # between them the shortcut, as the system writes it
+            editor.web, TOOLTIP, lambda text: text and text.startswith(start) and text.endswith(reason), 5.0
+        )
     finally:
         editor.set_note(None)
         parent.close()

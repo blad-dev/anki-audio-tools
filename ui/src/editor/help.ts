@@ -2,6 +2,7 @@
 import { VIDEOS } from "./links";
 import { icon, svgIcon, type IconName } from "./icons";
 import { h, link } from "./popover";
+import { REGION_BUTTONS } from "./region-buttons";
 import { RESOURCES } from "./resources";
 import { t } from "../shared/t";
 
@@ -9,6 +10,9 @@ const LISTS = [
   t`Shift-drag on the graph to select a region.`,
   t`Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.`,
   t`Delete Region removes the selected region; Delete the rest keeps only the selected region. Backspace deletes the selected region when the graph is focused.`,
+  t`Right-click the selected region for a menu of what you can do with it.`,
+  t`In the editor, Space plays and pauses after a click on the graph.`,
+  t`The line of your own recording can be dragged sideways.`,
   t`In the graph, grey is loudness and lines are pitch of the voice.`,
 ];
 const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
@@ -16,6 +20,7 @@ const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["chart-line", t`Graph`, t`Show pitch and loudness.`, VIDEOS.graph],
   ["folder-open", t`Folder`, t`Open the current audio file.`],
   ["share", t`Share`, t`Share this file online. The link will be copied to the clipboard.`, VIDEOS.share],
+  ["copy", t`Copy to field`, t`Adds the current audio file to another field of this note.`],
   ["file-audio", t`Convert`, t`Creates a new file in a different format.`, VIDEOS.convert],
   ["minimize-2", t`Compress Audio`, t`Creates a compressed MP3 by lowering safe audio parameters.`],
   ["timer-reset", t`Shorten Pauses`, t`Creates a new file with shorter pauses between sentences.`, VIDEOS.pauses],
@@ -25,6 +30,7 @@ const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["hare", t`Faster`, t`Creates a new file with faster audio.`, VIDEOS.speed],
   ["volume-1", t`Volume -`, t`Creates a new file with quieter audio.`, VIDEOS.volume],
   ["volume-2", t`Volume +`, t`Creates a new file with louder audio.`, VIDEOS.volume],
+  ["audio-lines", t`Same Loudness`, t`Creates a new file that is as loud as every other one you do this with.`],
   ["undo-2", t`Undo`, t`Restore the previous edit.`],
   ["redo-2", t`Redo`, t`Restore the undone edit.`],
 ];
@@ -47,6 +53,8 @@ export function helpBody(ord: number): HTMLElement {
       h("span", {}, text, ...(video ? [" ", link(video, t`See video`, "sae-help-video")] : [])),
     );
   const items = BUTTONS.map(([name, ...rest]) => item(icon(name), ...rest));
+  const [copyRegion, , copyDrawing] = REGION_BUTTONS["copy-selection"];
+  items.push(item(copyDrawing, copyRegion, t`Adds the selected region as a new file, beside the clip or in another field.`));
   items.push(item(svgIcon("trash-2", TRASH), t`Delete Region / Delete the rest`, t`Creates a new file that removes the selected region or keeps only that region.`));
   const resources = RESOURCES.map(([label, url, shapes]) => {
     const node = link(url, "", "sae-help-command");

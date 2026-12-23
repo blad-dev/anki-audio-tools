@@ -58,7 +58,7 @@ class HostDialog(QDialog):
         self.session_window = False  # the window kept for the session, not a second one
         self.opened_at: float | None = None
         self.controller: Controller | None = None
-        self._view: DialogView | None = None  # waits for the page of a window built cold
+        self._early: list[DialogView | DialogEvent] = []  # waits for the page of a window built cold
         # A web view's first navigation costs Qt 3-4 ms of main-thread work, the page after it
         # about 1 ms: so about:blank first, as its own step, and the page once that has loaded.
         self._steps: list[Callable[[], bool]] = [self._build_web, self._create_window, self._start_page, self._load]
@@ -115,13 +115,15 @@ class HostDialog(QDialog):
 
     def _on_loaded(self, _ok: bool) -> None:
         self.loaded = True
+        if self.web is not None:
+            self.web.on_theme_did_change()  # it may have changed while the page loaded, which then has the old one
         if self.percent != 100 and self.web is not None:
             self.web.setZoomFactor(self.percent / 100)
         if self._steps:
             host().schedule_build(self)
-        view, self._view = self._view, None
-        if view is not None:
-            self.send(view)
+        early, self._early = self._early, []
+        for message in early:
+            self.send(message)
 
     def enlarge(self, percent: int, size: tuple[int, int]) -> None:
         """The user's text size (SPEC C21). A window still being built gets it once it has its page."""
@@ -135,14 +137,13 @@ class HostDialog(QDialog):
 
     def show_view(self, view: DialogView, controller: Controller) -> None:
         self.controller = controller
-        if self.loaded:
-            self.send(view)
-        else:
-            self._view = view
+        self.send(view)
 
     def send(self, message: DialogView | DialogEvent) -> None:
         """To the page; nothing once the window is closed, when the page has no view."""
-        if self.web is not None and self.controller is not None:
+        if self.controller is not None and not self.loaded:
+            self._early.append(message)
+        elif self.web is not None and self.controller is not None:
             data = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
             self.web.eval(f"__snappyDialog({data})")
 
@@ -189,7 +190,7 @@ class HostDialog(QDialog):
         self._stop_drawing()
         self.run_js("window.__snappyDialogClosed&&__snappyDialogClosed()")
         controller, self.controller = self.controller, None
-        self._view = None
+        self._early = []
         self.in_use = False
         if controller is not None:
             controller.on_close()

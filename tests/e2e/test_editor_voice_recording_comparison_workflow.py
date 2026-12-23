@@ -13,7 +13,7 @@ import pytest
 
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, wait_for_graph
-from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor
+from tests.e2e.editor_helpers import activate, basic_audio_note, button_selector, open_editor
 from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import run_js, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import trusted_click
@@ -31,6 +31,7 @@ class Microphone:
         self.path: Path | None = None
         self.refuses: str | None = None
         self.fails: str | None = None
+        self.peak: float | None = None
 
     def __call__(self, path: Path) -> Microphone:
         self.path = path
@@ -50,6 +51,9 @@ class Microphone:
 
     def cancel(self) -> None:
         self.calls.append("cancel")
+
+    def level(self) -> float | None:
+        return self.peak
 
 
 @pytest.fixture
@@ -139,8 +143,12 @@ def test_editor_voice_recording_comparison_workflow(anki_mw, microphone, monkeyp
         ready = finish(editor)
         assert microphone.calls == ["start", "stop"] and microphone.path is not None
         assert ready["take"]["src"] == microphone.path.name and ready["take"]["pitchPaths"] > 0
-        assert abs(ready["take"]["endMs"] - 2500) <= 30 and ready["durationMs"] == ready["take"]["endMs"]
-        assert ready["targetDurationMs"] == target_ms and ready["cursorMs"] == 900 and ready["status"] == ""
+        # The voice speaks at 900 ms already: the take's goes there too, and with it the silence before it (SPEC C23).
+        assert 700 < ready["take"]["startMs"] < 900
+        assert ready["take"]["endMs"] == pytest.approx(ready["take"]["startMs"] + 1600, abs=30)
+        assert ready["durationMs"] == ready["take"]["endMs"]
+        assert ready["targetDurationMs"] == target_ms and ready["cursorMs"] == 900
+        assert ready["status"].startswith("Drag your line")
         assert enabled(editor) == list(RECORDING)
 
         label = f"document.querySelector({button_selector('play-recording')!r}).getAttribute('aria-label')"
@@ -227,3 +235,62 @@ def test_a_second_editor_waits_for_the_first_ones_recording(anki_mw, microphone)
         for each, window in ((other, other_parent), (editor, parent)):
             each.set_note(None)
             window.close()
+
+
+def test_a_take_starts_with_the_words_voice_and_can_be_dragged(anki_mw, microphone) -> None:
+    """The voice is the clip's own from 400 ms on: recorded at the clip's start, it belongs 400 ms later (SPEC C23)."""
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+
+    editor, parent = open_target(anki_mw, "editor_voice_recording_aligned.wav", 2.0)
+    try:
+        activate(editor)
+        microphone.peak = 0.5
+        record_from(editor, 0)
+        status = "document.querySelector('.sae-status').textContent"
+        wait_for_js_condition(editor.web, status, lambda text: text == "Recording...")
+        QTest.qWait(400)  # the volume is being drawn meanwhile
+        state = finish(editor)
+        placed = state["take"]["startMs"]
+        assert placed == pytest.approx(400, abs=40)
+
+        # A point of the drawn line: it is where the plot shows the ew-resize cursor.
+        find = """
+        (() => {
+          const plot = document.querySelector('[data-testid="sae-graph-plot-0"]');
+          const canvas = plot.querySelector('canvas'), box = canvas.getBoundingClientRect();
+          const context = canvas.getContext('2d'), ratio = canvas.width / box.width;
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          const color = getComputedStyle(plot).getPropertyValue('--sae-voice').match(/[0-9a-f]{2}/gi);
+          const wanted = color.slice(0, 3).map((value) => parseInt(value, 16));
+          const off = (at) => wanted.reduce((sum, value, index) => sum + Math.abs(pixels[at + index] - value), 0);
+          const found = [];
+          for (let at = 0; at < pixels.length; at += 4)
+            if (off(at) < 24 && pixels[at + 3] > 200)
+              found.push([(at / 4) % canvas.width, Math.floor(at / 4 / canvas.width)]);
+          const [x, y] = found[Math.floor(found.length / 2)] ?? [];
+          return found.length ? [box.left + x / ratio, box.top + y / ratio, found.length] : null;
+        })()
+        """
+        x, y, _count = wait_for_js_condition(editor.web, find, lambda value: value is not None)
+        start = QPoint(round(x), round(y))
+        widget = editor.web.childAt(start) or editor.web
+        here = widget.mapFrom(editor.web, start)
+        QTest.mouseMove(widget, here)
+        plot = "document.querySelector('[data-testid=\"sae-graph-plot-0\"]')"
+        wait_for_js_condition(editor.web, f"getComputedStyle({plot}).cursor", lambda value: value == "ew-resize")
+        before = wait_for_graph(editor, lambda s: True)
+        QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, here)
+        QTest.mouseMove(widget, here + QPoint(30, 5))
+        QTest.mouseMove(widget, here + QPoint(60, 5))
+        QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, here + QPoint(60, 5))
+        wanted = placed + 60 / before["plot"]["width"] * (before["viewportEndMs"] - before["viewportStartMs"])
+        after = wait_for_graph(editor, lambda s: abs(s["take"]["startMs"] - wanted) < 15)
+        assert after["cursorMs"] == before["cursorMs"] and after["selection"] == before["selection"]
+
+        trusted_click(editor, button_selector("play-recording"))
+        playing = wait_for_graph(editor, lambda s: s["take"]["playback"] == "playing" and s["progressMs"] > 0)
+        assert playing["progressMs"] >= after["take"]["startMs"]
+    finally:
+        editor.set_note(None)
+        parent.close()

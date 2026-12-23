@@ -681,7 +681,7 @@ def test_p10_settings_dialog_open(anki_mw) -> None:
         dialog = next(w for w in _dialogs() if id(w) not in before)
         frame = wait_for_js_condition(dialog, FRAME, lambda v: isinstance(v, float), timeout=5)
         assert wait_for_js(
-            dialog, "document.querySelectorAll('.sae-card')[1].getBoundingClientRect().bottom > innerHeight"
+            dialog, "document.querySelector('.sae-card').getBoundingClientRect().bottom > innerHeight"
         ), "no full page"
         wait_for_js_condition(dialog, "document.querySelectorAll('.sae-card').length", lambda v: v == 25, timeout=5)
         return dialog, frame - clicked

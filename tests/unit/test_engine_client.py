@@ -411,4 +411,4 @@ def test_the_engine_opens_no_console_window_on_windows(main_thread, monkeypatch)
     subject.start()
     wait_for(lambda: asked)
     subject.stop()
-    assert [options["creationflags"] for options in asked] == [0x08000000]
+    assert {options["creationflags"] for options in asked} == {0x08000000}  # it may have tried again by now

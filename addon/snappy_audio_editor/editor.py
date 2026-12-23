@@ -92,6 +92,7 @@ if TYPE_CHECKING:
         GraphSettings,
         HistoryEvent,
         MountField,
+        RecordingEvent,
         SourceEvent,
         StatusKind,
         TakeEvent,
@@ -1176,13 +1177,18 @@ def _record(editor: Any, session: EditorSession, fs: FieldSession, requested: ob
     editor_ref = weakref.ref(editor)
     path = _media_dir() / recording.take_name(fs.current_filename)
     session.takes.pop(fs.ord, None)
+
+    def heard(level: float) -> None:
+        _send(editor_ref(), {**running, "level": level})
+
+    running: RecordingEvent = {"type": "recording", "note": session.token, "ord": fs.ord, "state": "recording"}
     try:
-        started = recording.start(path, lambda: _session(editor_ref()) is session)
+        started = recording.start(path, lambda: _session(editor_ref()) is session, heard)
     except recording.RecordingError as exc:
         _send_error(editor, session.token, fs.ord, str(exc), AQE_RECORDING_FAILED)
         return
     session.take = Take(fs.ord, graph_settings(_config(), requested), started)
-    _send(editor, {"type": "recording", "note": session.token, "ord": fs.ord, "state": "recording"})
+    _send(editor, running)
 
 
 def _stop_recording(editor: Any, session: EditorSession, ord_: int) -> None:

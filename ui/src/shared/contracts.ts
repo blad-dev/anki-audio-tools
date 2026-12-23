@@ -620,6 +620,7 @@ export interface RecordingEvent {
   note: string;
   ord: number;
   state: "recording" | "analyzing";
+  level?: number;
 }
 
 /** The finished recording: its file in the media folder and its pitch, drawn over the field's graph (F-REC-03, F-GRA-02). */

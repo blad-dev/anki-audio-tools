@@ -239,6 +239,9 @@ def test_recording(anki_mw, camera, monkeypatch, tmp_path) -> None:
         def cancel(self) -> None:
             pass
 
+        def level(self) -> None:
+            return None
+
     monkeypatch.setattr(import_runtime_addon_module(".recording"), "new_recorder", Microphone)
     config = {**every_button(anki_mw, "icon"), "repeat_playback_by_default": False}
     with editor_page(anki_mw, camera, "word.wav", **config) as editor:

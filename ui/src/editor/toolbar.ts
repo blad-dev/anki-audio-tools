@@ -109,7 +109,7 @@ export const STYLE =
   "border-bottom-color:var(--sae-border)!important}" +
   // Help has its row: the triangle before it turns when the panel is open (F-STA-03).
   ".sae-controls .sae-help{display:flex;flex:1 0 100%;align-items:center;gap:5px;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}" +
-  '.sae-help::before{content:"";border:solid transparent;border-width:4px 0 4px 6px;border-left-color:currentColor;transform-origin:35% 50%;transition:transform .12s}' +
+  'button.sae-help::before{content:"";border:solid transparent;border-width:4px 0 4px 6px;border-left-color:currentColor;transform-origin:35% 50%;transition:transform .12s}' +
   ".sae-status{flex:1 0 100%;white-space:pre-wrap}" +
   '.sae-status[data-kind="error"]{font-weight:700}' +
   ".sae-status :is(a,button){margin:0 0 0 6px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}" +

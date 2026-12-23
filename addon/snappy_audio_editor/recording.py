@@ -11,6 +11,7 @@ import contextlib
 import ctypes
 import importlib
 import logging
+import math
 import platform
 import re
 import sys
@@ -27,7 +28,10 @@ log = logging.getLogger(__name__)
 
 LEAD_IN_S = 0.3  # left out of the take: the click on Record, and the noise devices make as they start
 PADDING_MS = 500  # goes on after Stop, so that the last word is whole
-WATCH_MS = 250
+WATCH_MS = 60  # and how often the page learns how loud the microphone is
+QUIETEST_DB = -60
+MAC_HEAD, MAC_TAIL = 4096, 16384  # bytes: Apple puts filler before the sound, up to the first of them
+WAV_FLOAT = 3
 FLOATS_AT_ONCE = 4096  # converted without letting the main thread run
 
 Done = Callable[[str | None], None]  # gets why the recording failed, or None
@@ -50,6 +54,8 @@ class Recorder(Protocol):
     def start(self) -> None: ...
     def stop(self, done: Done) -> None: ...
     def cancel(self) -> None: ...
+    def level(self) -> float | None:
+        """The loudest sample since the last call, 0 to 1; None without a new one, or when nobody can tell."""
 
 
 class Timer(Protocol):
@@ -79,11 +85,36 @@ def write_wav(path: Path, sound: bytes | bytearray, fmt: Format) -> None:
             wav.writeframes(array.array("h", [int(max(-1.0, min(1.0, value)) * 32767) for value in floats]))
 
 
+def loudest(sound: bytes | bytearray, fmt: Format) -> float | None:
+    """The largest sample, 0 to 1; None for a format the add-on does not measure."""
+    kind = "f" if fmt.is_float else {2: "h", 4: "i"}.get(fmt.sample_bytes)
+    if kind is None or not sound:
+        return None
+    samples = array.array(kind, bytes(sound[: len(sound) - len(sound) % fmt.sample_bytes]))
+    if not samples:
+        return None
+    peak = max(max(samples), -min(samples))
+    return min(1.0, peak if fmt.is_float else peak / 2.0 ** (8 * fmt.sample_bytes - 1))
+
+
+def level_shown(peak: float) -> float:
+    """A sample's size as the page draws it: 0 at -60 dB, 1 at full scale."""
+    return round(max(0.0, 1 - 20 * math.log10(max(peak, 1e-9)) / QUIETEST_DB), 3)
+
+
 class Recording:
     """The running recording: the microphone has one at a time, whatever editor it is for."""
 
-    def __init__(self, path: Path, recorder: Recorder, timer: Timer, wanted: Callable[[], bool]) -> None:
+    def __init__(
+        self,
+        path: Path,
+        recorder: Recorder,
+        timer: Timer,
+        wanted: Callable[[], bool],
+        heard: Callable[[float], None] = lambda _level: None,
+    ) -> None:
         global _active
+        self._heard = heard
         self.path = path
         self._recorder = recorder
         self._timer = timer  # calls ``watch``
@@ -97,6 +128,8 @@ class Recording:
         """An editor that closed says nothing: its recording must not go on."""
         if not self._wanted():
             self.cancel()
+        elif not self._stopping and (peak := self._recorder.level()) is not None:
+            self._heard(level_shown(peak))
 
     def stop(self, done: Done) -> None:
         """End the recording; ``done`` runs on the main thread once the file is there, or never if it is cancelled."""
@@ -148,15 +181,16 @@ def shutdown() -> None:
         _active.cancel()
 
 
-def start(path: Path, wanted: Callable[[], bool]) -> Recording:
-    """Record to ``path`` while ``wanted`` says so; raises RecordingError with the reason when it cannot."""
+def start(path: Path, wanted: Callable[[], bool], heard: Callable[[float], None]) -> Recording:
+    """Record to ``path`` while ``wanted`` says so; ``heard`` gets how loud it is. Raises RecordingError with the reason
+    when it cannot."""
     from aqt.qt import QTimer, qconnect
 
     from .runtime import main_thread_work
 
     timer = QTimer()
     timer.setInterval(WATCH_MS)
-    recording = Recording(path, new_recorder(path), timer, wanted)
+    recording = Recording(path, new_recorder(path), timer, wanted, heard)
     qconnect(timer.timeout, main_thread_work("recording-watch")(recording.watch))
     return recording
 
@@ -230,6 +264,7 @@ class QtRecorder:
         self._path = path
         self._source = QAudioSource(device, wanted)
         self._sound = bytearray()
+        self._measured = 0
         self._device: Any | None = None
         self._padding: Any | None = None
         got = self._source.format()
@@ -247,6 +282,10 @@ class QtRecorder:
     def _read(self) -> None:
         if self._device is not None:
             self._sound += self._device.readAll().data()
+
+    def level(self) -> float | None:
+        new, self._measured = self._sound[self._measured :], len(self._sound)
+        return loudest(new, self._format)
 
     def stop(self, done: Done) -> None:
         from aqt.qt import QTimer, qconnect
@@ -295,6 +334,7 @@ class MacRecorder:
         self._path = path
         self._helper = helper
         self._error: str | None = None
+        self._read = 0
 
     def _failed(self, message: str) -> None:
         self._error = message
@@ -306,6 +346,24 @@ class MacRecorder:
             raise RecordingError(f"Unable to start voice recorder: {exc}") from exc
         if self._error is not None:
             raise RecordingError(self._error)
+
+    def level(self) -> float | None:
+        """From the end of the file, which grows while Apple's recorder writes it."""
+        try:
+            with self._path.open("rb") as file:
+                head = file.read(MAC_HEAD)
+                size = file.seek(0, 2)
+                start = max(self._read, len(head), size - MAC_TAIL)
+                self._read = size
+                chunk = head.find(b"fmt ")
+                if chunk < 0 or chunk + 24 > len(head) or start >= size:
+                    return None
+                kind, bits = (int.from_bytes(head[chunk + at : chunk + at + 2], "little") for at in (8, 22))
+                fmt = Format(0, 1, bits // 8, kind == WAV_FLOAT)
+                file.seek(start + (len(head) - start) % 4)  # a whole sample
+                return loudest(file.read(), fmt)
+        except OSError:
+            return None
 
     def stop(self, done: Done) -> None:
         try:

@@ -181,7 +181,7 @@ describe("Recording (F-REC-01)", () => {
     expect(root().querySelector(".sae-status")!.classList.contains("sae-spin")).toBe(true);
     take();
     expect(graph()).toMatchObject({
-      status: "",
+      status: "Drag your line sideways if it does not start with the voice.",
       durationMs: 2500,
       targetDurationMs: 1000,
       viewportStartMs: 0,
@@ -192,6 +192,42 @@ describe("Recording (F-REC-01)", () => {
     });
     expect(button("record-voice").textContent).toBe("Record");
     expect(button("slower").disabled).toBe(false);
+  });
+
+  it("shows how loud the microphone is, and says when it hears nothing (SPEC C23)", () => {
+    const hear = (level: number) => receive({ type: "recording", state: "recording", level });
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    pass(1000);
+    hear(0.1);
+    expect(graph().status).toBe("Recording...");
+    pass(1500);
+    hear(0.1);
+    expect(graph().status).toBe("Recording... The microphone hears nothing yet.");
+    hear(0.7);
+    expect(graph().status).toBe("Recording...");
+    pass(3000);
+    hear(0); // a pause between words
+    expect(graph().status).toBe("Recording...");
+    button("record-voice").click();
+    hear(0.7); // one under way still
+    expect(graph().status).toBe("Stopping recording...");
+  });
+
+  it("puts the take where its voice starts with the clip's, and Alt with an arrow moves it (SPEC C23)", () => {
+    const voiced = (from: number) => ({ times_ms: [0, 1, 2, 3, 4, 5, 6, 7].map((index) => from + index * 10), pitch_hz: [100, 110, 120, 130, 140, 150, 160, 170] });
+    root().querySelector<HTMLButtonElement>('[data-sae-command="graph"]')!.click();
+    receive({ type: "graph", file: 0, filename: "a.wav", duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300, intensity: [0, 0, 0, 0, 0, 0, 0, 0], decoder: "praat", ...voiced(400) });
+    page().setCursor(0, 0);
+    button("record-voice").click();
+    receive({ type: "recording", state: "recording" });
+    take({ duration_ms: 500, ...voiced(150) });
+    expect(graph()).toMatchObject({ take: { startMs: 250, endMs: 750 }, status: "Drag your line sideways if it does not start with the voice." });
+    const plot = root().querySelector<HTMLElement>('[data-testid="sae-graph-plot-0"]')!;
+    plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+    expect(graph().take).toMatchObject({ startMs: 260, endMs: 760 });
+    for (let press = 0; press < 80; press++) plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+    expect(graph().take!.startMs).toBe(790); // some of its voice stays on the timeline
   });
 
   it("a take shorter than the rest of the clip leaves the timeline as it was", () => {

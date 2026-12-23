@@ -48,6 +48,7 @@ class FakeRecorder:
     def __init__(self, fails: str | None = None) -> None:
         self.calls: list[str] = []
         self.fails = fails
+        self.peak: float | None = None
         self.done: Callable[[str | None], None] = lambda _error: None
 
     def start(self) -> None:
@@ -61,6 +62,9 @@ class FakeRecorder:
 
     def cancel(self) -> None:
         self.calls.append("cancel")
+
+    def level(self) -> float | None:
+        return self.peak
 
 
 class FakeTimer:
@@ -138,3 +142,48 @@ def test_cancelling_a_finished_take_takes_its_file_away(tmp_path: Path) -> None:
     recorder.done(None)
     take.cancel()
     assert not (tmp_path / "take.wav").exists() and "cancel" not in recorder.calls
+
+
+@pytest.mark.parametrize(
+    ("samples", "kind", "peak"),
+    [([0, 8192, -16384], "h", 0.5), ([0, 1 << 29], "i", 0.25), ([0.0, -0.75, 0.5], "f", 0.75), ([3.0], "f", 1.0)],
+)
+def test_the_loudest_sample_of_each_format(samples: list[float], kind: str, peak: float) -> None:
+    sound = array.array(kind, samples).tobytes()  # type: ignore[arg-type]
+    fmt = Format(rate=48000, channels=1, sample_bytes=2 if kind == "h" else 4, is_float=kind == "f")
+    assert recording.loudest(sound + b"\0", fmt) == peak, "half a sample at the end is not one"
+    assert recording.loudest(b"", fmt) is None
+    assert recording.loudest(b"\0\0\0", fmt._replace(sample_bytes=3, is_float=False)) is None
+
+
+@pytest.mark.parametrize(("peak", "shown"), [(1.0, 1.0), (0.1, 0.667), (0.001, 0.0), (0.0, 0.0)])
+def test_the_level_shown_is_in_decibels(peak: float, shown: float) -> None:
+    assert recording.level_shown(peak) == shown
+
+
+def test_the_page_hears_how_loud_it_is_until_stop(tmp_path: Path) -> None:
+    recorder, timer, heard = FakeRecorder(), FakeTimer(), list[float]()
+    running = Recording(tmp_path / "take.wav", recorder, timer, lambda: True, heard.append)
+    running.watch()
+    recorder.peak = 1.0
+    running.watch()
+    running.stop(lambda _error: None)
+    running.watch()
+    assert heard == [1.0]
+
+
+def test_on_apple_silicon_the_level_comes_from_the_growing_file(tmp_path: Path) -> None:
+    path = tmp_path / "take.wav"
+    mac = recording.MacRecorder(path, None)
+    assert mac.level() is None, "there is no file yet"
+    fmt = b"fmt " + (16).to_bytes(4, "little") + b"\1\0\1\0" + bytes(8) + b"\2\0\x10\0"
+    head = b"RIFF\0\0\0\0WAVE" + fmt + b"FLLR"
+    path.write_bytes(head.ljust(4096, b"\xff"))
+    assert mac.level() is None, "and no sound in it"
+    with path.open("ab") as file:
+        file.write(array.array("h", [0, 16384] * 100).tobytes())
+    assert mac.level() == 0.5
+    with path.open("ab") as file:
+        file.write(array.array("h", [0, -8192] * 100).tobytes())
+    assert mac.level() == 0.25, "only what is new"
+    assert mac.level() is None

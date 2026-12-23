@@ -676,6 +676,7 @@ if TYPE_CHECKING:
         note: str
         ord: int
         state: Literal["recording", "analyzing"]
+        level: NotRequired[float]
 
 
     class TakeEvent(TypedDict):

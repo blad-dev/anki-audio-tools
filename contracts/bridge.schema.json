@@ -443,7 +443,8 @@
         "type": { "const": "recording" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
-        "state": { "type": "string", "enum": ["recording", "analyzing"] }
+        "state": { "type": "string", "enum": ["recording", "analyzing"] },
+        "level": { "type": "number", "minimum": 0, "maximum": 1, "description": "While it records: how loud the microphone is, from -60 dB to full scale (SPEC C23)." }
       }
     },
     "TakeEvent": {

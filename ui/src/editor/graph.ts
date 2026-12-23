@@ -12,6 +12,7 @@ import type {
 } from "../shared/contracts";
 import { GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE } from "../shared/contracts";
 import { icon } from "./icons";
+import { clampedStart, distanceTo } from "./align";
 import { clampToRange, expandRange, isClick, normalizeRange, type Range, resizeRange, stepStart } from "./region";
 import type { FieldControls, GraphState, MenuHost } from "./shared";
 import { boxOf, sizeNow } from "./size";
@@ -256,6 +257,7 @@ export const GRAPH_STYLE =
   ".sae-time-scrollbar-scroll{height:14px;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}" +
   ".sae-time-scrollbar-spacer{height:1px}" +
   // Under .sae-graph, so that Anki's own style of every button does not win.
+  ".sae-graph .sae-on-voice{cursor:ew-resize}" +
   ".sae-graph .sae-graph-play{width:58px;height:58px;display:grid;place-items:center;border:1px solid #2563eb;border-radius:8px;background:transparent;color:#2563eb;cursor:pointer}" +
   ".sae-graph .sae-graph-play:is(:hover,:focus-visible):not(:disabled){background:#1d4ed8;border-color:#1d4ed8;color:#fff}" +
   ".sae-graph-play:disabled{opacity:.45;cursor:not-allowed}.sae-graph-play>svg{width:34px;height:34px}" +
@@ -398,7 +400,10 @@ export interface Voice {
   runs: GraphModel["paths"];
   lowHz: number | null;
   highHz: number | null;
+  /** The user drags it (SPEC C23): it starts at ``startMs`` now. */
+  moved?: (startMs: number) => void;
 }
+const GRAB = 8; // px around the recording's line that take hold of it
 
 /** Where a pitch goes on the plot: Hz linear between the lowest and the highest shown. */
 function pitchScale([lowest, highest]: readonly [number | null, number | null]): (hz: number) => number {
@@ -419,6 +424,7 @@ export class FieldGraph {
   private track: GraphEvent | null = null;
   private model: GraphModel | null = null;
   private recorded: Voice | null = null;
+  private levels: Array<readonly [number, number]> = []; // [ms, 0..1]: what the microphone hears, while it records
   private live = false; // the audio plays or is paused: the line is its position
   private cursorMs = 0; // the line: where the audio is while it plays or is paused, else the anchor
   private anchorMs = 0; // where the user placed the cursor
@@ -509,6 +515,9 @@ export class FieldGraph {
     plot.setAttribute("role", "group");
     plot.setAttribute("aria-label", GRAPH_TEXT.imageAria);
     plot.addEventListener("pointerdown", (event) => this.onPointerDown(event));
+    plot.addEventListener("pointermove", (event) => {
+      if (this.recorded && !this.gesture) plot.classList.toggle("sae-on-voice", this.onVoice(event));
+    });
     plot.addEventListener("blur", () => plot.classList.remove("sae-clicked"));
     plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
     plot.addEventListener("keydown", (event) => this.onKey(event));
@@ -820,6 +829,8 @@ export class FieldGraph {
   setVoice(voice: Voice | null): void {
     if (!voice && !this.recorded) return;
     this.recorded = voice;
+    this.levels = [];
+    this.plot.classList.remove("sae-on-voice");
     this.live = false;
     this.cursorMs = this.anchorMs;
     if (this.view.durationMs !== this.totalMs) this.resetView(this.totalMs);
@@ -837,6 +848,61 @@ export class FieldGraph {
     const next = playbackFollow(view, ms) ?? view;
     if (sameViewport(next, this.view)) this.placeCursor();
     else this.setView(next);
+  }
+
+  /** How loud the microphone is at ``ms`` of the timeline, 0 to 1. */
+  heard(ms: number, level: number): void {
+    this.levels.push([ms, level]);
+    this.draw(true);
+  }
+
+  /** The recording starts at ``startMs`` on the timeline: ``done`` once it stays there. */
+  private moveVoice(startMs: number, done: boolean): void {
+    const { recorded, track } = this;
+    if (!recorded || !track) return;
+    const start = clampedStart(startMs, recorded.runs, track.duration_ms);
+    if (start !== recorded.startMs) recorded.moved?.(start);
+    const length = recorded.endMs - recorded.startMs;
+    this.recorded = { ...recorded, startMs: start, endMs: start + length };
+    if (done && this.view.durationMs !== this.totalMs) {
+      if (isFull(this.view)) this.resetView(this.totalMs);
+      else this.view = normalizeViewport(this.view.startMs, this.view.endMs, this.totalMs);
+      this.syncScroller();
+    }
+    this.draw(true);
+  }
+
+  /** Whether the pointer is on the recording's line. */
+  private onVoice(event: PointerEvent): boolean {
+    const { recorded } = this;
+    if (!recorded?.runs.length || event.target instanceof HTMLButtonElement) return false;
+    const { left, top } = boxOf(this.canvas);
+    const size = sizeNow();
+    const y = pitchScale(this.pitchBounds());
+    const [atX, atY] = [(event.clientX / size - left) / this.scale, (event.clientY / size - top - this.offset) / this.scale];
+    return distanceTo(recorded.runs, ([ms, hz]) => [this.x(recorded.startMs + ms), y(hz)], atX, atY) <= GRAB / this.scale;
+  }
+
+  /** The recording's line is dragged along the timeline (SPEC C23); a click on it moves the cursor, as elsewhere. */
+  private voiceGesture(first: PointerEvent): void {
+    const startMs = this.recorded!.startMs;
+    const perPixel = spanOf(this.view) / Math.max(1, this.plotBox().width);
+    let moving = false;
+    const at = (event: PointerEvent): number => startMs + (event.clientX - first.clientX) * perPixel;
+    this.drag(
+      {
+        move: (event) => {
+          moving ||= Math.abs(event.clientX - first.clientX) > 3;
+          if (moving) this.moveVoice(at(event), false);
+        },
+        end: (event) => {
+          if (moving) this.moveVoice(at(event), true);
+          else this.setCursor(this.msAt(event.clientX));
+        },
+        cancel: () => this.moveVoice(startMs, true),
+      },
+      first,
+    );
   }
 
   /** No graph while a new one is analyzed; the layout is done now, not when the analysis arrives (P5). */
@@ -928,7 +994,7 @@ export class FieldGraph {
     context.fillStyle = context.strokeStyle = this.color;
     // Zoomed in, the series stop at the plot's edges; only the frames in view are drawn (F-GRA-04).
     const view = this.view;
-    const zoomed = !isFull(view);
+    const zoomed = !isFull(view) || (this.recorded?.startMs ?? 0) < 0;
     if (zoomed) {
       context.save();
       context.beginPath();
@@ -966,7 +1032,18 @@ export class FieldGraph {
     context.globalAlpha = 0.9;
     context.strokeStyle = this.color;
     context.stroke(line);
-    const { recorded } = this;
+    const { recorded, levels } = this;
+    if (levels.length) {
+      context.fillStyle = getComputedStyle(this.node).getPropertyValue("--sae-voice");
+      context.globalAlpha = 0.45;
+      context.beginPath();
+      context.moveTo(this.x(levels[0][0]), BASE);
+      for (const [ms, level] of levels) context.lineTo(this.x(ms), BASE - level * (BASE - TOP));
+      context.lineTo(this.x(levels[levels.length - 1][0]), BASE);
+      context.closePath();
+      context.fill();
+      context.fillStyle = this.color;
+    }
     if (recorded?.runs.length) {
       context.globalAlpha = 1; // the colour has its own
       context.lineWidth = 2.5;
@@ -1123,6 +1200,7 @@ export class FieldGraph {
     this.plot.focus({ preventScroll: true });
     this.plot.classList.add("sae-clicked"); // Chromium draws the focus ring after a click too, if the user typed before
     if (event.shiftKey) this.selectGesture(event);
+    else if (this.onVoice(event)) this.voiceGesture(event);
     else this.cursorGesture(event);
   }
 
@@ -1419,6 +1497,8 @@ export class FieldGraph {
     } else if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
     else if (key === "-" || key === "_") this.zoomBy(1 / ZOOM_FACTOR);
     else if (key === "0") this.fit();
+    else if ((key === "ArrowLeft" || key === "ArrowRight") && event.altKey && this.recorded?.runs.length)
+      this.moveVoice(this.recorded.startMs + (key === "ArrowLeft" ? -10 : 10), true); // SPEC C23
     else if ((key === "ArrowLeft" || key === "ArrowRight") && canPan(this.view))
       this.setView(panViewport(this.view, (key === "ArrowLeft" ? -1 : 1) * spanOf(this.view) * KEY_PAN));
     else return;

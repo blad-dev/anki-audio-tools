@@ -261,6 +261,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_chorusing_auto_advance_handles_navigation_and_marker_edits`
 - **`editor_voice_recording_comparison_workflow`**: F-REC
   - [x] `test_editor_voice_recording_comparison_workflow`
+  - [x] `test_a_take_starts_with_the_words_voice_and_can_be_dragged` (v2): C23; the voice of a take goes where the clip's starts, the mouse drags it, and Play yours starts at its new place.
 
 ## M5
 
@@ -324,3 +325,18 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_pitch_hum_default_mode_select_saves_in_one_session`
   - [x] `test_share_target_select_saves_in_one_session`
   - [x] `test_toolbar_button_mode_toggle_saves_in_one_session`
+
+## M9
+
+- **`editor_copy_and_loudness_workflow`** (v2): C14, C17 to C20
+  - [x] `test_same_loudness_brings_quiet_and_loud_clips_to_the_same_level`: a quiet and a loud copy of a clip measure the same afterwards.
+  - [x] `test_a_file_copied_into_another_field_plays_there_and_can_be_removed_again`: the other field gets the sound and a toolbar; Remove again takes both away.
+  - [x] `test_a_right_click_on_the_selection_copies_it_into_another_field`: the menu lists the note's other fields, and the chosen one gets the selection as a file.
+  - [x] `test_slower_playback_keeps_the_file_and_takes_longer`: at 50 % the clip takes twice as long, and no file is made.
+  - [x] `test_space_plays_and_pauses_after_a_click_on_the_graph`: Space does so on the graph, and writes a space in a field.
+  - [x] `test_the_shortcuts_work_while_typing_and_leave_the_text_alone`: real key presses in the field.
+- **`text_size_workflow`** (v2): C21
+  - [x] `test_the_toolbar_its_menus_and_the_graph_work_at_every_size`: clicks, menus and the graph's cursor are where they are drawn, at each size.
+  - [x] `test_the_windows_are_as_large_as_the_setting_says`: Settings opens larger, and never larger than the screen.
+- **`dialog_host_workflow`** (v2): D12
+  - [x] `test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view`: the engine's state reaches a window that is still being built.

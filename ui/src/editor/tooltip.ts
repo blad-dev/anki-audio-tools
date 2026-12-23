@@ -45,9 +45,12 @@ export class Tooltips {
     document.addEventListener("keydown", () => this.hide(), true);
     document.addEventListener("scroll", () => this.hide(), { capture: true, passive: true });
     document.documentElement.addEventListener("pointerleave", () => this.leave());
-    // The pointer may have been resting on a button while this file loaded.
-    const hovered = document.querySelectorAll(".sae-controls [title]:hover");
-    if (hovered.length) this.reach(hovered[hovered.length - 1]);
+    // The pointer may have been resting on a button while this file loaded. The core gives the buttons their titles
+    // right after this.
+    queueMicrotask(() => {
+      const hovered = document.querySelectorAll(".sae-controls [title]:hover");
+      if (hovered.length) this.reach(hovered[hovered.length - 1]);
+    });
   }
 
   hide(): void {
