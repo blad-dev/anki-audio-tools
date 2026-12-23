@@ -78,6 +78,9 @@ def test_an_edit_shows_no_tooltip_at_a_pointer_that_rests_on_the_button_clicked_
         wait_for_js_condition(editor.web, TOOLTIP, lambda text: text and text.startswith("Play"), 5.0)
         for _ in range(2):  # played and paused
             trusted_pointer_to_selector(editor.web, button_selector("play"), click=True)
+        # The focus alone may show it, where the system's pointer is not over the window; a key hides it.
+        run_js(editor.web, f"document.querySelector({button_selector('play')!r}).focus()")
+        run_js(editor.web, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }))")
         run_js(
             editor.web,
             """
@@ -87,7 +90,6 @@ def test_an_edit_shows_no_tooltip_at_a_pointer_that_rests_on_the_button_clicked_
               .observe(bubble, { attributes: true, childList: true });
             """,
         )
-        run_js(editor.web, f"document.querySelector({button_selector('play')!r}).focus()")
         run_js(editor.web, f"document.querySelector({button_selector('slower')!r}).click()")
         wait_for_js_condition(editor.web, "document.querySelector('.sae-status').textContent", bool, 10.0)
         wait_for_js_condition(
