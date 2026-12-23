@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import QApplication
 
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
-from tests.e2e.editor_helpers import basic_audio_note, open_editor, sound_filename
+from tests.e2e.editor_helpers import basic_audio_note, open_editor, sound_filename, type_into_field
 from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 from tests.e2e.test_editor_processing_presets import preset
@@ -128,6 +128,46 @@ def test_editor_edit_trigger_converts_once_across_later_text_edits(anki_mw) -> N
         QTest.qWait(750)
         assert sound_filename(anki_mw.col.get_note(note.id)["Front"]) == made
         assert state_entry(anki_mw, int(note.id), "e2e-edit-convert") == first
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_the_rule_runs_for_the_note_that_was_edited_not_for_the_next_one(anki_mw) -> None:
+    """Anki saves in the background, and shows the next note before it is done."""
+    sources = [Path(anki_mw.col.media.dir()) / f"trigger_moved_on_{name}.wav" for name in ("edited", "next")]
+    for source in sources:
+        generate_tone(source, 0.5)
+    edited, following = (basic_audio_note(anki_mw, source.name) for source in sources)
+    QTest.qWait(1100)  # Anki notes the time of a change in seconds
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "edit")])
+    editor, parent = open_editor(anki_mw, anki_mw.col.get_note(edited.id))
+    try:
+        type_into_field(editor, "typed", 1)
+        editor.call_after_note_saved(lambda: editor.set_note(anki_mw.col.get_note(following.id)))
+        converted(anki_mw, int(edited.id), sources[0].name)
+        QTest.qWait(750)
+        assert anki_mw.col.get_note(following.id)["Front"] == f"Prompt [sound:{sources[1].name}]"
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_rule_writes_after_what_is_being_typed(anki_mw) -> None:
+    """Anki's windows read the note anew after it, and what Anki had not saved yet was lost."""
+    source = Path(anki_mw.col.media.dir()) / "trigger_typing.wav"
+    generate_tone(source, 0.5)
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+    hooks = import_runtime_addon_module(".trigger_hooks")
+    seen: list[str] = []
+    try:
+        wait_for_js_condition(editor.web, "document.querySelectorAll('.sae-controls').length", lambda count: count == 1)
+        type_into_field(editor, "typed", 1)
+        work = lambda: seen.append(anki_mw.col.get_note(note.id)["Back"])  # noqa: E731
+        threading.Thread(target=lambda: hooks._alone(work), daemon=True).start()
+        wait_for_condition(lambda: bool(seen), timeout=5.0)
+        assert seen == ["typed"]
     finally:
         editor.set_note(None)
         parent.close()

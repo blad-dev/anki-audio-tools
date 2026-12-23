@@ -71,7 +71,9 @@ def _on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tup
 
 def _on_editor_field_changed(note: Any) -> None:
     from . import editor as editor_glue
+    from . import trigger_hooks
 
+    trigger_hooks.on_note_changed(note)
     editor_glue.on_field_changed_by_user(note)
 
 
