@@ -780,7 +780,9 @@ def test_p9_memory_stays_flat(anki_mw, load_probe) -> None:
     web = browser.editor.web
     hooks = gui_hooks.editor_will_load_note
     (ours,) = [hook for hook in hooks._hooks if getattr(hook, "__module__", "") == ADDON_NUMERIC_ID]
-    renderer = web.page().renderProcessPid()
+    page = web.page()
+    wait_for_condition(lambda: page.renderProcessPid() > 0, message="the page's process")
+    renderer = page.renderProcessPid()
 
     def sample() -> tuple[int, int]:
         """The renderer's unique memory (KB) and the page's JS heap (bytes), after a full collection."""

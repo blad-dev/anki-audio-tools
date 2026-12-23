@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -312,13 +313,15 @@ def test_the_whole_report(made: list[Diagnostics], tmp_path: Path, monkeypatch: 
     about, crash_log = {"Add-on version": "1.0"}, tmp_path / "crash.log"
     text = report_text(diagnostics, about=about, engine={"state": "naïve"}, crash_log=crash_log)
     text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?\+00:00", "(now)", text)
-    assert text.replace(str(tmp_path), "(folder)").replace(diagnostics.session, "(session)") == REPORT
+    text = text.replace(f"{tmp_path}{os.sep}", "(folder)/")
+    assert text.replace(diagnostics.session, "(session)") == REPORT
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="time zones can't be set there")
 def test_every_time_is_utc_wherever_the_user_lives(
     made: list[Diagnostics], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    assert sys.platform != "win32"  # for the type checker
     monkeypatch.setenv("TZ", "Asia/Tokyo")
     time.tzset()
     try:

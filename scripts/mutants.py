@@ -239,6 +239,8 @@ def rust(jobs: int, packages: list[str]) -> list[Mutant]:
         (scratch / folder).symlink_to(ROOT / folder)
     env = {**os.environ, "TMPDIR": str(scratch)}
     env.pop("CARGO_TARGET_DIR", None)
+    # A changed loop may collect without end and fill the memory before its time is up: the test then fails at 2 GB.
+    env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER"] = f"prlimit --data={2 << 30}"
     chosen = [flag for package in packages for flag in ("--package", package)]
     # The engine itself needs the libraries in third_party/build, which git ignores.
     chosen += [] if packages and "snappy-engine" not in packages else ["--gitignore=false"]

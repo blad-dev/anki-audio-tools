@@ -268,11 +268,11 @@ def _assert_window_leak_policy(request, leaked) -> None:
     sentinel = request.node.get_closest_marker("isolation_sentinel")
     if sentinel is None:
         assert not leaked, "E2E item leaked visible top-level windows: " + ", ".join(
-            f"{type(widget).__name__}({widget.windowTitle()!r})" for widget in leaked
+            f"{kind}({title!r})" for kind, title in leaked
         )
         return
     expected_titles = [arg for arg in sentinel.args if isinstance(arg, str)]
-    assert [widget.windowTitle() for widget in leaked] == expected_titles
+    assert [title for _kind, title in leaked] == expected_titles
 
 
 @pytest.fixture(autouse=True)
@@ -293,10 +293,16 @@ def _isolate_process_global_state(anki_mw, request):
         anki_mw.set_theme(original_theme)
     if anki_mw.state != "deckBrowser":
         anki_mw.moveToState("deckBrowser")
-    leaked = [
+    # Anki closes its progress window a moment after the work.
+    deadline = time.monotonic() + 5
+    while anki_mw.progress.busy() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    left = [
         widget for widget in QApplication.topLevelWidgets() if id(widget) not in baseline_widgets and widget.isVisible()
     ]
-    for widget in leaked:
+    leaked = [(type(widget).__name__, widget.windowTitle()) for widget in left]
+    for widget in left:
         widget.close()
         widget.deleteLater()
     QApplication.processEvents()

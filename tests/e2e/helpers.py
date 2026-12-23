@@ -247,8 +247,10 @@ def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) 
 
 def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled: bool = False) -> None:
     """Move or click through Qt at the center of a verified WebView element, one that is ``disabled`` or not."""
-    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
     from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     point = wait_for_js_condition(
         target,
@@ -287,6 +289,10 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled:
         QTest.mouseMove(target, QPoint(1, 1))
         _run_event_loop_step()
         QTest.mouseMove(widget, widget_point)
+        if last:  # that moved the system's pointer, which something else may cover: tell the page itself
+            place = QPointF(widget_point), QPointF(widget.mapToGlobal(widget_point))
+            nothing = Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier
+            QApplication.sendEvent(widget, QMouseEvent(QEvent.Type.MouseMove, *place, *nothing))
         _run_event_loop_step()
         try:
             wait_for_js_condition(target, over, lambda hovered: hovered is True, timeout=1.0)
