@@ -8,6 +8,9 @@ import { REGION_BUTTONS } from "../editor/region-buttons";
 import { isMac, keyText, pressedKeys } from "../shared/keys";
 import { t } from "../shared/t";
 
+const NONE = svgIcon("x", '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
+const RESET = svgIcon("rotate-ccw", '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>');
+
 // What Anki's editor and windows do themselves: ours would never come, or take something away.
 const TAKEN = new Set(
   (
@@ -59,8 +62,9 @@ export class ShortcutsTab {
     const id = `shortcut-${command}`;
     const input = h("input", { type: "text", readonly: "", id, "data-testid": id, "aria-describedby": `${id}-note`, placeholder: t`None`, spellcheck: "false" });
     const note = h("span", { class: "sae-note", id: `${id}-note`, role: "status" });
-    const act = (name: string, slug: string, text: string, keys: () => string): HTMLElement => {
-      const node = button({ class: "sae-button", "data-testid": `${id}-${slug}`, title: name, "aria-label": `${label}: ${name}` }, text);
+    const act = (name: string, slug: string, drawing: string, keys: () => string): HTMLElement => {
+      const node = button({ class: "sae-button", "data-testid": `${id}-${slug}`, title: name, "aria-label": `${label}: ${name}` });
+      node.innerHTML = drawing;
       node.addEventListener("click", () => this.take(command, keys(), note));
       return node;
     };
@@ -94,8 +98,8 @@ export class ShortcutsTab {
       { class: "sae-shortcut" },
       title,
       input,
-      act(t`No shortcut`, "off", "✕", () => ""),
-      act(t`Back to the default`, "default", "↺", () => this.defaults[command] ?? ""),
+      act(t`No shortcut`, "off", NONE, () => ""),
+      act(t`Back to the default`, "default", RESET, () => this.defaults[command] ?? ""),
       note,
     );
   }

@@ -9,7 +9,7 @@ from tests.e2e.dialog_helpers import open_settings_dialog, settings_dialog
 from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 
-# Of the main text: Anki's own colour for quieter text (--fg-subtle) has less.
+# Also of the quieter text (SPEC C38), for which Anki's own colour (--fg-subtle) has less.
 CONTRAST = """
 (() => {
   const app = document.querySelector('.sae-settings');
@@ -32,7 +32,7 @@ CONTRAST = """
   return {
     bodyNight: document.body.classList.contains('nightMode'),
     htmlNight: document.documentElement.classList.contains('night-mode'),
-    contrast: Math.min(...[app, ...app.querySelectorAll('h1,h2,h3,h4,label')].map(contrast)),
+    contrast: Math.min(...[app, ...app.querySelectorAll('h1,h2,h3,h4,label,p')].map(contrast)),
   };
 })()
 """
@@ -94,7 +94,7 @@ def test_the_view_has_every_setting(anki_mw) -> None:
     """The original's test_initial_state_shape."""
     module = import_runtime_addon_module(".settings_dialog")
     config = anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID)
-    assert set(module.settings_config(config)) == set(config) - {"_config_version"}
+    assert set(module.settings_config(config)) == set(config) - {"_config_version", "share_agreed"}
     about = module.about()
     assert about["collection"] is True
     assert all(about[key] for key in ("version", "addon_id", "folder", "log_file", "platform", "engine_folder"))

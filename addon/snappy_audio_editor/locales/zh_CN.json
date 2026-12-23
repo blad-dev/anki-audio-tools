@@ -68,6 +68,7 @@
  "No voice recording is active.": "没有正在进行的语音录制。",
  "Normal": "普通",
  "Not installed": "未安装",
+ "Not shared.": "未分享。",
  "Nothing is changed or deleted there.": "那里的内容不会被更改或删除。",
  "Nothing to redo.": "没有可重做的操作。",
  "Nothing to undo.": "没有可撤销的操作。",
@@ -98,6 +99,7 @@
  "Save your changes to the settings?": "要保存对设置的更改吗？",
  "Separating the voice from the music": "正在将人声与音乐分离",
  "Set to the same loudness.": "已统一音量。",
+ "Share": "分享",
  "SKIP": "跳过",
  "Same as source": "与源文件相同",
  "Saved quick settings as defaults.": "已将快速设置保存为默认值。",
@@ -118,6 +120,8 @@
  "Support report revealed: {0}": "已显示支持报告文件：{0}",
  "That history item is no longer available.": "该历史项已不可用。",
  "The copy is no longer in the field.": "该副本已不在字段中。",
+ "The file is deleted there after about 3 days.": "文件约 3 天后会在那里被删除。",
+ "The file stays there: you cannot delete it.": "文件会一直保留在那里，您无法删除。",
  "The Snappy Audio Editor log file was not found.": "未找到 Anki 音频快速编辑器日志文件。",
  "The audio changed before conversion. Try playing it again, then convert the current file.": "转换前音频已更改。请重新播放，然后转换当前文件。",
  "The audio engine could not be downloaded: {0}": "无法下载音频引擎：{0}",
@@ -139,6 +143,7 @@
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "系统不允许运行音频引擎。请关闭 Anki，在终端中运行此命令，然后重新启动 Anki：{0}",
  "There is no audio engine for this computer ({0}).": "没有适用于此计算机的音频引擎 ({0})。",
  "This file is not the audio engine for this version of the add-on.": "此文件不是适用于此插件版本的音频引擎。",
+ "This is asked only once for {0}.": "对于 {0}，此提示只出现一次。",
  "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "重新启动 Anki 后生效。你可以在“工具 → 插件”中重新启用它。",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "要停用 Anki Audio Quick Editor 吗？两个插件同时启用时，每个音频字段会有两个编辑器。",
  "Undid: {0}": "已撤销：{0}",
@@ -154,5 +159,6 @@
  "unknown": "未知",
  "Your recordings on the last note: {0}. Move them to Anki's trash?": "您在上一条笔记中的录音：{0}。要移到 Anki 的回收站吗？",
  "{0} brings them back.": "可通过“{0}”恢复。",
- "{0} note {1}{2}: {3}": "{0} 笔记 {1}{2}: {3}"
+ "{0} note {1}{2}: {3}": "{0} 笔记 {1}{2}: {3}",
+ "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "“{0}”将上传到 {1}。任何拥有链接的人都可以收听。"
 }

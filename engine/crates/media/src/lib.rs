@@ -1,4 +1,4 @@
-//! Safe wrapper over the C shim in `csrc/sae_media.c` (static FFmpeg 8.1.1).
+//! Safe wrapper over the C shim in `csrc/sae_media.c` (static FFmpeg 8.1.4).
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;

@@ -96,6 +96,8 @@ Show only the buttons you use, as text or icons, with a preview of your toolbar.
 | Graph | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> |
 | Record, stop | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> |
 | Compare | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>L</kbd> |
+| Copy your recording | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>K</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>E</kbd> |
+| Stop a long edit | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>O</kbd> |
 | Undo | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>J</kbd> |
 | Redo | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Y</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>K</kbd> |
 
@@ -125,9 +127,9 @@ The first start offers to take over its settings, presets, triggers and undo his
 Your audio is edited on your own computer, and the add-on collects nothing. It goes online for two things only:
 
 - **The audio engine** is downloaded once from this repository's releases.
-- **Share** uploads the file, with its name, to [Litterbox](https://litterbox.catbox.moe) (about 3 days) or [Catbox](https://catbox.moe) (permanent), when you click it. Everyone who has the link can hear it.
+- **Share** uploads the file, with its name, to [Litterbox](https://litterbox.catbox.moe) (about 3 days) or [Catbox](https://catbox.moe) (permanent), when you click it. Everyone who has the link can hear it. The first time, it asks.
 
-Your recordings are files in Anki's media folder, so AnkiWeb syncs them like any other sound, until they are in the trash. A support report from Settings → Diagnostics is written to a file on your computer and sent nowhere. It contains names of files and folders: read it before you post it.
+Your recordings are files in Anki's media folder, so AnkiWeb syncs them like any other sound, until they are in the trash. A support report from Settings → Diagnostics is written to a file on your computer and sent nowhere. It leaves out your user name, but has the names of audio files: read it before you post it.
 
 ## Where it comes from
 
@@ -146,6 +148,10 @@ python3 scripts/dev.py setup
 ```
 
 [SPEC.md](docs/spec/SPEC.md) has the design and the speed limits that the tests enforce, [FEATURES.md](docs/spec/FEATURES.md) every feature, and [AGENTS.md](AGENTS.md) says how to work on the code.
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a problem or send a change, [SECURITY.md](SECURITY.md) what to do about a security problem.
 
 ## License
 

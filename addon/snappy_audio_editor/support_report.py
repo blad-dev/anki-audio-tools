@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -39,7 +40,19 @@ def report_text(diagnostics: Diagnostics, *, about: Mapping[str, str], engine: A
     ]
     for title, content in sections:
         lines += ["", title, *content]
-    return "\n".join(lines) + "\n"
+    return without_user_name("\n".join(lines) + "\n", Path.home())
+
+
+def without_user_name(text: str, home: PurePath) -> str:
+    """The home folder as ``~``, and the user's name in other paths as ``<user>`` (SPEC C37): people post reports."""
+    if len(home.parts) < 2:  # a system's service: "/"
+        return text
+    slash = r"(?:\\\\|\\|/)"  # JSON doubles a backslash
+    parts = [re.escape(part.strip("\\/")) for part in home.parts if part.strip("\\/")]
+    end = r"(?![\w.-])"
+    start = "" if home.drive else slash
+    text = re.sub(start + slash.join(parts) + end, "~", text, flags=re.IGNORECASE)
+    return re.sub(f"({slash}){parts[-1]}{end}", r"\1<user>", text, flags=re.IGNORECASE)
 
 
 def write_report(folder: Path, text: str) -> Path:

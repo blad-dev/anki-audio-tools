@@ -6,7 +6,7 @@ const DARK = ":is(html.night-mode,body.nightMode,[data-bs-theme=dark])";
 const FILL_DARK = "{--accent-fill:#8ab4ff;--accent-fill-text:#06111f}";
 const LINE = "color-mix(in srgb,var(--border,currentColor) 78%,transparent)";
 const FAINT = "color-mix(in srgb,var(--border,ButtonBorder) 86%,transparent)";
-const SUBTLE = "color:var(--fg-subtle,currentColor)";
+const SUBTLE = "color:var(--sae-subtle,currentColor)";
 
 export const SETTINGS_STYLE =
   ".sae-settings{--accent-bg:color-mix(in srgb,#1d4ed8 12%,transparent);--accent-strong:color-mix(in srgb,#1d4ed8 20%,transparent);--accent-border:color-mix(in srgb,#1d4ed8 76%,var(--border,ButtonBorder));" +
@@ -41,8 +41,9 @@ export const SETTINGS_STYLE =
   // the shortcuts
   `.sae-intro{${SUBTLE};margin:0;max-width:44rem}.sae-shortcuts{column-gap:32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}` +
   `.sae-shortcut{align-content:center;align-items:center;border-top:1px solid ${LINE};display:grid;gap:4px 6px;grid-template-columns:minmax(0,1fr) 150px auto auto;min-height:40px;padding:4px 0}` +
-  ".sae-shortcut-name{align-items:center;display:flex;gap:8px;min-width:0}.sae-shortcut-name svg{flex:0 0 18px}.sae-shortcut .sae-button{height:30px;min-width:30px;padding:0}" +
+  ".sae-shortcut-name{align-items:center;display:flex;gap:8px;min-width:0}.sae-shortcut-name svg{flex:0 0 18px}.sae-shortcut .sae-button{align-items:center;display:inline-flex;height:30px;justify-content:center;min-width:30px;padding:0}" +
   ".sae-shortcut input{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:5px;box-sizing:border-box;color:var(--fg,FieldText);cursor:pointer;font:inherit;height:30px;padding:4px 8px;width:100%}" +
+  `.sae-shortcut input::placeholder{${SUBTLE};opacity:1}` +
   ".sae-shortcut .sae-note{color:var(--accent-danger,#b42318);grid-column:1/-1;justify-self:end}.sae-shortcut .sae-note:empty{display:none}" +
   ".sae-settings .sae-looks{grid-template-columns:repeat(auto-fit,minmax(200px,260px))}" +
   // a group's buttons

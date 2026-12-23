@@ -23,7 +23,7 @@ EXE = ".exe" if sys.platform == "win32" else ""
 
 
 def tool(name: str) -> Path:
-    """Our build of FFmpeg 8.1.1's command line, which has what the original's had."""
+    """Our build of FFmpeg 8.1.4's command line, which has what the original's had."""
     found = sorted((ROOT / "engine" / "third_party" / "build").glob(f"*/prefix/bin/{name}{EXE}"))
     assert found, "run scripts/dev.py build-ffmpeg"
     return found[0]

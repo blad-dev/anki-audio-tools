@@ -68,6 +68,7 @@
  "No voice recording is active.": "Không có bản ghi giọng nói đang hoạt động.",
  "Normal": "Bình thường",
  "Not installed": "Chưa cài đặt",
+ "Not shared.": "Chưa chia sẻ.",
  "Nothing is changed or deleted there.": "Không có gì ở đó bị thay đổi hay xóa.",
  "Nothing to redo.": "Không có gì để làm lại.",
  "Nothing to undo.": "Không có gì để hoàn tác.",
@@ -98,6 +99,7 @@
  "Save your changes to the settings?": "Lưu các thay đổi trong phần cài đặt?",
  "Separating the voice from the music": "Đang tách giọng nói khỏi nhạc",
  "Set to the same loudness.": "Đã đưa về cùng độ lớn.",
+ "Share": "Chia sẻ",
  "SKIP": "BỎ QUA",
  "Same as source": "Giống tệp gốc",
  "Saved quick settings as defaults.": "Đã lưu cài đặt nhanh làm mặc định.",
@@ -118,6 +120,8 @@
  "Support report revealed: {0}": "Đã hiện tệp báo cáo hỗ trợ: {0}",
  "That history item is no longer available.": "Mục lịch sử đó không còn khả dụng.",
  "The copy is no longer in the field.": "Bản sao không còn trong trường.",
+ "The file is deleted there after about 3 days.": "Tệp sẽ bị xóa ở đó sau khoảng 3 ngày.",
+ "The file stays there: you cannot delete it.": "Tệp sẽ ở lại đó: bạn không thể xóa.",
  "The Snappy Audio Editor log file was not found.": "Không tìm thấy tệp nhật ký của trình sửa âm thanh nhanh cho Anki.",
  "The audio changed before conversion. Try playing it again, then convert the current file.": "Âm thanh đã thay đổi trước khi chuyển đổi. Hãy phát lại rồi chuyển đổi tệp hiện tại.",
  "The audio engine could not be downloaded: {0}": "Không thể tải bộ xử lý âm thanh: {0}",
@@ -139,6 +143,7 @@
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "Hệ thống không cho phép chạy bộ xử lý âm thanh. Hãy đóng Anki, chạy lệnh này trong terminal rồi khởi động lại Anki: {0}",
  "There is no audio engine for this computer ({0}).": "Không có bộ xử lý âm thanh cho máy tính này ({0}).",
  "This file is not the audio engine for this version of the add-on.": "Tệp này không phải bộ xử lý âm thanh cho phiên bản tiện ích này.",
+ "This is asked only once for {0}.": "Câu hỏi này chỉ xuất hiện một lần cho {0}.",
  "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "Thay đổi có hiệu lực khi khởi động lại Anki. Bạn có thể bật lại trong Công cụ → Tiện ích.",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "Tắt Anki Audio Quick Editor? Khi bật cả hai tiện ích, mỗi trường âm thanh có hai trình chỉnh sửa.",
  "Undid: {0}": "Đã hoàn tác: {0}",
@@ -154,5 +159,6 @@
  "unknown": "không rõ",
  "Your recordings on the last note: {0}. Move them to Anki's trash?": "Bản ghi âm của bạn ở phiếu vừa rồi: {0}. Chuyển vào thùng rác của Anki?",
  "{0} brings them back.": "Dùng {0} để khôi phục chúng.",
- "{0} note {1}{2}: {3}": "{0} ghi chú {1}{2}: {3}"
+ "{0} note {1}{2}: {3}": "{0} ghi chú {1}{2}: {3}",
+ "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "“{0}” sẽ được tải lên {1}. Bất kỳ ai có liên kết đều nghe được."
 }

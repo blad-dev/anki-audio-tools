@@ -134,7 +134,8 @@ export function resources(): HTMLElement {
     h("h2", {}, t`Resources and feedback`),
     h("div", {}, link(site![1], t`Website`, "sae-resource")),
     h("div", {}, ...about),
-    h("p", {}, t`Based on Anki Audio Quick Editor, created by Yuri Katkov (ganqqwerty).`),
+    // In these words, untranslated: the original's license asks for them (LICENSE, section 7(b)).
+    h("p", { lang: "en" }, "Includes code from Anki Audio Quick Editor by Iurii Katkov."),
     h("p", {}, t`Special thanks to its alpha testers: Daii, Срут Шимосека, Schwabra, Dimitri, Kim Young, Tatiana, Oatmeal, Zettai Zetsxmei 7309.`),
   );
 }

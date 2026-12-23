@@ -37,7 +37,7 @@ def test_the_defaults_are_shown_as_they_are_and_can_be_saved() -> None:
         **{key: CONFIG[key] for key in config},
         "visible_editor_buttons": config["visible_editor_buttons"],
     } == config
-    assert set(CONFIG) - set(config) == {"_config_version"}
+    assert set(CONFIG) - set(config) == {"_config_version", "share_agreed"}
     assert checked(config) == config
 
 

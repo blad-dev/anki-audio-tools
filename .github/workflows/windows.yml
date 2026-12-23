@@ -23,10 +23,10 @@ jobs:
         library: [ffmpeg, praat, litert, sherpa]
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             engine/third_party/build/x86_64-windows
@@ -62,7 +62,7 @@ jobs:
         if: failure()
         shell: msys2 {0}
         run: find engine/third_party/build/x86_64-windows -name '*.log' -exec grep -nE 'error|Error|FAILED' {} + | grep -v 'cmTC_' | cut -c1-300 | head -n 150
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.library }}
           path: |
@@ -74,13 +74,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: windows-*
           merge-multiple: true
           path: engine/third_party/build/x86_64-windows
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Build
@@ -91,13 +91,13 @@ jobs:
           cargo build --release --locked -p snappy-engine
           ls -l target/release/*.exe third_party/build/x86_64-windows/*/lib
           cd .. && python scripts/dev.py pack-engine
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: engine-pack-x86_64-win32
           path: dist/*.zip
           compression-level: 0
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: engine-x86_64-win32
           path: |

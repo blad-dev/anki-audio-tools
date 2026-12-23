@@ -68,6 +68,7 @@
  "No voice recording is active.": "沒有正在進行的語音錄製。",
  "Normal": "普通",
  "Not installed": "未安裝",
+ "Not shared.": "未分享。",
  "Nothing is changed or deleted there.": "那裡的內容不會被變更或刪除。",
  "Nothing to redo.": "沒有可重做的操作。",
  "Nothing to undo.": "沒有可復原的操作。",
@@ -98,6 +99,7 @@
  "Save your changes to the settings?": "要儲存對設定的變更嗎？",
  "Separating the voice from the music": "正在將人聲與音樂分離",
  "Set to the same loudness.": "已統一音量。",
+ "Share": "分享",
  "SKIP": "略過",
  "Same as source": "與來源檔相同",
  "Saved quick settings as defaults.": "已將快速設定儲存為預設值。",
@@ -118,6 +120,8 @@
  "Support report revealed: {0}": "已顯示支援報告檔案：{0}",
  "That history item is no longer available.": "該歷史項目已無法使用。",
  "The copy is no longer in the field.": "該副本已不在欄位中。",
+ "The file is deleted there after about 3 days.": "檔案約 3 天後會在那裡被刪除。",
+ "The file stays there: you cannot delete it.": "檔案會一直保留在那裡，您無法刪除。",
  "The Snappy Audio Editor log file was not found.": "找不到 Anki 音訊快速編輯器日誌檔。",
  "The audio changed before conversion. Try playing it again, then convert the current file.": "轉換前音訊已變更。請重新播放，然後轉換目前檔案。",
  "The audio engine could not be downloaded: {0}": "無法下載音訊引擎：{0}",
@@ -139,6 +143,7 @@
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "系統不允許執行音訊引擎。請關閉 Anki，在終端機中執行此命令，然後重新啟動 Anki：{0}",
  "There is no audio engine for this computer ({0}).": "沒有適用於此電腦的音訊引擎 ({0})。",
  "This file is not the audio engine for this version of the add-on.": "此檔案不是適用於此附加元件版本的音訊引擎。",
+ "This is asked only once for {0}.": "對於 {0}，此提示只出現一次。",
  "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "重新啟動 Anki 後生效。你可以在「工具 → 附加元件」中重新啟用它。",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "要停用 Anki Audio Quick Editor 嗎？兩個附加元件同時啟用時，每個音訊欄位會有兩個編輯器。",
  "Undid: {0}": "已復原：{0}",
@@ -154,5 +159,6 @@
  "unknown": "未知",
  "Your recordings on the last note: {0}. Move them to Anki's trash?": "您在上一則筆記中的錄音：{0}。要移到 Anki 的垃圾桶嗎？",
  "{0} brings them back.": "可透過「{0}」還原。",
- "{0} note {1}{2}: {3}": "{0} 筆記 {1}{2}: {3}"
+ "{0} note {1}{2}: {3}": "{0} 筆記 {1}{2}: {3}",
+ "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "「{0}」將上傳到 {1}。任何擁有連結的人都可以收聽。"
 }

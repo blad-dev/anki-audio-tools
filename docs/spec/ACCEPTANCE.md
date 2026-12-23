@@ -350,3 +350,5 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_the_windows_are_as_large_as_the_setting_says`: Settings opens larger, and never larger than the screen.
 - **`dialog_host_workflow`** (v2): D12
   - [x] `test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view`: the engine's state reaches a window that is still being built.
+- **`editor_share_workflow`** (v2): C36
+  - [x] `test_the_first_share_with_a_service_asks_first`: Cancel uploads nothing and frees the toolbar; after Share the question never comes again for that service.

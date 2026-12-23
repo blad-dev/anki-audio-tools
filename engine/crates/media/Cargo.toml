@@ -1,6 +1,6 @@
 [package]
 name = "snappy-media"
-description = "FFmpeg 8.1.1 (static) bindings: probe and render"
+description = "FFmpeg 8.1.4 (static) bindings: probe and render"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -23,11 +23,13 @@ _DEFAULTS = {
     "graph": "Ctrl+Shift+G",
     "record-voice": "Ctrl+Shift+S",  # speak
     "compare-recording": "Ctrl+Shift+L",  # listen
+    "copy-recording": "Ctrl+Shift+K",  # keep
+    "stop": "Ctrl+Shift+O",  # off
     "undo": "Ctrl+Shift+Z",
     "redo": "Ctrl+Shift+Y",
 }
 # Command+Shift+Z is Redo in every program there.
-_ON_A_MAC = {"undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K"}
+_ON_A_MAC = {"undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K", "copy-recording": "Ctrl+Shift+E"}
 # With Ctrl, Alt or Meta, or a function key: any other key is typed text.
 _COMBINATION = re.compile(
     r"(?=.*(?:Ctrl|Alt|Meta)\+|(?:Shift\+)?F\d)(?:Meta\+)?(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?"

@@ -1354,7 +1354,18 @@ def _share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, ta
             future.set_exception(error)
         taskman.run_on_main(lambda: done(future))
 
-    threading.Thread(target=upload, name="snappy-share", daemon=True).start()
+    def answered(agreed: bool) -> None:
+        if agreed:
+            threading.Thread(target=upload, name="snappy-share", daemon=True).start()
+            return
+        session.sharing = False
+        editor = editor_ref()
+        if editor is not None and _session(editor) is session:
+            _send_status(editor, session.token, fs.ord, "info", tr("Not shared."))
+
+    from .share_notice import ask_before_sharing
+
+    ask_before_sharing(path.name, target, editor.web.window(), answered)
 
 
 def _render(

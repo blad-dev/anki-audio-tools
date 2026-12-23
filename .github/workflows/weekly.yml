@@ -19,6 +19,14 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  libraries:
+    name: newer releases of the C libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/dev.py outdated
+
   add-on:
     name: mutants (${{ matrix.part }})
     runs-on: ubuntu-24.04
@@ -28,11 +36,11 @@ jobs:
       matrix:
         part: [python, ui]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -54,8 +62,8 @@ jobs:
           - what: engine # its tests load the models: two at a time need more than 6 GB
             options: --jobs 1 --package snappy-engine
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
         with:
           path: engine/third_party/build
           key: third-party-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/*.sh', 'engine/third_party/praat/*', 'engine/third_party/litert/*', 'engine/third_party/sherpa/*') }}

@@ -68,6 +68,7 @@
  "No voice recording is active.": "有効な音声録音はありません。",
  "Normal": "標準",
  "Not installed": "未インストール",
+ "Not shared.": "共有しませんでした。",
  "Nothing is changed or deleted there.": "元のアドオン側では何も変更・削除されません。",
  "Nothing to redo.": "やり直すものがありません。",
  "Nothing to undo.": "元に戻すものがありません。",
@@ -98,6 +99,7 @@
  "Save your changes to the settings?": "設定の変更を保存しますか？",
  "Separating the voice from the music": "声と音楽を分離中",
  "Set to the same loudness.": "音量をそろえました。",
+ "Share": "共有",
  "SKIP": "スキップ",
  "Same as source": "元と同じ",
  "Saved quick settings as defaults.": "クイック設定を既定値として保存しました。",
@@ -118,6 +120,8 @@
  "Support report revealed: {0}": "サポートレポートファイルを表示しました: {0}",
  "That history item is no longer available.": "その履歴項目はもう利用できません。",
  "The copy is no longer in the field.": "コピーはもうフィールドにありません。",
+ "The file is deleted there after about 3 days.": "ファイルは約 3 日後に削除されます。",
+ "The file stays there: you cannot delete it.": "ファイルはそこに残り、あなたが削除することはできません。",
  "The Snappy Audio Editor log file was not found.": "Anki 音声クイックエディターのログファイルが見つかりませんでした。",
  "The audio changed before conversion. Try playing it again, then convert the current file.": "変換前に音声が変更されました。もう一度再生してから、現在のファイルを変換してください。",
  "The audio engine could not be downloaded: {0}": "音声エンジンをダウンロードできませんでした: {0}",
@@ -139,6 +143,7 @@
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "システムが音声エンジンの実行を許可していません。Anki を閉じ、ターミナルで次のコマンドを実行してから、Anki を再起動してください: {0}",
  "There is no audio engine for this computer ({0}).": "このコンピューター用の音声エンジンはありません ({0})。",
  "This file is not the audio engine for this version of the add-on.": "このファイルは、このバージョンのアドオン用の音声エンジンではありません。",
+ "This is asked only once for {0}.": "{0} についてのこの確認は一度だけです。",
  "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "この変更は次に Anki を起動したときに反映されます。「ツール → アドオン」で再び有効にできます。",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "Anki Audio Quick Editor を無効にしますか？両方のアドオンが有効だと、各音声フィールドにエディターが 2 つ表示されます。",
  "Undid: {0}": "元に戻しました: {0}",
@@ -154,5 +159,6 @@
  "unknown": "不明",
  "Your recordings on the last note: {0}. Move them to Anki's trash?": "前のノートでのあなたの録音：{0} 件。Anki のゴミ箱に移動しますか？",
  "{0} brings them back.": "「{0}」で元に戻せます。",
- "{0} note {1}{2}: {3}": "{0} ノート {1}{2}: {3}"
+ "{0} note {1}{2}: {3}": "{0} ノート {1}{2}: {3}",
+ "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "「{0}」を {1} にアップロードします。リンクを知っている人は誰でも聞くことができます。"
 }

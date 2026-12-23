@@ -157,18 +157,18 @@ export const ACCENT_DARK =
 export const RUN_STYLE =
   OPTION_STYLE +
   FIELD_STYLE +
-  "body{background:var(--canvas,Canvas);color:var(--fg,CanvasText);color-scheme:light;font-family:inherit;margin:0}html.night-mode body{color-scheme:dark}" +
+  "body{--sae-subtle:color-mix(in srgb,var(--fg-subtle,GrayText) 75%,var(--fg,CanvasText));background:var(--canvas,Canvas);color:var(--fg,CanvasText);color-scheme:light;font-family:inherit;margin:0}html.night-mode body{color-scheme:dark}" +
   ".sae-run{--accent-bg:color-mix(in srgb,#1d4ed8 12%,transparent);--accent-strong:color-mix(in srgb,#1d4ed8 20%,transparent);--accent-border:color-mix(in srgb,#1d4ed8 76%,var(--border,ButtonBorder));" +
   "--accent-focus:color-mix(in srgb,#1d4ed8 34%,transparent);--accent-text:color-mix(in srgb,#123a8c 86%,var(--fg,CanvasText));" +
   "background:var(--canvas,Canvas);box-sizing:border-box;color:var(--fg,CanvasText);display:grid;align-content:start;gap:18px;font-family:inherit;font-size:12px;min-height:100vh;padding:22px}" +
   `:is(html.night-mode,body.nightMode,[data-bs-theme=dark]) .sae-run${ACCENT_DARK}` +
-  ".sae-run [hidden]{display:none!important}.sae-run header{display:grid;gap:6px}.sae-run :is(h1,p){margin:0}.sae-run h1{font-size:1.8rem;line-height:1.15}.sae-run p{color:var(--fg-subtle,currentColor)}" +
+  ".sae-run [hidden]{display:none!important}.sae-run header{display:grid;gap:6px}.sae-run :is(h1,p){margin:0}.sae-run h1{font-size:1.8rem;line-height:1.15}.sae-run p{color:var(--sae-subtle,currentColor)}" +
   // the links
   ".sae-links{display:flex;flex-wrap:wrap;font-size:11px;gap:8px 12px}.sae-links a{align-items:center;border:1px solid var(--border,ButtonBorder);border-radius:7px;color:inherit;display:inline-flex;gap:5px;min-height:24px;padding:2px 6px;text-decoration:none}" +
   ".sae-links a:hover{background:var(--accent-bg);border-color:var(--accent-border);text-decoration:underline}.sae-links svg{flex:0 0 auto;width:14px;height:14px}" +
   // the form
   ".sae-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}.sae-run :is(label,.sae-field){display:grid;gap:6px;align-content:start}.sae-grid>.sae-field{grid-column:1/-1}.sae-run .sae-grid>label{align-content:end}" +
-  ".sae-grid span:not(.sae-block,.sae-number){color:var(--fg-subtle,currentColor);font-size:11px;font-weight:700}.sae-grid span.sae-help{font-weight:500;line-height:1.35}.sae-grid .sae-block{display:block;width:100%;min-width:0}" +
+  ".sae-grid span:not(.sae-block,.sae-number){color:var(--sae-subtle,currentColor);font-size:11px;font-weight:700}.sae-grid span.sae-help{font-weight:500;line-height:1.35}.sae-grid .sae-block{display:block;width:100%;min-width:0}" +
   ".sae-run select{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;font-size:11px;font-weight:400;min-height:30px;padding:4px 8px;width:100%}" +
   ".sae-run select:disabled{opacity:.7}.sae-choices{display:flex;flex-wrap:wrap;gap:6px;min-width:0}" +
   ".sae-run .sae-choice{background:color-mix(in srgb,var(--canvas-elevated,ButtonFace) 88%,transparent);border:1px solid color-mix(in srgb,var(--border,ButtonBorder) 86%,transparent)}" +
@@ -179,12 +179,12 @@ export const RUN_STYLE =
   ".sae-grid .sae-number{align-items:center;display:flex;gap:4px;width:100%;min-width:0}.sae-number input{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;" +
   "color:var(--fg,FieldText);font:inherit;font-size:11px;min-height:30px;min-width:0;padding:4px 8px;width:100%}.sae-grid .sae-unit{flex:0 0 auto;line-height:1;white-space:nowrap}" +
   // the advanced settings
-  ".sae-advanced{grid-column:1/-1}.sae-advanced summary{color:var(--fg-subtle,currentColor);cursor:pointer;font-size:.85rem;font-weight:700}" +
+  ".sae-advanced{grid-column:1/-1}.sae-advanced summary{color:var(--sae-subtle,currentColor);cursor:pointer;font-size:.85rem;font-weight:700}" +
   ".sae-advanced>div{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:10px}.sae-name{align-items:center;display:flex;gap:6px}.sae-advanced span:not(.sae-unit,.sae-block,.sae-number){font-size:.85rem;font-weight:600}" +
   ".sae-advanced :is(select,.sae-number input){font-size:inherit}.sae-run .sae-advanced label{align-content:end}.sae-mark{display:inline-flex;cursor:help;margin:0 4px;position:relative;top:-2px}.sae-mark svg{width:14px;height:14px}" +
   ".sae-run .sae-check{align-items:center;align-self:end;display:flex;gap:8px;min-height:30px}.sae-check>span{display:inline-flex}" +
   // the run
-  ".sae-progress{display:grid;gap:8px}.sae-meta{align-items:center;color:var(--fg-subtle,currentColor);display:flex;flex-wrap:wrap;font-size:11px;gap:10px;justify-content:space-between}.sae-meta-text{flex:1 1 auto;text-align:right}" +
+  ".sae-progress{display:grid;gap:8px}.sae-meta{align-items:center;color:var(--sae-subtle,currentColor);display:flex;flex-wrap:wrap;font-size:11px;gap:10px;justify-content:space-between}.sae-meta-text{flex:1 1 auto;text-align:right}" +
   ".sae-run progress{height:12px;width:100%}.sae-run .sae-cancel:hover{text-decoration:underline}" +
   ".sae-run pre{background:var(--canvas-inset,Canvas);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,CanvasText);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;" +
   "font-size:.86rem;margin:0;min-height:96px;overflow:auto;padding:10px;white-space:pre-wrap}" +

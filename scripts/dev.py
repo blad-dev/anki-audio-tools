@@ -4,7 +4,7 @@
 Run it with the Python of `.venv` (made by `setup`). Commands:
 
   setup              make .venv with the pinned dev tools and install ui/node_modules
-  build-ffmpeg       build static FFmpeg 8.1.1 + LAME from pinned sources (Linux, macOS)
+  build-ffmpeg       build static FFmpeg 8.1.4 + LAME from pinned sources (Linux, macOS)
   build-praat        build static Praat 6.1.38 from parselmouth 0.4.7's sources (needs cmake)
   build-rnnoise      unpack the RNNoise 0.2 sources that the engine compiles
   build-litert       build static LiteRT 2.1.5 and fetch DPDFNet's model (needs cmake and git)
@@ -25,6 +25,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   pack-addon         dist/*.ankiaddon; the engine packs it downloads are those in dist/ or, with --lock, another file's
   release-version    the tag a release of this code has; --engine: that of its engine
   acceptance-status  compare ACCEPTANCE.md ticks with the e2e tests that exist
+  outdated           newer fix releases of the C libraries that open the users' files (weekly on GitHub)
 """
 
 from __future__ import annotations
@@ -301,6 +302,13 @@ def pack_addon(args: argparse.Namespace) -> None:
     print(made, made.stat().st_size, "bytes")
 
 
+def outdated(_args: argparse.Namespace) -> None:
+    import outdated as libraries
+
+    if behind := libraries.check():
+        raise SystemExit("\n".join(["Newer releases, perhaps with fixes for broken files:", *behind]))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -315,6 +323,7 @@ def main() -> None:
         ("codegen", codegen),
         ("pack-engine", pack_engine),
         ("acceptance-status", acceptance_status),
+        ("outdated", outdated),
     ]:
         commands.add_parser(name).set_defaults(func=func)
     sub = commands.add_parser("diff")

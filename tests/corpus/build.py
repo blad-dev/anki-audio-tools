@@ -1,4 +1,4 @@
-"""The corpus of SPEC §8.3: every clip of manifest.json, made from a few real recordings by our FFmpeg 8.1.1.
+"""The corpus of SPEC §8.3: every clip of manifest.json, made from a few real recordings by our FFmpeg 8.1.4.
 
 The clips are made anew instead of stored: old and new add-on get the same files, whatever their exact bytes are.
 """

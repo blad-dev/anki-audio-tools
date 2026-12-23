@@ -27,14 +27,14 @@ jobs:
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
         with:
           path: engine/third_party/build
           key: third-party-x86_64-linux-manylinux_2_28-${{ hashFiles('engine/third_party/sources.lock', 'engine/third_party/*.sh', 'engine/third_party/praat/*', 'engine/third_party/litert/*', 'engine/third_party/sherpa/*') }}
           restore-keys: third-party-x86_64-linux-manylinux_2_28-
       - run: bash engine/third_party/build_ffmpeg.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: engine/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
@@ -45,7 +45,7 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           (cd engine && rustup toolchain install && cargo install --quiet --locked cargo-fuzz)
           /opt/python/cp313-cp313/bin/python scripts/dev.py fuzz --seconds 600
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: fuzz-crashes

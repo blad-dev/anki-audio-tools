@@ -321,7 +321,7 @@ describe("Diagnostics & About", () => {
   it("shows the links and who made it only on this tab", () => {
     const links = [...document.querySelectorAll<HTMLAnchorElement>(".sae-resources a")].map((node) => node.textContent);
     expect(links).toEqual(["Website", "Report a bug", "Request an idea"]);
-    expect(document.querySelector(".sae-resources")!.textContent).toContain("created by Yuri Katkov");
+    expect(document.querySelector(".sae-resources")!.textContent).toContain("Includes code from Anki Audio Quick Editor by Iurii Katkov.");
     find("settings-tab-presets").click();
     expect(document.querySelector(".sae-resources")).toBeNull();
   });

@@ -107,7 +107,7 @@ function option(control: HTMLElement, text: string): HTMLElement {
 }
 
 export const EXPORT_STYLE =
-  ".sae-export fieldset{border:0;margin:0;min-width:0;padding:0}.sae-export legend{margin-bottom:6px;padding:0}.sae-export :is(legend,label[for]){color:var(--fg-subtle,currentColor);font-size:11px;font-weight:700}" +
+  ".sae-export fieldset{border:0;margin:0;min-width:0;padding:0}.sae-export legend{margin-bottom:6px;padding:0}.sae-export :is(legend,label[for]){color:var(--sae-subtle,currentColor);font-size:11px;font-weight:700}" +
   ".sae-options{display:flex;flex-wrap:wrap;gap:0 14px}.sae-export .sae-option{align-items:center;display:inline-flex;gap:5px;min-height:30px}.sae-export .sae-option input{margin:0}.sae-export .sae-option span{color:inherit;font-weight:400}" +
   ".sae-export>.sae-option{align-self:end}.sae-path{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) auto}" +
   ".sae-path input{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;font-size:11px;min-height:30px;min-width:0;padding:4px 8px;width:100%}" +

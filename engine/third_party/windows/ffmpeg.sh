@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FFmpeg 8.1.1 with LAME, libogg, libvorbis and libopus, and the ffmpeg and ffprobe of the tests.
+# FFmpeg 8.1.4 with LAME, libogg, libvorbis and libopus, and the ffmpeg and ffprobe of the tests.
 set -euo pipefail
 
 # shellcheck source=common.sh

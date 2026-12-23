@@ -84,6 +84,49 @@ def test_share_button_uploads_to_litterbox_then_catbox_without_mutating_note(ank
         parent.close()
 
 
+def test_the_first_share_with_a_service_asks_first(anki_mw, monkeypatch) -> None:
+    """SPEC C36: Cancel uploads nothing and frees the toolbar; after Share it never asks for that service again."""
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+
+    uploads = fake_uploads(monkeypatch, lambda path, target: f"https://example.invalid/{target}/{path.name}")
+    source = Path(anki_mw.col.media.dir()) / "editor_share_first.wav"
+    generate_tone(source, 0.5)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, share_agreed=[])
+    editor, parent = open_editor(anki_mw, note)
+
+    def click_share_and_answer(target: str, answer: str) -> None:
+        click_selector(editor.web, button_selector("share"), timeout=5.0)
+        found: list[QMessageBox] = []
+
+        def asked() -> bool:
+            found[:] = [w for w in QApplication.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()]
+            return bool(found)
+
+        wait_for_condition(asked, timeout=5.0, message="Share did not ask")
+        assert source.name in found[0].text() and target in found[0].text()
+        [button] = [each for each in found[0].buttons() if each.text().replace("&", "") == answer]
+        button.click()
+
+    try:
+        wait_for_single_controls(editor, source.name)
+        click_share_and_answer("Litterbox", "Cancel")
+        wait_for_js_condition(editor.web, status_js(), lambda value: value == "Not shared.", timeout=5.0)
+        assert uploads == []
+        click_share_and_answer("Litterbox", "Share")
+        wait_for_js_condition(editor.web, status_js(), lambda value: value and value.startswith("Copied"), timeout=5.0)
+        click_selector(editor.web, button_selector("share"), timeout=5.0)
+        wait_for_condition(lambda: len(uploads) == 2, timeout=5.0, message="it asked again")
+        click_selector(editor.web, share_menu_selector(), timeout=5.0)
+        click_selector(editor.web, share_preset_selector("catbox"), timeout=5.0)
+        click_share_and_answer("Catbox", "Share")
+        wait_for_condition(lambda: len(uploads) == 3, timeout=5.0, message="Catbox got nothing")
+        assert import_runtime_addon_module(".runtime").config()["share_agreed"] == ["litterbox", "catbox"]
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 def test_share_button_uses_saved_default_target(anki_mw, monkeypatch) -> None:
     uploads = fake_uploads(monkeypatch, lambda path, target: f"https://example.invalid/{target}/{path.name}")
     media_dir = Path(anki_mw.col.media.dir())

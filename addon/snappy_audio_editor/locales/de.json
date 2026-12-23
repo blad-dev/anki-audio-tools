@@ -68,6 +68,7 @@
  "No voice recording is active.": "Keine aktive Sprachaufnahme.",
  "Normal": "Normal",
  "Not installed": "Nicht installiert",
+ "Not shared.": "Nicht geteilt.",
  "Nothing is changed or deleted there.": "Dort wird nichts geändert oder gelöscht.",
  "Nothing to redo.": "Nichts zum Wiederholen.",
  "Nothing to undo.": "Nichts zum Rückgängigmachen.",
@@ -98,6 +99,7 @@
  "Save your changes to the settings?": "Deine Änderungen an den Einstellungen speichern?",
  "Separating the voice from the music": "Stimme wird von der Musik getrennt",
  "Set to the same loudness.": "Auf die gleiche Lautstärke gebracht.",
+ "Share": "Teilen",
  "SKIP": "ÜBERSPRINGEN",
  "Same as source": "Wie Quelle",
  "Saved quick settings as defaults.": "Schnelleinstellungen als Standard gespeichert.",
@@ -118,6 +120,8 @@
  "Support report revealed: {0}": "Supportbericht-Datei angezeigt: {0}",
  "That history item is no longer available.": "Dieser Verlaufseintrag ist nicht mehr verfügbar.",
  "The copy is no longer in the field.": "Die Kopie ist nicht mehr im Feld.",
+ "The file is deleted there after about 3 days.": "Die Datei wird dort nach etwa 3 Tagen gelöscht.",
+ "The file stays there: you cannot delete it.": "Die Datei bleibt dort: Du kannst sie nicht löschen.",
  "The Snappy Audio Editor log file was not found.": "Die Protokolldatei des Snappy Audio Editors wurde nicht gefunden.",
  "The audio changed before conversion. Try playing it again, then convert the current file.": "Das Audio wurde vor der Konvertierung geändert. Spielen Sie es erneut ab und konvertieren Sie dann die aktuelle Datei.",
  "The audio engine could not be downloaded: {0}": "Die Audio-Engine konnte nicht heruntergeladen werden: {0}",
@@ -139,6 +143,7 @@
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "Das System lässt die Audio-Engine nicht laufen. Schließen Sie Anki, führen Sie diesen Befehl in einem Terminal aus und starten Sie Anki neu: {0}",
  "There is no audio engine for this computer ({0}).": "Für diesen Computer gibt es keine Audio-Engine ({0}).",
  "This file is not the audio engine for this version of the add-on.": "Diese Datei ist nicht die Audio-Engine für diese Version des Add-ons.",
+ "This is asked only once for {0}.": "Diese Frage kommt für {0} nur einmal.",
  "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "Das gilt ab dem nächsten Start von Anki. Unter Extras → Erweiterungen kannst du es wieder einschalten.",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "Anki Audio Quick Editor ausschalten? Sind beide Add-ons eingeschaltet, hat jedes Audiofeld zwei Editoren.",
  "Undid: {0}": "Rückgängig gemacht: {0}",
@@ -154,5 +159,6 @@
  "unknown": "unbekannt",
  "Your recordings on the last note: {0}. Move them to Anki's trash?": "Deine Aufnahmen bei der letzten Notiz: {0}. In den Papierkorb von Anki verschieben?",
  "{0} brings them back.": "{0} holt sie zurück.",
- "{0} note {1}{2}: {3}": "{0} Notiz {1}{2}: {3}"
+ "{0} note {1}{2}: {3}": "{0} Notiz {1}{2}: {3}",
+ "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "„{0}“ wird zu {1} hochgeladen. Alle, die den Link haben, können die Datei anhören."
 }

@@ -11,11 +11,11 @@ import threading
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
 from snappy_audio_editor.diagnostics import DEBUG_EVENTS, EVENTS, Diagnostics
-from snappy_audio_editor.support_report import LOG_TAIL_LINES, report_text, tail, write_report
+from snappy_audio_editor.support_report import LOG_TAIL_LINES, report_text, tail, without_user_name, write_report
 
 NAME = "snappy_test_addon"
 DENOISE = {
@@ -338,3 +338,33 @@ def test_every_time_is_utc_wherever_the_user_lives(
         times.append(datetime.fromisoformat(str(text)))
         assert str(text).endswith("+00:00")
     assert all(abs(each - datetime.now(UTC)) < timedelta(minutes=1) for each in times)
+
+
+@pytest.mark.parametrize(
+    ("home", "text", "said"),
+    [
+        (PurePosixPath("/home/maria"), "/home/maria/.local/a.log", "~/.local/a.log"),
+        (PurePosixPath("/home/maria"), '"/home/maria"', '"~"'),
+        (PurePosixPath("/home/maria"), "/media/maria/usb/x.mp3", "/media/<user>/usb/x.mp3"),
+        (PurePosixPath("/home/maria"), "/home/mariana/x", "/home/mariana/x"),
+        (PurePosixPath("/home/maria"), "maria.mp3 of Maria", "maria.mp3 of Maria"),
+        (PurePosixPath("/Users/anna.b"), "file:///Users/anna.b/Library", "file://~/Library"),
+        (PureWindowsPath("C:\\Users\\Max M"), "C:\\Users\\Max M\\AppData", "~\\AppData"),
+        (PureWindowsPath("C:\\Users\\Max M"), '"c:\\\\users\\\\max m\\\\AppData"', '"~\\\\AppData"'),
+        (PureWindowsPath("C:\\Users\\Max M"), "C:/Users/Max M/x and D:\\Max M\\y", "~/x and D:\\<user>\\y"),
+        (PurePosixPath("/"), "/var/log/a", "/var/log/a"),
+    ],
+)
+def test_a_report_does_not_name_the_user(home: PurePath, text: str, said: str) -> None:
+    """SPEC C37: people post these reports."""
+    assert without_user_name(text, home) == said
+
+
+def test_the_whole_report_is_without_the_users_name(tmp_path, monkeypatch) -> None:
+    home = tmp_path / "home" / "maria"
+    monkeypatch.setattr("snappy_audio_editor.support_report.Path.home", lambda: home)
+    diagnostics = Diagnostics(home / "logs", "snappy_audio_editor")
+    about = {"Add-on folder": str(home / "addons21")}
+    text = report_text(diagnostics, about=about, engine={"path": str(home / "engine")}, crash_log=home / "crash.log")
+    assert "maria" not in text
+    assert f"Add-on folder: ~{os.sep}addons21" in text

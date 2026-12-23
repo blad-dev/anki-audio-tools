@@ -10,6 +10,8 @@ DEFAULTS = {
     "graph": "Ctrl+Shift+G",
     "record-voice": "Ctrl+Shift+S",
     "compare-recording": "Ctrl+Shift+L",
+    "copy-recording": "Ctrl+Shift+K",
+    "stop": "Ctrl+Shift+O",
     "undo": "Ctrl+Shift+Z",
     "redo": "Ctrl+Shift+Y",
 }
@@ -23,7 +25,8 @@ def _linux(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_most_used_have_a_key_and_a_mac_other_ones_for_undo_and_redo(monkeypatch: pytest.MonkeyPatch) -> None:
     assert shortcuts({}) == default_shortcuts() == DEFAULTS
     monkeypatch.setattr("sys.platform", "darwin")
-    assert shortcuts({}) == {**DEFAULTS, "undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K"}
+    on_a_mac = {"undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K", "copy-recording": "Ctrl+Shift+E"}
+    assert shortcuts({}) == DEFAULTS | on_a_mac
 
 
 def test_the_users_own_keys_go_before_the_defaults() -> None:
@@ -33,6 +36,8 @@ def test_the_users_own_keys_go_before_the_defaults() -> None:
         "slower": "Ctrl+Shift+G",  # and no longer Graph's
         "record-voice": "Ctrl+Shift+S",
         "compare-recording": "Ctrl+Shift+L",
+        "copy-recording": "Ctrl+Shift+K",
+        "stop": "Ctrl+Shift+O",
         "undo": "Ctrl+Shift+Z",
         "redo": "Ctrl+Shift+Y",
     }

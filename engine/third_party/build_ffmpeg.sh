@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the static FFmpeg 8.1.1 (with LAME, libogg, libvorbis and libopus) that the engine links.
+# Build the static FFmpeg 8.1.4 (with LAME, libogg, libvorbis and libopus) that the engine links.
 #
 # Sources are pinned in sources.lock by URL and sha256. The result goes to
 #   engine/third_party/build/<target>/prefix/{include,lib,bin}

@@ -4,6 +4,7 @@
   "debug_logging": true,
   "output_format": "source",
   "share_target": "litterbox",
+  "share_agreed": [],
   "size_reduction_mode": "normal",
   "size_reduction_bitrate_kbps": 64,
   "size_reduction_sample_rate_hz": 32000,

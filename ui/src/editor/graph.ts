@@ -277,7 +277,7 @@ export const GRAPH_STYLE =
   "line-height:1;background:rgb(128 128 128/25%);background:color-mix(in srgb,var(--canvas,Canvas) 84%,transparent)}" +
   ".sae-graph-settings{grid-area:settings;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;padding-top:10px}" +
   ".sae-graph-settings>label{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-height:32px;padding:3px 8px;border:1px solid var(--sae-border);border-radius:7px;" +
-  "font-weight:700;white-space:nowrap;color:var(--fg-subtle,GrayText)}" +
+  "font-weight:700;white-space:nowrap;color:var(--sae-subtle,GrayText)}" +
   "@supports (color:color-mix(in srgb,red,blue)){.sae-graph-settings>label{border-color:color-mix(in srgb,var(--sae-border) 70%,transparent);" +
   "background:color-mix(in srgb,var(--canvas,Canvas) 92%,var(--sae-border))}}" +
   // Under .sae-graph for the same reason.

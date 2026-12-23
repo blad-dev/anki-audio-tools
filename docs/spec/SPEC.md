@@ -88,11 +88,14 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C28 | **Plain names (owner, 2026-12-23).** The Denoise methods are Standard, Light, fast, Speech, strong and Voice without music, the pause detection is By volume or By voice; the method's own name (DeepFilterNet, RNNoise, DPDFNet, Spleeter, FFmpeg, Silero VAD) stands under it in small print. The status, the tooltips and the history use the plain names. | F-TB-13, F-TB-14, F-SET-02 |
 | C29 | **The menus' main button is blue, and preset steps are dragged (owner, 2026-12-23).** Run, Draw and the like look as Save does in Settings. A preset's steps have a grip instead of Move up and Move down: it is dragged, or moved with the arrow keys. | F-SPL-01, F-SET-03 |
 | C30 | **What becomes of the recordings without a question (owner, 2026-12-23).** The line of C27 has a third button, Always: these and all later recordings go to the trash of Anki's media when their note is left. Settings → General, Record holds the same choice (`recordings_after_note`): Ask, Move to trash, Keep. Files that a note uses stay in every case. | F-SET-02 |
-| C31 | **More shortcuts (owner, 2026-12-23).** Record has Ctrl+Shift+S and Compare Ctrl+Shift+L; the same key ends what it began. Compare, the copy of a recording (C33) and Stop (C32), which have no button in the toolbar, can have a key in Settings → Shortcuts too. A key that cannot do anything yet says why in the status line. Rule for later: a new feature that suits a shortcut gets one, and the owner is asked which. | F-TB-21 |
+| C31 | **More shortcuts (owner, 2026-12-23).** Record has Ctrl+Shift+S and Compare Ctrl+Shift+L; the same key ends what it began. Stop has Ctrl+Shift+O, the copy of a recording Ctrl+Shift+K (⌘⇧E on a Mac, where K is Redo). Compare, the copy of a recording (C33) and Stop (C32), which have no button in the toolbar, can have a key in Settings → Shortcuts too. A key that cannot do anything yet says why in the status line. Rule for later: a new feature that suits a shortcut gets one, and the owner is asked which. | F-TB-21 |
 | C32 | **Stop (owner, 2026-12-23).** An edit, or a graph the user waits for, that runs longer than 0.8 s has a Stop beside its status. The engine ends the work, the note and its media stay as they were. An upload has none: it cannot be taken back. | F-STA-01, F-OPS-22 |
 | C33 | **A recording can go into a field (owner, 2026-12-23).** A button beside the attempts lists the note's fields, also the one it was recorded for; the chosen attempt's file is added at that field's end. The status offers Remove again (C18). The file then belongs to the note: neither the bin nor C27 and C30 move it to the trash. | F-REC-03 |
 | C34 | **Compare by itself (owner, 2026-12-23).** A switch in Record's menu and in Settings (`compare_after_recording`, off) plays C26's Compare as soon as a recording is there. | F-TB-21 |
 | C35 | **Closeness (owner, 2026-12-23).** Beside each attempt's number stands how close its melody is to the speaker's, 0 to 100 %. Only the ups and downs count: the two lines are laid over each other at their own height, one stretched along the other, and what still differs is measured against how much both voices move. A recording of only the start is compared with the start, up to the end of a word; with a part selected, with that part. Without enough voice there is no number. It is a measure for the user's own attempts: another native speaker's same word reaches about 45 to 75 %. | F-REC-03, F-GRA-02 |
+| C36 | **Share asks once (owner, 2026-12-23).** Before the first upload to Litterbox and before the first to Catbox a question says where the file goes, that everyone with the link can hear it, and how long it stays there. After Share it does not come again for that service (`share_agreed`); after Cancel nothing is sent. | F-TB-09 |
+| C37 | **A support report without the user's name (owner, 2026-12-23).** The home folder stands as `~`, and the user's name in other paths as `<user>`. Names of audio files stay: they are often the problem. | F-RUN-03 |
+| C38 | **Readable grey, drawn symbols, credit (owner, 2026-12-23).** Secondary text is Anki's `--fg-subtle` with a quarter of `--fg`, so that it has a contrast of at least 4.5:1 in both themes. The two buttons beside each shortcut have drawn icons. About has the credit in the words that the original's license asks for, in every language. | F-SET-05 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
@@ -132,7 +135,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 ┌────────────────────────────────────────────────┐ stdin   ┌──────────────────────────────────────┐
 │ snappy_audio_editor (Python, thin)             │ JSON    │ scheduler: interactive + background  │
 │  hooks · editor/reviewer/browser glue          │ lines   │ lanes, cancellation, caches          │
-│  engine_client (one reader thread) ────────────┼────────►│ media: FFmpeg 8.1.1 libs (static)    │
+│  engine_client (one reader thread) ────────────┼────────►│ media: FFmpeg 8.1.4 libs (static)    │
 │  media + notes (Anki APIs) · config · undo DB  │◄────────┤ praat: Praat (static, C ABI shim)    │
 │  recording (Qt) · share · diagnostics          │ stdout  │ neural: DeepFilterNet, RNNoise,      │
 │  dialog host (pre-warmed hidden webview)       │         │   sherpa-onnx + onnxruntime, DPDFNet │
@@ -214,7 +217,7 @@ The output codec rules of F-OPS-03 and F-OPS-04 live in the engine, so the edito
 
 The Rust workspace is in `engine/`. The C and C++ libraries are built from **pinned source archives with sha256 checksums** by scripts in `engine/third_party/`. CI caches the results.
 
-- **FFmpeg 8.1.1.** Static, `--disable-everything`. Exactly these are enabled:
+- **FFmpeg 8.1.4.** Static, `--disable-everything`. Exactly these are enabled:
   - the decoders, demuxers and parsers for F-FLD-01, including video containers (audio only, as the original's `-vn`);
   - the encoders libmp3lame (LAME 3.100), native aac, flac, pcm_s16le, pcm_s24le, libvorbis and libopus;
   - the muxers mp3, adts, ipod/mp4, wav, flac, ogg, oga, opus and webm;

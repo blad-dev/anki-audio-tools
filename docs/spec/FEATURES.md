@@ -404,6 +404,7 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `chorusing_auto_advance_repeats` | 3 | 1–20 |
 | `chorusing_marker_interval_ms` | 500 | 50–10000 |
 | `share_target` | litterbox | catbox, litterbox |
+| `share_agreed` | [] | services the user agreed to; v2's own, see C36 |
 | `voice_recording_countdown_seconds` | 0 | 0–10 |
 | `compare_after_recording` | false | v2's own, see C34 |
 | `recordings_after_note` | ask | ask, trash, keep; v2's own, see C30 |

@@ -95,7 +95,7 @@ export function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateEleme
 export const STYLE =
   // Anki's theme, not the desktop's, also where Anki's page does not say so (the reviewer).
   ".sae-controls{color-scheme:light}.night-mode .sae-controls{color-scheme:dark}" +
-  ".sae-controls{--sae-border:var(--border,rgba(128,128,128,.55));position:relative;zoom:var(--sae-size,1);display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:6px 8px;" +
+  ".sae-controls{--sae-border:var(--border,rgba(128,128,128,.55));--sae-subtle:color-mix(in srgb,var(--fg-subtle,GrayText) 75%,var(--fg,CanvasText));position:relative;zoom:var(--sae-size,1);display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:6px 8px;" +
   'border:1px solid var(--sae-border);border-radius:10px;font:12px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}' +
   // Room for the file chip on the top border, only where there is one (SPEC C8: one file looks as before).
   ".sae-controls[data-files]{margin-top:14px}" +

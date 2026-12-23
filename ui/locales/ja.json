@@ -32,7 +32,6 @@
  "Back to the default": "初期設定に戻す",
  "Balanced": "バランス",
  "Balanced cleanup.\nGood default when noise is present but the voice is still clear.": "バランス型のクリーニングです。\nノイズはあるが声がまだ明瞭な場合の既定値です。",
- "Based on Anki Audio Quick Editor, created by Yuri Katkov (ganqqwerty).": "Yuri Katkov (ganqqwerty) が作成した Anki Audio Quick Editor に基づいています。",
  "Bass voice": "低音",
  "Batch and Export": "一括処理と書き出し",
  "Batch log": "バッチログ",

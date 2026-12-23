@@ -22,7 +22,7 @@ jobs:
       engine: ${{ steps.engine.outputs.engine }}
       released: ${{ steps.engine.outputs.released }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: The tag is the version that the code has
@@ -56,18 +56,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ENGINE: ${{ needs.version.outputs.engine }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - name: Build the pages
         run: npm ci --prefix ui --no-audit --no-fund && node ui/build.mjs
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: needs.version.outputs.released != 'true'
         with:
           pattern: engine-pack-*
@@ -82,7 +82,7 @@ jobs:
           else
             python scripts/dev.py pack-addon "${tag[@]}"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release
           path: dist

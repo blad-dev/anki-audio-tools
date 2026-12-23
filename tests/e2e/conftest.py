@@ -101,6 +101,7 @@ def _canonical_default_config(mw) -> dict[str, object]:
     config = copy.deepcopy(mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID) or {})
     config["visible_editor_buttons"] = list(E2E_VISIBLE_EDITOR_BUTTONS)
     config["editor_button_modes"] = dict(E2E_EDITOR_BUTTON_MODES)
+    config["share_agreed"] = ["catbox", "litterbox"]  # else each test's first Share asks (SPEC C36)
     return config
 
 

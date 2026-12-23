@@ -68,6 +68,7 @@
  "No voice recording is active.": "Нет активной записи голоса.",
  "Normal": "Обычный",
  "Not installed": "Не установлено",
+ "Not shared.": "Файл не отправлен.",
  "Nothing is changed or deleted there.": "Там ничего не изменяется и не удаляется.",
  "Nothing to redo.": "Нечего повторять.",
  "Nothing to undo.": "Нечего отменять.",
@@ -98,6 +99,7 @@
  "Save your changes to the settings?": "Сохранить изменения в настройках?",
  "Separating the voice from the music": "Отделение голоса от музыки",
  "Set to the same loudness.": "Громкость выровнена.",
+ "Share": "Поделиться",
  "SKIP": "ПРОПУСК",
  "Same as source": "Как в источнике",
  "Saved quick settings as defaults.": "Быстрые настройки сохранены как значения по умолчанию.",
@@ -118,6 +120,8 @@
  "Support report revealed: {0}": "Файл отчета поддержки показан: {0}",
  "That history item is no longer available.": "Этот элемент истории больше недоступен.",
  "The copy is no longer in the field.": "Копии в поле уже нет.",
+ "The file is deleted there after about 3 days.": "Примерно через 3 дня файл будет там удалён.",
+ "The file stays there: you cannot delete it.": "Файл останется там: удалить его вы не сможете.",
  "The Snappy Audio Editor log file was not found.": "Файл лога быстрого аудиоредактора Anki не найден.",
  "The audio changed before conversion. Try playing it again, then convert the current file.": "Аудио изменилось до преобразования. Воспроизведите его снова, затем преобразуйте текущий файл.",
  "The audio engine could not be downloaded: {0}": "Не удалось загрузить аудиодвижок: {0}",
@@ -139,6 +143,7 @@
  "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}": "Система не разрешает запустить аудиодвижок. Закройте Anki, выполните эту команду в терминале и снова запустите Anki: {0}",
  "There is no audio engine for this computer ({0}).": "Для этого компьютера нет аудиодвижка ({0}).",
  "This file is not the audio engine for this version of the add-on.": "Этот файл не является аудиодвижком для этой версии дополнения.",
+ "This is asked only once for {0}.": "Для {0} этот вопрос задаётся только один раз.",
  "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "Это подействует после перезапуска Anki. Включить его снова можно в меню «Инструменты → Дополнения».",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "Выключить Anki Audio Quick Editor? Если включены оба дополнения, у каждого аудиополя два редактора.",
  "Undid: {0}": "Отменено: {0}",
@@ -154,5 +159,6 @@
  "unknown": "неизвестно",
  "Your recordings on the last note: {0}. Move them to Anki's trash?": "Ваши записи к последней записи Anki: {0}. Переместить их в корзину Anki?",
  "{0} brings them back.": "Вернуть их можно через {0}.",
- "{0} note {1}{2}: {3}": "{0} заметка {1}{2}: {3}"
+ "{0} note {1}{2}: {3}": "{0} заметка {1}{2}: {3}",
+ "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "Файл «{0}» будет загружен на {1}. Его сможет послушать каждый, у кого есть ссылка."
 }
