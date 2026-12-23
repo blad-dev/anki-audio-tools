@@ -135,6 +135,6 @@ export function resources(): HTMLElement {
     h("div", {}, link(site![1], t`Website`, "sae-resource")),
     h("div", {}, ...about),
     h("p", {}, t`Based on Anki Audio Quick Editor, created by Yuri Katkov (ganqqwerty).`),
-    h("p", {}, "Special thanks to its alpha testers: Daii, Срут Шимосека, Schwabra, Dimitri, Kim Young, Tatiana, Oatmeal, Zettai Zetsxmei 7309."),
+    h("p", {}, t`Special thanks to its alpha testers: Daii, Срут Шимосека, Schwabra, Dimitri, Kim Young, Tatiana, Oatmeal, Zettai Zetsxmei 7309.`),
   );
 }

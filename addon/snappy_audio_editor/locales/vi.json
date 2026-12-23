@@ -1,7 +1,7 @@
 {
  "Aggressive": "Mạnh",
  "Already in {0} format.": "Đã ở định dạng {0}.",
- "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "Anki Audio Quick Editor đã được cài đặt. Nhập thiết lập, mẫu đặt sẵn, trình kích hoạt và lịch sử hoàn tác của nó?",
+ "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "Anki Audio Quick Editor đã được cài đặt. Nhập các cài đặt, mẫu đặt sẵn, quy tắc kích hoạt và lịch sử hoàn tác của tiện ích này?",
  "Audio export canceled after {0}/{1} audio files.": "Đã hủy xuất âm thanh sau {0}/{1} tệp.",
  "Audio export completed.": "Đã xuất âm thanh xong.",
  "Audio file not found: {0}": "Không tìm thấy tệp âm thanh: {0}",
@@ -46,7 +46,7 @@
  "Increased speed to {0}.": "Đã tăng tốc độ lên {0}.",
  "Increased volume by {0}.": "Đã tăng âm lượng thêm {0}.",
  "Inspecting collection": "Đang kiểm tra bộ sưu tập",
- "Install engine from file": "Cài đặt bộ xử lý từ tệp",
+ "Install engine from file": "Cài đặt bộ xử lý âm thanh từ tệp",
  "Kept only selection {0}.": "Chỉ giữ vùng chọn {0}.",
  "Log file opened: {0}": "Đã mở tệp nhật ký: {0}",
  "Made for another version of the add-on": "Dành cho phiên bản khác của tiện ích",

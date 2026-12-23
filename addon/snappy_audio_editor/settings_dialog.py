@@ -272,7 +272,7 @@ def support_report(tell: Tell) -> Path:
         "Log file": str(diagnostics.log_path),
         "Anki": supportText().replace("\n", " | "),
     }
-    tell(50, "Checking the audio engine")
+    tell(50, tr("Checking the audio engine"))
     engine = engine_health(lambda done, text: tell(50 + done // 4, text))
     tell(75, tr("Reading recent logs"))
     text = report_text(

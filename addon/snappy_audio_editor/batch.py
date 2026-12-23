@@ -77,7 +77,7 @@ class EngineError(Exception):
         self.unchanged = bool((error.get("detail") or {}).get("unchanged"))
 
 
-COMMAND_FAILED = "Audio processing failed."
+COMMAND_FAILED = tr("Audio processing failed.")
 
 
 def read_request(command: Mapping[str, Any], config: dict[str, Any]) -> Request:

@@ -127,7 +127,7 @@
  "Unsupported share target.": "Nicht unterstütztes Ziel zum Teilen.",
  "Uploaded {0}: {1}": "{0} hochgeladen: {1}",
  "WROTE": "GESCHRIEBEN",
- "Warning: not every file could be exported; the log says which.": "Warnung: Nicht jede Datei konnte exportiert werden; das Protokoll nennt sie.",
+ "Warning: not every file could be exported; the log says which.": "Warnung: Einige Dateien konnten nicht exportiert werden; welche, steht im Protokoll.",
  "Writing support report": "Supportbericht wird geschrieben",
  "defaults": "Standardwerte",
  "no audio": "kein Audio",

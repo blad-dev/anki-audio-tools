@@ -121,7 +121,7 @@
  "The support report file was not found.": "找不到支援報告檔案。",
  "There is no audio engine for this computer ({0}).": "沒有適用於此電腦的音訊引擎 ({0})。",
  "This file is not the audio engine for this version of the add-on.": "此檔案不是適用於此附加元件版本的音訊引擎。",
- "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "重新啟動 Anki 後生效。您可以在「工具 → 附加元件」中重新啟用它。",
+ "This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.": "重新啟動 Anki 後生效。你可以在「工具 → 附加元件」中重新啟用它。",
  "Turn Anki Audio Quick Editor off? With both add-ons on, each audio field has two editors.": "要停用 Anki Audio Quick Editor 嗎？兩個附加元件同時啟用時，每個音訊欄位會有兩個編輯器。",
  "Undid: {0}": "已復原：{0}",
  "Unsupported share target.": "不支援的分享目標。",

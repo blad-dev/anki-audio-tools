@@ -127,7 +127,7 @@
  "Unsupported share target.": "Неподдерживаемая цель публикации.",
  "Uploaded {0}: {1}": "{0} загружен: {1}",
  "WROTE": "ЗАПИСАНО",
- "Warning: not every file could be exported; the log says which.": "Внимание: не все файлы удалось экспортировать; подробности в журнале.",
+ "Warning: not every file could be exported; the log says which.": "Внимание: не все файлы удалось экспортировать; какие именно, указано в логах.",
  "Writing support report": "Запись отчета поддержки",
  "defaults": "по умолчанию",
  "no audio": "нет аудио",
