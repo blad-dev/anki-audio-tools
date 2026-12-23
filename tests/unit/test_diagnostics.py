@@ -301,8 +301,8 @@ File not found: (folder)/snappy_audio_editor.log
 
 
 def test_the_whole_report(made: list[Diagnostics], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # On Windows the temporary folder lies in the home folder, which a report does not name.
-    monkeypatch.setattr("snappy_audio_editor.support_report.Path.home", lambda: tmp_path / "home")
+    # The temporary folder may lie in the home folder, which a report does not name.
+    monkeypatch.setattr("snappy_audio_editor.support_report.Path.home", lambda: tmp_path / "maria")
     monkeypatch.setattr("snappy_audio_editor.support_report.EVENT_COUNT", 2)
     before = '{"session": "before", "ended": false}'
     (tmp_path / "snappy_audio_editor_session.json").write_text(before, encoding="utf-8")
