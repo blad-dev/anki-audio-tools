@@ -1,6 +1,6 @@
 # Snappy Audio Editor: v2 specification
 
-Status: agreed with the owner on 2026-12-17. Branch: `v2`. The reference implementation is the original add-on on `main` (Anki Audio Quick Editor 1.9.0rc3).
+Status: agreed with the owner on 2026-12-17. Branch: `main` (until 2026-12-23 `v2`). The reference implementation is the original add-on, tag `original-1.9` (Anki Audio Quick Editor 1.9.0rc3).
 
 ## Companion documents
 
@@ -22,7 +22,7 @@ Status: agreed with the owner on 2026-12-17. Branch: `v2`. The reference impleme
 - every limit in §4 holds;
 - the owner has used it hands-on and given feedback.
 
-v2 then replaces `main`.
+v2 then is released. It replaced the original on `main` before that, on 2026-12-23 (owner).
 
 Priorities, in order:
 1. Linux, at native speed.
@@ -43,7 +43,7 @@ These were settled in the design interview on 2026-12-17. Changing any of them n
 | D6 | **Neural models:** each model runs on the same inference code the original's tools use, linked into the engine: DeepFilterNet 0.5.6 (Rust), RNNoise 0.2 (C), sherpa-onnx 1.13.2 with onnxruntime 1.24.4 (Silero VAD, Spleeter), and DPDFNet's own runtime. |
 | D7 | **Praat:** compiled into the engine from the same sources parselmouth 0.4.7 uses. Graphs and pitch hums stay identical. The slow fallback analyzer goes away. |
 | D8 | **Output equality:** FFmpeg-only operations must produce identical files. Neural operations must match within float rounding. The tolerances in §8.3 are the upper bound. |
-| D9 | **Repository:** branch `v2` of blad-dev/anki-audio-tools, with the new layout of §10. `main` stays the reference until v2 matches it. CI runs on GitHub Actions for Linux, Windows and macOS. |
+| D9 | **Repository:** `main` of blad-dev/anki-audio-tools, with the new layout of §10 (on branch `v2` until 2026-12-23). The tag `original-1.9` is the reference. CI runs on GitHub Actions for Linux, Windows and macOS. |
 | D10 | **Tests:** the 200 e2e scenarios are ported, plus old-vs-new audio comparisons and the 14 extra suites of §8.4. Development is test-first (`/tdd`). The owner's hands-on feedback comes last. |
 | D11 | **Engine install:** small add-on. The engine pack for the user's platform downloads in the background, checksum-verified, from this repo's GitHub Releases. There is no startup dialog. Diagnostics offers "Repair engine" and "Install engine from file…". |
 | D12 | **Settings, Batch and Export:** one hidden window is prepared while Anki is idle and reused by all three. It opens in ≤ 16 ms when ready, and ≤ 150 ms before that. |
@@ -201,7 +201,7 @@ The Rust workspace is in `engine/`. The C and C++ libraries are built from **pin
   - the muxers mp3, adts, ipod/mp4, wav, flac, ogg, oga, opus and webm;
   - the filters atrim, asetpts, volume, atempo, concat, asplit, silencedetect, loudnorm, anullsrc, aresample and aformat, plus abuffer/abuffersink.
 
-  **Rule:** a script enumerates every command line the original's output policy can produce (from `main:addon/anki_audio_quick_editor/audio_output_policy.py` and its callers), and the engine build must support all of them.
+  **Rule:** a script enumerates every command line the original's output policy can produce (from `original-1.9:addon/anki_audio_quick_editor/audio_output_policy.py` and its callers), and the engine build must support all of them.
 - **Praat.** Praat 6.1.38 from parselmouth 0.4.7's source release, built as a static library with parselmouth's CMake setup (no GUI, no Python; `third_party/build_praat.sh`). A small C ABI shim exposes Sound from a file, Sound from samples, `To Pitch (ac)`, `To Intensity` and Manipulation/PitchTier resynthesis. Files Praat reads itself (WAV, AIFF, FLAC, MP3) go through its own readers, as `parselmouth.Sound(path)` did, so their analyses match the original (owner, 2026-12-20). The engine decodes everything else (Ogg, MP4/m4a, WebM…) with FFmpeg and hands Praat the samples; the original sent those formats to its fallback analyzer, which D7 removes. Two build changes keep Praat inside the engine's limits without touching its analyses: Praat's bundled Ogg/Vorbis/Opus copies are left out (their symbols clash with FFmpeg's libvorbis and libopus), and its GUI object list shrinks from 10000 to 100 entries (its static initializer otherwise costs 42 MB of RSS at start, against P9 and P11).
 - **Neural.**
   - The `deep_filter` crate 0.5.6, with the same default model and flags as `deep-filter -D [--pf]`.
@@ -209,7 +209,7 @@ The Rust workspace is in `engine/`. The C and C++ libraries are built from **pin
   - sherpa-onnx 1.13.2 through its C API (Silero VAD), with onnxruntime 1.24.4 (Spleeter runs on it directly, so that it can be cancelled) linked statically where its build allows. Otherwise its shared library ships in the pack.
   - DPDFNet with the same model files and pre- and post-processing as the `dpdfnet` tool.
 
-  M3 starts by reading each original tool's source, pinned in `main:release_assets.lock.json`, and records its exact processing in `engine/crates/neural/NOTES.md`.
+  M3 starts by reading each original tool's source, pinned in `original-1.9:release_assets.lock.json`, and records its exact processing in `engine/crates/neural/NOTES.md`.
 - **Targets.**
   - x86_64-unknown-linux-gnu, built in a manylinux_2_28 container (glibc ≥ 2.28).
   - aarch64-unknown-linux-gnu, optional.
@@ -524,7 +524,7 @@ Every milestone ends with its acceptance scenarios passing on Linux, every limit
 
 - Engine builds for all targets.
 - Acceptance and every suite on all OS and Anki versions.
-- Then the parity review against FEATURES.md, the owner's hands-on feedback and fixes, and v2 replaces `main`.
+- Then the parity review against FEATURES.md, the owner's hands-on feedback and fixes, and the release.
 
 ## 10. Repository layout and tooling
 
@@ -547,7 +547,7 @@ docs/spec/             this specification
 ```
 
 - **Local Anki for e2e:** `.venv-tests/venv`, with Anki 26.11 and Qt 6.11. CI installs each Anki version with pip.
-- **Reference worktree of the original:** `git worktree add --detach .worktrees/main main`. `.worktrees/` is ignored.
+- **Reference worktree of the original:** `git worktree add --detach .worktrees/main original-1.9`. `.worktrees/` is ignored.
 
 ## 11. Risks, and when to ask the owner
 

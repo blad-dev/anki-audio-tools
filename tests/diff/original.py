@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-COMMIT = "ba15efc64cf745df95a95b863de5eb9d4345708b"  # `main` when v2 was written
+COMMIT = "ba15efc64cf745df95a95b863de5eb9d4345708b"  # the tag original-1.9
 PACKAGE = "anki_audio_quick_editor"
 
 

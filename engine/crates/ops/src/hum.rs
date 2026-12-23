@@ -1,4 +1,4 @@
-//! Pitch Hum (F-OPS-19, F-OPS-20): the pitch and loudness Praat found, cleaned up, and the hum made of them (main:
+//! Pitch Hum (F-OPS-19, F-OPS-20): the pitch and loudness Praat found, cleaned up, and the hum made of them (original:
 //! `audio_pitch_hum_frames.py`, `audio_pitch_hum_synthesis.py`).
 
 use std::f64::consts::TAU;

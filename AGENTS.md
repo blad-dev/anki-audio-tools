@@ -4,7 +4,7 @@ These are the repository instructions; CLAUDE.md points here.
 
 ## Project
 
-**Snappy Audio Editor** (branch `v2`) is a rewrite of the Anki add-on "Anki Audio Quick Editor". The original is on `main`. The goals:
+**Snappy Audio Editor** is a rewrite of the Anki add-on "Anki Audio Quick Editor". The original's last state is the tag `original-1.9`. Work happens on `main`, in a short-lived branch when a change is large or risky. The goals:
 - the same functionality as the original;
 - Anki's own speed;
 - the same features on Linux, Windows and macOS.
@@ -43,9 +43,9 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 
 ## The original as reference
 
-- Read a file: `git show main:<path>`.
+- Read a file: `git show original-1.9:<path>`.
 - Run the original:
-  1. `git worktree add --detach .worktrees/main main`.
+  1. `git worktree add --detach .worktrees/main original-1.9`.
   2. Then follow `.worktrees/main/AGENTS.md`.
 
   That worktree already holds the original's node_modules and vendored wheels. `.worktrees/` is ignored.
@@ -60,7 +60,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 - `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`. `--desktop` opens real windows (only with the owner's OK). They use the release engine and the built UI bundle: run `build` first after Rust or UI changes.
 - `try [--fresh]`: a real Anki of its own in `dist/try` with the add-on as it is now, for the owner's hands-on tests; it opens a window.
 - `screenshots [--approve]`: every settled state of the UI, light and dark, beside its picture in `tests/screenshots/approved/` (~30 s; Linux only; run `node build.mjs` in `ui/` first after UI changes). `--approve` takes the pictures as they are now: look at them in the diff before you commit. `conftest.py` there explains the method.
-- `diff`: the original's own code and the engine edit and analyze every clip of `tests/corpus/manifest.json` (SPEC §8.3; ~2 min; needs `main`'s last commit, which it fetches). `fuzz [--seconds N]`: cargo-fuzz on the protocol and on damaged media.
+- `diff`: the original's own code and the engine edit and analyze every clip of `tests/corpus/manifest.json` (SPEC §8.3; ~2 min; needs the original's commit, which it fetches). `fuzz [--seconds N]`: cargo-fuzz on the protocol and on damaged media.
 - `mutants [python|ui|rust] [--jobs 2] [--package snappy-ops]`: suite #13, mutation tests (tools and results in `.mutation/`). A change no unit test notices fails it: write the test, or give the reason in `tests/mutation/explained.toml`.
 - `pack-engine`, `pack-addon`: the release's files in `dist/`. A tag `v<VERSION of runtime.py>` publishes them (`.github/workflows/release.yml`); engine changes need a new `ENGINE_VERSION` (runtime.py, `engine/Cargo.toml`, `engine.lock.json`) once that engine is released. A new library or model needs its license: `scripts/release.py`.
 - `codegen`: regenerate after a schema change: Python and TS types and constants, and Rust constants from `common.schema.json` (`engine/crates/protocol/src/contracts.rs`). `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.

@@ -6,9 +6,9 @@ name: ci
 
 on:
   push:
-    branches: [v2, m9-windows]
+    branches: [main]
   pull_request:
-    branches: [v2]
+    branches: [main]
   workflow_dispatch:
   workflow_call: # nightly.yml, release.yml
     inputs:

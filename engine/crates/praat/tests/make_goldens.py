@@ -35,7 +35,7 @@ FIXTURES = {
     "vertrag_44k_stereo.mp3": ["-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "96k"],
 }
 
-# The original's profiles (main: prosody_settings.py): default, and two corners.
+# The original's profiles (original: prosody_settings.py): default, and two corners.
 PARAMS = {
     # general range, normal condition, balanced lock, balanced smoothness
     "default": {

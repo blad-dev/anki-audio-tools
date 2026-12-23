@@ -1,6 +1,6 @@
 """Write tests/goldens/pauses.json: which pauses the original cuts, and how, for tests/pauses.rs.
 
-The expected values come from the original add-on's own planning code (branch main: audio_pipeline.py), run on made-up
+The expected values come from the original add-on's own planning code (tag original-1.9: audio_pipeline.py), run on made-up
 detector results, so snappy_ops::pauses must match it exactly (F-OPS-10, SPEC 8.3: identical intervals). Run from the
 repository root:
 
@@ -22,7 +22,7 @@ ROOT = HERE.parents[3]
 
 def original() -> types.ModuleType:
     source = subprocess.run(
-        ["git", "-C", str(ROOT), "show", "main:addon/anki_audio_quick_editor/audio_pipeline.py"],
+        ["git", "-C", str(ROOT), "show", "original-1.9:addon/anki_audio_quick_editor/audio_pipeline.py"],
         check=True,
         capture_output=True,
         text=True,

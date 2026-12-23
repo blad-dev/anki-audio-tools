@@ -1,13 +1,13 @@
 """Write tests/goldens/graph.json: the original's graph postprocessing, for tests/graph.rs.
 
-The expected values come from the original add-on's own code (branch main:
+The expected values come from the original add-on's own code (tag original-1.9:
 prosody_settings.py, prosody_types.py, prosody_praat.py), run on raw Praat series, so
 snappy_ops::graph must match it exactly (F-GRA-11). The raw series are inputs here, so the
 goldens hold on every platform. Run from the repository root:
 
     .venv/bin/python engine/crates/ops/tests/make_graph_goldens.py
 
-It needs the main branch (git archive) and parselmouth 0.4.7 (requirements-dev.txt).
+It needs the tag original-1.9 (git archive) and parselmouth 0.4.7 (requirements-dev.txt).
 """
 
 from __future__ import annotations
@@ -32,9 +32,9 @@ PACKAGE = "anki_audio_quick_editor"
 
 
 def original() -> types.SimpleNamespace:
-    """The original's modules from branch main, imported without the add-on's __init__ (no Anki)."""
+    """The original's modules from tag original-1.9, imported without the add-on's __init__ (no Anki)."""
     archive = subprocess.run(
-        ["git", "-C", str(ROOT), "archive", "main", f"addon/{PACKAGE}"], check=True, capture_output=True
+        ["git", "-C", str(ROOT), "archive", "original-1.9", f"addon/{PACKAGE}"], check=True, capture_output=True
     ).stdout
     target = Path(tempfile.mkdtemp(prefix="snappy-graph-goldens-"))
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:

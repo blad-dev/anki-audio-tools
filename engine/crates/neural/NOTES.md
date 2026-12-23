@@ -29,7 +29,7 @@ encodes while the model works (`engine/src/denoise.rs`). Built and checked again
 - Frames with a mean power under 1e-7 give zeros and leave the state alone.
 - Reads i16 / 32767, writes `(x * 32767) as i16`.
 
-## RNNoise (`main:scripts/rnnoise_cli/rnnoise_cli.c`)
+## RNNoise (`original-1.9:scripts/rnnoise_cli/rnnoise_cli.c`)
 
 - 480-sample frames at 48 kHz, i16 values unscaled as float. No frame is dropped; the last partial frame is padded with
   zeros and only its own samples are written. Clamp, then truncate.
@@ -37,7 +37,7 @@ encodes while the model works (`engine/src/denoise.rs`). Built and checked again
 - The final encoder gets the source's own rate, channels and bitrate, unlike after DeepFilterNet.
 - Compiled into the engine with the original's settings (`build.rs`); checked against the program: `tests/make_rnnoise_goldens.sh`.
 
-## DPDFNet (`main:scripts/dpdfnet_cli/lite_src/`)
+## DPDFNet (`original-1.9:scripts/dpdfnet_cli/lite_src/`)
 
 Built and checked against the program's own code: `src/{dpdfnet,litert}.rs`, `tests/make_dpdfnet_goldens.py`; a whole
 stereo clip differs from the original's path by −110 dBFS. LiteRT is a static library with only its C API visible

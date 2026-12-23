@@ -1,4 +1,4 @@
-//! Pitch Hum (F-OPS-19, F-OPS-20): the clip's pitch and loudness as a hum (main: `audio_pitch_hum.py`).
+//! Pitch Hum (F-OPS-19, F-OPS-20): the clip's pitch and loudness as a hum (original: `audio_pitch_hum.py`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};

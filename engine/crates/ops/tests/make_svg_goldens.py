@@ -1,4 +1,4 @@
-"""Write tests/goldens/svg.json: graph images by the original's prosody_svg.py (branch main), for tests/svg.rs (F-BAT-04).
+"""Write tests/goldens/svg.json: graph images by the original's prosody_svg.py (tag original-1.9), for tests/svg.rs (F-BAT-04).
 
     .venv/bin/python engine/crates/ops/tests/make_svg_goldens.py
 """

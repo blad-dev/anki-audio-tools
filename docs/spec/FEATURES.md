@@ -1,12 +1,12 @@
 # Feature inventory of the original add-on
 
-This is the parity checklist for Snappy Audio Editor. It lists the user-visible functionality of the original add-on: Anki Audio Quick Editor 1.9.0rc3, branch `main`, minimum Anki 25.09.
+This is the parity checklist for Snappy Audio Editor. It lists the user-visible functionality of the original add-on: Anki Audio Quick Editor 1.9.0rc3, tag `original-1.9`, minimum Anki 25.09.
 
 Every item has an ID. The acceptance tests in [ACCEPTANCE.md](ACCEPTANCE.md) refer to these IDs. v2 must implement every item unless [SPEC.md §3](SPEC.md#3-agreed-changes-to-functionality) changes it.
 
-Source paths are relative to `main:addon/anki_audio_quick_editor/` unless they start with `settings_ui/`. Read them with `git show main:<path>`, or in the reference worktree `.worktrees/main`.
+Source paths are relative to `original-1.9:addon/anki_audio_quick_editor/` unless they start with `settings_ui/`. Read them with `git show original-1.9:<path>`, or in the reference worktree `.worktrees/main`.
 
-The English locale `main:addon/anki_audio_quick_editor/locales/en.json` is the complete list of user-visible strings. Use it as a second checklist.
+The English locale `original-1.9:addon/anki_audio_quick_editor/locales/en.json` is the complete list of user-visible strings. Use it as a second checklist.
 
 ## F-ENT: Entry points
 
@@ -92,7 +92,7 @@ The English locale `main:addon/anki_audio_quick_editor/locales/en.json` is the c
 
 ## F-SPL: Split-button rules
 
-These rules are in `main:EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`. Port that document's per-command rules as tests.
+These rules are in `original-1.9:EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`. Port that document's per-command rules as tests.
 
 - **F-SPL-01: Two segments.** The primary segment runs with the field's current value. The secondary segment opens a popover.
 - **F-SPL-02: One popover at a time.** A popover closes on an outside click, Escape, opening another popover, or dispatching a command.
@@ -387,7 +387,7 @@ These apply to every operation (`audio_operations.py`, `audio_rendering.py`, `au
 
 ### Config keys
 
-The default comes first. Source: `main:addon/anki_audio_quick_editor/config.json` and `config.schema.json`.
+The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/config.json` and `config.schema.json`.
 
 | Key | Default | Range / values |
 |---|---|---|

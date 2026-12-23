@@ -1,6 +1,6 @@
 """Write tests/goldens/hum_*.flac: what the original's Pitch Hum makes of real speech, for tests/stdio.rs.
 
-The original add-on's own code (branch main: audio_pitch_hum*.py) runs here with parselmouth 0.4.7, on the recordings
+The original add-on's own code (tag original-1.9: audio_pitch_hum*.py) runs here with parselmouth 0.4.7, on the recordings
 of crates/praat/tests/fixtures, up to the 16-bit WAV it gave to ffmpeg (F-OPS-19, F-OPS-20). Run from the repository
 root:
 
@@ -46,7 +46,7 @@ CASES = {
 
 def original(directory: Path) -> types.SimpleNamespace:
     name = "addon/anki_audio_quick_editor"
-    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "main", name], check=True, capture_output=True).stdout
+    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "original-1.9", name], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(directory, filter="data")
     package = types.ModuleType("anki_audio_quick_editor")  # its own __init__ needs Anki

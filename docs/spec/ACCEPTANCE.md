@@ -2,7 +2,7 @@
 
 v2 matches the original when every scenario below passes against v2 in real Anki. On top of these come the extra suites in [SPEC.md §8](SPEC.md#8-testing).
 
-The scenarios are the original's 200 e2e tests: 198 on `main` plus 2 that exist only on the `linux-support` branch. Read the source of each with `git show main:e2e/test_<file>.py`.
+The scenarios are the original's 200 e2e tests: 198 in `original-1.9` plus 2 that exist only on the `linux-support` branch. Read the source of each with `git show original-1.9:e2e/test_<file>.py`.
 
 Scenarios marked **(v2)** have no original: they check a change from [SPEC.md §3](SPEC.md#3-agreed-changes-to-functionality), and each line says what the test checks.
 

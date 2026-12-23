@@ -11,12 +11,12 @@ What the original add-on costs on Linux, measured before v2. The speed limits in
 | Qt platform | `QT_QPA_PLATFORM=offscreen` |
 | Clips | 3 s mono MP3 (sine tone), notes with one audio field |
 | ffmpeg | the system `ffmpeg` / `ffprobe` 7.1.6 from Debian |
-| Versions measured | "original" = `main` (1.9.0rc3); "linux-support" = branch `linux-support` (9798ffe) |
+| Versions measured | "original" = tag `original-1.9` (1.9.0rc3); "linux-support" = branch `linux-support` (9798ffe) |
 
 The measurement scripts are in [baseline/](baseline/). Each one is copied into `e2e/` of a worktree of the version being measured. Run them like this:
 
 ```bash
-cd .worktrees/main   # git worktree add --detach .worktrees/main main
+cd .worktrees/main   # git worktree add --detach .worktrees/main original-1.9
 AQE_MEASURE_OUT=/tmp/out.json QT_QPA_PLATFORM=offscreen PYTHONPATH=../../docs/spec/baseline \
   ../../.venv-tests/venv/bin/python -m pytest e2e/test_zz_profile.py -p nodialog -q --randomly-seed=1
 ```
@@ -81,4 +81,4 @@ The packs exist for macOS arm64/x86_64 and Windows x86_64 only. Each is about 15
 | Spleeter fp16 models | 2 × 19.7 MB |
 | Silero model | 0.6 MB |
 
-Pinned sources: `main:release_assets.lock.json` and `main:runtime_release.lock.json`.
+Pinned sources: `original-1.9:release_assets.lock.json` and `original-1.9:runtime_release.lock.json`.

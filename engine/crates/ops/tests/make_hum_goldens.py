@@ -1,6 +1,6 @@
 """Write tests/goldens/hum.json and hum_*.pcm: what the original's Pitch Hum makes of made-up frames, for tests/hum.rs.
 
-The original's own code (branch main: audio_pitch_hum_frames.py, audio_pitch_hum_synthesis.py) runs here on frames that
+The original's own code (tag original-1.9: audio_pitch_hum_frames.py, audio_pitch_hum_synthesis.py) runs here on frames that
 have everything the synthesis treats on its own: a short island, an octave spike, a break that is bridged and one that
 is not, loud and faint voice. It needs neither Praat nor FFmpeg, and the inputs are in the goldens, so they hold on
 every platform. Run from the repository root:
@@ -27,8 +27,8 @@ DURATION_S = 0.93
 
 
 def original(target: Path) -> types.SimpleNamespace:
-    """The original's modules from branch main, imported without the add-on's __init__ (no Anki)."""
-    git = ["git", "-C", str(ROOT), "archive", "main", f"addon/{PACKAGE}"]
+    """The original's modules from tag original-1.9, imported without the add-on's __init__ (no Anki)."""
+    git = ["git", "-C", str(ROOT), "archive", "original-1.9", f"addon/{PACKAGE}"]
     with tarfile.open(fileobj=io.BytesIO(subprocess.run(git, check=True, capture_output=True).stdout)) as tar:
         tar.extractall(target, filter="data")
     package = types.ModuleType(PACKAGE)

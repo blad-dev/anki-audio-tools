@@ -1,4 +1,4 @@
-//! Pitch Hum's cleaning of Praat's frames: the original's own unit tests (main: tests/test_audio_pitch_hum.py). The
+//! Pitch Hum's cleaning of Praat's frames: the original's own unit tests (original: tests/test_audio_pitch_hum.py). The
 //! sound of made-up frames is compared with the original's here (make_hum_goldens.py), that of real recordings in
 //! crates/engine/tests/stdio.rs.
 

@@ -1,5 +1,5 @@
 //! The graph's analysis options and postprocessing, as the original computed them
-//! (main: prosody_settings.py, prosody_types.py, prosody_praat.py; F-GRA-11).
+//! (original: prosody_settings.py, prosody_types.py, prosody_praat.py; F-GRA-11).
 //! Praat produces the raw series; this turns them into what the graph draws.
 
 use snappy_protocol::GraphSettings;
@@ -120,7 +120,7 @@ pub(crate) fn nearest(time_s: f64, times: &[f64], values: &[f64]) -> Option<f64>
 }
 
 /// Unvoiced runs whose voiced neighbours are at most `max_gap_ms` apart get the straight line
-/// between them (main: `_connect_short_dropouts`).
+/// between them (original: `_connect_short_dropouts`).
 fn connect_short_dropouts(mut points: Vec<Point>, max_gap_ms: i64) -> Vec<Point> {
     if max_gap_ms <= 0 || points.len() < 3 {
         return points;
@@ -155,7 +155,7 @@ fn connect_short_dropouts(mut points: Vec<Point>, max_gap_ms: i64) -> Vec<Point>
 }
 
 /// Each voiced frame becomes the mean of the voiced frames within window/2 on either side,
-/// summed in order (main: `_smooth_pitch`).
+/// summed in order (original: `_smooth_pitch`).
 fn smooth_pitch(points: &[Point], window: u32) -> Vec<Point> {
     if window <= 1 {
         return points.to_vec();
@@ -176,7 +176,7 @@ fn smooth_pitch(points: &[Point], window: u32) -> Vec<Point> {
     result
 }
 
-/// main: `normalize_intensity`, with `_percentile`'s linear interpolation.
+/// original: `normalize_intensity`, with `_percentile`'s linear interpolation.
 fn normalized_intensity(points: &[Point]) -> Vec<f64> {
     let mut values: Vec<f64> = points
         .iter()
