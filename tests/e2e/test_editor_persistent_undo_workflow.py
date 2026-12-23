@@ -75,7 +75,15 @@ def test_persistent_undo_is_unavailable_after_original_media_is_removed(anki_mw)
         editor.set_note(None)
         parent.close()
 
-    source.unlink()
+    def removed() -> bool:
+        # Windows refuses while Anki's media server still sends the clip to the closed page.
+        try:
+            source.unlink()
+        except PermissionError:
+            return False
+        return True
+
+    wait_for_condition(removed, message="the original to be free")
     reopened, reopened_parent = open_editor(anki_mw, note)
     try:
         wait_for_single_controls(reopened, generated)
