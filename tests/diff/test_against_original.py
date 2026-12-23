@@ -5,6 +5,7 @@ engine/crates/neural/tests and engine/crates/engine/tests, with goldens: the ori
 from __future__ import annotations
 
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -27,6 +28,7 @@ from tests.corpus.build import MANIFEST
 from tests.diff.conftest import Engine, tool
 
 FORMATS = ("source", "mp3", "m4a", "wav", "flac")
+WITHOUT_LENGTH = {"adts.aac"}
 LEVELS = ("gentle", "normal", "aggressive")
 GRAPH = {
     "voice_range": ("general", "bass", "low", "high", "child"),
@@ -171,13 +173,33 @@ def difference(case: Case, engine: Engine, original: Any) -> str | None:
         new.unlink()
 
 
+def tell_the_length(original: Any, clip: Path, duration_ms: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C11: the original went by FFmpeg's guess for a file that says no length. Told the length, it makes our files."""
+    guess = original.processor.probe_duration_ms
+
+    def told(path: Any, *more: Any, **options: Any) -> int:
+        return duration_ms if Path(path) == clip else guess(path, *more, **options)
+
+    package = original.processor.__name__.rpartition(".")[0]
+    for module in [module for name, module in sys.modules.items() if name.startswith(package)]:
+        if getattr(module, "probe_duration_ms", None) is guess:
+            monkeypatch.setattr(module, "probe_duration_ms", told)
+
+
 @pytest.mark.parametrize("name", MANIFEST["clips"])
 def test_the_engine_makes_the_originals_files(
-    name: str, corpus: dict[str, Path], engine: Engine, original: Any, folder: Path
+    name: str,
+    corpus: dict[str, Path],
+    engine: Engine,
+    original: Any,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clip = corpus[name]
     probe = engine.ask("probe", {"path": str(clip)})
     duration_ms = probe.get("ok", {}).get("duration_ms", 0)
+    if name in WITHOUT_LENGTH:
+        tell_the_length(original, clip, duration_ms, monkeypatch)
     todo = list(cases(original, clip, folder, duration_ms))
     with ThreadPoolExecutor(4) as pool:
         found = [text for text in pool.map(lambda case: difference(case, engine, original), todo) if text]

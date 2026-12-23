@@ -9,6 +9,7 @@ import pytest
 
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.editor_helpers import (
+    activate,
     basic_audio_note,
     button_selector,
     click_and_wait_for_new_file,
@@ -102,6 +103,7 @@ def test_typing_on_in_the_audio_field_keeps_the_new_file(anki_mw, view: str) -> 
     try:
         wait_for_single_controls(editor, first)
         wait_for_js_condition(editor.web, f"!!{_editable(0)}")
+        activate(editor)
         if view == "HTML":
             run_js(editor.web, "document.querySelector('.field-container[data-index=\"0\"] .plain-text-badge').click()")
             wait_for_js_condition(editor.web, f"!!{cm}?.getValue()")  # Anki fills it in later, caret at the start

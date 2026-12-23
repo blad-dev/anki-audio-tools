@@ -113,11 +113,13 @@ fn check(cancel: &AtomicI32) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Whether a WAV's header promises more sound than the file has, as of a program that wrote to a pipe or was stopped.
-/// Praat believes it: it takes the memory for all of it (8 GB for a placeholder of 2 GB) and draws the rest as silence.
+/// Whether a WAV's header promises far more sound than the file has, as of a program that wrote to a pipe or was
+/// stopped. Praat believes it: it takes the memory for all of it (8 GB for a placeholder of 2 GB) and draws the rest as
+/// silence. A little more, as of a download that broke off, is drawn like that, as the original drew it.
 /// Sizes this close to the largest are "to the end of the file" for Praat too.
 fn overstates_its_length(path: &Path) -> bool {
     const TO_THE_END: u32 = u32::MAX - 100;
+    const FAR_MORE: u64 = 16 << 20;
     let data = || -> std::io::Result<Option<(u32, u64)>> {
         let mut file = BufReader::new(File::open(path)?);
         let mut form = [0; 12];
@@ -136,13 +138,13 @@ fn overstates_its_length(path: &Path) -> bool {
             file.seek_relative(i64::from(size) + i64::from(size % 2))?;
         }
     };
-    matches!(data(), Ok(Some((size, left))) if size <= TO_THE_END && u64::from(size) > left)
+    matches!(data(), Ok(Some((size, left))) if size <= TO_THE_END && u64::from(size) > left + FAR_MORE)
 }
 
 /// Praat's own readers first, as parselmouth; FFmpeg for what they refuse (Ogg, MP4/m4a, WebM…).
 fn load(path: &Path, cancel: &AtomicI32) -> Result<(Sound, AnalysisDecoder), Failure> {
     let praat_error = if overstates_its_length(path) {
-        "The WAV header promises more sound than the file has.".to_owned()
+        "The WAV header promises far more sound than the file has.".to_owned()
     } else {
         match Sound::read(path) {
             Ok(sound) => return Ok((sound, AnalysisDecoder::Praat)),

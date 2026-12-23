@@ -47,3 +47,29 @@ def test_batch_dialog_emits_saved_dpdfnet_aggressiveness(anki_mw, monkeypatch) -
         wait_for_condition(lambda: bool(started), timeout=5.0, message="Batch dialog did not emit a start request")
     assert started[0]["operation"] == "denoise"
     assert started[0]["parameters"] == {"denoise_algorithm": "dpdfnet", "dpdfnet_attn_limit_db": 18}
+
+
+def test_the_browser_can_close_after_the_dialog_with_nothing_drawn_between(anki_mw) -> None:
+    """The dialog's window stays, hidden. With OpenGL (Linux) the browser's page restores the current window when it
+    goes, and Qt aborts Anki if that is a hidden one: "Failed to restore OpenGL context after clean-up"."""
+    note = basic_audio_note(anki_mw, "aqe_browser_batch_one.mp3")
+    with browser_dialog(anki_mw, note) as dialog:
+        dialog.browser.hide()  # it draws nothing more
+        choose(dialog, "batch-operation", "denoise")
+        press(dialog, "batch-denoise-algorithm-dpdfnet")
+        wait_for_condition(lambda: _draws_on() in (None, dialog.windowHandle()), timeout=5.0, message="not drawn")
+        dialog.close()
+        assert _draws_on() is None
+
+
+def _draws_on() -> object:
+    """The window of the current OpenGL context; None without one, as where Qt draws without OpenGL."""
+    from PyQt6 import sip
+    from PyQt6.QtGui import QGuiApplication, QOpenGLContext
+
+    context = QOpenGLContext.currentContext()
+    if context is None or context.surface() is None:
+        return None
+    at = sip.unwrapinstance(context.surface())
+    # A QWindow is a QObject and then a QSurface, which is some bytes further on.
+    return next((w for w in QGuiApplication.allWindows() if 0 <= at - sip.unwrapinstance(w) <= 32), "off the screen")

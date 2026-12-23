@@ -63,7 +63,9 @@ def test_an_update_replaces_the_add_on_and_keeps_what_is_the_users(anki_mw, fold
     try:
         faster = click_and_wait_for_new_file(editor, note, media, "faster", clip)
         assert in_use(folder), "nothing was in use: this test would show nothing"
-        mine = {path for path in (folder / "user_files").rglob("*") if path.is_file()}
+        # SQLite's journal is there only while it writes.
+        files = (path for path in (folder / "user_files").rglob("*") if path.is_file())
+        mine = {path for path in files if not path.name.endswith("-journal")}
         assert any(path.name == engine_binary().name for path in mine)
         (folder / "of_the_old_version.py").touch()
 

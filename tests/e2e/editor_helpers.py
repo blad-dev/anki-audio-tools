@@ -114,6 +114,21 @@ def click_and_wait_for_new_file(editor, note, media_dir: Path, command: str, pre
     return wait_for_generated_file(note, media_dir, previous_name)
 
 
+def activate(editor) -> None:
+    """Make the editor's window the active one, as a user's is: only then does its page get focus events.
+
+    Under X11 a window manager does that, and xvfb has none; offscreen treats every shown window as active anyway.
+    """
+    from PyQt6.QtTest import QTest
+
+    window = editor.web.window()
+    window.activateWindow()
+    if not QTest.qWaitForWindowActive(window, 5000):
+        raise TimeoutError("editor window not active")
+    editor.web.setFocus()
+    wait_for_js_condition(editor.web, "document.hasFocus()", bool)
+
+
 def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) -> None:
     """Replace the field's content by typing, as a user does: a real click into it, Ctrl+A, then the keys.
 
@@ -123,12 +138,7 @@ def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) ->
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
-    # A click does not activate a window under X11 (the window manager does that; xvfb has none), so
-    # activate it first, as a user's window is; offscreen treats every shown window as active anyway.
-    window = editor.web.window()
-    window.activateWindow()
-    if not QTest.qWaitForWindowActive(window, 5000):
-        raise TimeoutError("editor window not active")
+    activate(editor)
     field = f'.field-container[data-index="{ord_}"]'
     editable = f"document.querySelector('{field} .rich-text-editable')?.shadowRoot?.querySelector('anki-editable')"
     wait_for_js_condition(editor.web, f"!!{editable}", bool, timeout=10.0)

@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from aqt import mw
-from aqt.qt import QDialog, Qt, QUrl, QVBoxLayout
+from aqt.qt import QDialog, QOpenGLContext, Qt, QUrl, QVBoxLayout
 from aqt.webview import AnkiWebView
 
 from . import runtime
@@ -138,6 +138,7 @@ class HostDialog(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         self.show()
         self.hide()
+        self._stop_drawing()
         self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
         return False
 
@@ -161,8 +162,17 @@ class HostDialog(QDialog):
         else:
             self.web.evalWithCallback(expr, callback)
 
+    @staticmethod
+    def _stop_drawing() -> None:
+        """This window stays, hidden, and OpenGL (Linux) would go on pointing at it. Any page of Anki's that is deleted
+        makes that window the current one again, which fails for a hidden one, and Qt then aborts Anki."""
+        context = QOpenGLContext.currentContext()
+        if context is not None:
+            context.doneCurrent()  # whoever draws next makes its own window the current one
+
     def done(self, result: int) -> None:
         super().done(result)  # hidden first: nobody sees the page clear its view
+        self._stop_drawing()
         self.run_js("window.__snappyDialogClosed&&__snappyDialogClosed()")
         controller, self.controller = self.controller, None
         self._view = None

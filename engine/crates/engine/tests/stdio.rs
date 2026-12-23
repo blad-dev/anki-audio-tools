@@ -2132,14 +2132,20 @@ fn high_resolution_and_surround_clips_convert_to_mp3() {
 }
 
 #[test]
-fn a_wav_that_promises_more_sound_than_it_has_is_drawn_as_long_as_it_is() {
+fn a_wav_that_promises_far_more_sound_than_it_has_is_drawn_as_long_as_it_is() {
     let dir = temp_dir("promises");
     let source = tone(&dir, "whole.wav", 3.0, &["-ac", "1", "-ar", "22050"]);
     let bytes = std::fs::read(&source).unwrap();
     let at = bytes.windows(4).position(|w| w == b"data").unwrap() + 4;
     let (mut engine, _, _) = Engine::start();
-    // a program that writes to a pipe, one that was stopped, a download that broke off, and "to the end of the file"
-    for (id, size) in [(1, 0x7fff_f000_u32), (2, 0x8000_0000), (3, 200_000), (4, u32::MAX)] {
+    // a program that writes to a pipe, one that was stopped, a download that broke off (drawn with silence for the rest,
+    // as the original drew it), and "to the end of the file"
+    for (id, size, decoder, end) in [
+        (1, 0x7fff_f000_u32, "ffmpeg", 3000.0),
+        (2, 0x8000_0000, "ffmpeg", 3000.0),
+        (3, 200_000, "praat", 200_000.0 / 44.1),
+        (4, u32::MAX, "praat", 3000.0),
+    ] {
         let path = dir.join(format!("promise{id}.wav"));
         let mut bytes = bytes.clone();
         bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
@@ -2156,11 +2162,7 @@ fn a_wav_that_promises_more_sound_than_it_has_is_drawn_as_long_as_it_is() {
             .unwrap()
             .as_f64()
             .unwrap();
-        assert!((2800.0..3001.0).contains(&last), "{size:#x}: {last}");
-        assert_eq!(
-            reply["ok"]["decoder"],
-            if id == 4 { "praat" } else { "ffmpeg" },
-            "{size:#x}"
-        );
+        assert!((end - 200.0..end + 1.0).contains(&last), "{size:#x}: {last}");
+        assert_eq!(reply["ok"]["decoder"], decoder, "{size:#x}");
     }
 }
