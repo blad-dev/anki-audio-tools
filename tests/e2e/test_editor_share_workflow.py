@@ -6,6 +6,7 @@ here. The upload itself is faked: tests never reach Catbox.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from tests.e2e.conftest import import_runtime_addon_module
@@ -164,5 +165,35 @@ def test_a_failed_upload_says_why_and_unlocks_the_toolbar(anki_mw, monkeypatch) 
             editor.web, f"document.querySelector({button_selector('share')!r}).disabled", lambda value: value is False
         )
     finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_an_upload_that_hangs_does_not_hold_up_ankis_own_work(anki_mw, monkeypatch) -> None:
+    """Not in the original's e2e. Anki runs its operations on the collection one after another, on one worker."""
+    answer, asked, worked = threading.Event(), threading.Event(), threading.Event()
+    url = "https://litterbox.catbox.moe/late/clip.mp3"
+
+    def hang(_path: Path, _target: str) -> str:
+        asked.set()
+        assert answer.wait(20)
+        return url
+
+    fake_uploads(monkeypatch, hang)
+    source = Path(anki_mw.col.media.dir()) / "editor_share_hangs.wav"
+    generate_tone(source, 0.5)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        click_selector(editor.web, button_selector("share"), timeout=5.0)
+        wait_for_condition(asked.is_set, timeout=5.0, message="The upload did not start")
+        anki_mw.taskman.run_in_background(worked.set)
+        wait_for_condition(worked.is_set, timeout=5.0, message="The upload holds up Anki's own work")
+        answer.set()
+        wait_for_clipboard(url, "The late link was not copied")
+    finally:
+        answer.set()
         editor.set_note(None)
         parent.close()

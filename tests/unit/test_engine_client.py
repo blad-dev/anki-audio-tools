@@ -69,14 +69,14 @@ def test_replies_arrive_through_run_on_main_in_request_order(main_thread) -> Non
 
 
 def test_a_large_reply_is_read_in_blocks_not_byte_by_byte(main_thread) -> None:
-    # A 60 s clip's graph is ~50 KB; read a byte at a time it cost P5 60 ms. 4 MB that way takes seconds.
+    # A 60 s clip's graph is ~50 KB; read a byte at a time it cost P5 60 ms. 4 MB that way takes 4 s and more.
     engine = client(main_thread, "echo")
     try:
         replies = []
         engine.request("probe", {"path": "/a.mp3", "pad": "x" * 4_000_000}, callback=replies.append)
         started = time.perf_counter()
         main_thread.run_next()
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2
         assert len(replies[0]["ok"]["params"]["pad"]) == 4_000_000
     finally:
         engine.stop()

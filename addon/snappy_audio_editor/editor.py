@@ -5,8 +5,10 @@ from __future__ import annotations
 import itertools
 import json
 import logging
+import threading
 import weakref
 from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -1083,8 +1085,13 @@ def _reveal(editor: Any, session: EditorSession, fs: FieldSession, path: Path) -
 
 
 def _share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, target: object) -> None:
-    """Upload ``path``, a file of the field's, on a worker thread, then copy the link (F-TB-09)."""
+    """Upload ``path``, a file of the field's, then copy the link (F-TB-09).
+
+    On a thread of its own, as in the original: a silent server would hold Anki's workers, which its other operations
+    and its end wait for.
+    """
     assert mw is not None
+    taskman = mw.taskman
     if not isinstance(target, str) or target not in SHARE_TARGET_VALUES:
         _send_error(editor, session.token, fs.ord, SHARE_INVALID_TARGET, AQE_SHARE_FAILED)
         return
@@ -1114,7 +1121,15 @@ def _share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, ta
             text = share_status(target, path.name, url, copied=clipboard is not None)
             _send_status(editor, session.token, fs.ord, "info", text)
 
-    mw.taskman.run_in_background(lambda: file_sharing.upload_file(path, target), done)
+    def upload() -> None:
+        future: Future[str] = Future()
+        try:
+            future.set_result(file_sharing.upload_file(path, target))
+        except Exception as error:
+            future.set_exception(error)
+        taskman.run_on_main(lambda: done(future))
+
+    threading.Thread(target=upload, name="snappy-share", daemon=True).start()
 
 
 def _render(
