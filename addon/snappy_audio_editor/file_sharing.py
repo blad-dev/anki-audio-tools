@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import mimetypes
 import urllib.error
 import urllib.parse
@@ -47,16 +48,18 @@ def upload_file(path: Path, target: str, timeout_s: float = DEFAULT_TIMEOUT_SECO
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=timeout_s) as response:  # nosec B310
+        # an opener of its own: urlopen keeps the proxy settings of the first request until Anki is restarted
+        with urllib.request.build_opener().open(request, timeout=timeout_s) as response:  # nosec B310
             raw_text = _read_response_text(response)
     except TimeoutError as exc:
         raise FileSharingError("Upload timed out") from exc
     except urllib.error.HTTPError as exc:
         raise FileSharingError(f"Upload failed with HTTP {exc.code}: {_http_error_message(exc)}") from exc
     except urllib.error.URLError as exc:
-        reason = getattr(exc, "reason", exc)
-        raise FileSharingError(f"Upload failed: {reason}") from exc
-    except OSError as exc:
+        if isinstance(exc.reason, TimeoutError):  # it ran out while connecting or sending
+            raise FileSharingError("Upload timed out") from exc
+        raise FileSharingError(f"Upload failed: {exc.reason}") from exc
+    except (OSError, http.client.HTTPException) as exc:
         raise FileSharingError(f"Upload failed: {exc}") from exc
 
     if not raw_text.startswith("https://"):
@@ -98,7 +101,7 @@ def _quoted_multipart_filename(filename: str) -> str:
 def _http_error_message(exc: urllib.error.HTTPError) -> str:
     try:
         body = exc.read().decode("utf-8", errors="replace").strip()
-    except OSError:
+    except (OSError, http.client.HTTPException):
         body = ""
     return body or str(exc.reason) or "unknown error"
 

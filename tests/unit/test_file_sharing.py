@@ -180,7 +180,7 @@ def test_an_upload_that_is_sent_on_ends_at_what_the_other_address_says(serve: Se
 
 def test_no_answer_ends_at_the_time_limit(serve: Serve, source: Path) -> None:
     serve(silent)
-    with pytest.raises(FileSharingError, match="^Upload timed out$"):
+    with pytest.raises(FileSharingError, match=r"^Upload timed out$"):
         upload_file(source, "catbox", timeout_s=0.1)
 
 
@@ -193,7 +193,7 @@ def test_a_server_that_takes_no_data_ends_at_the_time_limit(serve: Serve, source
         deaf.listen()
         to(monkeypatch, f"http://127.0.0.1:{deaf.getsockname()[1]}")
         source.write_bytes(bytes(30_000_000))
-        with pytest.raises(FileSharingError, match="^Upload timed out$"):
+        with pytest.raises(FileSharingError, match=r"^Upload timed out$"):
             upload_file(source, "catbox", timeout_s=0.1)
 
 
@@ -209,13 +209,13 @@ def test_no_connection(serve: Serve, source: Path, monkeypatch) -> None:
         upload_file(source, "catbox", timeout_s=10.0)
     no_such_name(monkeypatch)
     to(monkeypatch, "http://share.invalid")
-    with pytest.raises(FileSharingError, match="^Upload failed: .*Name or service not known"):
+    with pytest.raises(FileSharingError, match=r"^Upload failed: .*Name or service not known"):
         upload_file(source, "catbox")
 
 
 def test_a_certificate_nobody_vouches_for_is_refused(serve: Serve, source: Path, monkeypatch) -> None:
     server = serve(reply(LINK.encode()), tls=True)
-    with pytest.raises(FileSharingError, match="^Upload failed: .*CERTIFICATE_VERIFY_FAILED"):
+    with pytest.raises(FileSharingError, match=r"^Upload failed: .*CERTIFICATE_VERIFY_FAILED"):
         upload_file(source, "catbox")
     assert server.asked == []
     monkeypatch.setenv("SSL_CERT_FILE", str(CERTIFICATE))
