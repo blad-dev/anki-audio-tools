@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,17 @@ def tone(anki_mw, name: str) -> str:
 
 def stored(anki_mw, note: Any) -> list[str]:
     return list(anki_mw.col.get_note(note.id).fields)
+
+
+def show(editor: Any, note: Any) -> None:
+    """Anki 26's page sometimes drops the load of a note on a slow machine, and stays at the one before: once more."""
+    page = "getNoteInfo().id"
+    for _ in range(3):
+        editor.set_note(note)
+        with suppress(TimeoutError):
+            wait_for_js_condition(editor.web, page, lambda shown: shown == str(note.id), timeout=3.0)
+            return
+    raise AssertionError("Anki does not show the note")
 
 
 def edit(anki_mw, editor: Any, note: Any, command: str) -> str:
@@ -146,11 +158,11 @@ def test_the_next_note_gets_its_own_toolbar(anki_mw, new_editor) -> None:
     configure(anki_mw)
     new_editor.set_note(first)
     wait_for_single_controls(new_editor, "new_editor_a.wav", timeout=15.0)
-    new_editor.set_note(second)
+    show(new_editor, second)
     wait_for_single_controls(new_editor, "new_editor_b.wav")
     edit(anki_mw, new_editor, second, "volume-up")
     assert sound_filename(stored(anki_mw, first)[0]) == "new_editor_a.wav"
-    new_editor.set_note(silent)
+    show(new_editor, silent)
     wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
 
 

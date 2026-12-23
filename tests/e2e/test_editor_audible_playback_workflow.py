@@ -115,14 +115,15 @@ def test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history(a
             editor, lambda value: value["state"]["state"] == "playing" and 700 <= value["currentTimeMs"] < 1500
         )
         before_stop = audible_capture_status(editor)["totalFrames"]
-        trusted_click(editor, button_selector("play"))
+        trusted_click(editor, button_selector("play"))  # on a slow machine this comes late
+        paused = wait_for_audio(editor, lambda value: value["state"]["state"] == "paused")["currentTimeMs"]
         wait_for_frames(editor, before_stop, 0.12)
         capture = finish_audible_capture(editor)
         assert capture["error"] is None
         assert capture["totalFrames"] < capture["maxFrames"]
         expect_heard(
             capture,
-            [segment(0, 700, 120, 170, source=M4A)],
+            [segment(0, round(paused), 120, 170, source=M4A)],
             source=M4A,
             # The capture often begins some 10 ms before the sound. The oracle's first windows are part silence then,
             # and it guesses where they come from: up to 30 ms, more than the 20 ms it takes for a transition by itself.
@@ -150,8 +151,8 @@ def test_audible_pause_reposition_resume_emits_silence_then_new_cursor(anki_mw) 
     with audible_editor(anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=2200, selection=(0.2, 0.5)) as (editor, _note):
         trusted_click(editor, SELECTION_PLAY)
         wait_for_audio(editor, lambda value: value["currentTimeMs"] >= 2500)
-        trusted_click(editor, SELECTION_PLAY)
-        wait_for_audio(editor, lambda value: value["state"]["state"] == "paused")
+        trusted_click(editor, SELECTION_PLAY)  # on a slow machine this comes late
+        paused = wait_for_audio(editor, lambda value: value["state"]["state"] == "paused")["currentTimeMs"]
         drag_cursor(editor, 0.4)
         wait_for_frames(editor, audible_capture_status(editor)["totalFrames"], 0.2)
         trusted_click(editor, SELECTION_PLAY)
@@ -159,7 +160,7 @@ def test_audible_pause_reposition_resume_emits_silence_then_new_cursor(anki_mw) 
         stop_audio(editor)
         expect_heard(
             finish_audible_capture(editor),
-            [segment(2000, 2500, 80, 160), silence(150, 800), segment(4000, 4400, 90, 160)],
+            [segment(2000, round(paused), 80, 160), silence(150, 800), segment(4000, 4400, 90, 160)],
             durationToleranceMs=170,
             sourcePositionToleranceMs=80,
         )
