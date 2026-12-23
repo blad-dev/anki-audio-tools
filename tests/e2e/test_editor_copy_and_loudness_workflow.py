@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.browser_helpers import close_browser, open_browser
 from tests.e2e.conftest import ffmpeg_tool
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, is_range, open_real_graph_editor, real_clip, shift_drag
 from tests.e2e.editor_helpers import (
@@ -26,6 +27,7 @@ from tests.e2e.editor_helpers import (
 )
 from tests.e2e.graph_helpers import wait_for_track
 from tests.e2e.helpers import (
+    run_js,
     trusted_pointer_to_selector,
     wait_for_condition,
     wait_for_js,
@@ -231,3 +233,35 @@ def test_the_shortcuts_work_while_typing_and_leave_the_text_alone(anki_mw) -> No
         stop_audio(editor)
         editor.set_note(None)
         parent.close()
+
+
+def test_in_the_browser_a_key_is_the_toolbars_in_the_page_and_ankis_elsewhere(anki_mw) -> None:
+    """SPEC C20: Anki's browser has Ctrl+Shift+S, G, L and Z in its menus, and Qt runs neither of two equal ones."""
+    note = basic_audio_note(anki_mw, real_clip(anki_mw).name)
+    browser = open_browser(anki_mw, (note,))
+    editor = browser.editor
+    ankis: list[str] = []
+    actions = {name: getattr(browser.form, name) for name in ("actionReposition", "action_grade_now", "actionCardList")}
+    try:
+        browser.table.select_single_card(note.card_ids()[0])
+        wait_for_condition(lambda: editor.note is not None, timeout=10.0, message="the editor shows no note")
+        wait_for_js_condition(editor.web, "!!document.querySelector('.sae-controls')", bool, timeout=10.0)
+        for name, action in actions.items():
+            action.triggered.disconnect()  # its own window would open
+            action.triggered.connect(lambda *_, name=name: ankis.append(name))
+        run_js(editor.web, "window.saeKeys = []; window.__snappy.key = (command) => { window.saeKeys.push(command); }")
+        type_into_field(editor, "typed", 1)
+        ours = ["record-voice", "graph", "compare-recording", "undo"]
+        for count, key in enumerate("SGLZ", start=1):  # the page's own Ctrl+Shift+Z is the text's Redo
+            press_shortcut(editor, key)
+            wait_for_js_condition(editor.web, "window.saeKeys.length", lambda found, count=count: found == count)
+        wait_for_js_condition(editor.web, "window.saeKeys", lambda found: found == ours)
+        assert ankis == []
+        browser.form.tableView.setFocus()
+        for key in "SGL":
+            press_shortcut(editor, key)
+        wait_for_condition(lambda: ankis == list(actions), timeout=5.0, message=f"Anki got {ankis}")
+        wait_for_js_condition(editor.web, "window.saeKeys", lambda found: found == ours)
+        assert note.id == editor.note.id and editor.note.fields[1] == "typed"
+    finally:
+        close_browser(browser)

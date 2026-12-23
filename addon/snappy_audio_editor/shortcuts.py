@@ -70,20 +70,67 @@ def installed(editor: Any) -> bool:
 
 
 def install(editor: Any, config: Mapping[str, Any]) -> None:
-    """Give ``editor``'s window the shortcuts, in the place of those it had."""
-    from aqt.qt import QKeySequence, QShortcut, Qt, qconnect
+    """Give ``editor``'s window the shortcuts, in the place of those it had.
+
+    While the focus is in the editor's page they come before all others: the page would take Ctrl+Shift+Z for the text's
+    Redo, and in the browser a menu has it, as it has Ctrl+Shift+G (Grade Now). Two shortcuts with one key silence each
+    other in Qt, so outside the page a key that a menu has is the menu's alone."""
+    from aqt.qt import QAction, QKeySequence, QShortcut, Qt, qconnect
 
     remove(editor)
     web = editor.web
-    made = []
-    for command, keys in shortcuts(config).items():
-        shortcut = QShortcut(QKeySequence.fromString(keys, QKeySequence.SequenceFormat.PortableText), web)
-        shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
-        shortcut.setAutoRepeat(False)
-        script = f"window.__snappy&&__snappy.key({json.dumps(command)})"
-        qconnect(shortcut.activated, lambda script=script: web.eval(script))
-        made.append(shortcut)
+    menus = {keys.toString() for action in web.window().findChildren(QAction) for keys in action.shortcuts()}
+    scripts: dict[str, str] = {}
+    made: list[Any] = []
+    for command, text in shortcuts(config).items():
+        keys = QKeySequence.fromString(text, QKeySequence.SequenceFormat.PortableText)
+        script = scripts[keys.toString()] = f"window.__snappy&&__snappy.key({json.dumps(command)})"
+        if keys.toString() not in menus:
+            shortcut = QShortcut(keys, web)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            shortcut.setAutoRepeat(False)
+            qconnect(shortcut.activated, lambda script=script: web.eval(script))
+            made.append(shortcut)
+    made.append(_page_keys(web, scripts))
     _INSTALLED[editor] = made
+
+
+def _page_keys(web: Any, scripts: Mapping[str, str]) -> Any:
+    """Runs the script of a key that is pressed in ``web``, before the page, the menus and other shortcuts get it."""
+    from aqt.qt import QApplication, QEvent, QKeyEvent, QKeySequence, QObject, QWidget, qconnect
+
+    class PageKeys(QObject):
+        # What has the focus in a web view is a widget in it, which Chromium may replace.
+        watched: Any = None
+
+        def watch(self, _old: QWidget | None, now: Any) -> None:
+            if now is not None and now is not self.watched and web.isAncestorOf(now):
+                self.watched = now
+                now.installEventFilter(self)
+
+        def eventFilter(self, _watched: QObject | None, event: QEvent | None) -> bool:  # noqa: N802 - Qt's name
+            if event is None or event.type() not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+                return False
+            assert isinstance(event, QKeyEvent)
+            script = scripts.get(QKeySequence(event.keyCombination()).toString())
+            if script is None:
+                return False
+            event.accept()  # as ShortcutOverride: it comes again as KeyPress, not as a shortcut
+            if event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat():
+                web.eval(script)
+            return True
+
+        def setEnabled(self, _on: bool) -> None:  # noqa: N802 - like a QShortcut's, for remove()
+            app.focusChanged.disconnect(self.watch)
+            if self.watched is not None:
+                self.watched.removeEventFilter(self)
+
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    keys = PageKeys(web)
+    keys.watch(None, app.focusWidget())
+    qconnect(app.focusChanged, keys.watch)
+    return keys
 
 
 def remove(editor: Any) -> None:

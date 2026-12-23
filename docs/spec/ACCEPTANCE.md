@@ -344,6 +344,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_slower_playback_keeps_the_file_and_takes_longer`: at 50 % the clip takes twice as long, and no file is made.
   - [x] `test_space_plays_and_pauses_after_a_click_on_the_graph`: Space does so on the graph, and writes a space in a field.
   - [x] `test_the_shortcuts_work_while_typing_and_leave_the_text_alone`: real key presses in the field.
+  - [x] `test_in_the_browser_a_key_is_the_toolbars_in_the_page_and_ankis_elsewhere` (v2): C20.
 - **`text_size_workflow`** (v2): C21
   - [x] `test_the_toolbar_its_menus_and_the_graph_work_at_every_size`: clicks, menus and the graph's cursor are where they are drawn, at each size.
   - [x] `test_the_windows_are_as_large_as_the_setting_says`: Settings opens larger, and never larger than the screen.

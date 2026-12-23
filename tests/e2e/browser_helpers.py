@@ -5,11 +5,14 @@ Ported from the original's e2e/browser_workflow_helpers.py.
 
 from __future__ import annotations
 
+import importlib
 import json
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import aqt
 from anki.collection import SearchNode
@@ -33,7 +36,11 @@ test_id.__test__ = False  # type: ignore[attr-defined]
 def open_browser(anki_mw, notes: tuple[Any, ...]) -> Any:
     """The browser with exactly ``notes``, all selected."""
     wanted = {int(note.id) for note in notes}
-    browser = aqt.dialogs.open("Browser", anki_mw, search=(SearchNode(nids={"ids": sorted(wanted)}),))
+    module = importlib.import_module("aqt.browser.browser")
+    # With Shift Anki opens its experimental editor, and under X11 Qt believes a key held that an earlier test pressed.
+    nothing_held = SimpleNamespace(shift=False, control=False, alt=False, meta=False)
+    with patch.object(module, "KeyboardModifiersPressed", lambda: nothing_held, create=True):
+        browser = aqt.dialogs.open("Browser", anki_mw, search=(SearchNode(nids={"ids": sorted(wanted)}),))
     browser.show()
     wait_for_condition(
         lambda: browser.isVisible() and browser.table.len() == len(notes),
