@@ -79,6 +79,17 @@ jobs:
         run: |
           screen=(); [ "$RUNNER_OS" = Linux ] && screen=(xvfb-run -a -s "-screen 0 1920x1080x24")
           "${screen[@]}" python scripts/dev.py test-e2e -rfEs --tb=short
+      - name: Random users, others each night
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' && github.workflow == 'nightly' }}
+        shell: bash
+        env:
+          SNAPPY_RANDOM_LOG: e2e-artifacts/random-users.txt
+        run: |
+          mkdir -p e2e-artifacts
+          first=$((GITHUB_RUN_NUMBER * 20))
+          export SNAPPY_RANDOM_SEEDS=$first-$((first + 19))
+          screen=(); [ "$RUNNER_OS" = Linux ] && screen=(xvfb-run -a -s "-screen 0 1920x1080x24")
+          "${screen[@]}" python scripts/dev.py test-e2e -k test_random_user -rfEs --tb=short
       - name: The crash report
         if: ${{ failure() && runner.os == 'macOS' }}
         shell: bash

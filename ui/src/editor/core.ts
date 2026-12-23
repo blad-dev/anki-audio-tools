@@ -996,6 +996,10 @@ class Runtime extends Playback implements MenuHost {
     this.select(field, kept ? field.file : Math.max(0, picked === null ? 0 : field.files.indexOf(picked)));
     if (this.busy !== field) this.setStatus(field, "info", "");
     this.follow(field);
+    if (this.drawing === field && field.filename === null) {
+      this.drawing = null;
+      this.drawNext();
+    }
   }
 
   // Anki leaves the input that has the caret as it is.

@@ -21,8 +21,10 @@ from tests.e2e.editor_helpers import (
     sound_filename,
     wait_for_single_controls,
 )
+from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import click_selector, generate_tone, run_js, wait_for_condition, wait_for_js_condition
-from tests.e2e.playback_helpers import configure
+from tests.e2e.playback_helpers import configure, trusted_click
+from tests.e2e.test_editor_voice_recording_comparison_workflow import microphone  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not hasattr(aqt.editor, "NewEditor"), reason="this Anki has only the classic editor")
 SOURCES = "Array.from(document.querySelectorAll('.sae-controls')).map((node) => node.dataset.saeSource)"
@@ -175,6 +177,46 @@ def test_in_the_browser(anki_mw) -> None:
         wait_for_single_controls(browser.editor, louder)
     finally:
         close_browser(browser)
+
+
+@pytest.mark.parametrize("kind", ["classic", "new"])
+def test_nothing_plays_or_records_once_the_browser_has_hidden_the_editor(anki_mw, microphone, kind: str) -> None:  # noqa: F811
+    """With several cards selected it shows none of them: neither Pause nor Stop is there."""
+    name = tone(anki_mw, f"new_editor_hidden_{kind}.wav")
+    notes = (basic_audio_note(anki_mw, name), basic_audio_note(anki_mw))
+    configure(
+        anki_mw,
+        repeat_playback_by_default=True,
+        visible_editor_buttons=["aqe:play", "aqe:analyze", "aqe:record-voice"],
+    )
+    browser = open_browser(anki_mw, notes, new_editor=kind == "new")
+    try:
+        web, playing = browser.editor.web, "window.__snappyTest?.playback(0)?.state"
+        browser.table.select_single_card(notes[0].card_ids()[0])
+        wait_for_single_controls(browser.editor, name, timeout=15.0)
+        trusted_click(browser.editor, button_selector("play"))
+        wait_for_js_condition(web, playing, lambda state: state == "playing", timeout=5.0)
+        browser.table.select_all()
+        wait_for_js_condition(web, playing, lambda state: state != "playing")
+        browser.table.select_single_card(notes[0].card_ids()[0])
+        a_moment(1.0)  # the toolbar from before is still there until the page has the note again
+        wait_for_single_controls(browser.editor, name, timeout=15.0)
+        click_graph_and_wait(browser.editor)
+        click_selector(web, button_selector("record-voice"), timeout=5.0)
+        wait_for_condition(lambda: microphone.calls == ["start"], timeout=15.0)
+        browser.table.select_all()
+        wait_for_condition(lambda: microphone.calls == ["start", "cancel"], timeout=5.0)
+    finally:
+        close_browser(browser)
+
+
+def test_an_answer_for_a_window_that_has_closed_is_dropped(anki_mw, new_editor) -> None:
+    note = import_runtime_addon_module(".new_editor").NewEditorNote(new_editor)
+    done: list[bool] = []
+    new_editor.parentWindow.close()
+    assert note.web is None
+    note.when_current(lambda: done.append(True), typed=False)
+    assert done == []
 
 
 def test_a_field_gets_its_toolbar_when_audio_comes_and_loses_it_when_it_goes(anki_mw, new_editor) -> None:

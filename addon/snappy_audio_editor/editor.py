@@ -220,8 +220,9 @@ def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
         session = session_of(editor)
         if editor is None or session is None or not session.fields:
             return  # another note by now, without audio
-        if saved and session.busy:  # with the new settings once that is done; nothing is taken from under it
-            later(SETTINGS_RETRY_MS, lambda: closed(saved))
+        if session.busy:  # any word of ours would unlock the page now, and end a recording there without its Stop
+            if saved:  # with the new settings once that is done; nothing is taken from under it
+                later(SETTINGS_RETRY_MS, lambda: closed(saved))
             return
         if saved:
             session = _show_settings(editor, session)

@@ -20,7 +20,7 @@ from tests.e2e.editor_helpers import (
     status_js,
     type_into_field,
 )
-from tests.e2e.graph_helpers import wait_for_track
+from tests.e2e.graph_helpers import click_graph_and_wait, wait_for_track
 from tests.e2e.helpers import (
     click_selector,
     generate_tone,
@@ -32,6 +32,7 @@ from tests.e2e.helpers import (
 )
 from tests.e2e.playback_helpers import configure, wait_for_playback
 from tests.e2e.race_helpers import HeldReplies
+from tests.e2e.test_editor_voice_recording_comparison_workflow import microphone, settle  # noqa: F401
 
 REPEAT = "repeat-playback-by-default"
 
@@ -162,6 +163,23 @@ def test_settings_saved_during_an_edit_wait_for_it(anki_mw, monkeypatch) -> None
         _wait_for_status(editor, "Closed settings.")
         click_selector(editor.web, button_selector("undo"), timeout=5.0)
         wait_for_condition(lambda: name in note.fields[0], timeout=10.0, message="the edit was not undone")
+
+
+def test_settings_closed_during_a_recording_do_not_end_it(anki_mw, microphone) -> None:  # noqa: F811
+    """The toolbar was free again then, without Stop, and the microphone went on."""
+    record = button_selector("record-voice")
+    configure(anki_mw, visible_editor_buttons=["aqe:play", "aqe:analyze", "aqe:record-voice", "aqe:settings"])
+    with _editor_with_tone(anki_mw, "editor_settings_recording.wav") as (editor, _note):
+        click_graph_and_wait(editor)
+        dialog = _open_from_toolbar(editor)
+        click_selector(editor.web, record, timeout=5.0)
+        wait_for_condition(lambda: microphone.calls == ["start"], timeout=15.0)
+        dialog.close()
+        wait_for_condition(lambda: settings_dialog() is None, timeout=5.0)
+        settle()
+        assert microphone.calls == ["start"]
+        click_selector(editor.web, record, timeout=5.0)
+        wait_for_condition(lambda: microphone.calls == ["start", "stop"], timeout=5.0)
 
 
 def test_audio_removed_by_hand_does_not_come_back_with_new_settings(anki_mw) -> None:

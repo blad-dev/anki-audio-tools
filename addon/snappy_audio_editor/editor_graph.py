@@ -14,6 +14,7 @@ from .errors import (
 )
 from .field_session import FieldSession
 from .l10n import tr
+from .new_editor import NewEditorNote
 from .toolbar import graph_settings, toolbar_buttons
 
 if TYPE_CHECKING:
@@ -127,9 +128,19 @@ def record(editor: Any, session: EditorSession, fs: FieldSession, requested: obj
     def heard(level: float) -> None:
         send(editor_ref(), {**running, "level": level})
 
+    def wanted() -> bool:
+        editor = editor_ref()
+        if session_of(editor) is not session:
+            return False
+        if isinstance(editor, NewEditorNote) and editor.hidden:  # out of sight, with its Stop
+            session.take = None
+            send_status(editor, session.token, fs.ord, "info", "")
+            return False
+        return True
+
     running: RecordingEvent = {"type": "recording", "note": session.token, "ord": fs.ord, "state": "recording"}
     try:
-        started = recording.start(path, lambda: session_of(editor_ref()) is session, heard)
+        started = recording.start(path, wanted, heard)
     except recording.RecordingError as exc:
         send_error(editor, session.token, fs.ord, str(exc), AQE_RECORDING_FAILED)
         return

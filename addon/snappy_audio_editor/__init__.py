@@ -80,6 +80,12 @@ def _on_editor_did_unfocus_field(changed: bool, note: Any, _ord: int) -> bool:
     return changed
 
 
+def _on_browser_did_change_row(browser: Any) -> None:
+    """With no card or several selected, Anki hides the editor and its page hears nothing: a clip repeated for ever."""
+    if not browser.singleCard and browser.editor is not None and browser.editor.web is not None:
+        browser.editor.web.eval("window.__snappy&&__snappy.quiet()")
+
+
 def _on_browser_menus_did_init(browser: Any) -> None:
     from . import browser_menu
 
@@ -229,6 +235,7 @@ def _register() -> None:
         (gui_hooks.editor_did_fire_typing_timer, "editor_typing", _on_editor_field_changed, lambda *_: None),
         (gui_hooks.add_cards_did_add_note, "note_added", _on_note_added, lambda *_: None),
         (gui_hooks.operation_did_execute, "operation", _on_operation, lambda *_: None),
+        (gui_hooks.browser_did_change_row, "browser_row", _on_browser_did_change_row, lambda *_: None),
         (gui_hooks.browser_menus_did_init, "browser_menus", _on_browser_menus_did_init, lambda *_: None),
         (gui_hooks.webview_will_set_content, "page", _on_reviewer_page, lambda *_: None),
         (gui_hooks.card_will_show, "card_will_show", _on_card_will_show, lambda text, *_: text),

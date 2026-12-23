@@ -231,6 +231,17 @@ describe("the Graph button", () => {
     expect(root().querySelector(".sae-status")!.textContent).toBe("Increased speed to x1.5.");
   });
 
+  it("the next graph is drawn by itself also when the one before lost its sound meanwhile (F-GRA-09)", async () => {
+    const runtime = await loadRuntime();
+    const fields = [{ ord: 0, files: ["a.wav"] }, { ord: 1, files: ["b.wav"] }];
+    runtime.mount({ note: "n1", fields, test: true, graph: true } as unknown as MountData);
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(1));
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: [] });
+    runtime.receive(track("a.wav"));
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(2));
+    expect(analyzeCommands()[1]).toMatchObject({ ord: 1 });
+  });
+
   it("a toolbar without Graph or Play has a graph without their controls (F-GRA-03)", async () => {
     const runtime = await loadRuntime();
     const toolbar = [{ command: "slower", mode: "text" }] as MountData["toolbar"];

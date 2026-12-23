@@ -48,7 +48,14 @@ class NewEditorNote(StandIn):
         editor = self._editor()
         return editor is not None and editor.addMode
 
+    @property
+    def hidden(self) -> bool:
+        """Anki's browser hides the editor when several cards are selected, and says nothing about the note."""
+        return self.web is None or not self.web.isVisible()
+
     def when_current(self, work: Callable[[], object], *, typed: bool) -> None:
+        if self.web is None:
+            return  # its window has closed
         self._asked += 1
         self._waiting[self._asked] = work
         self.web.eval(f"__snappyN.ask({self._asked},{json.dumps(typed)})")

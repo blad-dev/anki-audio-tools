@@ -13,14 +13,17 @@ import random
 import re
 import shutil
 from pathlib import Path
+from typing import Any
 
+import aqt.editor
 import pytest
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, import_runtime_addon_module
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, real_clip, shift_drag
 from tests.e2e.editor_helpers import (
+    EditorTestParent,
     activate,
     basic_audio_note,
     button_selector,
@@ -42,11 +45,13 @@ BUTTONS = f"""Array.from(document.querySelectorAll(
   .filter((each) => !each.disabled && each.offsetParent !== null
     && !{json.dumps(NOT)}.some((name) => (each.dataset.saeCommand ?? each.dataset.saeMenu ?? '').includes(name)))"""
 SHOWN = """Array.from(document.querySelectorAll('.sae-controls')).map((each) =>
-  ({ord: Number(each.dataset.saeOrd), source: each.dataset.saeSource, busy: each.dataset.busy ?? ''}))"""
+  ({ord: Number(each.dataset.saeOrd), source: each.dataset.saeSource ?? "", busy: each.dataset.busy ?? ''}))"""
 
 
 class User:
-    def __init__(self, anki_mw, seed: int) -> None:
+    """In Anki's classic editor, or with ``new`` in the one Anki 26 has beside it."""
+
+    def __init__(self, anki_mw, seed: int, *, new: bool = False) -> None:
         self.mw, self.random, self.done = anki_mw, random.Random(seed), [f"seed {seed}"]  # nosec B311
         self.media = Path(anki_mw.col.media.dir())
         self.gone: set[str] = set()
@@ -60,8 +65,35 @@ class User:
             three_audio_field_note(anki_mw, (clips[0], clips[1], clips[2])),
             basic_audio_note(anki_mw, clips[0], clips[1]),
         ]
-        self.editor, self.parent = open_editor(anki_mw, self.notes[0])
+        self.new = new
+        if new:
+            self.parent = EditorTestParent()
+            self.parent.resize(1400, 900)
+            self.parent.show()
+            mode = aqt.editor.EditorMode.BROWSER
+            self.editor = aqt.editor.NewEditor(anki_mw, QWidget(self.parent), self.parent, editor_mode=mode)
+            self.parent.editor = self.editor
+            self.show(self.notes[0].id)
+            wait_for_condition(lambda: self.shown is not None and self.shown.note is not None, timeout=15.0)
+        else:
+            self.editor, self.parent = open_editor(anki_mw, self.notes[0])
         activate(self.editor)
+
+    @property
+    def shown(self) -> Any:
+        """What holds the note, and the add-on's session."""
+        return import_runtime_addon_module(".new_editor").of(self.editor) if self.new else self.editor
+
+    @property
+    def fields(self) -> list[str]:
+        return list(self.shown.note.fields) if self.shown.note is not None else []
+
+    def show(self, note_id: int) -> None:
+        note = self.mw.col.get_note(note_id)
+        if self.new:
+            self.editor.set_note(note)
+        else:
+            self.editor.set_note(note, hide=False, focusTo=0)
 
     def wait(self, longest_ms: int) -> None:
         QTest.qWait(self.random.randint(0, longest_ms))
@@ -94,7 +126,7 @@ class User:
         return f"press {key}"
 
     def type(self) -> str:
-        ord_ = self.random.randrange(len(self.editor.note.fields))
+        ord_ = self.random.randrange(len(self.fields))
         run_js(self.editor.web, f"focusField({ord_})")
         self.wait(80)
         if (widget := QApplication.focusWidget()) is not None:
@@ -104,13 +136,11 @@ class User:
     def change_note(self) -> str:
         index = self.random.randrange(len(self.notes))
         note_id = self.notes[index].id
-        self.editor.call_after_note_saved(
-            lambda: self.editor.set_note(self.mw.col.get_note(note_id), hide=False, focusTo=0)
-        )
+        self.editor.call_after_note_saved(lambda: self.show(note_id))
         return f"note {index}"
 
     def lose_file(self) -> str:
-        names = re.findall(r"\[sound:([^\]]+)\]", " ".join(self.editor.note.fields))
+        names = re.findall(r"\[sound:([^\]]+)\]", " ".join(self.fields))
         if not names:
             return "lose nothing"
         name = self.random.choice(names)
@@ -126,13 +156,13 @@ class User:
 
     def take_out(self) -> str:
         """Another program's or the user's change of the field: its sounds go, or come in again."""
-        ord_ = self.random.randrange(len(self.editor.note.fields))
-        field = self.editor.note.fields[ord_]
+        ord_ = self.random.randrange(len(self.fields))
+        field = self.fields[ord_]
         new = re.sub(r"\[sound:[^\]]+\]", "", field) if "[sound:" in field else f"{field} [sound:{self.clips[1]}]"
-        note = self.mw.col.get_note(self.editor.note.id)
+        note = self.mw.col.get_note(self.shown.note.id)
         note.fields[ord_] = new
         self.mw.col.update_note(note)
-        self.editor.set_note(note, hide=False, focusTo=0)
+        self.show(note.id)
         return f"change field {ord_}"
 
     def second_window(self) -> str:
@@ -140,7 +170,7 @@ class User:
         saved: list[bool] = []
         self.editor.call_after_note_saved(lambda: saved.append(True))
         wait_for_condition(lambda: bool(saved))
-        editor, parent = open_editor(self.mw, self.mw.col.get_note(self.editor.note.id))
+        editor, parent = open_editor(self.mw, self.mw.col.get_note(self.shown.note.id))
         try:
             self.wait(700)
             run_js(editor.web, "document.querySelector('[data-sae-command=slower]')?.click()")
@@ -151,7 +181,7 @@ class User:
             parent.close()
             activate(self.editor)
         # As Anki's windows do after a change in another one.
-        self.editor.set_note(self.mw.col.get_note(self.editor.note.id), hide=False, focusTo=0)
+        self.show(self.shown.note.id)
         return "second window"
 
     def settings(self) -> str:
@@ -173,14 +203,14 @@ class User:
 
     def check(self) -> None:
         """Once everything is over, all agree. A recording goes on until someone stops it."""
-        session = import_runtime_addon_module(".editor").SESSIONS.get(self.editor)
+        session = import_runtime_addon_module(".editor").SESSIONS.get(self.shown)
         assert session is not None
 
         def told() -> str:
             shown = wait_for_js(self.editor.web, SHOWN)
-            saved = self.mw.col.get_note(self.editor.note.id).fields
+            saved = self.mw.col.get_note(self.shown.note.id).fields
             return (
-                f"{self.done[-14:]}\npage {shown}\nfields {self.editor.note.fields}\nsaved {saved}\nsession "
+                f"{self.done[-14:]}\npage {shown}\nfields {self.fields}\nsaved {saved}\nsession "
                 f"{[[fs.current_filename for fs in every] for every in session.fields.values()]} busy {session.busy} "
                 f"take {session.take}"
             )
@@ -195,31 +225,39 @@ class User:
                 return False
             shown = wait_for_js(self.editor.web, SHOWN)
             page = {each["ord"]: each["source"] for each in shown if each["source"]}
-            fields = [re.findall(r"\[sound:([^\]]+)\]", field) for field in self.editor.note.fields]
+            fields = [re.findall(r"\[sound:([^\]]+)\]", field) for field in self.fields]
             files = {ord_: [fs.current_filename for fs in every] for ord_, every in session.fields.items()}
             return (
                 not any(each["busy"] == "true" for each in shown)
                 and all(page.get(ord_, "") in ([*names] or [""]) for ord_, names in enumerate(fields))
                 and all(files.get(ord_, []) == names for ord_, names in enumerate(fields) if names)
-                and self.mw.col.get_note(self.editor.note.id).fields == self.editor.note.fields
+                and self.mw.col.get_note(self.shown.note.id).fields == self.fields
             )
 
         try:
             wait_for_condition(agrees, timeout=25.0)
         except TimeoutError:
             pytest.fail(told())
-        for name in re.findall(r"\[sound:([^\]]+)\]", " ".join(self.editor.note.fields)):
+        for name in re.findall(r"\[sound:([^\]]+)\]", " ".join(self.fields)):
             assert name in self.gone or (self.media / name).is_file(), f"{name} is missing\n{told()}"
 
 
+@pytest.mark.parametrize(
+    "new",
+    [
+        False,
+        pytest.param(True, marks=pytest.mark.skipif(not hasattr(aqt.editor, "NewEditor"), reason="no new editor")),
+    ],
+    ids=["classic", "new"],
+)
 @pytest.mark.parametrize("seed", range(int(FIRST), int(LAST or FIRST) + 1))
-def test_a_user_who_does_anything(anki_mw, tmp_path, monkeypatch, caplog, seed: int) -> None:
+def test_a_user_who_does_anything(anki_mw, tmp_path, monkeypatch, caplog, seed: int, new: bool) -> None:
     caplog.set_level(logging.WARNING)
     ffmpeg_convert(SPEECH, tmp_path / "voice.wav", "-ac", "1")
     monkeypatch.setattr(import_runtime_addon_module(".recording"), "new_recorder", Microphone(tmp_path / "voice.wav"))
     every = import_runtime_addon_module(".toolbar").DEFAULT_EDITOR_BUTTON_MODES
     configure(anki_mw, visible_editor_buttons=[name for name in every if name not in ("aqe:share", "aqe:settings")])
-    user = User(anki_mw, seed)
+    user = User(anki_mw, seed, new=new)
     try:
         for step in range(1, STEPS + 1):
             user.step()
