@@ -279,11 +279,21 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled:
             Qt.KeyboardModifier.NoModifier,
             widget_point,
         )
-    else:
+        _run_event_loop_step()
+        return
+    # On Windows the first move into a window that has just come up can get lost; a user's goes on.
+    over = f"document.querySelector({json.dumps(selector)})?.matches(':hover') ?? false"
+    for last in (False, False, True):
         QTest.mouseMove(target, QPoint(1, 1))
         _run_event_loop_step()
         QTest.mouseMove(widget, widget_point)
-    _run_event_loop_step()
+        _run_event_loop_step()
+        try:
+            wait_for_js_condition(target, over, lambda hovered: hovered is True, timeout=1.0)
+            return
+        except TimeoutError:
+            if last:
+                raise
 
 
 def generate_tone(path: Path, duration_s: float, *extra: str) -> None:

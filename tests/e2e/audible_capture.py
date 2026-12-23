@@ -25,7 +25,7 @@ AUDIBLE_MANIFEST = AUDIBLE_FIXTURE_DIR / "addressable-timecode.manifest.json"
 WORKLET = Path(__file__).resolve().parent / "fixtures" / "audible_probe_worklet.js"
 WORKLET_PATH = "web/test_support/audible_probe_worklet.js"
 ANALYZER = ROOT / "tests" / "audible" / "analyze-capture.ts"
-ESBUILD = ROOT / "ui" / "node_modules" / ".bin" / "esbuild"
+ESBUILD = ROOT / "ui" / "node_modules" / "esbuild" / "lib" / "main.js"  # .bin has a shell script on Windows
 
 _bundle: Path | None = None
 
@@ -113,8 +113,15 @@ def _analyzer_bundle() -> Path:
     global _bundle
     if _bundle is None:
         out = Path(tempfile.mkdtemp(prefix="sae-audible-oracle-")) / "analyze-capture.mjs"
+        options = {
+            "entryPoints": [str(ANALYZER)],
+            "bundle": True,
+            "platform": "node",
+            "format": "esm",
+            "outfile": str(out),
+        }
         subprocess.run(
-            [str(ESBUILD), str(ANALYZER), "--bundle", "--platform=node", "--format=esm", f"--outfile={out}"],
+            ["node", "-e", f"require({json.dumps(str(ESBUILD))}).buildSync({json.dumps(options)})"],
             check=True,
             capture_output=True,
         )
