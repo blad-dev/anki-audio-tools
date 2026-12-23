@@ -81,7 +81,7 @@ def media(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def service(tmp_path: Path):
-    svc = Service(tmp_path / "user_files" / "persistent_undo.sqlite3")
+    svc = Service(tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3")
     yield svc
     svc.undo.close()
 
@@ -121,7 +121,7 @@ def _three_edits(service: Service, media: Path) -> None:
 
 
 def test_the_database_has_the_original_schema(tmp_path: Path) -> None:
-    db = tmp_path / "user_files" / "persistent_undo.sqlite3"
+    db = tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3"
     journal = Journal(db)
     journal.recent_undoable("c", 1, 0, limit=1)
     journal.close()
@@ -138,7 +138,7 @@ def test_the_database_has_the_original_schema(tmp_path: Path) -> None:
 
 def test_an_edit_is_recorded_like_the_original_records_it(service: Service, media: Path, tmp_path: Path) -> None:
     _three_edits(service, media)
-    with closing(sqlite3.connect(tmp_path / "user_files" / "persistent_undo.sqlite3")) as connection:
+    with closing(sqlite3.connect(tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3")) as connection:
         connection.row_factory = sqlite3.Row
         row = dict(connection.execute("select * from persistent_undo_operations order by id limit 1").fetchone())
     source = (media / "source.wav").read_bytes()
@@ -221,7 +221,7 @@ def test_undone_rows_leave_the_chain(service: Service, media: Path, tmp_path: Pa
     service.run()
     service.undo.mark_undone([row.id for row in rows])
     assert service.chain(Target(media, 7, 0, _html("a.mp3"))) == ["a.mp3"]
-    journal = Journal(tmp_path / "user_files" / "persistent_undo.sqlite3")
+    journal = Journal(tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3")
     undone = [row[0] for row in journal._connect().execute("select undone_at_ms from persistent_undo_operations")]
     journal.close()
     assert undone[0] is None and all(abs(at - time.time() * 1000) < 60_000 for at in undone[1:])
@@ -337,6 +337,13 @@ def test_states_written_by_the_original_are_read(raw: str, expected: tuple[str, 
     assert state_from_json(raw, "old.mp3") == expected
 
 
+def test_state_json_is_written_as_the_original_does() -> None:
+    assert state_to_json("s.wav", EditState(1.5, 15.0)) == (
+        '{"left_trim_ms":0,"remove_internal_pauses_enabled":false,"right_trim_ms":0,"source_file":"s.wav",'
+        '"speed":1.5,"volume_db":15.0}'
+    )
+
+
 def test_state_json_round_trips() -> None:
     raw = state_to_json("s.wav", EditState(2.25, 15.0))
     assert state_from_json(raw, "x.mp3") == ("s.wav", EditState(2.25, 15.0))
@@ -370,7 +377,7 @@ def test_undo_of_an_edit_that_became_the_base_goes_back_to_the_base_before(servi
         )
     )
     service.run()
-    with closing(sqlite3.connect(media.parent / "user_files" / "persistent_undo.sqlite3")) as connection:
+    with closing(sqlite3.connect(media.parent / "addon" / "user_files" / "persistent_undo.sqlite3")) as connection:
         rows = connection.execute("select old_state_json, new_state_json from persistent_undo_operations")
         old, new = rows.fetchone()
     assert state_from_json(old, "a.mp3") == ("source.wav", EditState(1.5))
@@ -398,6 +405,17 @@ def _edit(media: Path, old: str, new: str, note_id: int = 7) -> Edit:
     )
 
 
+def test_nothing_older_than_an_edit_that_cannot_be_undone_is_offered(service: Service, media: Path) -> None:
+    """Also when the field had the same file before that edit already."""
+    for name in ("x.mp3", "a.mp3", "b.mp3"):
+        _file(media, name)
+    for old, new in (("x.mp3", "a.mp3"), ("a.mp3", "b.mp3"), ("b.mp3", "a.mp3")):
+        service.undo.record(_edit(media, old, new))
+    service.run()
+    _file(media, "b.mp3", b"changed since")
+    assert service.chain(Target(media, 7, 0, _html("a.mp3"))) == []
+
+
 def test_an_edit_that_could_not_be_undone_is_not_recorded(service: Service, media: Path, tmp_path: Path, caplog):
     """Of a note that is not in the collection yet, or whose new file is gone already."""
     _file(media, "a.mp3")
@@ -405,7 +423,7 @@ def test_an_edit_that_could_not_be_undone_is_not_recorded(service: Service, medi
     service.undo.record(_edit(media, "a.mp3", "b.mp3", note_id=0))
     service.undo.record(_edit(media, "a.mp3", "gone.mp3"))
     assert service.chain(Target(media, 7, 0, _html("gone.mp3"))) == []
-    with closing(sqlite3.connect(tmp_path / "user_files" / "persistent_undo.sqlite3")) as connection:
+    with closing(sqlite3.connect(tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3")) as connection:
         assert connection.execute("select count(*) from persistent_undo_operations").fetchone() == (0,)
     assert caplog.messages == []
 

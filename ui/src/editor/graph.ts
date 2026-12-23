@@ -328,9 +328,7 @@ export function pitchAt(
   const after = track.pitch_hz[high];
   if (before === null || after === null) return null;
   const span = times[high] - times[low];
-  return span > 0
-    ? before + ((after - before) * (ms - times[low])) / span
-    : before;
+  return before + ((after - before) * (ms - times[low])) / span;
 }
 
 export interface GraphModel {

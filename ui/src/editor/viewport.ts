@@ -35,19 +35,19 @@ export function maxSpanMs(plotPx: number): number {
 
 export const spanOf = (view: Viewport): number => Math.max(0, view.endMs - view.startMs);
 export const isFull = (view: Viewport): boolean => view.startMs <= 0 && view.endMs >= view.durationMs;
-export const canPan = (view: Viewport): boolean => view.durationMs > 0 && spanOf(view) < view.durationMs;
+export const canPan = (view: Viewport): boolean => spanOf(view) < view.durationMs;
 export const sameViewport = (a: Viewport, b: Viewport): boolean =>
   a.startMs === b.startMs && a.endMs === b.endMs && a.durationMs === b.durationMs;
 
 /** A view of ``startMs``..``endMs`` as wide as asked, between 250 ms and the limit (never wider than the clip), kept inside the clip. */
 export function normalizeViewport(startMs: number, endMs: number, durationMs: number, limits: ViewportLimits = {}): Viewport {
   const duration = Math.max(0, finite(durationMs));
-  if (duration <= 0) return fullViewport(0);
   const low = Math.min(finite(startMs), finite(endMs));
   const high = Math.max(finite(startMs), finite(endMs));
-  const widest = Math.min(duration, Math.max(MIN_VIEW_MS, limits.maxSpanMs && limits.maxSpanMs > 0 ? limits.maxSpanMs : Infinity));
+  const most = limits.maxSpanMs ?? 0;
+  const widest = Math.min(duration, Math.max(MIN_VIEW_MS, most > 0 ? most : Infinity));
   const span = Math.min(widest, Math.max(Math.min(MIN_VIEW_MS, duration), high - low));
-  const start = span >= duration ? 0 : Math.max(0, Math.min((low + high) / 2 - span / 2, duration - span));
+  const start = Math.max(0, Math.min((low + high) / 2 - span / 2, duration - span));
   return { startMs: Math.round(start), endMs: Math.round(start + span), durationMs: duration };
 }
 
@@ -71,8 +71,8 @@ export function zoomAround(view: Viewport, ratio: number, factor: number, limits
 
 export function panViewport(view: Viewport, deltaMs: number): Viewport {
   const span = spanOf(view);
-  if (span <= 0 || span >= view.durationMs) return fullViewport(view.durationMs);
-  const start = Math.max(0, Math.min(view.startMs + finite(deltaMs), view.durationMs - span));
+  if (span <= 0) return fullViewport(view.durationMs);
+  const start = view.startMs + finite(deltaMs);
   return normalizeViewport(start, start + span, view.durationMs);
 }
 
@@ -94,8 +94,7 @@ const FOLLOW_MARGIN = 0.12;
  */
 export function playbackFollow(view: Viewport, cursorMs: number): Viewport | null {
   const span = spanOf(view);
-  if (view.durationMs <= 0 || span >= view.durationMs) return null;
-  if (cursorMs >= view.startMs && cursorMs <= view.endMs && cursorMs <= view.startMs + span * (1 - FOLLOW_MARGIN)) return null;
+  if (cursorMs >= view.startMs && cursorMs <= view.startMs + span * (1 - FOLLOW_MARGIN)) return null;
   const ratio = cursorMs < view.startMs ? FOLLOW_MARGIN : 1 - FOLLOW_MARGIN;
   const next = panViewport(view, cursorMs - span * ratio - view.startMs);
   return sameViewport(view, next) ? null : next;

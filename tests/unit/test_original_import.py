@@ -57,6 +57,14 @@ def test_settings_come_over_and_the_rest_keeps_its_defaults() -> None:
     assert OURS["editor_button_modes"]["aqe:play"] == "icon", "the defaults were changed"
 
 
+def test_the_settings_share_nothing_with_what_they_were_made_from() -> None:
+    theirs = {"audio_processing_presets": [{"id": "p"}]}
+    config = imports.merged_config(theirs, OURS)
+    config["editor_button_modes"]["aqe:play"] = "text"
+    config["audio_processing_presets"][0]["id"] = "q"
+    assert OURS["editor_button_modes"]["aqe:play"] == "icon" and theirs["audio_processing_presets"] == [{"id": "p"}]
+
+
 def test_a_setting_of_another_kind_is_passed_on_for_its_reader_to_judge() -> None:
     config = imports.merged_config({"editor_button_modes": "text", "speed_step": {"aqe:play": 1}}, OURS)
     assert (config["editor_button_modes"], config["speed_step"]) == ("text", {"aqe:play": 1})

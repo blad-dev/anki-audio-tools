@@ -1,0 +1,310 @@
+# Suite #13: the surviving mutants that make no difference, and why (read by scripts/mutants.py).
+# An entry is for the function or file named in `where`, or for all of the part without it. `like` is a regular
+# expression for the changed line, in which the change stands as ⟦before → after⟧; `changes` lists whole lines.
+# A real gap gets a test, not an entry here.
+
+# --- Python: everywhere
+
+[[python]]
+like = 'encoding=⟦"utf-8" → None⟧|⟦encoding="utf-8"'
+why = "UTF-8 is the default on Linux, where this suite runs; ours says so for Windows."
+
+[[python]]
+like = 'cast\("?⟦'
+why = "A cast is for the type checker; it returns its value."
+
+[[python]]
+like = 'strict=⟦|⟦strict=(True|False)'
+why = "Both sides have the same length by construction; strict only says so."
+
+[[python]]
+like = 'ensure_ascii=⟦False → None⟧'
+why = "Both are false."
+
+[[python]]
+like = 'self\.\w+ = ⟦False → None⟧'
+why = "A flag that is only asked whether it is true."
+
+# --- Python: single places
+
+[[python]]
+where = "persistent_undo.Journal.recent_undoable"
+like = 'max\(⟦0 → 1⟧, limit\)'
+why = "Its caller cuts the result to the limit again; the bound is there for a negative one, which SQLite takes as none."
+
+[[python]]
+where = "persistent_undo.fingerprint"
+like = 'handle\.read\('
+why = "How much is read at a time does not change the hash."
+
+[[python]]
+where = "persistent_undo._media_path"
+like = 'or True⟧ else None'
+why = "A missing file then fails to be read, which its callers take the same way."
+
+[[python]]
+where = "persistent_undo.PersistentUndo._record"
+like = 'edit\.note_id <= ⟦0 → 1⟧'
+why = "Note ids are milliseconds since 1970."
+
+[[python]]
+where = "persistent_undo.PersistentUndo._chain"
+like = 'target\.note_id <'
+why = "Note ids are milliseconds since 1970, and nothing is recorded for 0."
+
+[[python]]
+where = "persistent_undo.PersistentUndo._chain"
+like = 'target\.file <⟦ → =⟧ len\(names\)'
+why = "No row belongs to a file beyond the last one."
+
+[[python]]
+where = "pause_artifacts._safe"
+like = '⟦-_ → XX-_XX⟧'
+why = "X is a letter, which is allowed anyway."
+
+[[python]]
+where = "pause_artifacts.clean_up"
+like = 'is_symlink\(\) ⟦or → and⟧'
+why = "rmtree refuses links and files; the test for the link proves that nothing behind it goes."
+
+[[python]]
+where = "pause_artifacts.clean_up"
+like = '>⟦ → =⟧ KEPT_SECONDS'
+why = "A folder that is 30 days old to the microsecond."
+
+[[python]]
+where = "batch.Report.__init__"
+like = 'self\.audio = ⟦"" → None⟧'
+why = "Only asked whether there is one."
+
+[[python]]
+where = "export.Report.__init__"
+like = 'self\.audio = ⟦"" → None⟧'
+why = "Only asked whether there is one."
+
+[[python]]
+where = "batch.in_order"
+like = 'ThreadPoolExecutor\('
+why = "No more than `workers` are handed over at once, so the pool's own limit is never reached; the name is for debuggers."
+
+[[python]]
+where = "batch.run"
+like = 'workers: int = ⟦'
+why = "mutmut calls a function with its original defaults."
+
+[[python]]
+where = "operations.region_params"
+like = 'output_format: object = "⟦'
+why = "mutmut calls a function with its original defaults."
+
+[[python]]
+where = "review_targets.fields_with_button"
+like = 'or True⟧ else set\(\)'
+why = "The quick look only saves the search, which finds nothing either."
+
+[[python]]
+where = "original_import.import_trigger_state"
+like = 'or "⟦ → XXXX⟧"'
+why = "No rule has either id."
+
+[[python]]
+where = "original_import.import_trigger_state"
+like = 'indent=⟦|⟦indent=2|sort_keys=⟦|⟦sort_keys=True'
+why = "The layout of a file only the add-on reads."
+
+[[python]]
+where = "triggers.State.done"
+like = 'indent=⟦|⟦indent=2|sort_keys=⟦|⟦sort_keys=True'
+why = "The layout of a file only the add-on reads."
+
+[[python]]
+where = "editor_mount.play_settings"
+like = 'play_value\("?⟦'
+why = "play_value only tells the repeat setting from the pause."
+
+[[python]]
+where = "editor_mount.marker_settings"
+like = '_enabled", ⟦False → '
+why = "Both are false."
+
+[[python]]
+where = "editor_mount.bootstrap_js"
+like = '⟦.* → XX'
+why = "A script for the page: the end-to-end tests run it there."
+
+[[python]]
+where = "diagnostics.Diagnostics.__init__"
+like = 'maxlen=⟦EVENTS → None⟧'
+why = "set_debug, which follows, makes the list anew with its limit."
+
+[[python]]
+where = "diagnostics.Diagnostics.__init__"
+like = '= ⟦None → ""⟧ # the session before'
+why = "Only asked whether there is one."
+
+[[python]]
+where = "diagnostics.Diagnostics.finish"
+like = 'ended=⟦True → None⟧'
+why = "Only false means that the session did not end."
+
+[[python]]
+where = "triggers.Triggers.__init__"
+like = 'lambda _changes: ⟦None → 0⟧'
+why = "Nobody reads what it returns."
+
+[[python]]
+where = "triggers.Triggers._run"
+like = 'source_field, "⟦ → XXXX⟧"'
+why = "Neither text has a sound reference."
+
+[[python]]
+where = "triggers.Triggers._run"
+like = 'process_note\(⟦job\.note_id → None⟧'
+why = "It is only passed on in the result, where Batch reads it."
+
+[[python]]
+where = "triggers._tools_of"
+like = 'or True⟧ else job\.tools'
+why = "Without settings of its own, the copy has the same ones."
+
+[[python]]
+where = "models.ModelKeeper.__init__"
+like = '_unneeded_ms = ⟦0 → (None|1)⟧'
+why = "It is set when a model is used, before it is read; and a millisecond in minutes is nothing."
+
+[[python]]
+where = "models.ModelKeeper.used"
+like = '_unneeded_ms = ⟦0 → 1⟧'
+why = "A millisecond in minutes."
+
+[[python]]
+where = "models.ModelKeeper._check"
+like = '_unneeded_ms = ⟦0 → 1⟧'
+why = "A millisecond in minutes."
+
+[[python]]
+where = "operations._visible_extension"
+like = 'or True⟧ else None'
+why = "Neither is an extension its callers know."
+
+[[python]]
+where = "operations._safe_filename_stem"
+like = '"⟦_ → XX_XX⟧"'
+why = "What is not allowed becomes an underscore."
+
+[[python]]
+where = "operations.make_output_stem"
+like = 'max\(⟦1 → 2⟧'
+why = "The fixed parts leave far more than two characters."
+
+[[python]]
+where = "operations.make_visualization_stem"
+like = 'max\(⟦1 → 2⟧'
+why = "The fixed parts leave far more than two characters."
+
+[[python]]
+where = "export.fields_with_audio"
+like = '⟦None → ""⟧'
+why = "Only the keys count: an ordered set."
+
+[[python]]
+where = "export.plan"
+like = 'get\(field, "⟦ → XXXX⟧"\)'
+why = "Neither text has a sound reference."
+
+[[python]]
+where = "export.run"
+like = 'ignore_cleanup_errors=⟦|⟦ignore_cleanup_errors='
+why = "For Windows, where another program may have a file open."
+
+[[python]]
+where = "sound_refs._sound_reference_filename_end"
+like = 'first_close <|while close >'
+why = "The bracket comes after the reference's start, so it is never at 0."
+
+[[python]]
+where = "sound_refs.media_filename_key"
+like = '⟦lower → upper⟧'
+why = "Either makes the spellings equal."
+
+[[python]]
+where = "presets.run_steps"
+like = '"output_format"\] = "?⟦"?source'
+why = "What is no format is taken as the clip's own."
+
+[[python]]
+where = "field_session.FieldSession.__init__"
+like = '_generation = ⟦'
+why = "Only whether it changed counts."
+
+[[python]]
+where = "field_session.FieldSession.begin_edit"
+like = '_generation \+= ⟦'
+why = "Only whether it changed counts."
+
+[[python]]
+where = "field_session.FieldSession.cancel"
+like = '_generation \+= ⟦'
+why = "Only whether it changed counts."
+
+[[python]]
+where = "field_session.FieldSession._show"
+like = '_generation \+= ⟦'
+why = "Only whether it changed counts."
+
+[[python]]
+where = "sound_refs._sound_reference_filename_end"
+like = 'close \+ ⟦1 → 2⟧'
+why = "A name that ends at the bracket passed over ends with a bracket itself, which no supported name does."
+
+# --- The page
+
+[[ui]]
+where = "editor/tooltip.ts"
+like = 'textContent \?\? "⟦'
+why = "An element always has a textContent; the type does not say so."
+
+[[ui]]
+where = "dialogs/settings-triggers.ts"
+like = '⟦type\.id !== null → true⟧'
+why = "Only the type made from the rule itself can lack an id, and then the rule lacks it too."
+
+[[ui]]
+where = "editor/graph.ts"
+like = 'times\.length ⟦- → \+⟧ 1'
+why = "The search ends at the same frame: a comparison beyond the last one is false."
+
+[[ui]]
+where = "editor/graph.ts"
+like = '⟦typeof raw === "number" → true⟧'
+why = "Number.isFinite is false for everything else; the type does not say so."
+
+[[ui]]
+where = "editor/region.ts"
+like = 'cursorMs >⟦= → ⟧ selection\.startMs'
+why = "At the start, both answers are the start."
+
+[[ui]]
+where = "editor/seekable.ts"
+like = 'index <⟦ → =⟧ value\.length'
+why = "The one byte too many is written before what belongs there."
+
+[[ui]]
+where = "editor/seekable.ts"
+like = 'frame <⟦ → =⟧ frames'
+why = "A write beyond the end of a typed array does nothing."
+
+[[ui]]
+where = "editor/shared.ts"
+like = '⟦command !== undefined → true⟧'
+why = "There is no edit of the name undefined; the check is for the type."
+
+[[ui]]
+where = "editor/viewport.ts"
+like = 'cursorMs <⟦= → ⟧ view\.startMs \+ span'
+why = "At exactly 88 % the view would move by nothing."
+
+[[ui]]
+where = "editor/viewport.ts"
+like = 'cursorMs <⟦ → =⟧ view\.startMs \?'
+why = "A cursor at the view's start has returned before."

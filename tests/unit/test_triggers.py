@@ -52,6 +52,7 @@ class World:
 
     def __init__(self, folder: Path) -> None:
         self.folder, self.media, self.out = folder, folder / "media", folder / "out"
+        self.artifacts = folder / "user_files" / "aqe_artifacts"  # not there yet
         self.media.mkdir()
         self.out.mkdir()
         self.saved = {"Front": self.clip("a.wav"), "Back": "old"}
@@ -65,7 +66,7 @@ class World:
 
     def restart(self) -> None:
         col = SimpleNamespace(path="/c.anki2", get_note=self.note, update_note=self.update)
-        self.triggers = Triggers(col, self.folder, self.threads.append)
+        self.triggers = Triggers(col, self.artifacts, self.threads.append)
         self.triggers.on_changes = self.published.append
 
     def note(self, note_id: int) -> Note:
@@ -109,7 +110,7 @@ class World:
 
     @property
     def state(self) -> dict[str, Any]:
-        entries: dict[str, Any] = json.loads(State(self.folder, "/c.anki2").path.read_text(encoding="utf-8"))
+        entries: dict[str, Any] = json.loads(State(self.artifacts, "/c.anki2").path.read_text(encoding="utf-8"))
         return entries
 
 
@@ -305,7 +306,7 @@ def test_a_graph_of_audio_that_is_gone_is_not_written(world: World, now: str) ->
     world.during = lambda: world.saved.update(Front=changed[now]) if now in changed else world.saved.clear()
     world.work()
     assert world.saved.get("Back", "old") == "old" and world.published == []
-    assert not State(world.folder, "/c.anki2").entries
+    assert not State(world.artifacts, "/c.anki2").entries
 
 
 def test_a_failure_is_remembered_with_its_reason(world: World) -> None:
@@ -408,3 +409,16 @@ def test_a_job_that_goes_wrong_is_logged_and_the_next_one_runs(tmp_path: Path, c
     (error,) = [record for record in caplog.records if record.levelno >= logging.ERROR]
     assert error.getMessage() == "trigger bad on note 7 failed"
     assert world.saved["Front"].endswith(".mp3]")
+
+
+@pytest.mark.parametrize("raw", [None, 5, "rules", {"id": "r"}])
+def test_rules_that_are_no_list_are_none(raw: object) -> None:
+    assert read_rules({"audio_trigger_rules": raw}) == []
+
+
+def test_a_preset_that_only_draws_leaves_the_audio_alone() -> None:
+    graph = {"enabled": True, "parameters": GRAPH}
+    config = {**CONFIG, "audio_processing_presets": [{"id": "p", "name": "P", "steps": [], "graph": graph}]}
+    changes = {"action_type": "preset", "operation": None, "preset_id": "p", "target_field": "Back"}
+    request = read_rules({**config, "audio_trigger_rules": [rule(**changes)]})[0].request
+    assert (request.operation, request.audio_target_field, request.graph_target_field) == ("preset", None, "Back")

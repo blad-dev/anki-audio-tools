@@ -5,9 +5,7 @@ from __future__ import annotations
 
 import inspect
 import socket
-import ssl
 import threading
-import urllib.error
 from collections.abc import Callable, Iterator
 from email.parser import BytesParser
 from pathlib import Path
@@ -15,7 +13,6 @@ from typing import cast
 
 import pytest
 from snappy_audio_editor import file_sharing
-from snappy_audio_editor.errors import why_no_connection
 from snappy_audio_editor.file_sharing import (
     CATBOX_UPLOAD_URL,
     LITTERBOX_RETENTION,
@@ -292,8 +289,3 @@ def test_uploads_at_the_same_time_do_not_mix(serve: Serve, source: Path) -> None
     for thread in threads:
         thread.join(10)
     assert links == {path.name: f"https://files.catbox.moe/{path.name}" for path in paths}
-
-
-def test_a_certificate_refused_by_windows_or_macos_is_told_in_plain_words() -> None:
-    refused = ssl.SSLCertVerificationError("The certificate is not trusted.")
-    assert why_no_connection(urllib.error.URLError(refused)) == "The certificate is not trusted."

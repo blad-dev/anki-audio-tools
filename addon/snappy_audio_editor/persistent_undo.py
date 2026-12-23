@@ -455,18 +455,16 @@ class PersistentUndo:
         rows = self._journal.recent_undoable(collection, target.note_id, target.ord, limit=limit * len(names))
         chain: list[Row] = []
         html = target.field_html
-        open_chain = True
         for row in rows:
             owner = next((index for index, name in enumerate(names) if _same_file(name, row.new_filename)), None)
             if owner is None:
                 break
             names[owner] = row.old_filename
-            if owner != target.file or not open_chain:
+            if owner != target.file:
                 continue
             restored = restored_field_html(html, row)
             if restored is None or not _old_media_matches(target.media_dir, row):
-                open_chain = False
-                continue
+                break
             chain.append(row)
             html = restored
         return chain[:limit]

@@ -178,6 +178,7 @@ def test_replace_only_updates_selected_reference_when_multiple_exist() -> None:
         ("1] [sound:a.mp3] x]", ["a.mp3"]),
         ("[sound:a [sound:b.mp3]", ["b.mp3"]),  # one that is not closed is none
         ("[sound:a]b.mp3] x]", ["a]b.mp3"]),
+        ("[sound:a.mp3]]", ["a.mp3"]),
     ],
 )
 def test_a_reference_ends_at_its_own_bracket(field_html: str, expected: list[str]) -> None:

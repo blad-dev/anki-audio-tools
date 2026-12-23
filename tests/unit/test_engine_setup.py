@@ -198,7 +198,7 @@ def test_a_folder_that_cannot_be_written_is_said_and_tried_again(release) -> Non
     there.setup.ensure()
     until(lambda: there.setup.note.startswith("The audio engine could not be installed: "))
     there.binary.parents[1].unlink()
-    until(lambda: there.engine.state == "ready")
+    until(lambda: there.engine.state == "ready" and not running())
     assert there.setup.note == "" and there.binary.is_file()
 
 

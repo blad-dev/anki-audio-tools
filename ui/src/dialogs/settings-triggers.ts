@@ -31,7 +31,7 @@ const draws = (rule: TriggerConfig, presets: PresetConfig[]): boolean => (rule.a
 
 /** Only a rule that draws a graph has a field for it; its preset may have lost its graph since. */
 export function settleRules(config: SettingsConfig): void {
-  for (const rule of config.audio_trigger_rules) if (rule.target_field !== null && !draws(rule, config.audio_processing_presets)) rule.target_field = null;
+  for (const rule of config.audio_trigger_rules) if (!draws(rule, config.audio_processing_presets)) rule.target_field = null;
 }
 
 export class TriggersTab extends ListTab<TriggerConfig> {

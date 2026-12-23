@@ -349,8 +349,8 @@ def _file_size(size: int) -> str:
     while scaled >= 1024 and unit < len(units) - 1:
         scaled /= 1024
         unit += 1
-    compact = f"{_js_round(scaled)} bytes" if unit == 0 else f"{scaled:.1f}".removesuffix(".0") + f" {units[unit]}"
-    return f"{compact} ({size:,} bytes)"
+    compact = f"{scaled:.1f}".removesuffix(".0")
+    return f"{compact} {units[unit]} ({size:,} bytes)"
 
 
 _SHARE_NAME = {"catbox": "Catbox", "litterbox": "Litterbox"}
@@ -388,7 +388,7 @@ def make_output_stem(
     """`<ascii-safe-stem>__aqe_<YYYYmmdd_HHMMSS_ffffff>_<8hex>`; with the extension ≤ 120 chars (F-OPS-01)."""
     now = now or datetime.now()
     token = token or os.urandom(4).hex()
-    safe_stem = _safe_filename_stem(Path(source_filename).stem or "audio")
+    safe_stem = _safe_filename_stem(Path(source_filename).stem)
     suffix = f"__aqe_{now:%Y%m%d_%H%M%S_%f}_{token}"
     max_stem = max(1, _MAX_NAME - len(suffix) - len(output_extension(source_filename, output_format)))
     return f"{safe_stem[:max_stem]}{suffix}"
@@ -397,13 +397,12 @@ def make_output_stem(
 def make_visualization_stem(source_filename: str, now: datetime) -> str:
     """The graph image's name, without its .svg (F-BAT-04)."""
     suffix = f"__aqe_viz_{now:%Y%m%d_%H%M%S_%f}"
-    stem = _safe_filename_stem(Path(source_filename).stem or "audio")
+    stem = _safe_filename_stem(Path(source_filename).stem)
     return f"{stem[: max(1, _MAX_NAME - len(suffix) - len('.svg'))]}{suffix}"
 
 
 def _speed_text(step: float) -> str:
-    multiplier = round(float(step), 2)
-    return f"x{multiplier:.0f}" if multiplier.is_integer() else f"x{multiplier:g}"
+    return f"x{round(float(step), 2):g}"
 
 
 def _db_text(step: float) -> str:

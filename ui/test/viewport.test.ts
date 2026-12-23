@@ -80,6 +80,17 @@ describe("the zoom model", () => {
     expect(zoomViewport(long, 30000, 1.25, { maxSpanMs: 15000 })).toEqual({ startMs: 22500, endMs: 37500, durationMs: 60000 });
   });
 
+  it("has no such limit where none is given", () => {
+    for (const none of [undefined, 0, -1]) expect(zoomViewport(fullViewport(60000), 0, 0.5, { maxSpanMs: none })).toEqual(fullViewport(60000));
+  });
+
+  it("keeps the anchor in its place when the limit narrows the step", () => {
+    const view = { startMs: 40000, endMs: 50000, durationMs: 100000 };
+    expect(zoomViewport(view, 50000, 0.5, { maxSpanMs: 12000 })).toEqual({ startMs: 38000, endMs: 50000, durationMs: 100000 });
+    // a step of nothing only brings the view inside the limit, around its middle
+    expect(zoomViewport(view, 40000, 1, { maxSpanMs: 5000 })).toEqual({ startMs: 42500, endMs: 47500, durationMs: 100000 });
+  });
+
   it("pans, stops at both ends, and does nothing on the whole clip", () => {
     const zoomed = zoomViewport(fullViewport(4000), 2000, 1.25);
     expect(panViewport(zoomed, 100)).toMatchObject({ startMs: 500, endMs: 3700 });

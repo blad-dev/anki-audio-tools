@@ -15,7 +15,7 @@ const clamp = (ms: number, durationMs: number): number => Math.max(0, Math.min(N
 export function normalizeRange(a: number, b: number, durationMs: number): Range | null {
   const start = clamp(Math.min(a, b), durationMs);
   const end = clamp(Math.max(a, b), durationMs);
-  const whole = durationMs > 0 && start <= 0 && end >= durationMs;
+  const whole = start <= 0 && end >= durationMs;
   if (!(durationMs > 0) || (!whole && end - start < MIN_SELECTION_MS)) return null;
   return { startMs: Math.round(start), endMs: Math.round(end) };
 }

@@ -237,9 +237,10 @@ def test_the_report_has_all_a_developer_needs(made: list[Diagnostics], tmp_path:
 
 
 def test_the_report_goes_into_a_file_of_its_own(tmp_path: Path) -> None:
-    first, second = write_report(tmp_path, "one"), write_report(tmp_path, "zwei ü")
+    folder = tmp_path / "user_files"  # not there yet either
+    first, second = write_report(folder, "one"), write_report(folder, "zwei ü")
     assert first != second
-    assert first.parent == tmp_path / "support_reports"
+    assert first.parent == folder / "support_reports"
     assert re.fullmatch(r"support-report-\d{8}-\d{6}-[0-9a-f]{8}\.txt", first.name)
     assert second.read_text(encoding="utf-8") == "zwei ü"
 

@@ -28,6 +28,7 @@ describe("a selection range", () => {
     expect(normalizeRange(0, 30, 2000)).toBeNull(); // short at either end of the clip is still short
     expect(normalizeRange(1980, 2000, 2000)).toBeNull();
     expect(normalizeRange(10, 20, 0)).toBeNull();
+    expect(normalizeRange(0, 0, 0)).toBeNull();
     expect(normalizeRange(10, 20, Number.NaN)).toBeNull(); // a clip whose length isn't known yet
   });
 
