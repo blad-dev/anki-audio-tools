@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
@@ -63,7 +64,7 @@ class EngineSetup:
         tell(0, tr("Checking the audio engine"))
         whole = intact(self._folder)
         if not whole:
-            self._download(tell)
+            self._apart(lambda: self._download(tell))
         self._started()
         return tr("The audio engine has no damaged files.") if whole else tr("The audio engine is installed.")
 
@@ -78,6 +79,23 @@ class EngineSetup:
     def close(self) -> None:
         self._closing.set()
 
+    def _apart(self, work: Callable[[], None]) -> None:
+        """Do ``work`` on a thread Anki does not wait for when it closes, as it waits for the caller's: a silent
+        server would hold it for half a minute."""
+        future: Future[None] = Future()
+
+        def run() -> None:
+            try:
+                future.set_result(work())
+            except Exception as error:
+                future.set_exception(error)
+
+        threading.Thread(target=run, name="snappy-engine-repair", daemon=True).start()
+        while not wait([future], 0.2).done:
+            if self._closing.is_set():
+                raise StoppedError
+        future.result()
+
     def _fetch(self) -> None:
         for pause in itertools.chain(self._retry_seconds, itertools.repeat(self._retry_seconds[-1])):
             try:
@@ -88,6 +106,8 @@ class EngineSetup:
                 return
             except InstallError as error:
                 logger.warning("%s", error)
+                if self._closing.is_set():
+                    return
                 if self.binary.is_file():
                     return  # it is there but does not start: its state says so
                 self._say(str(error))
@@ -136,6 +156,8 @@ class EngineSetup:
         while engine.state != "ready":
             if engine.state in ("missing", "mismatch", "failed", "stopped") or time.monotonic() > until:
                 raise InstallError(tr("The audio engine does not start."))
+            if self._closing.is_set():
+                raise StoppedError
             time.sleep(0.05)
         remove_others(self._folder)
 

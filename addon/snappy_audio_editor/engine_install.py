@@ -6,6 +6,7 @@ or a user's file holds, only that pack is ever run."""
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import http.client
 import json
@@ -30,6 +31,8 @@ TIMEOUT_SECONDS = 30.0
 PAUSES = (1.0, 3.0, 10.0)
 MANIFEST = "manifest.json"
 HELD_PAUSE = 0.2
+UNPACKED = 2  # an unpacked engine takes at most so many times the pack's size
+ZIP = b"PK\x03\x04"
 logger = logging.getLogger(__name__)
 
 
@@ -39,6 +42,10 @@ class InstallError(Exception):
 
 class StoppedError(Exception):
     """Anki is closing; the next session goes on with the download."""
+
+
+class _DiskError(Exception):
+    """The download cannot be written."""
 
 
 class Pack(NamedTuple):
@@ -74,20 +81,43 @@ def install(
 ) -> None:
     """Put ``pack`` into ``folder``, in place of what is there: from ``file`` if the user has it, else downloaded.
     ``swapping`` surrounds the moment the checked files take the place of what is there."""
-    folder.parent.mkdir(parents=True, exist_ok=True)
-    if file is not None:
-        if file.stat().st_size != pack.size or _sha256(file) != pack.sha256:
-            raise InstallError(tr("This file is not the audio engine for this version of the add-on."))
-        _unpack(file, folder, swapping)
-        return
-    part = part_file(folder)
-    _download(pack, part, tell, pauses, stopped)
     try:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        if file is None:
+            _install_download(pack, folder, tell, pauses, swapping, stopped)
+        elif file.stat().st_size != pack.size or _sha256(file) != pack.sha256:
+            raise InstallError(tr("This file is not the audio engine for this version of the add-on."))
+        else:
+            _unpack(file, folder, swapping)
+    except OSError as error:
+        raise InstallError(tr("The audio engine could not be installed: {0}", error)) from error
+
+
+def _install_download(
+    pack: Pack,
+    folder: Path,
+    tell: Percent,
+    pauses: Sequence[float],
+    swapping: Callable[[], AbstractContextManager[None]],
+    stopped: Callable[[], bool],
+) -> None:
+    part = part_file(folder)
+    try:
+        in_parts = _download(pack, part, tell, pauses, stopped)
+        if _sha256(part) != pack.sha256 and in_parts:  # the parts are of different files: all of it once more
+            part.unlink()
+            _download(pack, part, tell, pauses, stopped)
         if _sha256(part) != pack.sha256:
             raise InstallError(tr("The downloaded audio engine is damaged."))
         _unpack(part, folder, swapping)
-    finally:
-        part.unlink(missing_ok=True)
+    except _DiskError as error:
+        _forget(part)
+        raise InstallError(tr("The audio engine could not be installed: {0}", error)) from error
+    except (InstallError, OSError):
+        if _size(part) >= pack.size:  # a shorter one is gone on with next time
+            _forget(part)
+        raise
+    _forget(part)
 
 
 def intact(folder: Path) -> bool:
@@ -111,8 +141,18 @@ def remove_others(folder: Path) -> None:
                 path.unlink(missing_ok=True)
 
 
-def _download(pack: Pack, part: Path, tell: Percent, pauses: Sequence[float], stopped: Callable[[], bool]) -> None:
-    told = -1
+def _size(part: Path) -> int:
+    return part.stat().st_size if part.exists() else 0
+
+
+def _forget(part: Path) -> None:
+    with suppress(OSError):  # Windows keeps what a virus scanner reads; `remove_others` takes it later
+        part.unlink(missing_ok=True)
+
+
+def _download(pack: Pack, part: Path, tell: Percent, pauses: Sequence[float], stopped: Callable[[], bool]) -> bool:
+    """Bring ``part`` to the pack's size; whether it was put together from more than one answer."""
+    told, tries, in_parts = -1, 0, False
 
     def progress(size: int) -> None:
         nonlocal told
@@ -121,23 +161,41 @@ def _download(pack: Pack, part: Path, tell: Percent, pauses: Sequence[float], st
             told = percent
             tell(percent)
 
-    for attempt in range(len(pauses) + 1):
-        size = part.stat().st_size if part.exists() else 0
+    longest = _size(part)
+    while True:
+        size = _size(part)
         if size > pack.size:
             part.unlink()
             size = 0
         progress(size)
+        in_parts = in_parts or size > 0
         try:
             if size < pack.size:
-                _fetch(pack.url, part, size, progress, stopped)
-            if part.stat().st_size >= pack.size:
-                return
+                _check_room(pack, part, size)
+                _fetch(pack, part, size, progress, stopped)
+            if _size(part) >= pack.size:
+                return in_parts
             raise OSError("the connection ended early")
         except (OSError, http.client.HTTPException) as error:
             logger.warning("the audio engine's download stopped: %s", error)
-            if attempt == len(pauses):
-                raise InstallError(tr("The audio engine could not be downloaded: {0}", error)) from error
-        _wait(pauses[attempt], stopped)
+            if (size := _size(part)) > longest:  # only the tries that brought nothing count
+                longest, tries = size, 0
+            if tries == len(pauses):
+                raise InstallError(tr("The audio engine could not be downloaded: {0}", _reason(error))) from error
+        _wait(pauses[tries], stopped)
+        tries += 1
+
+
+def _reason(error: Exception) -> object:
+    if isinstance(error, urllib.error.URLError) and not isinstance(error, urllib.error.HTTPError):
+        return error.reason
+    return error
+
+
+def _check_room(pack: Pack, part: Path, size: int) -> None:
+    """A full disk is Anki's trouble too: nothing is fetched that cannot be unpacked."""
+    if shutil.disk_usage(part.parent).free < pack.size - size + UNPACKED * pack.size:
+        raise _DiskError(OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)))
 
 
 def _wait(seconds: float, stopped: Callable[[], bool]) -> None:
@@ -148,20 +206,59 @@ def _wait(seconds: float, stopped: Callable[[], bool]) -> None:
         time.sleep(min(0.2, left))
 
 
-def _fetch(url: str, part: Path, size: int, progress: Percent, stopped: Callable[[], bool]) -> None:
-    request = urllib.request.Request(url, headers={"User-Agent": "snappy-audio-editor/2"})
+def _fetch(pack: Pack, part: Path, size: int, progress: Percent, stopped: Callable[[], bool]) -> None:
+    request = urllib.request.Request(pack.url, headers={"User-Agent": "snappy-audio-editor/2"})
     if size:
         request.add_header("Range", f"bytes={size}-")
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as answer:  # nosec B310 - the lock's own address
-        if answer.status != 206:
-            size = 0  # the server sends all of it
-        with part.open("ab" if size else "wb") as out:
-            while data := answer.read(CHUNK):
-                out.write(data)
-                size += len(data)
-                progress(size)
-                if stopped():
-                    raise StoppedError
+    try:
+        # an opener of its own: urlopen keeps the proxy settings of the first request until Anki is restarted
+        answer = urllib.request.build_opener().open(request, timeout=TIMEOUT_SECONDS)  # nosec B310 - the lock's address
+    except urllib.error.HTTPError as error:
+        if error.code == 416:
+            part.unlink(missing_ok=True)  # the server's file has no such part
+        raise
+    with answer:
+        start = b""
+        if answer.status != 206:  # the server sends all of it
+            size, start = 0, answer.read(len(ZIP))
+            if start and start != ZIP:
+                raise OSError("the server sent something else, perhaps the sign-in page of this network")
+        elif not answer.headers.get("Content-Range", "").startswith(f"bytes {size}-"):
+            part.unlink(missing_ok=True)
+            raise OSError("the server sent another part")
+        if size or start:
+            _save(answer, part, size, start, pack.size, progress, stopped)
+
+
+def _save(
+    answer: http.client.HTTPResponse,
+    part: Path,
+    size: int,
+    data: bytes,
+    wanted: int,
+    progress: Percent,
+    stopped: Callable[[], bool],
+) -> None:
+    """Write ``data`` and what follows it to ``part``, behind its first ``size`` bytes, as it comes."""
+    try:
+        out = part.open("ab" if size else "wb", buffering=0)
+    except OSError as error:
+        raise _DiskError(error) from error
+    with out:
+        while data := data or answer.read1(CHUNK):  # what is there already, not a full CHUNK: a stop is noticed at once
+            try:
+                left = memoryview(data)
+                while left:
+                    left = left[out.write(left) :]
+            except OSError as error:
+                raise _DiskError(error) from error
+            size += len(data)
+            data = b""
+            progress(size)
+            if stopped():
+                raise StoppedError
+            if size > wanted:
+                return  # it is not the pack, whatever else comes
 
 
 def _unpack(file: Path, folder: Path, swapping: Callable[[], AbstractContextManager[None]]) -> None:
