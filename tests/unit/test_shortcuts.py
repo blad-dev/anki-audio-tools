@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from snappy_audio_editor.shortcuts import chosen_shortcuts, default_shortcuts, shortcuts
+from snappy_audio_editor.shortcuts import chosen_shortcuts, default_shortcuts, latin_key, shortcuts
 
 DEFAULTS = {
     "play": "Ctrl+Shift+Space",
@@ -71,3 +71,12 @@ def test_every_key_the_settings_can_make_is_known_to_qt(keys: str) -> None:
     assert chosen_shortcuts({"faster": keys}) == {"faster": keys}
     sequence = QKeySequence.fromString(keys, QKeySequence.SequenceFormat.PortableText)
     assert sequence.toString(QKeySequence.SequenceFormat.PortableText) == keys
+
+
+def test_with_a_russian_keyboard_windows_names_the_letter_of_the_key() -> None:
+    cyrillic, letter, enter, umlaut = ord("П"), ord("G"), 0x01000004, ord("Ö")
+    assert latin_key(cyrillic, letter, "win32") == letter
+    assert latin_key(cyrillic, letter, "linux") == cyrillic  # a key code of the system's own, not a letter
+    assert latin_key(enter, 0x0D, "win32") == enter
+    assert latin_key(umlaut, 0xC0, "win32") == umlaut
+    assert latin_key(letter, letter, "win32") == letter

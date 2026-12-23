@@ -97,9 +97,16 @@ def install(editor: Any, config: Mapping[str, Any]) -> None:
     _INSTALLED[editor] = made
 
 
+def latin_key(key: int, native: int, platform: str = sys.platform) -> int:
+    """The letter that a shortcut names, for a ``key`` of another alphabet: Windows says it as its own ``native`` key
+    code, which for A to Z is the letter. Qt itself does this for its shortcuts, but not for the events we look at."""
+    other = platform == "win32" and 0x7F < key < 0x01000000  # above are Qt's own: Return, F1 ...
+    return native if other and ord("A") <= native <= ord("Z") else key
+
+
 def _page_keys(web: Any, scripts: Mapping[str, str]) -> Any:
     """Runs the script of a key that is pressed in ``web``, before the page, the menus and other shortcuts get it."""
-    from aqt.qt import QApplication, QEvent, QKeyEvent, QKeySequence, QObject, QWidget, qconnect
+    from aqt.qt import QApplication, QEvent, QKeyCombination, QKeyEvent, QKeySequence, QObject, Qt, QWidget, qconnect
 
     class PageKeys(QObject):
         # What has the focus in a web view is a widget in it, which Chromium may replace.
@@ -114,7 +121,10 @@ def _page_keys(web: Any, scripts: Mapping[str, str]) -> Any:
             if event is None or event.type() not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
                 return False
             assert isinstance(event, QKeyEvent)
-            script = scripts.get(QKeySequence(event.keyCombination()).toString())
+            pressed = event.keyCombination()
+            if (key := latin_key(event.key(), event.nativeVirtualKey())) != event.key():
+                pressed = QKeyCombination(event.modifiers(), Qt.Key(key))
+            script = scripts.get(QKeySequence(pressed).toString())
             if script is None:
                 return False
             event.accept()  # as ShortcutOverride: it comes again as KeyPress, not as a shortcut

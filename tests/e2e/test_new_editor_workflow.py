@@ -10,6 +10,7 @@ from typing import Any
 import aqt.editor
 import aqt.utils
 import pytest
+from PyQt6 import sip
 from PyQt6.QtWidgets import QWidget
 
 from tests.e2e.browser_helpers import close_browser, open_browser
@@ -41,7 +42,8 @@ def new_editor(anki_mw) -> Iterator[Any]:
     editor = aqt.editor.NewEditor(anki_mw, container, parent, editor_mode=aqt.editor.EditorMode.BROWSER)
     parent.editor = editor
     yield editor
-    parent.close()
+    if not sip.isdeleted(parent):  # the test may have closed it
+        parent.close()
 
 
 @pytest.fixture
