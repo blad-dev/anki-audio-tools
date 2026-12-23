@@ -133,6 +133,34 @@ def test_editor_edit_trigger_converts_once_across_later_text_edits(anki_mw) -> N
         parent.close()
 
 
+def test_a_trigger_asks_for_the_collection_on_the_main_thread(anki_mw, monkeypatch) -> None:
+    """Anki calls it a bug elsewhere. The wait for it ends with the profile: Anki waits for its threads at its end."""
+    hooks = import_runtime_addon_module(".trigger_hooks")
+    real, asked = anki_mw.taskman.run_in_background, []
+
+    def run_in_background(*args: Any, **kwargs: Any) -> Any:
+        asked.append(threading.current_thread() is threading.main_thread())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(anki_mw.taskman, "run_in_background", run_in_background)
+    answers: list[Any] = []
+    worker = threading.Thread(target=lambda: answers.append(hooks._alone(lambda: "written")), daemon=True)
+    worker.start()
+    wait_for_condition(lambda: answers == ["written"], timeout=5.0)
+    assert asked == [True]
+
+    monkeypatch.setattr(hooks.runtime, "run_on_main", lambda _work: None)  # the main thread never gets to it
+    monkeypatch.setattr(hooks, "_triggers", hooks.Triggers(anki_mw.col, Path("unused"), lambda _work: None))
+    worker = threading.Thread(target=lambda: answers.append(hooks._alone(lambda: "late")), daemon=True)
+    worker.start()
+    worker.join(0.5)
+    assert worker.is_alive()
+    hooks.shutdown()
+    worker.join(2.0)
+    assert not worker.is_alive()
+    assert answers == ["written", None]
+
+
 @pytest.mark.allow_native_playback("stop")
 def test_add_trigger_runs_graph_only_preset_and_replaces_target(anki_mw) -> None:
     media = Path(anki_mw.col.media.dir())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future, wait
 from typing import Any
 
 from aqt import mw
@@ -64,8 +65,20 @@ def _start(work: Callable[[], None]) -> None:
 
 
 def _alone(work: Callable[[], Any]) -> Any:
-    assert mw is not None
-    return mw.taskman.run_in_background(work).result()
+    """Anki has this asked for on the main thread. That one may never get to it once the profile closes, and Anki waits
+    for this thread at its end; ``work`` itself does nothing then either."""
+    asked: Future[Future[Any]] = Future()
+
+    def ask() -> None:
+        assert mw is not None
+        asked.set_result(mw.taskman.run_in_background(work))
+
+    triggers = _triggers
+    runtime.run_on_main(ask)
+    while not wait([asked], timeout=0.2).done:
+        if _triggers is not triggers:
+            return None
+    return asked.result().result()
 
 
 @runtime.main_thread_work("trigger_done")
