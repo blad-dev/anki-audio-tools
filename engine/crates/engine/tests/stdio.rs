@@ -57,11 +57,34 @@ fn tone(dir: &Path, name: &str, seconds: f64, extra: &[&str]) -> PathBuf {
     path
 }
 
-fn temp_dir(name: &str) -> PathBuf {
+/// A folder that is deleted at the end of its test.
+struct TempDir(PathBuf);
+
+impl std::ops::Deref for TempDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl serde::Serialize for TempDir {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn temp_dir(name: &str) -> TempDir {
     let dir = std::env::temp_dir().join(format!("snappy-stdio-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    TempDir(dir)
 }
 
 struct Engine {
@@ -1251,6 +1274,38 @@ fn silero_is_warmed_and_refuses_a_threshold_its_program_refused() {
 }
 
 #[test]
+fn shorten_pauses_goes_with_the_fields_volume_and_speed() {
+    // F-OPS-05: the base file is cut, then what is left gets the volume and the speed.
+    let dir = temp_dir("pauses-state");
+    let source = dir.join("a.wav");
+    std::fs::write(&source, wav_44100(&tone_silence_tone())).unwrap();
+    let (mut engine, _, _) = Engine::start();
+    for (id, preprocess) in [(1, false), (3, true)] {
+        let cut = engine.call(
+            id,
+            "render",
+            shorten_pauses(&source, &dir, &format!("cut{id}"), preprocess),
+        );
+        let mut both = shorten_pauses(&source, &dir, &format!("both{id}"), preprocess);
+        let steps = both["steps"].as_array_mut().unwrap();
+        steps.insert(0, json!({"op": "volume", "db": -6.0}));
+        steps.insert(1, json!({"op": "speed", "speed": 2.0}));
+        let both = engine.call(id + 1, "render", both);
+        let ms = |reply: &Value| reply["ok"]["duration_ms"].as_f64().unwrap_or_else(|| panic!("{reply}"));
+        assert!((ms(&both) - ms(&cut) / 2.0).abs() < 25.0, "{both} {cut}");
+        let peak = |reply: &Value| {
+            let samples = decoded(Path::new(reply["ok"]["output"].as_str().unwrap()));
+            samples.iter().fold(0.0f64, |peak, sample| peak.max(sample.abs()))
+        };
+        assert!((peak(&both) / peak(&cut) - 0.5).abs() < 0.02);
+    }
+    let mut twice = shorten_pauses(&source, &dir, "twice", false);
+    let step = twice["steps"][0].clone();
+    twice["steps"].as_array_mut().unwrap().push(step);
+    assert_eq!(engine.call(9, "render", twice)["error"]["code"], "AQE-ENGINE-PROTOCOL");
+}
+
+#[test]
 fn shorten_pauses_keeps_no_folder_of_a_source_that_is_no_audio() {
     let dir = temp_dir("pauses_invalid");
     let source = dir.join("bad.wav");
@@ -1771,7 +1826,6 @@ fn analyze_decodes_what_praat_cannot_read_with_ffmpeg() {
         assert!(voiced.len() > 50, "{}", path.display());
         assert!(voiced.iter().all(|f| (75.0..=500.0).contains(f)), "{}", path.display());
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1814,7 +1868,6 @@ fn analyze_results_are_cached_per_file_and_settings() {
         .filter_map(Value::as_f64)
         .collect();
     assert!(tone.iter().all(|f| (f - 220.0).abs() < 1.0), "{tone:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1831,7 +1884,6 @@ fn a_click_during_the_same_background_analysis_waits_for_it_instead_of_analysing
     let cached = replies.iter().filter(|r| r["ok"]["cached"] == true).count();
     assert_eq!(cached, 1, "one analysis, one cache hit");
     assert_eq!(series(&replies[0]["ok"]), series(&replies[1]["ok"]));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1957,5 +2009,4 @@ fn analyze_errors_are_coded_as_the_originals() {
         engine.call(5, "analyze", json!({"path": wav, "settings": settings}))["ok"]["decoder"],
         "praat"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

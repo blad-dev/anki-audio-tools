@@ -364,7 +364,7 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
             | Step::PitchHum { .. } => {
                 return Err(Failure::new(
                     ErrorCode::Protocol,
-                    "compress, region, denoise, shorten_pauses and pitch_hum stand alone",
+                    "compress, region, denoise and pitch_hum stand alone, and pauses are cut once",
                 ))
             }
         };
@@ -447,10 +447,16 @@ pub(crate) fn render(
             model_ms: Some(denoised.model_ms),
         });
     }
-    if let [Step::ShortenPauses(step)] = p.steps.as_slice() {
+    let (pauses, others): (Vec<Step>, Vec<Step>) = p
+        .steps
+        .iter()
+        .cloned()
+        .partition(|step| matches!(step, Step::ShortenPauses(_)));
+    if let [Step::ShortenPauses(step)] = pauses.as_slice() {
+        let edit = edit_of(&others)?;
         let started = Instant::now();
         let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
-        let shortened = shorten_pauses(p, step, &probed, &shared.models, cancel, &announce)?;
+        let shortened = shorten_pauses(p, step, &edit, &probed, &shared.models, cancel, &announce)?;
         return Ok(RenderResult {
             output: shortened.output.to_string_lossy().into_owned(),
             duration_ms: shortened.duration_ms,

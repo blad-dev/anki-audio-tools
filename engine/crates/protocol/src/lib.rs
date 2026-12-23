@@ -163,7 +163,7 @@ pub enum Step {
         post_filter: bool,
         limit_db: f64,
     },
-    /// Shorten Pauses (F-OPS-10): alone in its render.
+    /// Shorten Pauses (F-OPS-10): alone in its render, or with the field's volume and speed after it.
     ShortenPauses(PausesStep),
     /// Pitch Hum (F-OPS-19, F-OPS-20): alone in its render.
     PitchHum {

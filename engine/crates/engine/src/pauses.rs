@@ -10,8 +10,9 @@ use sha2::{Digest, Sha256};
 use snappy_media::Reader;
 use snappy_neural::{DpdfNet, Silero, SileroSettings};
 use snappy_ops::pauses::{
-    cut_pauses, filter_script, limit_ms, pause_filter_graph, silencedetect_filter, silences_between_speech,
-    silences_found, silences_printed, silero_flags, silero_settings_printed, speech_found, Interval,
+    after_the_cut, cut_pauses, filter_script, limit_ms, pause_filter_graph, silencedetect_filter,
+    silences_between_speech, silences_found, silences_printed, silero_flags, silero_settings_printed, speech_found,
+    Interval,
 };
 use snappy_ops::{resolve_output_policy, Edit, SourceMeta};
 use snappy_protocol::{OutputFormat, PauseDetector, PausesStep, RenderParams};
@@ -165,9 +166,12 @@ fn timeline_json(keep: &[Interval]) -> Value {
     keep.iter().map(of).collect()
 }
 
+/// Cuts the pauses out of the clip, then applies `edit` to what is left.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn shorten_pauses(
     p: &RenderParams,
     step: &PausesStep,
+    edit: &Edit,
     source: &Probed,
     models: &Models,
     cancel: &AtomicI32,
@@ -194,8 +198,8 @@ pub(crate) fn shorten_pauses(
             "source_file": input.file_name().map(|name| name.to_string_lossy()),
             "left_trim_ms": 0,
             "right_trim_ms": 0,
-            "speed": 1.0,
-            "volume_db": 0.0,
+            "speed": edit.speed,
+            "volume_db": edit.volume_db,
             "remove_internal_pauses_enabled": true,
         },
         "config": step.artifacts.config,
@@ -232,7 +236,7 @@ pub(crate) fn shorten_pauses(
     let policy = resolve_output_policy(p.format, &source.meta);
     let output = Path::new(&p.output_dir).join(format!("{}{}", p.output_stem, policy.extension));
     let kept_copy = run.path(&format!("07_final_output{}", policy.extension));
-    let result = stages(&mut run, p, step, source, models, cancel, &output, &kept_copy);
+    let result = stages(&mut run, p, step, edit, source, models, cancel, &output, &kept_copy);
     let duration_ms = result.as_ref().ok().map(|done| done.duration_ms);
     if let Err(failure) = &result {
         run.set("errors", json!([failure.message]));
@@ -252,6 +256,7 @@ fn stages(
     run: &mut Run<'_>,
     p: &RenderParams,
     step: &PausesStep,
+    edit: &Edit,
     source: &Probed,
     models: &Models,
     cancel: &AtomicI32,
@@ -295,7 +300,8 @@ fn stages(
         Some(loading) => Some(loading.join().expect("loading thread")?),
         None => None,
     };
-    let encoder = |reader: &mut Reader<'_>| encode(&working, Some(reader), output, "anull", &policy, cancel);
+    let after = after_the_cut(edit);
+    let encoder = |reader: &mut Reader<'_>| encode(&working, Some(reader), output, &after, &policy, cancel);
     let mut early: Option<Early> = None;
     let mut cleaning_ms = None;
     let mut heard = working.clone();
@@ -362,7 +368,7 @@ fn stages(
     let file = run.write_json("05_timeline.json", &timeline)?;
     run.keep("timeline", &file, "application/json");
     run.set("timeline", timeline);
-    let graph = pause_filter_graph(&plan.keep, &Edit::default());
+    let graph = pause_filter_graph(&plan.keep, edit);
     let script = run.write("06_filter_complex.ffscript", filter_script(&graph).as_bytes())?;
     run.keep("filter_complex_script", &script, "text/plain");
 

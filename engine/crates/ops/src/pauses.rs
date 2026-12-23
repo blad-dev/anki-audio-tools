@@ -268,6 +268,12 @@ pub fn pause_filter_graph(keep: &[Interval], edit: &Edit) -> String {
     }
     let inputs: String = (0..keep.len()).map(|index| format!("[a{index}]")).collect();
     chains.push(format!("{inputs}concat=n={}:v=0:a=1[cat]", keep.len()));
+    chains.push(format!("[cat]{}", after_the_cut(edit)));
+    chains.join(";")
+}
+
+/// The part of the graph behind the cut: the field's volume and speed.
+pub fn after_the_cut(edit: &Edit) -> String {
     let mut output = Vec::new();
     if edit.volume_db.abs() >= 1e-6 {
         output.push(format!("volume={:.2}dB", edit.volume_db));
@@ -278,6 +284,5 @@ pub fn pause_filter_graph(keep: &[Interval], edit: &Edit) -> String {
     if output.is_empty() {
         output.push("anull".to_owned());
     }
-    chains.push(format!("[cat]{}", output.join(",")));
-    chains.join(";")
+    output.join(",")
 }
