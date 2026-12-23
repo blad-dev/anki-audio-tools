@@ -250,3 +250,7 @@ def test_the_files_a_jump_passes_and_a_base_that_was_deleted() -> None:
     fs.rebase()
     assert (fs.base_filename, fs.current_filename, fs.state) == ("b.mp3", "b.mp3", EditState())
     assert fs.names("undo", 1) == ["b.mp3", "a.wav"]
+
+
+def test_a_new_session_has_no_copies_yet() -> None:
+    assert FieldSession(1, 0, "a.mp3").copies == set()

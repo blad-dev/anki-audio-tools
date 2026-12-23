@@ -399,3 +399,10 @@ def test_any_recording_button_shows_the_whole_recording_panel(one: str) -> None:
 def test_the_saved_pitch_hum_mode_is_used() -> None:
     assert quick_settings({"pitch_hum_mode": "pitch_tier"})["pitch_hum_mode"] == "pitch_tier"
     assert quick_settings({"pitch_hum_mode": "loud"})["pitch_hum_mode"] == "direct"
+
+
+def test_the_comparison_after_recording_is_off_until_chosen() -> None:
+    chosen = [
+        quick_settings({"compare_after_recording": value})["compare_after_recording"] for value in (True, False, 1)
+    ]
+    assert chosen == [True, False, False]

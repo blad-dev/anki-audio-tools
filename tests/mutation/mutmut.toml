@@ -22,6 +22,7 @@ only_mutate = [
   "snappy_audio_editor/settings.py",
   "snappy_audio_editor/sound_refs.py",
   "snappy_audio_editor/support_report.py",
+  "snappy_audio_editor/text_size.py",
   "snappy_audio_editor/toolbar.py",
   "snappy_audio_editor/triggers.py",
 ]

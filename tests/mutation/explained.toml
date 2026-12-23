@@ -118,9 +118,14 @@ like = 'indent=⟦|⟦indent=2|sort_keys=⟦|⟦sort_keys=True'
 why = "The layout of a file only the add-on reads."
 
 [[python]]
-where = "triggers.State.done"
+where = "triggers.State.__init__"
 like = 'indent=⟦|⟦indent=2|sort_keys=⟦|⟦sort_keys=True'
 why = "The layout of a file only the add-on reads."
+
+[[python]]
+where = "triggers.State.__init__"
+like = 'entries = ⟦None → ""⟧'
+why = "Neither is a record."
 
 [[python]]
 where = "editor_mount.play_settings"

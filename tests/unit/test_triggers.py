@@ -468,7 +468,11 @@ def test_a_line_cut_off_by_a_crash_costs_only_itself(tmp_path: Path) -> None:
     state = State(tmp_path, "/c.anki2")
     state.done(job, "1.mp3", None)  # type: ignore[arg-type]
     with state.added.open("a", encoding="utf-8") as added:
-        added.write('["[2,\\"r\\",\\"Front\\"]", {"status": "succ')
+        added.write('["[2,\\"r\\",\\"Front\\"]", {"status": "succ\n')
+    with state.added.open("ab") as added_bytes:
+        added_bytes.write(b"\xff\n")
+    third = SimpleNamespace(rule=job.rule, key='[3,"r","Front"]')
+    state.done(third, "3.mp3", None)  # type: ignore[arg-type]
     again = State(tmp_path, "/c.anki2")
     assert again.entries == state.entries
     again.done(job, "2.mp3", None)  # type: ignore[arg-type]

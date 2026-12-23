@@ -8,6 +8,7 @@ from snappy_audio_editor.sound_refs import (
     SUPPORTED_AUDIO_EXTENSIONS,
     add_sound,
     find_sound_references,
+    insert_sound_after,
     is_supported_audio_filename,
     replace_sound_reference,
     safe_media_basename,
@@ -199,9 +200,15 @@ def test_a_name_goes_into_the_field_escaped_as_anki_does() -> None:
 
 @pytest.mark.parametrize("text", ["", "<b>word</b>", "[sound:a.mp3]", "[sound:a&amp;b.mp3] word"])
 def test_a_copied_sound_goes_to_the_end_and_comes_out_again(text: str) -> None:
-    added = add_sound(text, "a&b.mp3")
-    assert added == f"{text} [sound:a&amp;b.mp3]".lstrip()
-    assert without_last_sound(added, "a&b.mp3") == text
+    added = add_sound(text, "a&'b'.mp3")
+    assert added == f"{text} [sound:a&amp;'b'.mp3]".lstrip()
+    assert without_last_sound(added, "a&'b'.mp3") == text
+
+
+def test_a_copied_part_goes_behind_its_sound() -> None:
+    text = "x [sound:a.mp3] y"
+    added = insert_sound_after(text, find_sound_references(text)[0], "a&'b'.mp3")
+    assert added == "x [sound:a.mp3] [sound:a&amp;'b'.mp3] y"
 
 
 def test_only_the_last_tag_of_that_file_comes_out() -> None:

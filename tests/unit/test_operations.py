@@ -20,6 +20,7 @@ from snappy_audio_editor.operations import (
     denoise_label,
     denoise_params,
     denoise_summary,
+    loudness_params,
     make_output_stem,
     make_visualization_stem,
     operation_summary,
@@ -368,6 +369,7 @@ def test_region_edits_follow_the_configured_output_format_and_ignore_an_invalid_
 def test_region_edits_say_what_they_did_like_the_original() -> None:
     assert region_summary(500, 1250, keep=False) == "Deleted selection 500-1250 ms."
     assert region_summary(500, 1250, keep=True) == "Kept only selection 500-1250 ms."
+    assert region_summary(500, 1250, keep=True, beside=True) == "Copied selection 500-1250 ms into a new file."
 
 
 def test_an_edit_keeps_the_pauses_cut() -> None:
@@ -404,3 +406,14 @@ def test_new_files_keep_hyphens_and_get_a_name_of_their_own() -> None:
     assert names[0] != names[1]
     assert re.fullmatch(r"a-b_c__aqe_\d{8}_\d{6}_\d{6}_[0-9a-f]{8}", names[0])
     assert len(make_visualization_stem("x" * 300 + ".mp3", NOW) + ".svg") == 120
+
+
+@pytest.mark.parametrize(("chosen", "made"), [("mp3", "mp3"), ("wma", "source"), (None, "source")])
+def test_the_same_loudness_keeps_the_format_that_is_set(chosen: object, made: str) -> None:
+    assert loudness_params("/m/a.ogg", "/out", "x", chosen) == {
+        "source": "/m/a.ogg",
+        "output_dir": "/out",
+        "output_stem": "x",
+        "steps": [{"op": "loudness"}],
+        "format": made,
+    }

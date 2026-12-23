@@ -180,3 +180,19 @@ def test_a_rule_with_gaps_is_shown_with_empty_texts() -> None:
     rule = {**RULE, "event": "edit", "note_type": {"id": "5"}, "source_field": None}
     (seen,) = shown(audio_trigger_rules=[rule])["audio_trigger_rules"]
     assert seen == {**RULE, "event": "edit", "note_type": {"id": None, "name": ""}, "source_field": ""}
+
+
+def test_what_the_user_chose_is_shown() -> None:
+    chosen = {
+        "recordings_after_note": "trash",
+        "keyboard_shortcuts": {"play": "Ctrl+Alt+P"},
+        "interface_size_percent": 150,
+    }
+    config = shown(**chosen)
+    assert {key: config[key] for key in chosen} == chosen
+    assert {key: checked(config)[key] for key in chosen} == chosen
+
+
+def test_a_size_that_is_none_of_the_choices_is_not_saved() -> None:
+    with pytest.raises(ValueError, match="interface_size_percent"):
+        checked({**shown(), "interface_size_percent": 130})

@@ -128,7 +128,8 @@ def python(jobs: int) -> list[Mutant]:
     print("+ mutmut run", f"(log: {log})", flush=True)
     with log.open("w") as out:
         args = [tool / "bin" / "mutmut", "run", "--max-children", str(jobs)]
-        if subprocess.run(args, cwd=work, stdout=out, stderr=subprocess.STDOUT, check=False).returncode:
+        env = {**os.environ, "TZ": "Asia/Tokyo"}  # GitHub's machines have UTC, which hides a wrong time zone
+        if subprocess.run(args, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT, check=False).returncode:
             raise SystemExit(log.read_text(encoding="utf-8")[-3000:])
     listing = "import json, sys; sys.path.insert(0, '.'); " + _LIST
     found = subprocess.run([tool / "bin" / "python", "-c", listing], cwd=work, stdout=subprocess.PIPE, check=True)

@@ -355,6 +355,10 @@ def test_every_time_is_utc_wherever_the_user_lives(
         (PureWindowsPath("C:\\Users\\Max M"), '"c:\\\\users\\\\max m\\\\AppData"', '"~\\\\AppData"'),
         (PureWindowsPath("C:\\Users\\Max M"), "C:/Users/Max M/x and D:\\Max M\\y", "~/x and D:\\<user>\\y"),
         (PurePosixPath("/"), "/var/log/a", "/var/log/a"),
+        (PurePosixPath("/root"), "/root/a", "~/a"),
+        (PurePosixPath("/home/Xaver"), "/home/Xaver/a", "~/a"),
+        (PurePosixPath("/home/X"), "/home/X/a", "~/a"),
+        (PurePosixPath("/home/maria"), "/media/MARIA/usb", "/media/<user>/usb"),
     ],
 )
 def test_a_report_does_not_name_the_user(home: PurePath, text: str, said: str) -> None:
