@@ -47,6 +47,7 @@ class FieldSession:
         "_generation",
         "_pending",
         "base_filename",
+        "copies",
         "current_filename",
         "history_size",
         "index",
@@ -68,6 +69,8 @@ class FieldSession:
         self.current_filename = base_filename
         self.state = EditState()
         self.summary = ""
+        # What Copy Region cut out of it, to keep the next one behind them (SPEC C14).
+        self.copies: set[str] = set()
         self.undo: list[HistoryEntry] = []
         self.redo: list[HistoryEntry] = []
         self.history_size = DEFAULT_HISTORY_SIZE

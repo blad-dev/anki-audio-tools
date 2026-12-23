@@ -40,6 +40,7 @@ import {
   QUICK_KEY,
   QUICK_OF,
   type RegionButton,
+  type RegionOp,
   type TakeCommand,
   TITLES,
   compressTitle,
@@ -79,13 +80,15 @@ const TEXT = {
 };
 
 type RowButton = ToolbarButton & { command: RowCommand };
-const isRegionButton = (item: ToolbarButton): item is RegionButton => item.command === "delete-selection" || item.command === "delete-rest";
+const REGION: readonly RegionOp[] = ["copy-selection", "delete-selection", "delete-rest"];
+const isRegion = (command?: string): command is RegionOp => REGION.includes(command as RegionOp);
+const isRegionButton = (item: ToolbarButton): item is RegionButton => isRegion(item.command);
 const isRowButton = (item: ToolbarButton): item is RowButton => !isRegionButton(item);
 
 const BACK = "chorusing-back";
 const FORWARD = "chorusing-forward";
 const RECORD = "record-voice";
-const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "delete-selection" as const, "delete-rest" as const].map(
+const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), ...REGION].map(
   (command) => ({ command, mode: "text" }),
 );
 
@@ -130,7 +133,8 @@ const MAX_COPY_MS = 300_000; // a mono copy of 5 minutes takes 29 MB
 // The buttons that are disabled for reasons of their own, not only by the lock.
 const isStep = (command: string | undefined): command is typeof BACK | typeof FORWARD => command === BACK || command === FORWARD;
 const isTake = (command: string | undefined): command is TakeCommand => command !== undefined && command.includes("record");
-const isOwn = (command: string | undefined): boolean => command === "undo" || command === "redo" || isStep(command) || isTake(command);
+const isHistory = (command: string | undefined): command is HistoryDirection => command === "undo" || command === "redo";
+const isOwn = (command: string | undefined): boolean => isHistory(command) || isStep(command) || isTake(command);
 
 // Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
 // icon with the label as its accessible name.
@@ -163,6 +167,7 @@ function panel(label: string, title: string, body: string): string {
 // popover (F-TB-16, F-TB-17); Play, Undo and Redo are split buttons of their own (F-TB-06, F-TB-19).
 function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
   let html = "";
+  let paired = false;
   for (let index = 0; index < toolbar.length; index += 1) {
     const item = toolbar[index];
     const command = item.command;
@@ -187,10 +192,14 @@ function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
     } else if (command === "show-file" || command === "settings" || isStep(command)) {
       html += commandButton(item);
     } else {
-      const history = command === "undo" || command === "redo";
+      const history = isHistory(command);
+      const pair = command === "undo" && toolbar[index + 1]?.command === "redo"; // they wrap together
       const name = BUTTONS[command][0];
       const label = history ? t`${name} history` : t`${name} quick settings`;
+      if (pair) html += '<span class="sae-pair">';
       html += split(command, commandButton(item), toggleButton(command as MenuKind, history ? "menu" : "dialog", label));
+      if (paired) html += "</span>";
+      paired = pair;
     }
   }
   const template = document.createElement("template");
@@ -224,7 +233,7 @@ const STYLE =
   '.sae-status[data-kind="error"]{font-weight:700}' +
   ".sae-status :is(a,button){margin:0 0 0 6px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}" +
   ".sae-button>svg{display:block}" +
-  ".sae-split{display:inline-flex}.sae-split[hidden]{display:none}" +
+  ".sae-split,.sae-pair{display:inline-flex}.sae-pair{gap:5px}.sae-split[hidden]{display:none}" +
   ".sae-panel{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:9px;background:color-mix(in srgb,Canvas 94%,var(--sae-border))}" +
   ".night-mode .sae-panel{background:color-mix(in srgb,Canvas 90%,var(--sae-border))}.sae-panel>span:first-child{font-size:11px;padding:0 5px;white-space:nowrap}" +
   ".sae-controls .sae-panel .sae-button{background:color-mix(in srgb,Canvas 90%,transparent)!important}" +
@@ -736,7 +745,7 @@ class Runtime implements MenuHost {
       this.withMenus(field, (menus) => menus.commands.convert(field, "mp3", unplayable));
       return;
     }
-    if (command === "undo" || command === "redo") {
+    if (isHistory(command)) {
       this.sendHistory(field, command, 1);
     } else if (command === "play") {
       this.playPause(field);
@@ -756,7 +765,7 @@ class Runtime implements MenuHost {
       this.analyze(field, true);
     } else if (command === "settings") {
       this.send({ cmd: "settings", note: this.note, ord: field.ord });
-    } else if (command === "delete-selection" || command === "delete-rest") {
+    } else if (isRegion(command)) {
       this.withMenus(field, (menus) => menus.commands.cut(field, command));
     }
   }
@@ -1364,14 +1373,21 @@ class Runtime implements MenuHost {
   // stays picked where it moved, else the first is; Python sends every file's history next (SPEC C8).
   private applySource(field: FieldControls, event: SourceEvent): void {
     this.stopPlayback(field);
-    this.menus?.dropTake(field);
+    this.showSounds(field, event.html);
     const picked = field.filename;
     const kept = picked !== null && event.files[field.file] === picked;
     field.files = event.files.slice();
     field.histories = field.files.map(emptyHistory);
+    if (event.html === undefined) this.menus?.dropTake(field);
     this.select(field, kept ? field.file : Math.max(0, picked === null ? 0 : field.files.indexOf(picked)));
     if (this.busy !== field) this.setStatus(field, "info", "");
     this.follow(field);
+  }
+
+  // Anki leaves the input that has the caret as it is.
+  private showSounds(field: FieldControls, html?: string): void {
+    const container = field.root.previousElementSibling;
+    if (html !== undefined && container?.contains(document.activeElement)) this.withMenus(field, (menus) => menus.showSounds(container, html));
   }
 
   private applyField(field: FieldControls, event: FieldEvent): void {
@@ -1379,9 +1395,7 @@ class Runtime implements MenuHost {
       field.files[event.file] = event.filename;
       this.select(field, event.file);
     }
-    const container = field.root.previousElementSibling;
-    const html = event.html;
-    if (container?.contains(document.activeElement) && html !== undefined) this.withMenus(field, (menus) => menus.showSounds(container, html));
+    this.showSounds(field, event.html);
     this.setStatus(field, "info", event.text ?? "");
     this.unlock(field);
     this.startPlayback(field, true, true); // play after an edit, undo or redo (F-PLY-03, F-HIS-01)

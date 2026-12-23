@@ -73,8 +73,9 @@ export class Commands {
   cut(field: FieldControls, op: RegionOp): void {
     const part = this.host.partial(field);
     if (this.host.busy || !part || field.filename === null) return;
-    const keep = op === "delete-rest";
-    this.start(field, keep ? t`Deleting rest...` : t`Deleting region...`);
+    const beside = op === "copy-selection";
+    const keep = op !== "delete-selection";
+    this.start(field, beside ? t`Copying region...` : keep ? t`Deleting rest...` : t`Deleting region...`);
     this.host.send({
       cmd: "region",
       note: this.host.note,
@@ -84,6 +85,7 @@ export class Commands {
       start_ms: Math.round(part.startMs),
       end_ms: Math.round(part.endMs),
       keep,
+      ...(beside && { beside }),
     });
   }
 

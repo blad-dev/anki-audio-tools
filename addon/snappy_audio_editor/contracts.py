@@ -70,7 +70,7 @@ CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
 QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
-TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest")
+TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest")
 BATCH_OPERATION_VALUES = ("graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset")
 EXPORT_MODE_VALUES = ("zip", "combined_mp3")
 
@@ -498,7 +498,7 @@ if TYPE_CHECKING:
 
 
     class RegionCommand(TypedDict):
-        """Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. Refused if the field's file is no longer source, the one the selection was made on."""
+        """Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. With beside (Copy Region, SPEC C14) the result is a further file in the field, after file. Refused if the field's file is no longer source, the one the selection was made on."""
 
         cmd: Literal["region"]
         note: str
@@ -509,6 +509,7 @@ if TYPE_CHECKING:
         start_ms: int
         end_ms: int
         keep: bool
+        beside: NotRequired[bool]
 
 
     class AnalyzeCommand(TypedDict):
@@ -657,8 +658,9 @@ if TYPE_CHECKING:
 
 
     class SourceEvent(TypedDict):
-        """The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8)."""
+        """The user changed the field's audio by hand, or Copy Region added a file (then with the field's new html, SPEC C14): the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8)."""
 
+        html: NotRequired[str]
         type: Literal["source"]
         note: str
         ord: int
@@ -770,7 +772,7 @@ if TYPE_CHECKING:
         graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs
 
 
-    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest"]'
+    ToolbarCommand: TypeAlias = 'Literal["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest"]'
 
 
     class ToolbarButton(TypedDict):
@@ -900,6 +902,7 @@ if TYPE_CHECKING:
         selection_marker_shift_buttons_enabled: bool
         chorusing_marker_interval_ms: int
         editor_history_size: int
+        language: Literal["", "en", "de", "ja", "ru", "vi", "zh_CN", "zh_TW"]
         batch_files_at_once: Literal[0, 1, 2, 4, 8]
         enable_reviewer_editor: bool
         debug_logging: bool

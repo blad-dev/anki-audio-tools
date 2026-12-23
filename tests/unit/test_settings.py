@@ -58,6 +58,8 @@ def test_an_empty_or_broken_config_shows_the_defaults() -> None:
         ("editor_history_size", 1000, 100),
         ("batch_files_at_once", 8, 8),
         ("batch_files_at_once", 0, 0),
+        ("language", "zh_CN", "zh_CN"),
+        ("language", "", ""),
         ("repeat_pause_seconds", 1.55, 1.6),
         ("speed_step", 9, 5.0),
         ("share_target", "catbox", "catbox"),
@@ -78,6 +80,8 @@ def test_a_value_is_brought_into_its_range(key: str, value: object, saved: objec
         ("batch_files_at_once", 3),
         ("batch_files_at_once", True),
         ("batch_files_at_once", "4"),
+        ("language", "fr"),
+        ("language", None),
         ("visible_editor_buttons", "aqe:play"),
         ("editor_button_modes", {"aqe:play": "picture"}),
         ("audio_trigger_rules", {}),
@@ -145,6 +149,8 @@ def test_only_what_the_user_changed_is_saved() -> None:
         ("editor_history_size", "30", 30),
         ("batch_files_at_once", 2, 2),
         ("batch_files_at_once", 3, 0),
+        ("language", "de", "de"),
+        ("language", ["de"], ""),
     ],
 )
 def test_a_saved_number_is_shown(key: str, saved: object, seen: object) -> None:

@@ -43,12 +43,12 @@ PAUSE_DEFAULTS = {
 }
 
 
-def test_defaults_are_the_originals_17_visible_commands_and_per_command_modes() -> None:
-    assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 17
+def test_defaults_are_the_originals_17_visible_commands_and_copy_region_and_per_command_modes() -> None:
+    assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 18
     assert "aqe:volume-up" not in DEFAULT_VISIBLE_EDITOR_BUTTONS
     assert DEFAULT_EDITOR_BUTTON_MODES["aqe:slower"] == "icon"
     assert DEFAULT_EDITOR_BUTTON_MODES["aqe:preset"] == "text"
-    assert len(DEFAULT_EDITOR_BUTTON_MODES) == 25
+    assert len(DEFAULT_EDITOR_BUTTON_MODES) == 26
 
 
 def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume() -> None:
@@ -68,6 +68,7 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "undo", "mode": "icon"},
         {"command": "redo", "mode": "icon"},
         {"command": "settings", "mode": "icon"},
+        {"command": "copy-selection", "mode": "icon"},
         {"command": "delete-selection", "mode": "icon"},
         {"command": "delete-rest", "mode": "icon"},
     ]

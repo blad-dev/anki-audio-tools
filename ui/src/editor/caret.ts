@@ -11,8 +11,17 @@ interface CodeMirror {
 // As Python reads them: a name may have a ] itself, before its extension.
 const SOUND = /\[sound:(?:(?:(?!\[sound:)[^])*\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav|webm)[\s.]*|[^\]]*)\]/gi;
 
-/** Every sound that differs from ``wanted``, last first; none if there are more or fewer: that text is another one. */
+/**
+ * Every sound that differs from ``wanted``, last first; none if there are more or fewer: that text is another one. But a
+ * single new one, with all others as they are, goes after the one before it.
+ */
 function outdated<T>(found: [string, T][], wanted: readonly string[]): [string, T, string][] {
+  if (found.length > 0 && wanted.length === found.length + 1) {
+    const added = [...found, null].findIndex((sound, index) => sound?.[0] !== wanted[index]);
+    const before = found[added - 1];
+    const same = found.slice(added).every(([name], index) => name === wanted[added + 1 + index]);
+    return before && same ? [[before[0], before[1], `${before[0]} ${wanted[added]}`]] : [];
+  }
   if (found.length !== wanted.length) return [];
   return found.flatMap(([old, at], index) => (old === wanted[index] ? [] : [[old, at, wanted[index]] as [string, T, string]])).reverse();
 }

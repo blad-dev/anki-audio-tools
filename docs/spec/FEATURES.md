@@ -82,7 +82,7 @@ The English locale `main:addon/anki_audio_quick_editor/locales/en.json` is the c
 - **F-TB-15: Pitch Hum.** A split button with mode Pitch-to-hum or PitchTier and a "Hum it now" button.
 - **F-TB-16: Slower / Faster.** The grouped split "Speed": a shared speed-step menu with "Make slower" and "Make faster".
 - **F-TB-17: Volume − / +.** The grouped split "Volume": a shared dB-step menu with "Make quieter" and "Make louder".
-- **F-TB-18: Delete Region / Delete the rest.** Plain buttons, also shown in the selection toolbar. Both need a graph selection.
+- **F-TB-18: Delete Region / Delete the rest.** Plain buttons, also shown in the selection toolbar. Both need a graph selection. v2 has a third, Copy Region: the selection as a further file (SPEC C14).
 - **F-TB-19: Undo / Redo.** History split buttons. The primary segment moves one step. The menu lists up to `editor_history_size` (max 100) operation summaries, and clicking one jumps several steps. The jump is validated in Python.
 - **F-TB-20: Settings.** Opens the Settings dialog. The editor controls refresh after Save.
 - **F-TB-21: Record / Stop.** A split button with the countdown seconds. It needs a drawn graph.
@@ -407,8 +407,9 @@ The default comes first. Source: `main:addon/anki_audio_quick_editor/config.json
 | `show_graph_by_default` | false | |
 | `selection_marker_shift_buttons_enabled` | false | |
 | `editor_history_size` | 100 | 1–100 |
+| `language` | "" | "" (Anki's), de, en, ja, ru, vi, zh_CN, zh_TW; v2's own, see C15 |
 | `batch_files_at_once` | 0 | 0 (auto), 1, 2, 4, 8; v2's own, see C12 |
-| `visible_editor_buttons` | 17 commands (F-TB-01) | enum of 25 commands |
+| `visible_editor_buttons` | 17 commands (F-TB-01) and Copy Region | enum of 26 commands |
 | `editor_button_modes` | per command | text, icon |
 | `graph_voice_range` | general | bass, low, general, high, child |
 | `graph_recording_condition` | auto | auto, very_noisy, noisy, normal, clean, studio |
@@ -463,7 +464,7 @@ The default comes first. Source: `main:addon/anki_audio_quick_editor/config.json
 
 ## F-UX: Cross-cutting
 
-- **F-UX-01: Languages.** de, en, ja, ru, vi, zh_CN and zh_TW. The language follows Anki's, and RTL direction is detected (`locales/*.json`).
+- **F-UX-01: Languages.** de, en, ja, ru, vi, zh_CN and zh_TW. The language follows Anki's or the choice in Settings (SPEC C15), and RTL direction is detected (`locales/*.json`).
 - **F-UX-02: Dark mode.** Follows Anki's night mode. Batch SVGs use `prefers-color-scheme`.
 - **F-UX-03: No system notifications.** Results and errors appear only as inline statuses, dialogs and the clipboard.
 - **F-UX-04: Closed editor.** A result that arrives after its editor closed is dropped silently, with no error dialog. This comes from fix 6e15a85 and the e2e test `test_editor_closed_during_work_workflow`, both only on the `linux-support` branch.

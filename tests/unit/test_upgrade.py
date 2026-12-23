@@ -27,7 +27,9 @@ def test_the_settings_of_every_past_version_come_over(version: str) -> None:
     assert {key: shown[key] for key in kept} == {key: theirs[key] for key in kept}
     # an old button order is ours now, a button that is no more is gone, and version 2's two buttons were added
     known = {button for button in theirs[BUTTONS] if button in OURS[MODES]} if BUTTONS in theirs else set(OURS[BUTTONS])
-    added = set(imports.BUTTONS_OF_VERSION_2) if theirs["_config_version"] < 2 else set()
+    added: set[str] = set(imports.BUTTONS_OF_VERSION_2) if theirs["_config_version"] < 2 else set()
+    if (known | added) & set(imports.BUTTONS_OF_VERSION_2):
+        added.add("aqe:copy-selection")  # ours, beside them (SPEC C14)
     assert set(shown[BUTTONS]) == known | added
     assert shown[MODES] == OURS[MODES] | {
         key: mode for key, mode in theirs.get(MODES, {}).items() if key in OURS[MODES]

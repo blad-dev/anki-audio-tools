@@ -202,7 +202,7 @@
     },
     "RegionCommand": {
       "type": "object",
-      "description": "Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. Refused if the field's file is no longer source, the one the selection was made on.",
+      "description": "Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. With beside (Copy Region, SPEC C14) the result is a further file in the field, after file. Refused if the field's file is no longer source, the one the selection was made on.",
       "required": ["cmd", "note", "ord", "file", "source", "start_ms", "end_ms", "keep"],
       "additionalProperties": false,
       "properties": {
@@ -214,7 +214,8 @@
         "source": { "type": "string" },
         "start_ms": { "type": "integer", "minimum": 0 },
         "end_ms": { "type": "integer", "minimum": 0 },
-        "keep": { "type": "boolean" }
+        "keep": { "type": "boolean" },
+        "beside": { "type": "boolean" }
       }
     },
     "AnalyzeCommand": {
@@ -428,10 +429,11 @@
     },
     "SourceEvent": {
       "type": "object",
-      "description": "The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8).",
+      "description": "The user changed the field's audio by hand, or Copy Region added a file (then with the field's new html, SPEC C14): the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8).",
       "required": ["type", "note", "ord", "files"],
       "additionalProperties": false,
       "properties": {
+        "html": { "type": "string" },
         "type": { "const": "source" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
@@ -590,8 +592,8 @@
     },
     "ToolbarCommand": {
       "type": "string",
-      "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last two sit in the graph's selection toolbar (F-TB-18).",
-      "enum": ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest"]
+      "description": "The toolbar buttons v2 has built so far, in toolbar order (F-TB-01); the last three sit in the graph's selection toolbar (F-TB-18).",
+      "enum": ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest"]
     },
     "ToolbarButton": {
       "type": "object",
@@ -711,7 +713,7 @@
     "SettingsConfig": {
       "type": "object",
       "description": "Every setting the Settings window edits (F-SET-02..05), by its key in the config.",
-      "required": ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms", "deep_filter_post_filter", "min_speed", "max_speed", "min_volume_db", "max_volume_db", "repeat_playback_by_default", "repeat_pause_seconds", "show_graph_by_default", "selection_marker_shift_buttons_enabled", "chorusing_marker_interval_ms", "editor_history_size", "batch_files_at_once", "enable_reviewer_editor", "debug_logging", "show_ffmpeg_commands", "visible_editor_buttons", "editor_button_modes", "audio_processing_presets", "audio_trigger_rules"],
+      "required": ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms", "deep_filter_post_filter", "min_speed", "max_speed", "min_volume_db", "max_volume_db", "repeat_playback_by_default", "repeat_pause_seconds", "show_graph_by_default", "selection_marker_shift_buttons_enabled", "chorusing_marker_interval_ms", "editor_history_size", "language", "batch_files_at_once", "enable_reviewer_editor", "debug_logging", "show_ffmpeg_commands", "visible_editor_buttons", "editor_button_modes", "audio_processing_presets", "audio_trigger_rules"],
       "additionalProperties": false,
       "properties": {
         "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
@@ -754,6 +756,7 @@
         "selection_marker_shift_buttons_enabled": { "type": "boolean" },
         "chorusing_marker_interval_ms": { "type": "integer", "minimum": 50, "maximum": 10000 },
         "editor_history_size": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "language": { "type": "string", "enum": ["", "en", "de", "ja", "ru", "vi", "zh_CN", "zh_TW"], "description": "The add-on's language, read when Anki starts; empty: Anki's (SPEC C15)." },
         "batch_files_at_once": { "type": "integer", "enum": [0, 1, 2, 4, 8], "description": "Files that Batch and Export work on at once; 0: half the cores, at most 4." },
         "enable_reviewer_editor": { "type": "boolean" },
         "debug_logging": { "type": "boolean" },

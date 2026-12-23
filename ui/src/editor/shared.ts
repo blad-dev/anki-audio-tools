@@ -90,7 +90,7 @@ export interface FieldControls {
 }
 
 // The commands of the graph's selection toolbar; the main toolbar has none of them (F-TB-18).
-export type RegionOp = Extract<ToolbarCommand, "delete-selection" | "delete-rest">;
+export type RegionOp = Extract<ToolbarCommand, "copy-selection" | "delete-selection" | "delete-rest">;
 export interface RegionButton {
   command: RegionOp;
   mode: ToolbarButton["mode"];

@@ -681,7 +681,7 @@ describe("the selection toolbar (F-TB-18, F-OPS-21)", () => {
   const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 5)));
   const plot = () => root().querySelector<HTMLElement>(".sae-graph-plot")!;
   const bar = () => root().querySelector<HTMLElement>(".sae-selection-toolbar");
-  const deleteButton = (name: "delete-selection" | "delete-rest") => root().querySelector<HTMLButtonElement>(`[data-sae-command="${name}"]`)!;
+  const deleteButton = (name: "copy-selection" | "delete-selection" | "delete-rest") => root().querySelector<HTMLButtonElement>(`[data-sae-command="${name}"]`)!;
   const regionCommands = () =>
     sent.map((message) => JSON.parse(message.slice("snappy:".length)) as Record<string, unknown>).filter((command) => command.cmd === "region");
   const pointer = (target: EventTarget, type: string, clientX: number) =>
@@ -737,6 +737,23 @@ describe("the selection toolbar (F-TB-18, F-OPS-21)", () => {
       { ...cut, keep: false },
       { ...cut, keep: true },
     ]);
+  });
+
+  it("asks Python for the selection as a further file, and goes on with this one (SPEC C14)", async () => {
+    const runtime = await drawn();
+    select(0.25, 0.5);
+    release(0.5);
+    deleteButton("copy-selection").click();
+    expect(root().querySelector(".sae-status")!.textContent).toBe("Copying region...");
+    expect(regionCommands()).toEqual([
+      { cmd: "region", note: "n1", ord: 0, file: 0, source: "a.wav", start_ms: 1000, end_ms: 2000, keep: true, beside: true },
+    ]);
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["a.wav", "a2.wav"] });
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Copied." });
+    expect(root().dataset.busy).toBeUndefined();
+    expect(root().querySelector(".sae-status")!.textContent).toBe("Copied.");
+    expect(api().graph(0)).toMatchObject({ selection: { startMs: 1000, endMs: 2000 } });
+    expect(bar()!.hidden).toBe(false);
   });
 
   it("deletes the selection with Backspace only while the graph itself has the focus", async () => {

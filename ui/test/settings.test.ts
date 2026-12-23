@@ -107,11 +107,15 @@ describe("General: which buttons the toolbar shows (F-SET-02)", () => {
     const cards = [...find("toolbar-visibility-buttons").children];
     expect(cards.map((node) => node.querySelector("h4")!.textContent)).toEqual([
       "Play", "Graph", "Folder", "Share", "Preset", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Markers", "Record / Play yours",
-      "Pitch Hum", "Convert", "Compress Audio", "Delete Region", "Delete the rest", "Undo", "Redo", "Settings",
+      "Pitch Hum", "Convert", "Compress Audio", "Copy Region", "Delete Region", "Delete the rest", "Undo", "Redo", "Settings",
     ]);
     expect(find("button-settings-denoise-standard-description").textContent).toBe("Removes noise and sometimes background music.");
-    expect(card("show-file").textContent).toContain("No extra settings");
-    expect(card("settings").textContent).toContain("No extra settings");
+    // A button with nothing more to set has one line, and still its two switches.
+    expect(card("show-file").classList.contains("sae-bare")).toBe(true);
+    expect(card("show-file").querySelectorAll("input").length).toBe(2);
+    expect(card("settings").classList.contains("sae-bare")).toBe(true);
+    expect(card("play").classList.contains("sae-bare")).toBe(false);
+    expect(document.body.textContent).not.toContain("No extra settings");
   });
 
   it("shows and hides a button, and draws it as an icon or as text", async () => {
@@ -213,6 +217,19 @@ describe("General: each button's own settings (F-SET-02)", () => {
       expect(other.value).toBe("3");
       expect(saved()[key]).toBe(3);
     }
+  });
+
+  it("begins with the language: Anki's, or one of ours by its own name", async () => {
+    await show();
+    const language = find("language") as unknown as HTMLSelectElement;
+    expect(document.querySelector(".sae-tab-panel select")).toBe(language);
+    expect([...language.options].map(({ value, text }) => [value, text])).toEqual([
+      ["", "Like Anki"], ["en", "English"], ["de", "Deutsch"], ["ja", "日本語"], ["ru", "Русский"], ["vi", "Tiếng Việt"], ["zh_CN", "简体中文"], ["zh_TW", "繁體中文"],
+    ]);
+    expect(language.value).toBe("");
+    language.value = "ru";
+    language.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(saved()).toEqual({ language: "ru" });
   });
 
   it("sets how many files Batch and Export work on at once", async () => {

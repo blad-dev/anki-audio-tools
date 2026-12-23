@@ -68,7 +68,7 @@ from .pause_artifacts import new_run
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .presets import preset_by_id, preset_options, run_steps
 from .review_targets import renumbered
-from .sound_refs import SoundReference, replace_sound_reference, supported_sound_references
+from .sound_refs import SoundReference, insert_sound_after, replace_sound_reference, supported_sound_references
 from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
@@ -578,12 +578,12 @@ def _drop_late_saves(note: Any, session: EditorSession) -> None:
             note.fields[ord_] = changes[-1][1]
 
 
-def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
+def _follow(editor: Any, session: EditorSession, ord_: int, *, shown: str | None = None) -> str | None:
     """The field's HTML once the session and the page follow its audio files; None if it has none.
 
     A file still in the field keeps its history wherever it moved; another file starts afresh (F-HIS-01, SPEC C8).
     The page learns about files changed by hand through a ``source`` event, which plays nothing, and then gets
-    every file's history again.
+    every file's history again. ``shown``: the field as we have just changed it, for its input.
     """
     html = editor.note.fields[ord_]
     names = [ref.filename for ref in supported_sound_references(html)]
@@ -611,7 +611,7 @@ def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
         if fs.current_filename not in names:
             _drop_prefetch(editor, fs)
     _prefetch(editor, _config(), files)
-    _send(editor, _source_event(token, ord_, names), *(_history_event(token, fs) for fs in files))
+    _send(editor, _source_event(token, ord_, names, shown), *(_history_event(token, fs) for fs in files))
     if note_id > 0:
         for fs in files:
             if all(fs is not kept for kept in old):
@@ -629,8 +629,11 @@ def _check_disk(editor: Any, session: EditorSession, fs: FieldSession) -> None:
             _load_persistent(editor, session.token, fs)
 
 
-def _source_event(token: str, ord_: int, files: list[str]) -> SourceEvent:
-    return {"type": "source", "note": token, "ord": ord_, "files": files}
+def _source_event(token: str, ord_: int, files: list[str], html: str | None = None) -> SourceEvent:
+    event: SourceEvent = {"type": "source", "note": token, "ord": ord_, "files": files}
+    if html is not None:
+        event["html"] = html
+    return event
 
 
 def _reference(field_html: str, fs: FieldSession) -> SoundReference | None:
@@ -878,6 +881,10 @@ def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, comman
     output_format = _config().get("output_format", "source")
     stem = make_output_stem(fs.current_filename, output_format)
     params = region_params(str(current), str(runtime.output_dir()), stem, start_ms, end_ms, output_format, keep=keep)
+    if command.get("beside") is True and keep:  # Copy Region (SPEC C14): this file and its state stay as they are
+        summary = region_summary(start_ms, end_ms, keep=keep, beside=True)
+        _render(editor, session, fs, fs.begin_edit(fs.state), params, summary, tr("Copying region"), beside=True)
+        return
     summary = region_summary(start_ms, end_ms, keep=keep)
     label = tr("Deleting rest with ffmpeg") if keep else tr("Deleting region with ffmpeg")
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, label)
@@ -1239,9 +1246,11 @@ def _render(
     *,
     steps: Generator[dict[str, Any], Path] | None = None,
     draw: DrawEvent | None = None,
+    beside: bool = False,
 ) -> None:
     """Run the engine render for ``generation``, ``label`` saying so meanwhile; its file goes into the field with
-    ``summary`` as status. A preset's further ``steps`` run first, each on the file before; ``draw`` follows the end."""
+    ``summary`` as status, ``beside`` the current file or else in its place. A preset's further ``steps`` run first,
+    each on the file before; ``draw`` follows the end."""
     assert mw is not None and mw.col is not None
     if not Path(params["source"]).is_file():
         fs.abandon(generation)
@@ -1276,7 +1285,9 @@ def _render(
             if _is_current(editor_ref, token, fs, generation):
                 request(reply["next"])
             return
-        _on_render_done(editor_ref, token, fs, key, generation, reply, summary, denoises=denoises, draw=draw)
+        _on_render_done(
+            editor_ref, token, fs, key, generation, reply, summary, denoises=denoises, draw=draw, beside=beside
+        )
 
     def progress(update: dict[str, Any]) -> None:
         argv = update.get("ffmpeg_equivalent")
@@ -1347,6 +1358,7 @@ def _on_render_done(
     *,
     denoises: bool = False,
     draw: DrawEvent | None = None,
+    beside: bool = False,
 ) -> None:
     editor = editor_ref()
     session = _session(editor)
@@ -1369,7 +1381,8 @@ def _on_render_done(
 
     def apply() -> None:
         if _is_current(editor_ref, token, fs, generation):
-            _apply_output(editor, fs, generation, reply["media"], token, summary)
+            put = _add_beside if beside else _apply_output
+            put(editor, fs, generation, reply["media"], token, summary)
             if draw is not None and fs.current_filename == reply["media"]:
                 _send(editor, draw)
         else:
@@ -1408,11 +1421,32 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
     )
 
 
-def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: str) -> None:
-    """Put ``fs.current_filename`` in the field and the page, with ``text`` as status and the new history."""
+def _add_beside(editor: Any, fs: FieldSession, generation: int, name: str, token: str, summary: str) -> None:
+    """Copy Region (SPEC C14): the new file follows ``fs``'s, and those copied from it before; ``fs`` stays as it is."""
+    old_html = editor.note.fields[fs.ord]
+    fs.abandon(generation)
+    if _reference(old_html, fs) is None:
+        _send_error(editor, token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
+        _trash(name)
+        return
+    last, *following = supported_sound_references(old_html)[fs.index :]
+    for reference in following:
+        if reference.filename not in fs.copies:
+            break
+        last = reference
+    fs.copies.add(name)
+    new_html = insert_sound_after(old_html, last, name)
+    _write_field(editor, fs.ord, new_html)
+    session = _session(editor)
+    assert session is not None
+    _follow(editor, session, fs.ord, shown=new_html)
+    _send_status(editor, token, fs.ord, "info", summary)
+
+
+def _write_field(editor: Any, ord_: int, new_html: str) -> None:
     assert mw is not None and mw.col is not None
-    before = [ref.filename for ref in supported_sound_references(editor.note.fields[fs.ord])]
-    editor.note.fields[fs.ord] = new_html
+    before = [ref.filename for ref in supported_sound_references(editor.note.fields[ord_])]
+    editor.note.fields[ord_] = new_html
     if isinstance(editor, reviewer.ReviewerEditor):
         editor.save()
     else:
@@ -1426,10 +1460,15 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
         arguments = [names, values] if int_version() >= 260800 else [list(zip(names, values, strict=True))]
         session = _session(editor)
         assert session is not None
-        changes = session.unseen.setdefault(fs.ord, [])
+        changes = session.unseen.setdefault(ord_, [])
         changes.append((before, new_html))
         script = f"setFields({', '.join(map(json.dumps, arguments))})"
         editor.web.evalWithCallback(script, lambda _: changes.pop(0))
+
+
+def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: str) -> None:
+    """Put ``fs.current_filename`` in the field and the page, with ``text`` as status and the new history."""
+    _write_field(editor, fs.ord, new_html)
     name = fs.current_filename
     fs.mtime_ns = _mtime_ns(name)  # one stat: a later change on disk resets the history (F-HIS-01)
     field: FieldEvent = {

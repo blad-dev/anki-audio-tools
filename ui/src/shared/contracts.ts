@@ -452,7 +452,7 @@ export interface CompressCommand {
   channels: number;
 }
 
-/** Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. Refused if the field's file is no longer source, the one the selection was made on. */
+/** Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. With beside (Copy Region, SPEC C14) the result is a further file in the field, after file. Refused if the field's file is no longer source, the one the selection was made on. */
 export interface RegionCommand {
   cmd: "region";
   note: string;
@@ -463,6 +463,7 @@ export interface RegionCommand {
   start_ms: number;
   end_ms: number;
   keep: boolean;
+  beside?: boolean;
 }
 
 /** Draw the graph of the field's current file (F-TB-07, F-GRA-01) with the field's own graph settings; Python checks them (F-GRA-11). */
@@ -604,8 +605,9 @@ export interface StatusEvent {
   title?: string;
 }
 
-/** The user changed the field's audio by hand: the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8). */
+/** The user changed the field's audio by hand, or Copy Region added a file (then with the field's new html, SPEC C14): the page follows it without playing it (F-HIS-01); the histories of its files follow (SPEC C8). */
 export interface SourceEvent {
+  html?: string;
   type: "source";
   note: string;
   ord: number;
@@ -711,9 +713,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "settings" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "settings" | "copy-selection" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;
@@ -838,6 +840,7 @@ export interface SettingsConfig {
   selection_marker_shift_buttons_enabled: boolean;
   chorusing_marker_interval_ms: number;
   editor_history_size: number;
+  language: "" | "en" | "de" | "ja" | "ru" | "vi" | "zh_CN" | "zh_TW";
   batch_files_at_once: 0 | 1 | 2 | 4 | 8;
   enable_reviewer_editor: boolean;
   debug_logging: boolean;

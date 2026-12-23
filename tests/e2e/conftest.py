@@ -80,6 +80,7 @@ E2E_VISIBLE_EDITOR_BUTTONS = (
     "aqe:faster",
     "aqe:volume-down",
     "aqe:volume-up",
+    "aqe:copy-selection",
     "aqe:delete-selection",
     "aqe:delete-rest",
     "aqe:undo",
@@ -88,7 +89,8 @@ E2E_VISIBLE_EDITOR_BUTTONS = (
 )
 E2E_EDITOR_BUTTON_MODES = {
     command: "icon"
-    if command in {"aqe:record-voice", "aqe:play-recording", "aqe:delete-selection", "aqe:delete-rest"}
+    if command
+    in {"aqe:record-voice", "aqe:play-recording", "aqe:copy-selection", "aqe:delete-selection", "aqe:delete-rest"}
     else "text"
     for command in (*E2E_VISIBLE_EDITOR_BUTTONS, "aqe:record-voice", "aqe:play-recording")
 }

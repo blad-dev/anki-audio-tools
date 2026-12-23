@@ -9,7 +9,7 @@ import { button, h } from "../editor/popover";
 import { REGION_BUTTONS } from "../editor/region-buttons";
 import { formatLabel } from "../editor/shared";
 import { asset } from "./assets";
-import { check, choices, decorated, labelled, number, type NumberOptions } from "./form";
+import { check, choices, decorated, labelled, number, type NumberOptions, select } from "./form";
 import { AUDIO_LINES, MIC } from "./icons";
 import { compressFields, denoiseFields, pauseFields } from "./quick-fields";
 import { t } from "../shared/t";
@@ -39,7 +39,7 @@ interface Item {
 }
 
 const item = (command: ToolbarCommand, description = ""): Item => {
-  if (command === "delete-selection" || command === "delete-rest") {
+  if (command === "copy-selection" || command === "delete-selection" || command === "delete-rest") {
     const [label, title, shapes] = REGION_BUTTONS[command];
     return { command, label, description: title, icon: shapes };
   }
@@ -82,6 +82,7 @@ const CARDS: readonly Card[] = [
   single("pitch-hum"),
   single("convert"),
   single("reduce-size"),
+  single("copy-selection"),
   single("delete-selection"),
   single("delete-rest"),
   single("undo"),
@@ -111,12 +112,14 @@ class General {
     shown: () => void,
   ) {
     const cards = h("div", { "data-testid": "toolbar-visibility-buttons" }, ...CARDS.slice(0, FIRST).map((card) => this.card(card)));
+    const [language, addLanguages] = languageField(config);
     // In the second frame's callback: the first one is on the screen by then.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         if (!cards.isConnected) return; // closed, or another tab opened, before that frame
         cards.append(...CARDS.slice(FIRST).map((card) => this.card(card)));
         cards.after(batchCard(config));
+        addLanguages();
         shown();
       }),
     );
@@ -124,6 +127,7 @@ class General {
       "div",
       { class: "sae-stack" },
       h("h2", {}, t`General`),
+      language,
       h(
         "section",
         { class: "sae-section", "aria-labelledby": "toolbar-visibility-title" },
@@ -160,9 +164,13 @@ class General {
       h("div", {}, h("h4", {}, card.label), h("p", { "data-testid": `${id}-description` }, card.description)),
     );
     const body = h("div", { class: "sae-card-body" });
+    const node = h("section", { class: "sae-card", "data-testid": id });
+    // With nothing more to set, a card is one line.
     const fill = (): void => {
       const fields = this.fields(card.command);
-      body.replaceChildren(...(fields.length ? fields : [h("p", { class: "sae-none" }, t`No extra settings`)]));
+      body.replaceChildren(...fields);
+      body.hidden = !fields.length;
+      node.classList.toggle("sae-bare", !fields.length && !card.group);
     };
     const rows = card.group && h("div", { class: "sae-panel-rows", "data-testid": `${id}-panel-controls` });
     const showing = (): boolean => commands.some((command) => this.shows(command));
@@ -191,13 +199,8 @@ class General {
     };
     fillRows();
     fill();
-    return h(
-      "section",
-      { class: "sae-card", "data-testid": id },
-      h("header", {}, title, h("span", { class: "sae-card-controls" }, show, rows ? null : this.mode(card.command, id))),
-      rows ?? null,
-      rows && !body.querySelector("label,.sae-field") ? null : body,
-    );
+    node.append(h("header", {}, title, h("span", { class: "sae-card-controls" }, show, rows ? null : this.mode(card.command, id))), ...(rows ? [rows] : []), body);
+    return node;
   }
 
   private mode(command: ToolbarCommand, id: string): HTMLElement {
@@ -303,6 +306,32 @@ class General {
     twins.push(input);
     return labelled(name, control);
   }
+}
+
+// The original has no such setting: it follows Anki (SPEC C15). Each language has its own name for itself.
+const LANGUAGES = [
+  ["", t`Like Anki`],
+  ["en", "English"],
+  ["de", "Deutsch"],
+  ["ja", "日本語"],
+  ["ru", "Русский"],
+  ["vi", "Tiếng Việt"],
+  ["zh_CN", "简体中文"],
+  ["zh_TW", "繁體中文"],
+] as const;
+
+/** The field, and what adds the other languages: measuring their names takes several fonts, 3 ms of the first frame. */
+function languageField(config: SettingsConfig): [HTMLElement, () => void] {
+  const list = select(t`Language`, "language", LANGUAGES.filter(([value]) => value === config.language), config.language);
+  const fill = (): void => {
+    list.replaceChildren(...LANGUAGES.map(([value, name]) => new Option(name, value)));
+    list.value = config.language;
+  };
+  list.addEventListener("change", () => (config.language = list.value as SettingsConfig["language"]));
+  const field = labelled(t`Language`, list);
+  field.classList.add("sae-language");
+  field.append(h("span", { class: "sae-note" }, t`Takes effect when Anki is started again.`));
+  return [field, fill];
 }
 
 // Batch and Export have no toolbar button; the original had no such setting (owner, 2026-12-23).

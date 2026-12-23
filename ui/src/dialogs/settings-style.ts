@@ -31,8 +31,10 @@ export const SETTINGS_STYLE =
   ".sae-card header{align-content:start;display:grid;gap:8px;min-height:27px}.sae-card-title{align-items:flex-start;display:flex;gap:8px;min-width:0}.sae-card-title>div{display:grid;gap:3px;min-width:0}" +
   `.sae-card h4{font-size:.9rem}.sae-card-title p{${SUBTLE};font-size:.8rem;line-height:1.35;margin:0}.sae-card-title .sae-drawn,.sae-row-name .sae-drawn{color:var(--fg,currentColor)}` +
   ".sae-drawn{align-items:center;display:inline-flex;flex:0 0 auto}.sae-card-controls{align-items:start;display:flex;flex-wrap:wrap;gap:8px}" +
-  ".sae-card-body{align-content:start;display:grid;gap:14px;grid-column:2;min-height:27px}.sae-card-body .sae-none{" +
-  `${SUBTLE};font-size:.85rem;line-height:1.4;margin:0}` +
+  ".sae-card-body{align-content:start;display:grid;gap:14px;grid-column:2;min-height:27px}" +
+  // nothing more to set: one line
+  ".sae-card.sae-bare{grid-template-columns:1fr;padding:8px 0}.sae-bare header{align-items:center;gap:8px 16px;grid-template-columns:minmax(0,1fr) auto}.sae-bare .sae-card-title>div{align-items:baseline;display:flex;flex-wrap:wrap;gap:0 10px}" +
+  ".sae-settings .sae-language{justify-self:start;width:min(100%,260px)}" +
   // a group's buttons
   ".sae-panel-rows{align-content:start;background:var(--canvas-inset,rgba(0,0,0,.03));border:1px solid var(--border,rgba(0,0,0,.12));border-radius:6px;box-shadow:inset 3px 0 0 var(--accent-border);display:grid;grid-column:2;min-width:0;padding:4px 10px}" +
   ".sae-panel-row{align-items:center;display:grid;gap:10px;grid-template-columns:minmax(0,1fr) auto;min-height:38px;padding:6px 0}.sae-panel-row+.sae-panel-row{border-top:1px solid var(--border,rgba(0,0,0,.12))}" +
@@ -47,7 +49,7 @@ export const SETTINGS_STYLE =
   `.sae-settings .sae-number{align-items:center;display:inline-flex;gap:4px;min-width:0}.sae-settings .sae-unit{${SUBTLE};font-size:11px;font-weight:700;line-height:1}.sae-field .sae-number input{width:5.5em}` +
   // the advanced settings
   ".sae-settings .sae-advanced label{align-content:end;display:grid;gap:6px}.sae-settings .sae-advanced .sae-check{align-items:center;align-self:end;display:flex;gap:8px;min-height:30px}.sae-settings .sae-advanced .sae-number{display:flex;width:100%}" +
-  `.sae-settings .sae-advanced .sae-name>span{${SUBTLE}}.sae-settings .sae-advanced input[type=checkbox]{flex-basis:27px;width:27px}.sae-settings select{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;min-height:30px;padding:4px 8px;width:100%}` +
+  `.sae-settings .sae-advanced .sae-name>span{${SUBTLE}}.sae-settings select{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;min-height:30px;padding:4px 8px;width:100%}` +
   // the Presets and Triggers tabs
   ".sae-preset-layout{display:grid;gap:18px;grid-template-columns:minmax(0,240px) minmax(0,1fr)}:is(.sae-preset-list,.sae-preset-editor,.sae-preset-steps,.sae-preset-part){display:grid;gap:12px}.sae-preset-list{align-content:start;min-width:0}" +
   ".sae-preset-item{appearance:none;background:transparent;border:1px solid var(--border,ButtonBorder);border-radius:var(--border-radius-large,7px);box-sizing:border-box;color:inherit;cursor:pointer;display:grid;gap:2px;margin:0;min-height:44px;min-width:0;padding:7px 8px;text-align:left;width:100%}" +
@@ -55,7 +57,7 @@ export const SETTINGS_STYLE =
   ".sae-preset-actions{align-items:end;display:flex;flex-wrap:wrap;gap:8px}.sae-preset-part{border-top:1px solid color-mix(in srgb,var(--border-subtle,var(--border,currentColor)) 80%,transparent);padding-top:14px}" +
   `.sae-preset-heading{display:grid;gap:3px}.sae-preset-heading span{${SUBTLE}}.sae-preset-step{border:1px solid color-mix(in srgb,var(--border,currentColor) 70%,transparent);border-radius:7px;display:grid;gap:12px;padding:12px}` +
   ".sae-preset-step header{align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}.sae-preset-empty{display:grid;gap:10px;justify-items:start}.sae-settings :is(.sae-preset-empty,.sae-error) p{margin:0}" +
-  ".sae-preset-layout :is(select,input:not([type=checkbox])){appearance:none;background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:5px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;font-size:11px;min-height:30px;padding:4px 8px;width:100%}" +
+  ".sae-preset-layout input:not([type=checkbox]){appearance:none}.sae-preset-layout :is(select,input:not([type=checkbox])){background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:5px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;font-size:11px;min-height:30px;padding:4px 8px;width:100%}" +
   // as in the original: Anki's own style rounds these buttons and greys them out
   ".sae-preset-tab .sae-section{margin-top:0}.sae-preset-tab h3{font-size:1.17em;margin:1em 0}.sae-preset-layout .sae-button{border-radius:var(--border-radius-large,7px)}" +
   ".sae-preset-layout .sae-button:disabled{background:var(--button-gradient-end,transparent);color:var(--fg-disabled,GrayText);cursor:not-allowed}" +

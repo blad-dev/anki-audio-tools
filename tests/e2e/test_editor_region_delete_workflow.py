@@ -6,6 +6,7 @@ real recording instead of a tone.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -173,3 +174,51 @@ def test_closing_the_editor_while_the_graph_follows_an_edit_keeps_the_add_on_wor
         finally:
             editor.set_note(None)
             parent.close()
+
+
+@BOTH_FORMATS
+def test_copy_region_puts_the_selection_beside_the_clip_as_a_second_file(anki_mw, make) -> None:
+    """A word cut out for learning, with its sentence left as it is (SPEC C14)."""
+    source = make(anki_mw)
+    original_bytes = source.read_bytes()
+    editor, parent, _track = open_real_graph_editor(anki_mw, source)
+    note = editor.note
+
+    def names() -> list[str]:
+        return re.findall(r"\[sound:([^\]]+)\]", note.fields[0])
+
+    def copy(start: float, end: float, count: int) -> dict[str, float]:
+        selected = _select(editor, start, end)
+        trusted_pointer_to_selector(editor.web, button_selector("copy-selection"), click=True)
+        summary = f"Copied selection {selected['startMs']}-{selected['endMs']} ms into a new file."
+        wait_for_js_condition(editor.web, status_js(), lambda text: text == summary, timeout=10.0)
+        wait_for_condition(lambda: len(names()) == count, timeout=5.0, message=f"No {count} files: {note.fields[0]}")
+        return selected
+
+    try:
+        before = note.fields[0]
+        selected = copy(0.25, 0.5, 2)
+        assert note.fields[0].startswith(before)
+        assert names()[0] == source.name
+        word = source.parent / names()[1]
+        assert word.suffix == source.suffix
+        assert _duration_ms(word) == pytest.approx(selected["endMs"] - selected["startMs"], abs=60)
+        # The toolbar, the graph and the selection stay with the sentence; the picker knows the word.
+        state = wait_for_track(editor, lambda s: s["sourceFilename"] == source.name)
+        assert is_range(state["selection"], selected["startMs"], selected["endMs"], tolerance=2)
+        shown = wait_for_js_condition(editor.web, "document.querySelector('[data-sae-split=file]')?.textContent", bool)
+        assert "1/2" in shown
+
+        copy(0.5, 0.75, 3)
+        assert names()[:2] == [source.name, word.name]  # the second word comes after the first
+
+        # The sentence can still be edited and brought back, the words stay.
+        words = names()[1:]
+        click_selector(editor.web, button_selector("faster"), timeout=5.0)
+        wait_for_condition(lambda: names()[0] != source.name, timeout=10.0, message="Faster changed nothing")
+        click_selector(editor.web, button_selector("undo"), timeout=10.0)
+        wait_for_condition(lambda: names() == [source.name, *words], timeout=5.0, message=note.fields[0])
+        assert source.read_bytes() == original_bytes
+    finally:
+        editor.set_note(None)
+        parent.close()

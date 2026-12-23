@@ -81,6 +81,8 @@ export const FIELD_STYLE =
   ".sae-controls input[type=number]::-webkit-inner-spin-button{position:absolute;inset:0 2px 0 auto;height:auto;margin:0}";
 export const POPOVER_STYLE =
   OPTION_STYLE +
+  // An error is marked in red; its text stays as readable as any other.
+  '.sae-controls .sae-status[data-kind="error"]{margin-top:4px;padding:6px 9px;border:1px solid rgb(220 38 38/55%);border-left:4px solid #dc2626;border-radius:6px;background:rgb(220 38 38/14%)}' +
   FIELD_STYLE +
   ".sae-controls{--sae-accent-line:#1d4ed8;--sae-accent-text:#123a8c;--sae-accent-soft:rgb(29 78 216/20%);--sae-focus:rgb(29 78 216/34%)}" +
   "@supports (color:color-mix(in srgb,red,blue)){.sae-controls{--sae-accent-line:color-mix(in srgb,#1d4ed8 76%,var(--sae-border));" +

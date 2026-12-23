@@ -46,6 +46,23 @@ def test_the_editor_and_the_settings_are_in_ankis_language(anki_mw, monkeypatch)
         wait_for_condition(host.is_ready, timeout=20.0, message="the kept window")
 
 
+def test_a_language_chosen_in_settings_goes_before_ankis(anki_mw, monkeypatch) -> None:
+    """SPEC C15. It is read once, when Anki starts: here the cache is emptied instead."""
+    l10n = import_runtime_addon_module(".l10n")
+    runtime = import_runtime_addon_module(".runtime")
+    assert l10n.language() == "en"
+    configure(anki_mw, language="vi")
+    assert l10n.language() == "en", "only after a restart, not half of the add-on at once"
+    l10n.language.cache_clear()
+    try:
+        assert l10n.language() == "vi"
+        assert "/vi/" in runtime.web_url("editor-core.js")
+    finally:
+        configure(anki_mw, language="")
+        l10n.language.cache_clear()
+    assert l10n.language() == "en"
+
+
 def test_the_dialogs_read_from_right_to_left_where_anki_does(anki_mw, monkeypatch) -> None:
     from anki import lang
 

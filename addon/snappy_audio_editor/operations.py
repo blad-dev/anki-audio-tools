@@ -191,8 +191,10 @@ def region_params(
     }
 
 
-def region_summary(start_ms: int, end_ms: int, *, keep: bool) -> str:
+def region_summary(start_ms: int, end_ms: int, *, keep: bool, beside: bool = False) -> str:
     part = f"{start_ms}-{end_ms} ms"
+    if beside:
+        return tr("Copied selection {0} into a new file.", part)
     return tr("Kept only selection {0}.", part) if keep else tr("Deleted selection {0}.", part)
 
 

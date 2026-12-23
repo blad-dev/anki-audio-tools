@@ -41,7 +41,7 @@ const SHIFTS: Readonly<Record<Edge, Readonly<Record<Direction, string>>>> = {
 };
 
 export const MARKERS_STYLE =
-  ".sae-marker-strip{position:absolute;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--sae-border) 72%,transparent);background:#fff;cursor:pointer}" +
+  ".sae-marker-strip{position:absolute;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--sae-border) 72%,transparent);background:var(--canvas-elevated,#fff);cursor:pointer}" +
   ".sae-marker-strip>*{position:absolute;pointer-events:none}" +
   `.sae-marker-strip>i{box-sizing:border-box;border:2px solid ${COLOR};border-radius:5px;background:var(--canvas,Canvas)}` +
   ".sae-graph .sae-shift{position:absolute;left:0;top:0;z-index:4;display:grid;place-items:center;box-sizing:border-box;width:18px;height:18px;margin:0;padding:0;border:1px solid var(--sae-border);" +
@@ -151,7 +151,7 @@ export class Markers {
     const inView = (ms: number): boolean => ms >= at.startMs && ms <= at.endMs;
     const clamp = (ms: number): number => Math.max(at.left, Math.min(at.right, at.x(ms)));
     const tight = selection !== null && clamp(selection.endMs) - clamp(selection.startMs) < INNER_ROOM;
-    const top = Math.max(at.top, at.bottom - 20);
+    const top = (at.top + at.bottom) / 2 - 9; // beside the handles' middle: over and under it stand the Hz
     for (const { node, edge, direction, name } of this.buttons) {
       const ms = selection ? (edge === "start" ? selection.startMs : selection.endMs) : -1;
       const inner = (edge === "start") === (direction === "next");
@@ -162,7 +162,7 @@ export class Markers {
       const reason = typeof range === "string" ? range : "";
       node.setAttribute("aria-disabled", String(reason !== ""));
       node.title = reason ? `${name}\n\n${reason}` : name;
-      node.style.transform = `translate3d(${at.x(ms) + (direction === "next" ? 4 : -22)}px,${top}px,0)`;
+      node.style.transform = `translate3d(${at.x(ms) + (direction === "next" ? 7 : -25)}px,${top}px,0)`;
     }
   }
 

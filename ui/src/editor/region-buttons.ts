@@ -3,11 +3,16 @@ import { svgIcon } from "./icons";
 import type { RegionOp } from "./shared";
 import { t } from "../shared/t";
 
-// Scissors: Lucide 1.3.0 (ISC). The other one is the original's own drawing: the two outer thirds hatched.
+// Copy-plus and scissors: Lucide 1.3.0 (ISC). The other one is the original's own drawing: the two outer thirds hatched.
 const HATCH = (x: number): string =>
   `<path d="M${x} 7l4-4M${x} 12l6-6M${x} 17l6-6M${x} 21l6-5" stroke-width="1.2"/>` +
   `<rect x="${x}" y="3" width="6" height="18" fill="currentColor" fill-opacity=".2" stroke="none"/>`;
 export const REGION_BUTTONS: Readonly<Record<RegionOp, readonly [string, string, string]>> = {
+  "copy-selection": [
+    t`Copy Region`,
+    t`Add the selected region to the field as a second file, and leave this one as it is`,
+    svgIcon("copy-plus", '<path d="M15 12v6"/><path d="M12 15h6"/><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
+  ],
   "delete-selection": [
     t`Delete Region`,
     t`Create a new file without the selected region`,

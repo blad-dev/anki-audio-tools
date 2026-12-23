@@ -37,6 +37,9 @@ CROOKED = r"""
   for (const node of all("input[type=number],input[type=text],input:not([type]),select")) {
     if (getComputedStyle(node).textAlign !== "center") say("text not in the middle", node);
   }
+  for (const node of all("input[type=checkbox]")) {
+    if (differ(box(node).width, box(node).height)) say("not square", node, box(node).width, box(node).height);
+  }
   for (const group of all("[role=radiogroup],.sae-tabs,.sae-actions,.sae-preset-actions,.sae-path")) {
     const nodes = all("button,select,input:not([type=checkbox])", group);
     for (const node of nodes) {

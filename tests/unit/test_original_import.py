@@ -71,10 +71,23 @@ def test_a_setting_of_another_kind_is_passed_on_for_its_reader_to_judge() -> Non
     assert (config["editor_button_modes"], config["speed_step"]) == ("text", {"aqe:play": 1})
 
 
+COPY = "aqe:copy-selection"
+
+
+def test_copy_region_which_the_original_does_not_have_comes_with_its_delete_buttons() -> None:
+    def buttons(*theirs: str) -> list[str]:
+        config = {"_config_version": 3, "visible_editor_buttons": list(theirs)}
+        return imports.merged_config(config, OURS)["visible_editor_buttons"]
+
+    assert buttons("aqe:play", "aqe:delete-rest") == ["aqe:play", "aqe:delete-rest", COPY]
+    assert buttons("aqe:delete-selection") == ["aqe:delete-selection", COPY]
+    assert buttons("aqe:play") == ["aqe:play"]
+
+
 @pytest.mark.parametrize("version", [None, 1])
 def test_settings_older_than_the_delete_buttons_get_them(version: int | None) -> None:
     config = imports.merged_config({"_config_version": version, "visible_editor_buttons": ["aqe:play"]}, OURS)
-    assert config["visible_editor_buttons"] == ["aqe:play", "aqe:delete-selection", "aqe:delete-rest"]
+    assert config["visible_editor_buttons"] == ["aqe:play", "aqe:delete-selection", "aqe:delete-rest", COPY]
     without = imports.merged_config({"_config_version": version}, OURS)
     assert without["visible_editor_buttons"] == OURS["visible_editor_buttons"]
 

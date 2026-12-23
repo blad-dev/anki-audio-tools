@@ -1146,6 +1146,18 @@ describe("Toolbar (F-TB-01..03)", () => {
     expect(status(0)).not.toBeNull();
   });
 
+  it("keeps Undo and Redo side by side when the row is too narrow", async () => {
+    const pair = () => Array.from(document.querySelectorAll(".sae-pair [data-sae-command]"), (node) => (node as HTMLElement).dataset.saeCommand);
+    const text = (...commands: string[]) => mountWith(commands.map((command) => ({ command, mode: "text" })));
+    await text("play", "undo", "redo", "settings");
+    expect(pair()).toEqual(["undo", "redo"]);
+    for (const alone of ["undo", "redo"]) {
+      await text("play", alone, "settings");
+      expect(document.querySelector(".sae-pair")).toBeNull();
+      expect(button(0, "settings").parentElement).toBe(button(0, "play").parentElement!.parentElement);
+    }
+  });
+
   it("without a toolbar in the mount data every built command shows as text", async () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });

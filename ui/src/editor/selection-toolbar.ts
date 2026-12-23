@@ -1,5 +1,5 @@
-// The small toolbar at the end of the graph's selection (F-TB-18, F-GRA-06): Play, and for a part of the clip Delete
-// Region and Delete the rest. The runtime's click handler runs its commands, as those of the main toolbar.
+// The small toolbar at the end of the graph's selection (F-TB-18, F-GRA-06): Play, and for a part of the clip Copy
+// Region, Delete Region and Delete the rest. The runtime's click handler runs its commands, as those of the main toolbar.
 import { icon } from "./icons";
 import { REGION_BUTTONS } from "./region-buttons";
 import type { FieldControls, MenuHost } from "./shared";
@@ -42,11 +42,12 @@ export class SelectionToolbar {
     this.cuts = host.regionButtons.map(({ command, mode }) => {
       const [label, title, drawing] = REGION_BUTTONS[command];
       const button = this.button(command, label, title, drawing);
-      button.classList.add("sae-cut");
       if (mode === "text") {
         button.classList.add("sae-text");
         button.append(label);
       }
+      if (command === "copy-selection") return button;
+      button.classList.add("sae-cut");
       const preview = command === "delete-rest" ? "rest" : "region";
       for (const type of ["mouseenter", "focus"]) button.addEventListener(type, () => (plot.dataset.preview = preview));
       for (const type of ["mouseleave", "blur", "click"]) button.addEventListener(type, () => this.clearPreview());
