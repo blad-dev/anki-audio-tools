@@ -98,7 +98,7 @@ These rules are in `main:EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`. Port tha
 - **F-SPL-02: One popover at a time.** A popover closes on an outside click, Escape, opening another popover, or dispatching a command.
 - **F-SPL-03: Clamping.** The frontend clamps values, and Python validates them again.
 - **F-SPL-04: Promote to default.** Every popover has "Promote these settings to default", which writes the values to config. Status: "Saved quick settings as defaults."
-- **F-SPL-05: Help in popovers.** Every popover has a description and a "See video" link.
+- **F-SPL-05: Help in popovers.** Every popover has a description and, but for Compress Audio, a "See video" link.
 - **F-SPL-06: Defaults after a settings change.** Defaults come from the config. When Settings change, only the field-local values the user has not edited follow the new defaults.
 
 ## F-GRA: Graph
@@ -150,7 +150,6 @@ These rules are in `main:EDITOR_MODIFICATION_BUTTON_BEHAVIOR_RULES.md`. Port tha
 - **F-PLY-02: Repeat.**
   - Loops the selection, or the whole clip when nothing is selected.
   - "Pause between repeats": 0–10 s, with a "Repeating in Ns" countdown.
-  - Status texts: "Playing from Xs", "Paused".
 - **F-PLY-03: Play after an edit.** After a successful edit, the new file plays from the start of the effective region, keeping the repeat state from the moment the edit was dispatched. A stale edit, or one older than the latest, never plays.
 - **F-PLY-04: Cursor and resume.** Playback starts at the cursor. Pause and resume work through the region-loop and resume scenarios of the e2e suite.
 - **F-PLY-05: Unsupported codec.** When the webview can't play the format, AQE-PLAYBACK-002 appears with an inline "Convert to MP3" action. The action works even if Convert is hidden, and it uses an MP3 override bound to the source.
@@ -268,7 +267,6 @@ These apply to every operation (`audio_operations.py`, `audio_rendering.py`, `au
 - **F-STA-01: Status line per field.** It shows:
   - "Processing…"
   - operation-specific texts
-  - "Updated field to {file}"
   - operation summaries, e.g. "Increased speed to 1.5."
   - error codes with help links
 
