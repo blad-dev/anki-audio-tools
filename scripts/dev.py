@@ -15,6 +15,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   test               Python unit tests, cargo tests, vitest
   test-e2e           acceptance scenarios in real Anki (pytest args pass through)
   perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
+  screenshots        suite #7: pictures of the UI's states beside the approved ones; --approve takes them as approved
   diff               suite #1: the original's own code and the engine on every clip of tests/corpus (SPEC §8.3)
   fuzz               suite #6 with cargo-fuzz: --seconds N for each target (needs `cargo install cargo-fuzz`)
   pack-engine        dist/snappy-engine-<version>-<target>.zip from the release engine, with every license (SPEC §7)
@@ -177,6 +178,12 @@ def perf(args: argparse.Namespace) -> None:
     run(anki_python(), "-m", "pytest", "-q", "-p", "no:randomly", "tests/perf", *args.rest, env=env)
 
 
+def screenshots(args: argparse.Namespace) -> None:
+    env = dict(os.environ) | {"SNAPPY_APPROVE": "1" if args.approve else ""}
+    options = ("-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider", "-W", "ignore")
+    run(anki_python(), *options, "tests/screenshots", *args.rest, env=env)
+
+
 TEST_LINE = re.compile(r"^\s*- \[( |x)\] `(test_\w+)`")
 
 
@@ -312,6 +319,10 @@ def main() -> None:
     sub.add_argument("--desktop", action="store_true", help="real windows on this display, not offscreen")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
     sub.set_defaults(func=perf)
+    sub = commands.add_parser("screenshots")
+    sub.add_argument("--approve", action="store_true", help="the pictures as they are now become the approved ones")
+    sub.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.set_defaults(func=screenshots)
     args, unknown = parser.parse_known_args()
     if unknown and not hasattr(args, "rest"):
         parser.error("unrecognized arguments: " + " ".join(unknown))
