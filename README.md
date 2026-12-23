@@ -18,7 +18,7 @@
 
 </div>
 
-You found the perfect recording, but it is too fast, too quiet, or the word you need is in the middle of a sentence. Fix it where you are: under every field with audio there is a toolbar. Each edit makes a new file, the original stays as it is, and Undo still works after Anki was closed.
+You found the perfect recording, but it is too fast, too quiet, or the word you need is in the middle of a sentence. Fix it where you are: under every field with audio there is a toolbar. Each edit makes a new file, the original stays as it is, and Undo still works after Anki was closed. An edit that takes long can be stopped.
 
 ## See it
 
@@ -52,11 +52,18 @@ The graph shows pitch and loudness, measured by [Praat](https://www.praat.org), 
 
 ### Compare your own voice
 
-Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. Record as often as you like: your last ten attempts stay in the graph, and Compare plays the speaker and then you. While you speak, the graph shows that the microphone hears you.
+Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. Record as often as you like: your last ten attempts stay in the graph. While you speak, the graph shows that the microphone hears you.
+
+| | |
+|---|---|
+| **Compare** | Plays the speaker and then you, on request or by itself after each recording. |
+| **Closeness** | Each attempt shows how close its melody is to the speaker's, in percent. Only the ups and downs count, not how high your voice is or how fast you speak. |
+| **Keep the best one** | Copy an attempt into any field of the note. |
+| **Tidy up** | When you leave the note, its recordings can go to Anki's trash: ask, always or never. |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">
-  <img src="docs/images/recording-light.png" width="760" alt="The graph with two pitch lines: the speaker's, and the user's own in another colour, with an earlier attempt drawn faintly">
+  <img src="docs/images/recording-light.png" width="760" alt="The graph with two pitch lines: the speaker's, and the user's own in another colour, with an earlier attempt drawn faintly, and below them the attempts' numbers with their closeness">
 </picture>
 
 ### Do it once for a thousand cards
@@ -87,6 +94,8 @@ Show only the buttons you use, as text or icons, with a preview of your toolbar.
 |---|---|---|
 | Play, pause | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> |
 | Graph | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> |
+| Record, stop | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> |
+| Compare | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>L</kbd> |
 | Undo | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>J</kbd> |
 | Redo | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Y</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>K</kbd> |
 
@@ -110,6 +119,15 @@ Get your system's engine pack (`snappy-engine-….zip`) from the newest `engine-
 
 The first start offers to take over its settings, presets, triggers and undo history, and to turn it off.
 </details>
+
+## Privacy
+
+Your audio is edited on your own computer, and the add-on collects nothing. It goes online for two things only:
+
+- **The audio engine** is downloaded once from this repository's releases.
+- **Share** uploads the file, with its name, to [Litterbox](https://litterbox.catbox.moe) (about 3 days) or [Catbox](https://catbox.moe) (permanent), when you click it. Everyone who has the link can hear it.
+
+Your recordings are files in Anki's media folder, so AnkiWeb syncs them like any other sound, until they are in the trash. A support report from Settings → Diagnostics is written to a file on your computer and sent nowhere. It contains names of files and folders: read it before you post it.
 
 ## Where it comes from
 
