@@ -127,6 +127,22 @@ fn visible_extension_matches_pythons_path_suffix() {
     assert_eq!(visible_extension("dir.d/clip.mp3. "), Some("mp3".into()));
     assert_eq!(visible_extension("a.tar.ogg"), Some("ogg".into()));
     assert_eq!(visible_extension(".mp3"), None);
+    assert_eq!(visible_extension("clip."), None);
+    assert_eq!(visible_extension("dir.d/."), None);
     assert_eq!(visible_extension("noext"), None);
     assert_eq!(visible_extension("dir.d/noext"), None);
+}
+
+#[test]
+fn a_zero_in_the_sources_facts_is_as_good_as_unknown() {
+    let zero = meta("mp3", "mp3", 0, 0, Some(0));
+    let unknown = SourceMeta {
+        sample_rate: None,
+        channels: None,
+        bit_rate: None,
+        ..zero.clone()
+    };
+    for format in [OutputFormat::Source, OutputFormat::Mp3, OutputFormat::M4a] {
+        assert_eq!(args(format, &zero), args(format, &unknown));
+    }
 }

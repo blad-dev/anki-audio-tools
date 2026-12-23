@@ -39,7 +39,7 @@ pub fn visible_extension(name: &str) -> Option<String> {
     let trimmed = name.trim_end_matches(['.', ' ', '\t', '\r', '\n', '\x0b', '\x0c']);
     let file = trimmed.rsplit(['/', '\\']).next().unwrap_or("");
     let dot = file.rfind('.')?;
-    if dot == 0 || dot + 1 == file.len() {
+    if dot == 0 {
         return None;
     }
     Some(file[dot + 1..].to_lowercase())

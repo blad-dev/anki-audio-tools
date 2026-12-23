@@ -254,6 +254,7 @@ def rust(jobs: int, packages: list[str]) -> list[Mutant]:
             continue
         mutant = outcome["scenario"]["Mutant"]
         diff = (out / "mutants.out" / outcome["diff_path"]).read_text(encoding="utf-8")
+        diff = diff.replace(" /* ~ changed by cargo-mutants ~ */", "")
         function = (mutant.get("function") or {}).get("function_name", "")
         found.append(Mutant(f"{mutant['file']} {function}".strip(), diffed(diff), outcome["summary"]))
     return found

@@ -155,3 +155,14 @@ fn axis_tick(ms: f64, length: f64) -> String {
         HEIGHT - 8.0,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clip_of_two_seconds_is_marked_in_seconds() {
+        assert!(axis_tick(500.0, 1_999.0).contains(">500 ms<"));
+        assert!(axis_tick(500.0, 2_000.0).contains(">0.50s<"));
+    }
+}

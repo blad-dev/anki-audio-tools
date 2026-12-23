@@ -1,7 +1,8 @@
 //! Pitch Hum's cleaning of Praat's frames: the original's own unit tests (main: tests/test_audio_pitch_hum.py). The
-//! sound itself is compared with the original's in crates/engine/tests/stdio.rs.
+//! sound of made-up frames is compared with the original's here (make_hum_goldens.py), that of real recordings in
+//! crates/engine/tests/stdio.rs.
 
-use snappy_ops::hum::{hum, Frame, Frames, HUM_SAMPLE_RATE};
+use snappy_ops::hum::{hum, hum_of_sine, Frame, Frames, HUM_SAMPLE_RATE};
 
 fn frames(points: &[(f64, Option<f64>)]) -> Vec<Frame> {
     let frame = |&(time_s, pitch_hz): &(f64, Option<f64>)| Frame {
@@ -81,4 +82,50 @@ fn a_break_is_silent_and_a_hum_has_the_clips_length() {
     assert!(hum(&Frames::clean(Vec::new(), (75.0, 500.0)), 0.1)
         .iter()
         .all(|&s| s == 0));
+}
+
+fn golden(name: &str) -> Vec<u8> {
+    std::fs::read(format!("{}/tests/goldens/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+/// Sample for sample; a platform's own `sin` may round one the other way.
+fn assert_sounds_as(got: &[i16], name: &str) {
+    let want: Vec<i16> = golden(name)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| i16::from_le_bytes(pair))
+        .collect();
+    assert_eq!(got.len(), want.len(), "{name}");
+    for (index, (got, want)) in got.iter().zip(&want).enumerate() {
+        assert!(got.abs_diff(*want) <= 1, "{name}, sample {index}: {got} for {want}");
+    }
+}
+
+#[test]
+fn the_hum_of_made_up_frames_is_the_originals() {
+    let raw: serde_json::Value = serde_json::from_slice(&golden("hum.json")).unwrap();
+    let floats = |name: &str| -> Vec<f64> { serde_json::from_value(raw[name].clone()).unwrap() };
+    let duration_s = raw["duration_s"].as_f64().unwrap();
+    let from_praat = |intensity_times: &[f64], intensities: &[f64]| {
+        let (times, pitches) = (floats("pitch_times"), floats("pitch_values"));
+        Frames::from_praat(&times, &pitches, intensity_times, intensities, (75.0, 500.0))
+    };
+    let frames = from_praat(&floats("intensity_times"), &floats("intensity_values"));
+    let sine: Vec<f64> = (0..19_000)
+        .map(|index| f64::from(index * 37 % 2001 - 1200) / 1000.0)
+        .collect();
+    assert_sounds_as(&hum(&frames, duration_s), "hum_direct.pcm");
+    assert_sounds_as(&hum_of_sine(&sine, &frames, duration_s), "hum_pitch_tier.pcm");
+    assert_sounds_as(&hum(&from_praat(&[], &[]), duration_s), "hum_direct_no_intensity.pcm");
+}
+
+#[test]
+fn a_sine_of_nothing_is_only_the_onsets() {
+    let voiced = Frames::clean(frames(&[(0.0, Some(220.0)), (0.5, Some(220.0))]), (75.0, 500.0));
+    let onset = 1544; // 70 ms
+    for sine in [vec![0.0; 22_050], vec![f64::NAN; 22_050]] {
+        let pcm = hum_of_sine(&sine, &voiced, 1.0);
+        assert!(pcm[..onset].iter().any(|&s| s != 0) && pcm[onset..].iter().all(|&s| s == 0));
+    }
 }

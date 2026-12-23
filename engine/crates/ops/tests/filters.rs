@@ -1,6 +1,6 @@
 //! Filter chains as the original's audio_commands.build_audio_filters wrote them (F-OPS-07).
 
-use snappy_ops::{atempo_filters, edit_filter_chain, region_filter_graph, Edit};
+use snappy_ops::{atempo_filters, duration_ms_from_us, edit_filter_chain, region_filter_graph, Edit};
 
 fn speed_filter_chain(duration_ms: u64, speed: f64) -> String {
     edit_filter_chain(duration_ms, &Edit { speed, volume_db: 0.0 })
@@ -74,4 +74,24 @@ fn an_empty_region_and_the_whole_clip_are_refused_with_the_originals_texts() {
     assert_eq!(refused(3000, 4000, true), "Select a region before deleting the rest.");
     assert_eq!(refused(0, 3000, false), "Cannot delete the whole audio clip.");
     assert_eq!(refused(0, 3001, true), "Selection already covers the whole audio clip.");
+}
+
+#[test]
+fn a_speed_at_the_end_of_atempos_range_is_one_step() {
+    assert_eq!(atempo_filters(2.0), ["atempo=2.000"]);
+    assert_eq!(atempo_filters(0.5), ["atempo=0.500"]);
+}
+
+#[test]
+fn what_is_as_good_as_unchanged_adds_no_filter() {
+    let chain = |speed: f64, volume_db: f64| edit_filter_chain(1_000, &Edit { speed, volume_db });
+    assert_eq!(chain(1.0 + 5e-10, 0.0), chain(1.0, 0.0));
+    assert_ne!(chain(1.0 + 5e-9, 0.0), chain(1.0, 0.0));
+    assert_ne!(chain(1.0, 1e-5), chain(1.0, 0.0)); // as math.isclose: nothing is close to 0
+}
+
+#[test]
+fn a_duration_is_rounded_as_the_original_rounded_ffprobes() {
+    let ms = [1_234_000, 2_000_600, 2_500, 3_500, 0, -5_000].map(duration_ms_from_us);
+    assert_eq!(ms, [1_234, 2_001, 2, 4, 0, 0]);
 }

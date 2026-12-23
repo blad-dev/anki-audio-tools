@@ -85,3 +85,27 @@ fn rounding_is_pythons_round_half_even_on_the_exact_value() {
         assert_eq!(py_round(x, digits), want, "round({x}, {digits})");
     }
 }
+
+fn settings(connect_short_dropouts_ms: u32) -> GraphSettings {
+    let settings = serde_json::json!({
+        "voice_range": "general", "recording_condition": "auto", "smoothness": "raw", "voice_lock": "balanced",
+        "connect_short_dropouts_ms": connect_short_dropouts_ms,
+    });
+    serde_json::from_value(settings).unwrap()
+}
+
+#[test]
+fn a_dropout_is_bridged_up_to_the_very_limit() {
+    let settings = settings(240);
+    let bridged =
+        |end_s: f64| prosody(&[0.0, 0.1, end_s], &[100.0, 0.0, 124.0], &[], &[], &settings).pitch_hz[1].is_some();
+    assert!(bridged(0.24) && !bridged(0.241));
+}
+
+#[test]
+fn intensity_that_is_missing_or_no_number_is_zero() {
+    let settings = settings(0);
+    let of = |times: &[f64], values: &[f64]| prosody(&[0.0, 0.1, 0.2], &[100.0; 3], times, values, &settings).intensity;
+    assert_eq!(of(&[], &[50.0]), [0.0; 3]);
+    assert_eq!(of(&[0.0, 0.1, 0.2], &[50.0, f64::NAN, 60.0]), [0.0, 0.0, 1.0]);
+}

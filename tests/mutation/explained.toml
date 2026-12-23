@@ -308,3 +308,25 @@ why = "At exactly 88 % the view would move by nothing."
 where = "editor/viewport.ts"
 like = 'cursorMs <⟦ → =⟧ view\.startMs \?'
 why = "A cursor at the view's start has returned before."
+
+# --- The engine
+
+[[rust]]
+where = "crates/ops/src/graph.rs prosody"
+like = 'if b [<>]⟦ → =⟧ a'
+why = "Of two equal numbers, either is the same."
+
+[[rust]]
+where = "crates/ops/src/graph.rs nearest"
+like = 't <⟦ → =⟧ time_s'
+why = "A frame at the very time is the nearest from either side."
+
+[[rust]]
+where = "crates/ops/src/graph.rs connect_short_dropouts"
+like = 'index <⟦ → =⟧ points\.len\(\) - 1|points\.len\(\) ⟦- → /⟧ 1'
+why = "The last frame has no neighbour after it, so nothing is bridged there."
+
+[[rust]]
+where = "crates/ops/src/pauses.rs general"
+like = 'exponent <⟦ → =⟧ 0'
+why = "An exponent of 0 is written without one."

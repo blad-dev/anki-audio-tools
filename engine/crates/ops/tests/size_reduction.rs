@@ -106,3 +106,40 @@ fn caps_outside_the_settings_are_brought_into_them() {
         "16k"
     );
 }
+
+#[test]
+fn one_value_that_shrinks_is_enough() {
+    let caps = (100, 32000, 1);
+    assert!(plan(&meta(32000, 1, Some(90_000)), Normal, caps).is_err());
+    for source in [
+        meta(32000, 1, Some(128_000)),
+        meta(44100, 1, Some(90_000)),
+        meta(32000, 2, Some(90_000)),
+    ] {
+        assert!(plan(&source, Normal, caps).is_ok(), "{source:?}");
+    }
+}
+
+#[test]
+fn a_zero_in_the_sources_facts_is_as_good_as_unknown() {
+    let unknown = |source: SourceMeta, rate, channels, bit_rate| SourceMeta {
+        sample_rate: rate,
+        channels,
+        bit_rate,
+        ..source
+    };
+    let caps = preset(Normal);
+    for (zero, none) in [
+        (
+            meta(0, 2, Some(128_000)),
+            unknown(meta(0, 2, None), None, Some(2), Some(128_000)),
+        ),
+        (
+            meta(44100, 0, Some(128_000)),
+            unknown(meta(44100, 0, None), Some(44100), None, Some(128_000)),
+        ),
+        (meta(44100, 2, Some(0)), meta(44100, 2, None)),
+    ] {
+        assert_eq!(plan(&zero, Normal, caps), plan(&none, Normal, caps), "{zero:?}");
+    }
+}

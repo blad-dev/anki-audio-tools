@@ -14,7 +14,7 @@ use snappy_ops::pauses::{
     silences_between_speech, silences_found, silences_printed, silero_flags, silero_settings_printed, speech_found,
     Interval,
 };
-use snappy_ops::{resolve_output_policy, Edit, SourceMeta};
+use snappy_ops::{resolve_output_policy, Edit, OutputPolicy, SourceMeta};
 use snappy_protocol::{OutputFormat, PauseDetector, PausesStep, RenderParams};
 
 use crate::denoise::{argv, text, wav, Models};
@@ -158,6 +158,15 @@ fn intervals_json(intervals: &[Interval]) -> Value {
     intervals.iter().map(of).collect()
 }
 
+/// A WAV of 24 bits.
+fn wav_24() -> OutputPolicy {
+    let source = SourceMeta {
+        bits_per_raw_sample: Some(24),
+        ..SourceMeta::default()
+    };
+    resolve_output_policy(OutputFormat::Wav, &source)
+}
+
 fn timeline_json(keep: &[Interval]) -> Value {
     let of = |i: &Interval| {
         json!({"kind": "normal", "start_ms": i.start_ms, "end_ms": i.end_ms, "speed_factor": 1.0,
@@ -274,11 +283,7 @@ fn stages(
     let working = run.path("01_working_original.wav");
     let seconds = source.result.duration_ms as f64 / 1000.0;
     let filters = format!("atrim=start=0.000:end={seconds:.3},asetpts=PTS-STARTPTS");
-    let wav_24 = SourceMeta {
-        bits_per_raw_sample: Some(24),
-        ..SourceMeta::default()
-    };
-    let wav_24 = resolve_output_policy(OutputFormat::Wav, &wav_24);
+    let wav_24 = wav_24();
     let mut command = argv(&["ffmpeg", "-y", "-i", &p.source, "-vn", "-filter:a", &filters]);
     command.extend(wav_24.codec_args.iter().cloned());
     command.push(text(&working));
@@ -513,4 +518,49 @@ fn silero_silences(
     let file = run.write_json("04_silero_speech_intervals.json", &intervals_json(&speech))?;
     run.keep("silero_speech_intervals", &file, "application/json");
     Ok((silences_between_speech(&speech, lengths.clip), command, early))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_is_quoted_as_shlex_does() {
+        let words = ["ffmpeg", "", "a b", "it's", "/x/y-1_2.wav", "a=0:b,c@%+", "ä"].map(str::to_owned);
+        let want = r#"ffmpeg '' 'a b' 'it'"'"'s' /x/y-1_2.wav a=0:b,c@%+ 'ä'"#;
+        assert_eq!(shell_line(&words), want);
+    }
+
+    #[test]
+    fn every_kind_of_source_has_its_mime_type() {
+        for (extension, kind) in [
+            (".m4a", "mp4"),
+            (".aac", "aac"),
+            (".wav", "wav"),
+            (".flac", "flac"),
+            (".ogg", "ogg"),
+            (".oga", "ogg"),
+            (".opus", "ogg"),
+            (".webm", "webm"),
+            (".mp3", "mpeg"),
+        ] {
+            assert_eq!(mime_type(extension), format!("audio/{kind}"));
+        }
+    }
+
+    #[test]
+    fn the_timeline_has_every_part_at_its_own_speed() {
+        let part = Interval {
+            start_ms: 100,
+            end_ms: 350,
+        };
+        let want = json!([{"kind": "normal", "start_ms": 100, "end_ms": 350, "speed_factor": 1.0,
+                           "output_duration_ms": 250}]);
+        assert_eq!(timeline_json(&[part]), want);
+    }
+
+    #[test]
+    fn the_working_copy_has_24_bits() {
+        assert!(wav_24().codec_args.contains(&"pcm_s24le".to_owned()));
+    }
 }

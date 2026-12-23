@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use snappy_ops::pauses::{
-    cut_pauses, filter_script, kept_so_far, kept_speech_so_far, pause_filter_graph, silencedetect_filter,
+    cut_pauses, filter_script, kept_so_far, kept_speech_so_far, limit_ms, pause_filter_graph, silencedetect_filter,
     silences_between_speech, silences_found, silences_printed, silero_flags, silero_settings_printed, speech_found,
     Interval,
 };
@@ -207,4 +207,17 @@ fn speech_found_so_far_keeps_the_beginning_of_what_is_kept_in_the_end() {
         }
     }
     assert!(early > 5_000, "{early}");
+}
+
+#[test]
+fn a_limit_is_at_least_a_millisecond() {
+    assert_eq!([0.0, 0.0004, 0.3].map(limit_ms), [1, 1, 300]);
+}
+
+#[test]
+fn sound_that_has_just_lasted_long_enough_is_sure() {
+    let (whole, last) = ((0, 1_000), (2_000, 2_100));
+    let want = [whole, last].map(|(start_ms, end_ms)| Interval { start_ms, end_ms });
+    assert_eq!(kept_so_far(&[(1.0, Some(2.0))], 2_600, 500, 100), want);
+    assert_eq!(kept_speech_so_far(&want, 500, 100), want);
 }
