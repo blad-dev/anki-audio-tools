@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Any
 
 import pytest
 from snappy_audio_editor.batch import Tools
-from snappy_audio_editor.triggers import State, Triggers, check_rules, jobs_for, read_rules
+from snappy_audio_editor.triggers import FOLDER, State, Triggers, audio_of, check_rules, jobs_for, read_rules
 
 CONFIG = json.loads((Path(__file__).parents[2] / "addon/snappy_audio_editor/config.json").read_text(encoding="utf-8"))
 GRAPH = CONFIG["audio_processing_presets"][0]["graph"]["parameters"]
@@ -477,3 +478,30 @@ def test_a_line_cut_off_by_a_crash_costs_only_itself(tmp_path: Path) -> None:
     assert again.entries == state.entries
     again.done(job, "2.mp3", None)  # type: ignore[arg-type]
     assert State(tmp_path, "/c.anki2").entries[job.key]["last_handled_field_filename"] == "2.mp3"
+
+
+@pytest.mark.parametrize("locked", ["replace", "unlink", "open"])
+def test_a_locked_record_stops_no_rule(world: World, monkeypatch: pytest.MonkeyPatch, locked: str) -> None:
+    """A virus scanner on Windows may hold a file for a moment. The lines stay for the next start then."""
+    world.config["audio_trigger_rules"] = [rule()]
+    world.save()
+    world.work()
+    first = world.saved["Front"]
+    world.restart()
+    world.saved = {"Front": world.clip("b.wav"), "Back": "old"}
+
+    owner: Any = os if locked == "replace" else Path
+    real, folder = getattr(owner, locked), world.artifacts / FOLDER
+
+    def held(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if Path(path).parent == folder:
+            raise PermissionError(13, "held by another program")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(owner, locked, held)
+    world.save()
+    world.work()
+    assert audio_of(world.saved["Front"]) not in (audio_of(first), "b.wav")
+    assert len(world.published) == 2, "the editor hears of the change"
+    monkeypatch.undo()
+    assert State(world.artifacts, "/c.anki2").entries

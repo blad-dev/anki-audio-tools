@@ -180,9 +180,12 @@ class State:
                 continue  # cut off by a crash
             self.entries[key] = entry
         written = self.path.with_suffix(".tmp")
-        written.write_text(json.dumps(self.entries, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(written, self.path)
-        self.added.unlink()
+        try:
+            written.write_text(json.dumps(self.entries, indent=2, sort_keys=True), encoding="utf-8")
+            os.replace(written, self.path)
+            self.added.unlink()
+        except OSError as error:  # held by another program: the next start puts the lines in place
+            logger.warning("the triggers' record stays as it is: %s", error)
 
     def handled(self, job: Job) -> bool:
         entry = self.entries.get(job.key, {})
@@ -201,9 +204,12 @@ class State:
             "last_error": error,
             "updated_at": datetime.now(UTC).isoformat(),
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.added.open("a", encoding="utf-8") as added:
-            added.write(json.dumps([job.key, self.entries[job.key]]) + "\n")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.added.open("a", encoding="utf-8") as added:
+                added.write(json.dumps([job.key, self.entries[job.key]]) + "\n")
+        except OSError as error:  # the note has its change; until Anki closes, it is known here
+            logger.warning("what a trigger did is not recorded: %s", error)
 
 
 class Triggers:
