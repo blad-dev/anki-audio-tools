@@ -128,9 +128,14 @@ def python(jobs: int) -> list[Mutant]:
     print("+ mutmut run", f"(log: {log})", flush=True)
     with log.open("w") as out:
         args = [tool / "bin" / "mutmut", "run", "--max-children", str(jobs)]
-        env = {**os.environ, "TZ": "Asia/Tokyo"}  # GitHub's machines have UTC, which hides a wrong time zone
+        # GitHub's machines have UTC, which hides a wrong time zone. And each mutant leaves its tests' files behind:
+        # where /tmp is memory, they once filled it.
+        scratch = work / "tmp"
+        scratch.mkdir()
+        env = {**os.environ, "TZ": "Asia/Tokyo", "TMPDIR": str(scratch)}
         if subprocess.run(args, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT, check=False).returncode:
             raise SystemExit(log.read_text(encoding="utf-8")[-3000:])
+    shutil.rmtree(scratch, ignore_errors=True)
     listing = "import json, sys; sys.path.insert(0, '.'); " + _LIST
     found = subprocess.run([tool / "bin" / "python", "-c", listing], cwd=work, stdout=subprocess.PIPE, check=True)
     return [Mutant(where, diffed(diff), status) for where, diff, status in json.loads(found.stdout)]

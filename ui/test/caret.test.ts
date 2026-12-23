@@ -43,6 +43,10 @@ describe("the rich text", () => {
     expect(shown("[sound:a.mp3] [sound:b.mp3] x", "[sound:a.mp3] [sound:w.mp3] [sound:b.mp3]")).toBe("[sound:a.mp3] [sound:w.mp3] [sound:b.mp3] x");
     expect(shown("[sound:a.mp3] [sound:b.mp3]", "[sound:a.mp3] [sound:w.mp3] [sound:c.mp3]")).toBe("[sound:a.mp3] [sound:b.mp3]");
     expect(shown("[sound:a.mp3]", "[sound:w.mp3] [sound:a.mp3]")).toBe("[sound:a.mp3]");
+    expect(shown("[sound:a.mp3] [sound:b.mp3] [sound:c.mp3]", "[sound:a.mp3] [sound:w.mp3] [sound:b.mp3] [sound:c.mp3]")).toBe(
+      "[sound:a.mp3] [sound:w.mp3] [sound:b.mp3] [sound:c.mp3]",
+    );
+    expect(shown("[sound:a.mp3]", "[sound:a.mp3] [sound:w.mp3] x")).toBe("[sound:a.mp3] [sound:w.mp3]");
   });
 
   it("gets a sound copied into the field at its end, and loses it again (SPEC C18)", () => {
@@ -51,6 +55,10 @@ describe("the rich text", () => {
     expect(shown("[sound:a.mp3] word", "[sound:a.mp3] word [sound:c.mp3]")).toBe("[sound:a.mp3] word [sound:c.mp3]");
     expect(shown("<b>word</b> [sound:c.mp3]", "<b>word</b>")).toBe("<b>word</b> ");
     expect(shown("[sound:a.mp3] x [sound:c.mp3]", "[sound:a.mp3] x")).toBe("[sound:a.mp3] x ");
+    expect(shown("word", "word [sound:c.mp3] ")).toBe("word [sound:c.mp3]");
+    expect(shown(" ", "[sound:c.mp3]")).toBe(" [sound:c.mp3]");
+    expect(shown("[sound:c.mp3] x [sound:c.mp3]", "[sound:c.mp3] x")).toBe("[sound:c.mp3] x ");
+    expect(shown("word", "[sound:c.mp3] [sound:c.mp3]")).toBe("word"); // two at once: another text
     expect(shown("[sound:a.mp3] typed", "[sound:a.mp3] [sound:c.mp3]")).toBe("[sound:a.mp3] [sound:c.mp3] typed");
   });
 
@@ -71,9 +79,11 @@ describe("the rich text", () => {
 });
 
 describe("the HTML view", () => {
-  it("gets the new names around the caret, from the last to the first", () => {
-    let value = "<b>[sound:a.mp3]</b> typed [sound:b.mp3] [sound:c.mp3]";
-    const changes: unknown[] = [];
+  let value: string;
+  let changes: unknown[];
+
+  function htmlView() {
+    changes = [];
     const editor = Object.assign(document.createElement("div"), {
       className: "CodeMirror",
       tabIndex: 0,
@@ -89,6 +99,26 @@ describe("the HTML view", () => {
     });
     container.append(editor);
     editor.focus();
+    return editor;
+  }
+
+  it("gets a sound at its end, and loses it again (SPEC C18)", () => {
+    htmlView();
+    const after = (before: string, html: string) => {
+      value = before;
+      showSounds(container, html);
+      return value;
+    };
+    expect(after("<b>word</b>", "<b>word</b> [sound:c.mp3]")).toBe("<b>word</b> [sound:c.mp3]");
+    expect(after("", "[sound:c.mp3]")).toBe("[sound:c.mp3]");
+    expect(after(" ", "[sound:c.mp3]")).toBe(" [sound:c.mp3]");
+    expect(after("x [sound:c.mp3] y", "x y")).toBe("x  y");
+    expect(changes).toEqual([" [sound:c.mp3]", "[sound:c.mp3]", "[sound:c.mp3]", ""]);
+  });
+
+  it("gets the new names around the caret, from the last to the first", () => {
+    const editor = htmlView();
+    value = "<b>[sound:a.mp3]</b> typed [sound:b.mp3] [sound:c.mp3]";
     showSounds(container, "<b>[sound:new a.mp3]</b> [sound:b.mp3] [sound:new &amp; c.mp3]");
     expect(value).toBe("<b>[sound:new a.mp3]</b> typed [sound:b.mp3] [sound:new &amp; c.mp3]");
     expect(changes).toEqual(["[sound:new &amp; c.mp3]", "[sound:new a.mp3]"]);

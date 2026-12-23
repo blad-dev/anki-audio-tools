@@ -62,6 +62,9 @@ describe("The closeness of two melodies", () => {
     ["all eight words, twice as slow", 90, many, shifted(many, -200, 0, 2), 100],
     ["one short word, where all are longer", 84, [run(0, 1500, bends), run(1700, 900, falls)], [run(0, 240, bends)], 0],
     ["a selected part with hardly any voice", null, [run(0, 100, bends), run(300, 900, falls)], [run(0, 240, bends)], 0, 290],
+    ["a voice twice as fast", 61, clip, shifted(clip, -100, 0, 0.5), 200],
+    ["one far longer than the clip", 61, [run(0, 300, rises), run(400, 300, falls)], [run(0, 3000, bends)], 0],
+    ["a single voiced frame between the words", 99, words, [...shifted(words.slice(0, 3), -100), [[900, 130]], ...shifted(words.slice(3), -100)], 100],
     ["few measured points", 95, coarse(words), shifted(coarse(words), -130, 0, 1.15), 100],
     ["a creak at the end", 97, clip, creak, 200],
     ["a word that begins before the part", 92, words, [run(0, 260, falls)], 1240, 1500],
@@ -81,6 +84,19 @@ describe("The closeness of two melodies", () => {
     ["a long recording", 88, [run(0, 14000, (share) => 5 * Math.sin(share * 40))], [run(0, 15000, (share) => 4 * Math.sin(share * 41))], 0],
   ])("%s: %s %%", (_name, score, speaker, take, startMs, untilMs) => {
     expect(closeness(speaker, take, startMs, untilMs)).toBe(score);
+  });
+
+  it("is the same a minute later, and after a silence in the recording", () => {
+    const takes: Runs[] = [[run(0, 320, rises), run(360, 260, falls)], [run(0, 280, rises), run(330, 270, bends), run(700, 180, falls)], shifted(words, -100, 0, 1.6), [run(0, 9000, bends)]];
+    for (const take of takes) {
+      const score = closeness(words, take, 100);
+      expect(closeness(shifted(words, 60_000), take, 60_100)).toBe(score);
+      expect(closeness(words, shifted(take, 2000), -1900)).toBe(score);
+    }
+  });
+
+  it("knows a selected part that ends in the shortest of pauses", () => {
+    expect(closeness([run(200, 400, falls), run(630, 500, bends)], [run(0, 400, falls)], 200, 615)).toBe(100);
   });
 
   it("is none without enough voice in both", () => {

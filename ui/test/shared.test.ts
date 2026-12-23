@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { errorPage } from "../src/editor/links";
 import { clampCap, pauseNumber, pauseNumbersOf } from "../src/editor/options";
 import { RESOURCES } from "../src/editor/resources";
-import { needsEngine } from "../src/editor/shared";
+import { formatLabel, needsEngine } from "../src/editor/shared";
 import { tooltipText } from "../src/editor/tooltip";
 
 function button(attributes: Record<string, string>, text = ""): HTMLButtonElement {
@@ -49,6 +49,12 @@ describe("what a control is", () => {
     expect(needsEngine(button({ "data-sae-menu": "denoise" }))).toBe(true);
     expect(needsEngine(button({ "data-sae-command": "undo" }))).toBe(false);
     expect(needsEngine(button({}))).toBe(false);
+  });
+});
+
+describe("the name of a file format", () => {
+  it("is what the file ends with, but for the one that stays", () => {
+    expect(["source", "mp3", "wav"].map((format) => formatLabel(format as Parameters<typeof formatLabel>[0]))).toEqual(["Same as source", "MP3", "WAV"]);
   });
 });
 

@@ -219,6 +219,44 @@ mod tests {
     }
 
     #[test]
+    fn the_filters_are_those_of_the_standard() {
+        // BS.1770-4, tables 1 and 2: for 48 kHz.
+        let [shelf, high_pass] = k_weighting(48_000.0);
+        let found = [shelf.b.as_slice(), &shelf.a, &high_pass.b, &high_pass.a].concat();
+        let table = [
+            1.535_124_859_586_97,
+            -2.691_696_189_406_38,
+            1.198_392_810_852_85,
+            -1.690_659_293_182_41,
+            0.732_480_774_215_85,
+            1.0,
+            -2.0,
+            1.0,
+            -1.990_047_454_833_98,
+            0.990_072_250_366_21,
+        ];
+        for (value, wanted) in found.iter().zip(table) {
+            assert!((value - wanted).abs() < 1e-8, "{value} instead of {wanted}");
+        }
+    }
+
+    #[test]
+    fn a_short_loud_part_counts_with_the_blocks_it_is_in() {
+        // Blocks of 0.4 s that start every 0.1 s; the loud part lasts from 1.3 s to 1.8 s.
+        let mut clip = sine(997.0, from_db(-30.0), 3.0, 48_000);
+        clip[62_400..86_400].iter_mut().for_each(|x| *x *= 10.0);
+        let block = |start: f64| {
+            let share = ((start + 0.4).min(1.8) - start.max(1.3)).max(0.0) / 0.4;
+            0.1 * share + 0.001 * (1.0 - share)
+        };
+        let blocks: Vec<f64> = (0..=26).map(|n| block(f64::from(n) / 10.0)).collect();
+        let mean = |powers: &[f64]| powers.iter().sum::<f64>() / powers.len() as f64;
+        let gate = mean(&blocks) / 10.0;
+        let loud: Vec<f64> = blocks.into_iter().filter(|power| *power > gate).collect();
+        near(loudness(&[clip], 48_000), 10.0 * mean(&loud).log10());
+    }
+
+    #[test]
     fn pauses_and_quiet_parts_do_not_count() {
         let mut clip = sine(997.0, from_db(-20.0), 4.0, 48_000);
         clip.extend(vec![0.0; 48_000 * 4]);
@@ -283,6 +321,58 @@ mod tests {
         assert!(peak(&samples) <= from_db(PEAK_DB) + 1e-9, "{}", peak(&samples));
         assert_eq!((samples.len(), samples[0].len()), (2, 3 * rate as usize));
         assert_eq!(samples[0], samples[1]);
+    }
+
+    #[test]
+    fn a_loud_clip_gets_quieter_without_a_limiter() {
+        let mut clip = sine(997.0, from_db(-15.0), 2.0, 48_000);
+        clip[30_000] = 1.0; // still above the ceiling afterwards: it was there before
+        let Some(Louder::Gain(gain)) = same_loudness(&[clip], 48_000) else {
+            panic!("no gain alone");
+        };
+        assert!((gain + 1.0).abs() < 0.15, "{gain}");
+    }
+
+    #[test]
+    fn the_limiter_is_the_mean_of_the_lowest_gains_around() {
+        let length = 400;
+        let channel = |seed: usize| -> Vec<f64> {
+            (0..length)
+                .map(|n| ((n * 7919 + seed) % 101) as f64 / if n % 37 < 3 { 60.0 } else { 300.0 })
+                .collect()
+        };
+        let channels = [channel(3), channel(50)];
+        let (gain, ceiling, half) = (2.0, 0.8, 9);
+        let around = |at: usize| at.saturating_sub(half)..(at + half + 1).min(length);
+        let wanted: Vec<f64> = (0..length)
+            .map(|at| (ceiling / (channels[0][at].max(channels[1][at]) * gain)).min(1.0))
+            .collect();
+        let lowest = |at: usize| wanted[around(at)].iter().copied().fold(1.0, f64::min);
+        let found = limited(&channels, gain, ceiling, half);
+        for at in 0..length {
+            let mean = around(at).map(lowest).sum::<f64>() / around(at).len() as f64;
+            for (channel, samples) in channels.iter().zip(&found) {
+                assert!((samples[at] - channel[at] * gain * mean).abs() < 1e-9, "at {at}");
+            }
+        }
+        assert!(peak(&found) <= ceiling + 1e-9);
+    }
+
+    #[test]
+    fn the_gain_grows_until_a_quarter_of_a_unit_is_missing() {
+        assert!((from_db(PEAK_DB) - 0.841_4).abs() < 1e-4);
+        for (every, wanted) in [(24_000, 14.374), (9_600, 15.011), (4_800, 16.680), (2_400, 25.267)] {
+            let mut clip = sine(997.0, from_db(-30.0), 3.0, 48_000);
+            for at in (2_000..clip.len()).step_by(every) {
+                clip[at] = 0.7;
+            }
+            let Some(Louder::Limited(gain, samples)) = same_loudness(&[clip], 48_000) else {
+                panic!("not limited");
+            };
+            let missing = TARGET_LUFS - loudness(&samples, 48_000).unwrap();
+            assert!((gain - wanted).abs() < 1e-3, "{gain} instead of {wanted}");
+            assert!((0.0..NEAR_LU / 2.0).contains(&missing), "{missing}");
+        }
     }
 
     #[test]

@@ -12,10 +12,12 @@ It needs the tag original-1.9 (git archive) and parselmouth 0.4.7 (requirements-
 
 from __future__ import annotations
 
+import atexit
 import dataclasses
 import io
 import itertools
 import json
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -37,13 +39,14 @@ def original() -> types.SimpleNamespace:
         ["git", "-C", str(ROOT), "archive", "original-1.9", f"addon/{PACKAGE}"], check=True, capture_output=True
     ).stdout
     target = Path(tempfile.mkdtemp(prefix="snappy-graph-goldens-"))
+    atexit.register(shutil.rmtree, target, ignore_errors=True)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(target, filter="data")
     package = types.ModuleType(PACKAGE)
     package.__path__ = [str(target / "addon" / PACKAGE)]
     sys.modules[PACKAGE] = package
-    from anki_audio_quick_editor import prosody_praat, prosody_settings, prosody_types  # noqa: PLC0415
-    from anki_audio_quick_editor.audio_state import AudioProcessingConfig  # noqa: PLC0415
+    from anki_audio_quick_editor import prosody_praat, prosody_settings, prosody_types
+    from anki_audio_quick_editor.audio_state import AudioProcessingConfig
 
     return types.SimpleNamespace(
         praat=prosody_praat, settings=prosody_settings, types=prosody_types, Config=AudioProcessingConfig

@@ -285,7 +285,7 @@ like = 'times\.length ⟦- → \+⟧ 1'
 why = "The search ends at the same frame: a comparison beyond the last one is false."
 
 [[ui]]
-where = "editor/graph-options.ts"
+where = "editor/graph-model.ts"
 like = '⟦typeof raw === "number" → true⟧'
 why = "Number.isFinite is false for everything else; the type does not say so."
 
@@ -319,7 +319,87 @@ where = "editor/viewport.ts"
 like = 'cursorMs <⟦ → =⟧ view\.startMs \?'
 why = "A cursor at the view's start has returned before."
 
+[[ui]]
+where = "editor/caret.ts"
+like = 'textContent \?\? "⟦'
+why = "An element always has a textContent; the type does not say so."
+
+[[ui]]
+where = "editor/caret.ts"
+like = 'if \((⟦found\.length > 0 → true⟧|found\.length >⟦ → =⟧ 0)'
+why = "Without a sound there is none before the new one, and the answer is none as well."
+
+[[ui]]
+where = "editor/caret.ts"
+like = 'if \(⟦found\.length !== wanted\.length \+ 1 → false⟧\)'
+why = "A text without one of its sounds has one sound less."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = '[<>]⟦( → =|= → )⟧'
+why = "Measured times and scores are not equal to the last digit; where frames are counted, one more is empty or silent."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = 'line: Line = \[⟦|⟦first > last → false⟧|⟦each !== null → true⟧'
+why = "Every frame before the last is written; a run outside the part writes none; and null minus the middle stays null."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = 'run\.length ⟦- → \+⟧|⟦at < run\.length - 2 → true⟧'
+why = "No frame looked for is after the run's last point, so the search ends there anyway."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = '⟦slice\(\)\.sort → sort⟧'
+why = "The values were collected for this call."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = '0\.2 \* Math\.⟦max → min⟧|columns ⟦- → \+⟧ 1, Math'
+why = "How far the search goes around the diagonal, which has room to spare; beyond the last column nothing is found."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = 'const ways = \[|if \(.*way < 0.*return'
+why = "A cell outside the matrix or the searched band costs undefined or infinitely much, which is never less."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = 'x !== null ⟦&& → \|\|⟧ y !== null'
+why = "The few places where one voice pauses do not move the median."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = '\.filter\(\(run, index\)|\(run, index\) =>|run\[0\]\[0\] < untilMs'
+why = "Ends before the beginning are too short to fit, and what follows a selected part is cut off at its end."
+
+[[ui]]
+where = "editor/closeness.ts"
+like = '⟦nearest\.slice\(0, 1\) → nearest⟧|⟦\(end\) => end - beginMs > 0\.6'
+why = "More ends to compare with, of which the best counts: only the time grows."
+
 # --- The engine
+
+[[rust]]
+where = "crates/ops/src/loudness.rs loudness"
+like = 'lufs\(\*power\) >⟦ → =⟧ gate'
+why = "No block is as loud as the gate to the last digit."
+
+[[rust]]
+where = "crates/ops/src/loudness.rs limited"
+like = 'if loudest >⟦ → =⟧ ceiling'
+why = "At the ceiling itself, both answers are a gain of 1."
+
+[[rust]]
+where = "crates/ops/src/loudness.rs same_loudness"
+like = 'missing\.abs\(\) <⟦ → =⟧ NEAR_LU|missing <⟦ → =⟧ NEAR_LU / 2'
+why = "No clip misses exactly this much."
+
+[[rust]]
+where = "crates/ops/src/loudness.rs same_loudness"
+like = 'missing <⟦ → =⟧ 0\.0'
+why = "So little missing has returned before."
 
 [[rust]]
 where = "crates/ops/src/graph.rs prosody"

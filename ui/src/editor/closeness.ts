@@ -82,11 +82,11 @@ function along(a: Line, b: Line, higher: number, gap: number): { cost: number; h
     }
   }
   const differences: number[] = [];
-  for (let i = rows - 1, j = columns - 1; i >= 0 && j >= 0; ) {
+  for (let i = rows - 1, j = columns - 1; ; ) {
     const [x, y] = [a[i], b[j]];
     if (x !== null && y !== null) differences.push(y - x);
     const way = from[i * columns + j];
-    if (i === 0 && j === 0) break;
+    if (!i && !j) break;
     if (way !== 2) i -= 1;
     if (way !== 1) j -= 1;
   }
