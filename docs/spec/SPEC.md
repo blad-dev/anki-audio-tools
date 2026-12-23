@@ -387,7 +387,7 @@ Older engine versions are deleted after a new one passes `health`.
 - "Install engine from file…" accepts a pack the user downloaded in a browser, verified against `engine.lock.json`.
 
 **Release pipeline:**
-- Tag `v*`: CI builds and tests everything, then publishes the `.ankiaddon`, plus engine packs if the engine version changed.
+- Tag `v*`: CI builds and tests everything, then publishes the `.ankiaddon`, plus engine packs if the engine version changed, with the source archives of the linked LGPL and GPL libraries beside them.
 - Release notes list the checksums.
 - AnkiWeb upload is manual (D15).
 

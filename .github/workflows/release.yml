@@ -82,6 +82,9 @@ jobs:
           else
             python scripts/dev.py pack-addon "${tag[@]}"
           fi
+      - name: The libraries' sources, which their licenses ask for
+        if: needs.version.outputs.released != 'true'
+        run: bash engine/third_party/pack_sources.sh "dist/${ENGINE}-sources.tar"
       - uses: actions/upload-artifact@v7
         with:
           name: release
@@ -92,7 +95,7 @@ jobs:
           { echo "The audio engine of Snappy Audio Editor. The add-on downloads it by itself."; echo; echo '```'
             (cd dist && sha256sum snappy-engine-*.zip); echo '```'; } > engine.md
           gh release create "$ENGINE" --target "$GITHUB_SHA" --title "$ENGINE" --notes-file engine.md --latest=false \
-            dist/snappy-engine-*.zip dist/engine.lock.json
+            dist/snappy-engine-*.zip dist/engine.lock.json "dist/${ENGINE}-sources.tar"
       - name: Publish the add-on
         if: github.ref_type == 'tag'
         run: |

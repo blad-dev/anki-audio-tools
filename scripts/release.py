@@ -107,6 +107,7 @@ def licenses(target: str) -> Files:
             f"The source of this program: {REPOSITORY}/tree/{commit}\n"
             "The libraries it is linked with are built from the sources that source/sources.lock names, by the\n"
             "scripts beside it. The Rust libraries and their versions are in source/Cargo.lock.\n"
+            f"Copies of those sources: {REPOSITORY}/releases/tag/engine-v{constant('ENGINE_VERSION')}\n"
         ).encode(),
         "source/Cargo.lock": (ROOT / "engine" / "Cargo.lock").read_bytes(),
     }
