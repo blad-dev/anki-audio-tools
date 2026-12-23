@@ -84,8 +84,9 @@ def test_processing_toolbar_exposes_the_shipped_operation_contract(anki_mw) -> N
         parent.close()
 
 
-def test_an_edit_leaves_the_other_fields_as_they_were(anki_mw) -> None:
-    # Anki's setFields took pairs up to 25.09 and takes two lists since: the wrong one made "Back" an "a".
+@pytest.mark.parametrize("wrapped", [False, True], ids=["plain", "wrapped by another add-on"])
+def test_an_edit_leaves_the_other_fields_as_they_were(anki_mw, wrapped: bool) -> None:
+    # Anki's setFields took pairs before 26.08 and takes two lists since: the wrong one made "Back" an "a".
     media_dir = Path(anki_mw.col.media.dir())
     source = media_dir / "editor_other_fields.wav"
     generate_tone(source, 1.0)
@@ -94,6 +95,10 @@ def test_an_edit_leaves_the_other_fields_as_they_were(anki_mw) -> None:
     anki_mw.col.update_note(note)
     editor, parent = open_editor(anki_mw, note)
     try:
+        if wrapped:
+            wait_for_single_controls(editor, source.name)
+            wrap = "(() => { const anki = window.setFields; window.setFields = (...a) => anki(...a); return true; })()"
+            assert wait_for_js(editor.web, wrap)
         name = click_and_wait_for_new_file(editor, note, media_dir, "faster", source.name)
         wait_for_condition(  # Anki saves what the page holds a moment later
             lambda: name in anki_mw.col.get_note(note.id)["Front"], timeout=5.0, message="the edit was not saved"

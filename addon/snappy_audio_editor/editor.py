@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+from anki.utils import int_version
 from aqt import mw
 
 from . import file_reveal, file_sharing, recording, reviewer, runtime
@@ -1251,7 +1252,7 @@ def _on_render_done(
     if "ok" not in reply:
         fs.abandon(generation)
         error = reply.get("error", {})
-        text = str(error.get("message", "Audio processing failed."))
+        text = str(error.get("message", COMMAND_FAILED))
         if denoises:  # F-OPS-16
             text = f"{text} {SUPPORT_REPORT_HINT}"
         _send_error(editor, token, fs.ord, text, str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)))
@@ -1300,11 +1301,10 @@ def _show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: s
         media = mw.col.media
         names = list(editor.note.keys())
         values = [media.escape_media_filenames(value) for value in editor.note.fields]
-        # Up to Anki 25.09 it takes [name, value] pairs; with two lists it would take "Back" for a pair and write "a".
-        editor.web.eval(
-            "((n,v)=>setFields.length>1?setFields(n,v):setFields(n.map((x,i)=>[x,v[i]])))"
-            f"({json.dumps(names)},{json.dumps(values)})"
-        )
+        # Before Anki 26.08 it takes [name, value] pairs; with two lists it would take "Back" for a pair and write "a".
+        # The page cannot tell: another add-on may have wrapped the function.
+        arguments = [names, values] if int_version() >= 260800 else [list(zip(names, values, strict=True))]
+        editor.web.eval(f"setFields({', '.join(map(json.dumps, arguments))})")
     name = fs.current_filename
     fs.mtime_ns = _mtime_ns(name)  # one stat: a later change on disk resets the history (F-HIS-01)
     field: FieldEvent = {

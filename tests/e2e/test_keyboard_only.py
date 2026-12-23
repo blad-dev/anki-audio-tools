@@ -38,7 +38,14 @@ def press(editor, *keys: str) -> None:
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
+    def ready() -> bool:
+        if QApplication.focusWidget() is None:
+            editor.parentWindow.activateWindow()
+        return QApplication.focusWidget() is not None
+
     for key in keys:
+        # Without a window manager nothing gives the window its focus back, and Qt aborts the process for a missing one.
+        wait_for_condition(ready, timeout=5.0, message="no widget has the focus")
         shift = key.startswith("Shift+")
         modifier = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
         QTest.keyClick(QApplication.focusWidget(), getattr(Qt.Key, f"Key_{key.removeprefix('Shift+')}"), modifier)
