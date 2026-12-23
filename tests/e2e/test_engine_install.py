@@ -144,3 +144,12 @@ def test_the_next_profile_goes_on_with_the_download(anki_mw, monkeypatch) -> Non
     runtime.on_profile_did_open()
     wait_for_condition(lambda: bool(started), message="the engine")
     assert started == [True]
+
+
+def test_the_folder_for_new_files_goes_when_anki_closes(anki_mw) -> None:
+    runtime = import_runtime_addon_module(".runtime")
+    folder = runtime.output_dir()
+    (folder / "held.mp3").write_bytes(b"left behind")
+    runtime.remove_output_dir()  # shutdown() ends with it
+    assert not folder.exists()
+    assert runtime.output_dir().is_dir() and runtime.output_dir() != folder  # another profile was opened

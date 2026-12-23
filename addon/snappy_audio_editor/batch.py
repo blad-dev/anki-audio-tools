@@ -20,7 +20,7 @@ from .errors import (
     AudioEditorError,
     coded,
 )
-from .jobs import job, with_parameters
+from .jobs import discard, job, with_parameters
 from .l10n import tr
 from .operations import already_in_format, format_label, make_visualization_stem
 from .presets import Preset, preset_by_id, run_steps
@@ -224,7 +224,7 @@ def _preset(
         steps.close()
         for path in (made, image):
             if path is not None:
-                path.unlink(missing_ok=True)
+                discard(path)
     if not changed:
         return "skipped", "nothing to change", {}
     return "written", f"ran preset {preset.name}", changed
@@ -250,7 +250,7 @@ def _take(output: Path, tools: Tools) -> str:
     try:
         return tools.add_media(output)
     finally:
-        output.unlink(missing_ok=True)
+        discard(output)
 
 
 class Report:

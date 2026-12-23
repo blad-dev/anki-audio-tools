@@ -140,6 +140,11 @@ def test_normalized_zip_holds_mp3s(world: World) -> None:
     assert world.lines[-1] == "Normalized and exported a.wav as 0001__note-10__Front__001__a.mp3."
 
 
+def test_a_file_held_by_another_program_does_not_fail_the_export(world: World, held_files: None) -> None:
+    report = world.run([note(10, Front=world.clips("a.wav", "b.wav"))], normalize=True)
+    assert "Exported: 2. Skipped: 0. Failures: 0." in report.summary
+
+
 @pytest.mark.parametrize("normalize", [False, True])
 def test_combined_mp3_joins_the_clips(world: World, normalize: bool) -> None:
     notes = [note(10, Front=world.clips("a.mp3", "b.wav"))]

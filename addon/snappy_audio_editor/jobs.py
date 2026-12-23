@@ -5,6 +5,7 @@ Port of the original's effective_config_for_operation and of the steps of its pr
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -130,3 +131,10 @@ def job(
         raise ValueError(f"Unsupported audio operation: {operation}")
     state = EditState().apply(operation.replace("_", "-"), EditConfig.from_config(config))
     return render_params(*where, stem, state, output_format)
+
+
+def discard(made: Path) -> None:
+    """Delete a file the engine made and nobody needs any more. Windows refuses while a virus scanner reads it: the
+    work it was made for is done all the same, and its folder goes when Anki closes."""
+    with suppress(OSError):
+        made.unlink(missing_ok=True)

@@ -208,8 +208,8 @@ class State:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.added.open("a", encoding="utf-8") as added:
                 added.write(json.dumps([job.key, self.entries[job.key]]) + "\n")
-        except OSError as error:  # the note has its change; until Anki closes, it is known here
-            logger.warning("what a trigger did is not recorded: %s", error)
+        except OSError as problem:  # the note has its change; until Anki closes, it is known here
+            logger.warning("what a trigger did is not recorded: %s", problem)
 
 
 class Triggers:

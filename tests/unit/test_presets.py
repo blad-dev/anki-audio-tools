@@ -230,3 +230,10 @@ def test_a_file_that_is_gone_already_does_not_stop_a_run(tmp_path: Path) -> None
     second.unlink()
     run.steps.close()
     assert run.files() == []
+
+
+def test_a_file_held_by_another_program_does_not_fail_the_preset(tmp_path: Path, held_files: None) -> None:
+    run = Run(tmp_path, preset(("faster", {}), ("slower", {})))
+    second = run.steps.send(run.make(next(run.steps), "mp3"))
+    with pytest.raises(StopIteration):
+        run.steps.send(run.make(second, "mp3"))

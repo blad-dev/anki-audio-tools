@@ -19,7 +19,7 @@ from .errors import (
     SUPPORT_REPORT_HINT,
 )
 from .field_session import FieldSession
-from .jobs import uses_model, with_parameters
+from .jobs import discard, uses_model, with_parameters
 from .l10n import tr
 from .operations import (
     PAUSE_KEYS,
@@ -328,7 +328,7 @@ def _render(
             output = Path(reply["ok"]["output"])
             if not fs.is_current(generation):
                 steps.close()
-                output.unlink(missing_ok=True)
+                discard(output)
                 return {**reply, "media": None}
             try:
                 return {"next": steps.send(output)}
@@ -388,7 +388,7 @@ def _add_to_media(reply: dict[str, Any], fs: FieldSession, generation: int, medi
     try:
         return {**reply, "media": media.add_file(str(output)) if fs.is_current(generation) else None}
     finally:
-        output.unlink(missing_ok=True)
+        discard(output)
 
 
 def _on_render_done(

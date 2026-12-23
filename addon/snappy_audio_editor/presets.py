@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from .jobs import TRANSFORMS, job, with_parameters
+from .jobs import TRANSFORMS, discard, job, with_parameters
 from .toolbar import GRAPH_DEFAULTS, quick_value
 
 if TYPE_CHECKING:
@@ -81,11 +81,11 @@ def run_steps(
                 params["steps"][0]["always"] = True  # the steps after it need its file
             made = yield params
             if current != source:
-                current.unlink(missing_ok=True)
+                discard(current)
             current = made
     except BaseException:
         if current != source:
-            current.unlink(missing_ok=True)
+            discard(current)
         raise
 
 

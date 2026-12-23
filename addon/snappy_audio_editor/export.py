@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .batch import EngineError, in_order
+from .jobs import discard
 from .l10n import tr
 from .sound_refs import safe_media_basename, supported_sound_references
 
@@ -225,7 +226,7 @@ class _Run:
             for path in self.files(items, make, done):
                 archive.write(path, arcname=names.get(path, path.name))
                 if normalize:
-                    path.unlink()
+                    discard(path)
 
     def combined_mp3(self, items: list[Item], work: Path, output: Path) -> None:
         normalize = self.request.normalize

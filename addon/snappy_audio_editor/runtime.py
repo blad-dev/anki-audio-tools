@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import platform
+import shutil
 import sys
 import tempfile
 import threading
@@ -231,6 +232,13 @@ def output_dir() -> Path:
     return _output_dir
 
 
+def remove_output_dir() -> None:
+    global _output_dir
+    folder, _output_dir = _output_dir, None
+    if folder is not None:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def run_on_main(fn: Callable[[], None]) -> None:
     """On the main thread, and never before the caller there goes on: Anki's own runs it at once in that case, so that
     the answer to a request came before its number, and with the client's lock held."""
@@ -443,3 +451,4 @@ def shutdown() -> None:
     if _client is not None:
         _client.stop()
         _client = None
+    remove_output_dir()

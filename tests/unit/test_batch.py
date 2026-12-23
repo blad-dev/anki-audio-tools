@@ -271,6 +271,13 @@ def test_a_new_file_that_was_moved_into_the_media_folder_is_no_problem(world: Wo
     assert world.process(request, Front="[sound:a.mp3]").status == "written"
 
 
+def test_a_file_held_by_another_program_does_not_fail_the_note(world: World, held_files: None) -> None:
+    fields = {"Front": world.clip("a.mp3")}
+    assert process_note(7, fields, FASTER, world.tools).status == "written"
+    request = with_preset(world, preset("Fast", ("faster", {}), ("slower", {})), audio_target_field="Front")
+    assert process_note(7, fields, request, world.tools).status == "written"
+
+
 class Note(dict):
     id = 0
 
