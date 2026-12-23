@@ -352,3 +352,12 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view`: the engine's state reaches a window that is still being built.
 - **`editor_share_workflow`** (v2): C36
   - [x] `test_the_first_share_with_a_service_asks_first`: Cancel uploads nothing and frees the toolbar; after Share the question never comes again for that service.
+- **`new_editor_workflow`** (v2): C39; skipped where Anki has only the classic editor
+  - [x] `test_edits_are_stored_and_undone`: also Undo and Redo, and the other field's HTML stays as it is.
+  - [x] `test_what_was_just_typed_stays`
+  - [x] `test_the_next_note_gets_its_own_toolbar`
+  - [x] `test_anki_undo_takes_the_edit_back_in_the_toolbar_too`
+  - [x] `test_in_the_browser`
+  - [x] `test_a_field_gets_its_toolbar_when_audio_comes_and_loses_it_when_it_goes`
+  - [x] `test_a_note_in_the_add_window`: before it has an id; the triggers for added notes run, and the next note is empty.
+  - [x] `test_triggers_run_once_the_page_has_saved`

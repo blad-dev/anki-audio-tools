@@ -1,0 +1,154 @@
+// Our script in Anki's new editor (SPEC C39), with a stand-in for what Anki's page offers.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LOOK_MS, NotePage, RELOAD_MS, type NoteInfo, start } from "../src/editor/svelte";
+
+type Said = { load: number; writes: number; id: string; fields: string[]; answers?: number };
+
+/** Anki's page: like it, it stores a change 600 ms later, or on saveNow. */
+class Page {
+  note: NoteInfo | null = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] };
+  typed = new Map<number, string>();
+  __snappyN?: NotePage;
+
+  getNoteInfo(): NoteInfo {
+    if (!this.note) throw new TypeError("no note");
+    return { ...this.note };
+  }
+
+  setFields(_names: string[], values: string[]): void {
+    values.forEach((text, ord) => {
+      if (text !== this.note?.fields[ord]) this.typed.set(ord, text);
+    });
+  }
+
+  async saveNow(): Promise<void> {
+    await Promise.resolve();
+    for (const [ord, text] of this.typed) if (this.note) this.note.fields[ord] = text;
+    this.typed.clear();
+  }
+}
+
+let page: Page;
+let said: Said[];
+let notes: NotePage;
+const settled = () => vi.advanceTimersByTimeAsync(RELOAD_MS * 4);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  page = new Page();
+  said = [];
+  notes = new NotePage(page, (message) => said.push(message as Said));
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe("what Python is told", () => {
+  it("nothing before there is a note, then the note, once", () => {
+    const { note } = page;
+    page.note = null;
+    notes.look();
+    expect(said).toEqual([]);
+    page.note = note;
+    notes.look();
+    notes.look();
+    expect(said).toEqual([{ cmd: "note", load: 1, writes: 0, id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] }]);
+  });
+
+  it("a changed field belongs to the same note, also when Anki has read it anew", () => {
+    notes.look();
+    page.note!.fields[1] = "Rückseite";
+    notes.look();
+    page.note = { id: "7", mid: "1", fields: ["", "Rückseite"] };
+    notes.look();
+    expect(said.map(({ load, fields }) => [load, ...fields])).toEqual([
+      [1, "[sound:a.mp3]", "back"],
+      [1, "[sound:a.mp3]", "Rückseite"],
+      [1, "", "Rückseite"],
+    ]);
+  });
+
+  it("the next note in the Add window is another one, although neither has an id", () => {
+    page.note = { id: "0", mid: "1", fields: ["", ""] };
+    notes.look();
+    page.note.fields[0] = "[sound:b.mp3]";
+    notes.look();
+    page.note = { id: "0", mid: "1", fields: ["", ""] };
+    notes.look();
+    expect(said.map(({ load }) => load)).toEqual([1, 1, 2]);
+  });
+
+  it("an answer comes also when nothing changed, and with what was just typed if asked for", async () => {
+    notes.look();
+    page.typed.set(1, "typed");
+    notes.ask(3, false);
+    notes.ask(4, true);
+    await settled();
+    expect(said.slice(1).map(({ answers, fields }) => [answers, fields[1]])).toEqual([
+      [3, "back"],
+      [4, "typed"],
+    ]);
+  });
+});
+
+describe("our change", () => {
+  it("is stored at once and does not come back as the user's", async () => {
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    await settled();
+    notes.look();
+    expect(page.note?.fields).toEqual(["[sound:b.mp3]", "back"]);
+    expect(said).toHaveLength(1);
+  });
+
+  it("is put in again when Anki's page was just reading the note as it was before", async () => {
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
+    page.note = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] };
+    await settled();
+    expect(page.note.fields).toEqual(["[sound:b.mp3]", "back"]);
+  });
+
+  it("does not take away what the user does to the field afterwards", async () => {
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
+    page.note!.fields[0] = "";
+    await settled();
+    expect(page.note?.fields).toEqual(["", "back"]);
+  });
+
+  it("does not reach another note that the user has gone on to", async () => {
+    notes.look();
+    page.note = { id: "8", mid: "1", fields: ["[sound:c.mp3]", ""] };
+    notes.write(1, 1, ["Front", "Back"], ["[sound:b.mp3]", "back"]);
+    await settled();
+    expect(page.note.fields).toEqual(["[sound:c.mp3]", ""]);
+    expect(said[said.length - 1]).toMatchObject({ load: 2, id: "8" });
+  });
+
+  it("that fails does not keep the next one from the page", async () => {
+    notes.look();
+    const right = page.setFields;
+    page.setFields = () => {
+      throw new Error("no");
+    };
+    notes.write(1, 1, ["Front", "Back"], ["x", "back"]);
+    await vi.advanceTimersByTimeAsync(0).catch(() => undefined);
+    page.setFields = right;
+    notes.write(2, 1, ["Front", "Back"], ["y", "back"]);
+    await settled();
+    expect(page.note?.fields[0]).toBe("y");
+  });
+});
+
+it("looks when Anki has loaded a note, and every quarter of a second", async () => {
+  const loading = Object.assign(page, { loadNote: async () => void (page.note = { id: "9", mid: "1", fields: ["", ""] }) });
+  start(loading, (message) => said.push(message as Said));
+  await loading.loadNote();
+  expect(said.map(({ id }) => id)).toEqual(["7", "9"]);
+  page.note!.fields[0] = "x";
+  await vi.advanceTimersByTimeAsync(LOOK_MS);
+  expect(said).toHaveLength(3);
+});

@@ -33,13 +33,13 @@ def test_id(name: str) -> str:
 test_id.__test__ = False  # type: ignore[attr-defined]
 
 
-def open_browser(anki_mw, notes: tuple[Any, ...]) -> Any:
+def open_browser(anki_mw, notes: tuple[Any, ...], *, new_editor: bool = False) -> Any:
     """The browser with exactly ``notes``, all selected."""
     wanted = {int(note.id) for note in notes}
     module = importlib.import_module("aqt.browser.browser")
     # With Shift Anki opens its experimental editor, and under X11 Qt believes a key held that an earlier test pressed.
-    nothing_held = SimpleNamespace(shift=False, control=False, alt=False, meta=False)
-    with patch.object(module, "KeyboardModifiersPressed", lambda: nothing_held, create=True):
+    held = SimpleNamespace(shift=new_editor, control=False, alt=False, meta=False)
+    with patch.object(module, "KeyboardModifiersPressed", lambda: held, create=True):
         browser = aqt.dialogs.open("Browser", anki_mw, search=(SearchNode(nids={"ids": sorted(wanted)}),))
     browser.show()
     wait_for_condition(

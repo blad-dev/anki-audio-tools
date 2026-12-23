@@ -123,15 +123,16 @@ def _page_keys(web: Any, scripts: Mapping[str, str]) -> Any:
             return True
 
         def setEnabled(self, _on: bool) -> None:  # noqa: N802 - like a QShortcut's, for remove()
-            app.focusChanged.disconnect(self.watch)
+            focus_changed.disconnect(self.watch)
             if self.watched is not None:
                 self.watched.removeEventFilter(self)
 
     app = QApplication.instance()
     assert isinstance(app, QApplication)
+    focus_changed = app.focusChanged
     keys = PageKeys(web)
     keys.watch(None, app.focusWidget())
-    qconnect(app.focusChanged, keys.watch)
+    qconnect(focus_changed, keys.watch)
     return keys
 
 

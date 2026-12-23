@@ -1,0 +1,210 @@
+"""The toolbar in Anki's new editor (SPEC C39), which Anki opens with its experiment "Svelte editor" or with Shift."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import aqt.editor
+import aqt.utils
+import pytest
+from PyQt6.QtWidgets import QWidget
+
+from tests.e2e.browser_helpers import close_browser, open_browser
+from tests.e2e.conftest import import_runtime_addon_module
+from tests.e2e.editor_helpers import (
+    EditorTestParent,
+    basic_audio_note,
+    button_selector,
+    sound_filename,
+    wait_for_single_controls,
+)
+from tests.e2e.helpers import click_selector, generate_tone, run_js, wait_for_condition, wait_for_js_condition
+from tests.e2e.playback_helpers import configure
+
+pytestmark = pytest.mark.skipif(not hasattr(aqt.editor, "NewEditor"), reason="this Anki has only the classic editor")
+SOURCES = "Array.from(document.querySelectorAll('.sae-controls')).map((node) => node.dataset.saeSource)"
+FIELDS = "(() => { try { return getNoteInfo().fields } catch { return null } })()"
+
+
+@pytest.fixture
+def new_editor(anki_mw) -> Iterator[Any]:
+    parent = EditorTestParent()
+    container = QWidget(parent)
+    parent.resize(1200, 800)
+    parent.show()
+    editor = aqt.editor.NewEditor(anki_mw, container, parent, editor_mode=aqt.editor.EditorMode.BROWSER)
+    parent.editor = editor
+    yield editor
+    parent.close()
+
+
+@pytest.fixture
+def add_window(anki_mw) -> Iterator[Any]:
+    from aqt.addcards import NewAddCards
+
+    window = NewAddCards(anki_mw)
+    window.load_new_note(notetype_id=anki_mw.col.models.by_name("Basic")["id"])
+    wait_for_js_condition(window.editor.web, FIELDS, lambda fields: fields == ["", ""], timeout=15.0)
+    yield window
+    window._close()
+
+
+def tone(anki_mw, name: str) -> str:
+    generate_tone(Path(anki_mw.col.media.dir()) / name, 0.5)
+    return name
+
+
+def stored(anki_mw, note: Any) -> list[str]:
+    return list(anki_mw.col.get_note(note.id).fields)
+
+
+def edit(anki_mw, editor: Any, note: Any, command: str) -> str:
+    """Click ``command``, and wait for the file that the collection then has."""
+    before = stored(anki_mw, note)[0]
+    click_selector(editor.web, button_selector(command), timeout=5.0)
+    wait_for_condition(lambda: stored(anki_mw, note)[0] != before, timeout=20.0, message=f"{command} stored nothing")
+    return sound_filename(stored(anki_mw, note)[0])
+
+
+def a_moment(seconds: float = 0.4) -> None:
+    """As long as nobody is faster: after a save Anki's page reads the note anew, over what is typed meanwhile."""
+    until = time.monotonic() + seconds
+    wait_for_condition(lambda: time.monotonic() > until, timeout=seconds + 2)
+
+
+def put_in(editor: Any, ord_: int, html: str) -> None:
+    """As by pasting: Anki stores it 0.6 s later."""
+    fields = f"getNoteInfo().fields.map((old, at) => at === {ord_} ? {html!r} : old)"
+    run_js(editor.web, f"setFields(['Front','Back'], {fields})")
+
+
+def test_edits_are_stored_and_undone(anki_mw, new_editor) -> None:
+    name = tone(anki_mw, "new_editor_one.wav")
+    note = basic_audio_note(anki_mw, name)
+    note["Back"] = '<img src="a b.png"> &amp; more'
+    anki_mw.col.update_note(note)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+
+    louder = edit(anki_mw, new_editor, note, "volume-up")
+    assert louder != name
+    wait_for_single_controls(new_editor, louder)
+    twice = edit(anki_mw, new_editor, note, "volume-up")
+    assert stored(anki_mw, note) == [f"Prompt [sound:{twice}]", '<img src="a b.png"> &amp; more']
+    assert edit(anki_mw, new_editor, note, "undo") == louder
+    assert edit(anki_mw, new_editor, note, "undo") == name
+    assert edit(anki_mw, new_editor, note, "redo") == louder
+
+
+def test_what_was_just_typed_stays(anki_mw, new_editor) -> None:
+    name = tone(anki_mw, "new_editor_typing.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    put_in(new_editor, 1, "typed")
+    typing = "document.querySelector('.field-container').dispatchEvent(new Event('input', { bubbles: true }))"
+    run_js(new_editor.web, typing)
+    edit(anki_mw, new_editor, note, "volume-up")
+    assert stored(anki_mw, note)[1] == "typed"
+
+
+def test_the_next_note_gets_its_own_toolbar(anki_mw, new_editor) -> None:
+    first, second = (basic_audio_note(anki_mw, tone(anki_mw, f"new_editor_{name}.wav")) for name in ("a", "b"))
+    silent = basic_audio_note(anki_mw)
+    configure(anki_mw)
+    new_editor.set_note(first)
+    wait_for_single_controls(new_editor, "new_editor_a.wav", timeout=15.0)
+    new_editor.set_note(second)
+    wait_for_single_controls(new_editor, "new_editor_b.wav")
+    edit(anki_mw, new_editor, second, "volume-up")
+    assert sound_filename(stored(anki_mw, first)[0]) == "new_editor_a.wav"
+    new_editor.set_note(silent)
+    wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+
+
+def test_anki_undo_takes_the_edit_back_in_the_toolbar_too(anki_mw, new_editor) -> None:
+    name = tone(anki_mw, "new_editor_anki_undo.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    wait_for_single_controls(new_editor, edit(anki_mw, new_editor, note, "volume-up"))
+    a_moment()
+    anki_mw.undo()
+    wait_for_condition(lambda: name in stored(anki_mw, note)[0], timeout=5.0, message="Anki undid nothing")
+    wait_for_single_controls(new_editor, name)
+    aqt.utils._tooltipLabel.hide()  # Anki says what it undid
+
+
+def test_in_the_browser(anki_mw) -> None:
+    name = tone(anki_mw, "new_editor_browser.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    browser = open_browser(anki_mw, (note,), new_editor=True)
+    try:
+        assert isinstance(browser.editor, aqt.editor.NewEditor)
+        wait_for_single_controls(browser.editor, name, timeout=15.0)
+        louder = edit(anki_mw, browser.editor, note, "volume-up")
+        wait_for_single_controls(browser.editor, louder)
+    finally:
+        close_browser(browser)
+
+
+def test_a_field_gets_its_toolbar_when_audio_comes_and_loses_it_when_it_goes(anki_mw, new_editor) -> None:
+    names = [tone(anki_mw, f"new_editor_field_{side}.wav") for side in ("front", "back")]
+    note = basic_audio_note(anki_mw, names[0])
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, names[0], timeout=15.0)
+    put_in(new_editor, 1, f"[sound:{names[1]}]")
+    wait_for_js_condition(new_editor.web, SOURCES, lambda found: found == names, timeout=5.0)
+    click_selector(new_editor.web, button_selector("volume-up", 1), timeout=5.0)
+    wait_for_condition(
+        lambda: names[1] not in stored(anki_mw, note)[1], timeout=20.0, message="the new toolbar changed nothing"
+    )
+    a_moment()
+    put_in(new_editor, 0, "")
+    wait_for_js_condition(new_editor.web, SOURCES, lambda found: names[0] not in found, timeout=5.0)
+
+
+def test_a_note_in_the_add_window(anki_mw, add_window, monkeypatch) -> None:
+    """There Python has no note at all: neither its id nor a hook when it is added."""
+    trigger_hooks = import_runtime_addon_module(".trigger_hooks")
+    ran: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(trigger_hooks, "_run", lambda event, note: ran.append((event, list(note.fields))))
+    name = tone(anki_mw, "new_editor_add.wav")
+    configure(anki_mw)
+    editor = add_window.editor
+    put_in(editor, 0, f"word [sound:{name}]")
+    wait_for_single_controls(editor, name, timeout=10.0)
+    click_selector(editor.web, button_selector("volume-up"), timeout=5.0)
+    louder = wait_for_js_condition(
+        editor.web, SOURCES, lambda names: len(names) == 1 and names != [name], timeout=20.0
+    )[0]
+    before = anki_mw.col.note_count()
+    a_moment()
+    run_js(editor.web, "[...document.querySelectorAll('button.primary')].find((b) => b.innerText === 'Add').click()")
+    wait_for_condition(lambda: anki_mw.col.note_count() == before + 1, timeout=10.0, message="Anki added no note")
+    added = anki_mw.col.get_note(anki_mw.col.db.scalar("select max(id) from notes"))
+    assert added.fields[0] == f"word [sound:{louder}]"
+    wait_for_js_condition(editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+    assert ran == [("add", added.fields)]
+
+
+def test_triggers_run_once_the_page_has_saved(anki_mw, new_editor, monkeypatch) -> None:
+    trigger_hooks = import_runtime_addon_module(".trigger_hooks")
+    ran: list[tuple[str, str]] = []
+    monkeypatch.setattr(trigger_hooks, "_run", lambda event, note: ran.append((event, note["Back"])))
+    note = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_trigger.wav"))
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, "new_editor_trigger.wav", timeout=15.0)
+    assert ran == []
+    put_in(new_editor, 1, "changed")
+    wait_for_condition(lambda: bool(ran), timeout=5.0, message="no trigger ran")
+    assert ran == [("edit", "changed")]

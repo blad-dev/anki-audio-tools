@@ -29,6 +29,10 @@ def on_operation(initiator: Any) -> None:
         _run("edit", initiator.note)
 
 
+def on_note_edited(note: Any) -> None:
+    _run("edit", note)
+
+
 def _run(event: str, note: Any) -> None:
     global _triggers
     assert mw is not None

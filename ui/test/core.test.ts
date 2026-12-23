@@ -836,9 +836,26 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       ended();
       expect(pausedNow()).toBe("playing"); // the next pass comes
       vi.advanceTimersByTime(1500);
+      vi.advanceTimersByTime(400);
       expect(pausedNow()).toBe("paused");
       button(0, "play").click();
       expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause" });
+    });
+
+    it("a pause that the browser makes right after our start is played over, once", () => {
+      const pauseNow = () => {
+        audio(0).pause();
+        audio(0).dispatchEvent(new Event("pause"));
+      };
+      ended();
+      vi.advanceTimersByTime(1500);
+      const before = calls.length;
+      pauseNow();
+      expect(calls.slice(before)).toEqual(["play a.mp3 at 0"]);
+      expect(api().playback(0).state).toBe("playing");
+      pauseNow();
+      expect(calls).toHaveLength(before + 1);
+      expect(api().playback(0).state).toBe("paused");
     });
   });
 

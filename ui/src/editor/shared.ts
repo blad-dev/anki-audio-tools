@@ -75,6 +75,7 @@ export interface FieldControls {
   exhausted: boolean;
   due: boolean; // a gesture held it back while the next pass, or the first one's file, was on its way
   held: boolean; // a gesture holds the playback: it is paused, and goes on afterwards
+  asked: number; // when playback was last started, as performance.now() has it
   once: (() => void) | null; // this pass is the only one, whatever Repeat says, and what follows it (SPEC C26)
   moved: boolean; // the cursor or selection moved while the audio was paused: the next Play starts from there
   copy: AudioCopy | null;

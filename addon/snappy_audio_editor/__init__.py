@@ -55,6 +55,12 @@ def _on_editor_will_load_note(js: str, note: Any, editor: Any) -> str:
     return editor_glue.on_will_load_note(js, note, editor)
 
 
+def _on_editor_did_init(editor: Any) -> None:
+    from . import new_editor
+
+    new_editor.on_editor_did_init(editor)
+
+
 def _on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tuple[bool, Any]:
     if not message.startswith("snappy:"):
         return handled
@@ -132,9 +138,10 @@ def _on_note_added(note: Any) -> None:
 
 def _on_operation(changes: Any, initiator: Any) -> None:
     if initiator is not None and changes.note_text:
-        from . import trigger_hooks
+        from . import new_editor, trigger_hooks
 
         trigger_hooks.on_operation(initiator)
+        new_editor.on_operation(changes, initiator)
 
 
 def _on_main_window_did_init() -> None:
@@ -217,6 +224,7 @@ def _register() -> None:
     mw.addonManager.setWebExports(__name__, r"web/.*\.(js|webm|jpg)$")
     hooks = (
         (gui_hooks.editor_will_load_note, "editor_will_load_note", _on_editor_will_load_note, lambda js, *_: js),
+        (gui_hooks.editor_did_init, "editor_did_init", _on_editor_did_init, lambda *_: None),
         (gui_hooks.webview_did_receive_js_message, "bridge", _on_js_message, lambda *_: (True, None)),
         (gui_hooks.editor_did_fire_typing_timer, "editor_typing", _on_editor_field_changed, lambda *_: None),
         (gui_hooks.add_cards_did_add_note, "note_added", _on_note_added, lambda *_: None),

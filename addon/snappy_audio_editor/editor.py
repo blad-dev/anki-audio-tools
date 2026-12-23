@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from anki.utils import int_version
 from aqt import mw
 
-from . import file_reveal, file_sharing, recording, recordings_offer, reviewer, runtime, shortcuts
+from . import file_reveal, file_sharing, new_editor, recording, recordings_offer, reviewer, runtime, shortcuts
 from .contracts import CONVERT_FORMAT_VALUES, NEURAL_MODEL_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
@@ -77,6 +77,7 @@ from .sound_refs import (
     supported_sound_references,
     without_last_sound,
 )
+from .stand_in import StandIn
 from .text_size import size_percent
 from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
@@ -483,7 +484,9 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     if isinstance(context, Reviewer):
         context = reviewer.editor_of(context)
     elif not isinstance(context, Editor):
-        return handled
+        context = new_editor.of(context)
+        if context is None:
+            return handled
     try:
         command = json.loads(message[len("snappy:") :])
     except ValueError:
@@ -491,6 +494,9 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     session = _session(context)
     if isinstance(command, dict) and command.get("cmd") == "page-error":
         runtime.page_error("editor", command)
+        return (True, None)
+    if isinstance(command, dict) and command.get("cmd") == "note" and isinstance(context, new_editor.NewEditorNote):
+        context.told(command)
         return (True, None)
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
@@ -506,10 +512,10 @@ def _once_saved(editor: Any, work: Callable[[], object]) -> None:
     """Do ``work`` once the page has saved what the user has just typed: an edit writes every field anew, and would
     take the text away. Nobody waits for the page unless somebody types."""
     session = _session(editor)
-    if isinstance(editor, reviewer.ReviewerEditor):
-        editor.refresh()
-        work()
-    elif session is not None and time.monotonic() - session.typed_at < TYPING_S:
+    typed = session is not None and time.monotonic() - session.typed_at < TYPING_S
+    if isinstance(editor, StandIn):
+        editor.when_current(work, typed=typed)
+    elif typed:
         editor.call_after_note_saved(work, keepFocus=True)
     else:
         work()
@@ -1618,15 +1624,36 @@ def _add_to(editor: Any, fs: FieldSession, to: int, name: str, summary: str, *, 
     if to in session.fields:
         _follow(editor, session, to, shown=new_html)
     elif not isinstance(editor, reviewer.ReviewerEditor):  # there, a field is where the card's template has it
-        files = [ref.filename for ref in supported_sound_references(new_html)]
-        session.fields[to] = [FieldSession(fs.note_id, to, each, index) for index, each in enumerate(files)]
-        _send(editor, _source_event(session.token, to, files, new_html))
-        for each in session.fields[to]:
-            each.history_size = fs.history_size
-            if fs.note_id > 0:
-                _load_persistent(editor, session.token, each)
-        _prefetch(editor, _config(), session.fields[to])
+        _new_toolbar(editor, session, to, new_html)
     _say_copied(editor, session, fs.ord, to, name, summary, made=made)
+
+
+def _new_toolbar(editor: Any, session: EditorSession, ord_: int, html: str) -> None:
+    """The field had no audio before, and has ``html`` now."""
+    note_id, history_size = next((fs.note_id, fs.history_size) for files in session.fields.values() for fs in files)
+    files = [ref.filename for ref in supported_sound_references(html)]
+    session.fields[ord_] = [FieldSession(note_id, ord_, each, index) for index, each in enumerate(files)]
+    _send(editor, _source_event(session.token, ord_, files, html))
+    for fs in session.fields[ord_]:
+        fs.history_size = history_size
+        if note_id > 0:
+            _load_persistent(editor, session.token, fs)
+    _prefetch(editor, _config(), session.fields[ord_])
+
+
+def show_new_audio(editor: Any) -> None:
+    """Anki's new editor does not load its note again when the user adds audio, so its toolbars come this way."""
+    session = _session(editor)
+    if session is None or session.busy:
+        return
+    found = audio_fields(list(editor.note.fields))
+    if not session.fields:
+        if found:
+            editor.web.eval(on_will_load_note("", editor.note, editor))
+        return
+    for field in found:
+        if field["ord"] not in session.fields:
+            _new_toolbar(editor, session, field["ord"], editor.note.fields[field["ord"]])
 
 
 def _remove_copy(editor: Any, session: EditorSession, ord_: int, copied: object) -> None:
@@ -1654,8 +1681,8 @@ def _write_field(editor: Any, ord_: int, new_html: str) -> None:
     assert mw is not None and mw.col is not None
     before = [ref.filename for ref in supported_sound_references(editor.note.fields[ord_])]
     editor.note.fields[ord_] = new_html
-    if isinstance(editor, reviewer.ReviewerEditor):
-        editor.save()
+    if isinstance(editor, StandIn):
+        editor.write()
     else:
         # setFields only changes the stores whose content differs: just this field. Anki then
         # saves the note through its own debounced "key" command, as when the user types.

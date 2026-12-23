@@ -87,6 +87,7 @@ const SHOW_ANALYZING_MS = 20;
 // Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
 const DRAW_BY_ITSELF_MS = 50;
 const TYPING_EVERY_MS = 500;
+const JUST_STARTED_MS = 300;
 
 export interface MountTiming {
   note: string;
@@ -375,6 +376,7 @@ class Runtime implements MenuHost {
         moved: false,
         due: false,
         held: false,
+        asked: 0,
         once: null,
         copy: null,
         graph: false,
@@ -1136,6 +1138,7 @@ class Runtime implements MenuHost {
   // A refused play (no autoplay without a gesture) leaves the field stopped; an AbortError is our own pause.
   private playAudio(field: FieldControls, audio: HTMLAudioElement): void {
     audio.playbackRate = this.quickValue(field.ord, "playback_speed_percent") / 100;
+    field.asked = performance.now();
     void audio.play()?.catch((error: unknown) => {
       if ((error as Error | null)?.name === "NotAllowedError" && field.audio === audio) this.stopPlayback(field);
     });
@@ -1174,9 +1177,14 @@ class Runtime implements MenuHost {
   }
 
   // The browser may pause by itself (another program takes the sound, a media key): the button says so, and plays on.
+  // Rarely Chromium does so a few hundredths of a second after our own start: then it is started again, once.
   private onPaused(field: FieldControls, audio: HTMLAudioElement): void {
     const ours = field.held || field.wait !== null || field.ready !== null || audio.ended;
-    if (field.audio === audio && field.state === "playing" && audio.paused && !ours) this.setPlayState(field, "paused");
+    if (field.audio !== audio || field.state !== "playing" || !audio.paused || ours) return;
+    if (performance.now() - field.asked < JUST_STARTED_MS) {
+      this.playAudio(field, audio);
+      field.asked = -JUST_STARTED_MS;
+    } else this.setPlayState(field, "paused");
   }
 
   private onEnded(field: FieldControls, audio: HTMLAudioElement): void {

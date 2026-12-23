@@ -5,11 +5,13 @@ editor.py runs it as it runs Anki's own editors, through ``ReviewerEditor``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from aqt import mw
 
 from . import runtime
+from .stand_in import StandIn
 
 HIDE = "Hide audio editor"
 
@@ -18,8 +20,8 @@ _visible = True  # the menus' Show and Hide, until Anki closes (F-REV-04)
 _shown_by_hand = False  # although the setting is off
 
 
-class ReviewerEditor:
-    """What editor.py needs of an editor: a note, a page, and a way to store an edit (F-REV-03)."""
+class ReviewerEditor(StandIn):
+    """The answer's page and the card's note (F-REV-03)."""
 
     def __init__(self, reviewer: Any) -> None:
         self.reviewer = reviewer
@@ -34,12 +36,13 @@ class ReviewerEditor:
         """The card's note while its answer shows. Results that come later than that find none and are dropped."""
         return self.reviewer.card.note() if _shows_answer(self.reviewer) else None
 
-    def refresh(self) -> None:
-        """Read the note again: it may have been changed in Edit Current or the Browser since the card came."""
+    def when_current(self, work: Callable[[], object], *, typed: bool) -> None:
+        """The note may have been changed in Edit Current or the Browser since the card came."""
         if self.note is not None:
             self.reviewer.card.note(reload=True)
+        work()
 
-    def save(self) -> None:
+    def write(self) -> None:
         """Store the note, then have the card play the new file.
 
         The page needs a new answer only if the edit changed what it shows, which a sound's file name does not: the
