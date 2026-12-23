@@ -82,7 +82,9 @@ def bootstrap_js(data: dict[str, Any], script_url: str, config: dict[str, Any] |
     """
     keep = f"window.__snappyC={_json(config)};{_WATCH}" if config is not None else ""
     if not data["fields"]:
-        return f"{keep}window.__snappy&&__snappy.mount(Object.assign({{}},window.__snappyC,{_json(data)}));"
+        # While editor-core.js loads, the note before still waits for it and must not appear now.
+        mount = f"__snappy.mount(Object.assign({{}},window.__snappyC,{_json(data)}))"
+        return f"{keep}window.__snappy?{mount}:window.__snappyQ=[];"
     return (
         keep + "(function(d){var w=window;d=Object.assign({},w.__snappyC,d);if(w.__snappy){w.__snappy.mount(d);return}"
         "(w.__snappyQ=w.__snappyQ||[]).push(d);if(w.__snappyL)return;w.__snappyL=1;"

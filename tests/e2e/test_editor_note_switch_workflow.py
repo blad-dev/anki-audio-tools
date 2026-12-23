@@ -41,6 +41,23 @@ def test_next_note_reuses_the_loaded_editor_program(anki_mw) -> None:
         parent.close()
 
 
+def test_a_note_without_audio_right_after_the_first_one_gets_no_toolbar(anki_mw) -> None:
+    """The program is still loading for the first note then; it showed that one's toolbar on the second."""
+    source = "editor_note_switch_at_once.wav"
+    generate_tone(Path(anki_mw.col.media.dir()) / source, 0.4)
+    first, silent = basic_audio_note(anki_mw, source), basic_audio_note(anki_mw)
+    editor, parent = open_editor(anki_mw, first)
+    try:
+        editor.set_note(silent, hide=False, focusTo=0)
+        wait_for_js_condition(editor.web, "!!window.__snappy", bool)
+        wait_for_js_condition(editor.web, "document.querySelectorAll('.sae-controls').length", lambda count: count == 0)
+        editor.set_note(first, hide=False, focusTo=0)
+        wait_for_single_controls(editor, source)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 def test_menus_load_on_first_use_once_per_page(anki_mw) -> None:
     """P12, SPEC §5.3: the popovers live in editor-lazy.js, fetched at the first menu and kept across notes."""
     media_dir = Path(anki_mw.col.media.dir())

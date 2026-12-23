@@ -51,7 +51,7 @@ def test_the_config_rides_along_only_when_given_and_every_mount_merges_the_page_
 def test_a_note_without_audio_only_clears_controls_and_loads_nothing() -> None:
     js = bootstrap_js({"note": "8", "fields": []}, URL)
     mount = '__snappy.mount(Object.assign({},window.__snappyC,{"note":"8","fields":[]}))'
-    assert js == f"window.__snappy&&{mount};"
+    assert js == f"window.__snappy?{mount}:window.__snappyQ=[];"  # nor shows the one before, still waiting for it
 
 
 def test_the_bootstrap_stays_under_1_kb_for_a_typical_note() -> None:
