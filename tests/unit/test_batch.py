@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from snappy_audio_editor.batch import CANCELED, UNDO_LABEL, Report, Request, Tools, process_note, read_request, run
+from snappy_audio_editor.presets import Preset
 from snappy_audio_editor.toolbar import GRAPH_DEFAULTS
 
 CONFIG = json.loads((Path(__file__).parents[2] / "addon/snappy_audio_editor/config.json").read_text(encoding="utf-8"))
@@ -56,6 +57,7 @@ class World:
     def process(self, request: Request, **fields: str) -> Any:
         result = process_note(7, fields, request, self.tools)
         assert list(self.out.iterdir()) == []  # nothing is left behind, however it ends
+        assert result.note_id == 7
         return result
 
 
@@ -119,6 +121,7 @@ def test_a_note_it_does_not_fit_is_skipped(world: World, request_: Request, fiel
     world.clip("a.mp3")
     result = world.process(request_, **fields)
     assert (result.status, result.message, result.fields, world.calls) == ("skipped", message, {}, [])
+    assert result.audio == ("a.mp3" if fields.get("Front") == "[sound:a.mp3]" else "")
 
 
 def test_what_the_engine_cannot_do_fails_the_note_with_a_code(world: World) -> None:
@@ -127,14 +130,16 @@ def test_what_the_engine_cannot_do_fails_the_note_with_a_code(world: World) -> N
     help_page = "https://ganqqwerty.github.io/anki-audio-tools/errors/"
     result = world.process(FASTER, Front=front)
     assert (result.status, result.message) == ("failed", f"AQE-AUDIO-001: Broken. Help: {help_page}AQE-AUDIO-001/")
+    assert result.audio == "a.mp3"
     result = world.process(Request("graph", "Front", "Front"), Front=front)
     assert result.message.startswith("AQE-GRAPH-001: Broken.")
     result = world.process(FASTER, Front="[sound:gone.mp3]")
     assert result.status == "failed" and result.message.startswith("AQE-MEDIA-002: media file not found: gone.mp3")
+    assert result.audio == "gone.mp3"
     # A file Compress cannot make smaller is not a failure.
     world.failures["a.mp3"] |= {"message": "Already compact.", "detail": {"unchanged": True}}
     result = world.process(Request("reduce_size", "Front"), Front=front)
-    assert (result.status, result.message) == ("skipped", "Already compact.")
+    assert (result.status, result.message, result.audio) == ("skipped", "Already compact.", "a.mp3")
 
 
 def with_preset(world: World, raw: dict[str, Any], **targets: str) -> Request:
@@ -150,6 +155,9 @@ def test_a_preset_writes_the_audio_and_the_graph_into_their_own_target_fields(
     request = with_preset(world, raw, audio_target_field="Back", graph_target_field="Image")
     result = world.process(request, Front=f"hi {world.clip('a.mp3')}", Back="old", Image="i")
     assert [method for method, _ in world.calls] == ["render", "render", "svg"]
+    drawn = world.calls[2][1]
+    assert Path(drawn["path"]).name == f"{world.calls[1][1]['output_stem']}.wav"  # the graph is of the new audio
+    assert drawn["settings"] == {key.removeprefix("graph_"): value for key, value in GRAPH.items()}
     assert re.fullmatch(r"hi \[sound:a__aqe_\w+\.wav\]", result.fields["Back"][1]) and result.fields["Back"][0] == "old"
     assert re.fullmatch(r'i<br><img src="a_aqe_\w+__aqe_viz_\w+\.svg">', result.fields["Image"][1])
     assert (result.status, result.message, "Front" in result.fields) == ("written", "ran preset Both", False)
@@ -164,11 +172,13 @@ def test_a_preset_that_cannot_change_the_note_leaves_no_file_behind(
 ) -> None:
     front = world.clip("a.wav")
     request = with_preset(world, preset("Same", ("convert", {"target_format": "wav"})), audio_target_field="Front")
-    assert world.process(request, Front=front).message == "nothing to change"
+    result = world.process(request, Front=front)
+    assert (result.status, result.message) == ("skipped", "nothing to change")
     request = with_preset(
         world, preset("Two", ("faster", {}), graph=True), audio_target_field="X", graph_target_field="Y"
     )
-    assert world.process(request, Front=front, Y="").message == "missing target field 'X'"
+    result = world.process(request, Front=front, Y="")
+    assert (result.status, result.message) == ("skipped", "missing target field 'X'")
     assert world.process(request, Front=front, X="").message == "missing target field 'Y'"
     before = set(world.media.iterdir())
     calls = world.call
@@ -200,6 +210,65 @@ def test_an_incomplete_request_says_what_to_choose(command: dict[str, Any], mess
     config = {"audio_processing_presets": [preset("P", ("faster", {}), graph=True)]}
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         read_request({"source_field": "Front", **command}, config)
+
+
+def test_what_the_dialog_sent_is_what_runs() -> None:
+    config = {"audio_processing_presets": [preset("P", ("faster", {}), graph=True)]}
+    command = {"operation": "faster", "source_field": "Front", "target_field": "Back"}
+    parameters = {"speed_step": 2.0}
+    assert read_request({**command, "parameters": parameters}, config) == Request("faster", "Front", None, parameters)
+    assert read_request(command, config) == Request("faster", "Front", None, {})
+    assert read_request({**command, "operation": "graph"}, config) == Request("graph", "Front", "Back", {})
+    targets = {"audio_target_field": "a", "graph_target_field": "g"}
+    request = read_request({**command, "operation": "preset", "preset_id": "P", **targets}, config)
+    assert request.preset is not None and request.preset.name == "P"
+    assert request == Request("preset", "Front", preset=request.preset, **targets)
+
+
+def test_a_preset_with_only_a_graph_fails_with_the_graphs_code(world: World) -> None:
+    front = world.clip("a.mp3")
+    world.failures["a.mp3"] = {"message": "Broken."}
+    request = with_preset(world, preset("Graph", graph=True), graph_target_field="Image")
+    result = world.process(request, Front=front, Image="")
+    assert result.message.startswith("AQE-GRAPH-001: Broken.") and result.audio == "a.mp3"
+
+
+def test_a_preset_without_a_graph_needs_no_use_for_the_graphs_field(world: World) -> None:
+    targets = {"audio_target_field": "Back", "graph_target_field": "Image"}
+    request = with_preset(world, preset("Fast", ("faster", {})), **targets)
+    result = world.process(request, Front=world.clip("a.mp3"), Back="", Image="i")
+    assert (result.status, list(result.fields)) == ("written", ["Back"])
+
+
+def test_a_preset_whose_second_step_fails_says_why(world: World) -> None:
+    front, call = world.clip("a.mp3"), world.call
+    request = with_preset(world, preset("Two", ("faster", {}), ("faster", {})), audio_target_field="Front")
+
+    def second_fails(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        return {"error": {"message": "Disk full."}} if world.calls else call(method, params)
+
+    world.tools = world.tools._replace(call=second_fails)
+    assert world.process(request, Front=front).message.startswith("AQE-AUDIO-001: Disk full.")
+
+
+@pytest.mark.parametrize("in_a_preset", [False, True])
+def test_shorten_pauses_keeps_its_stages_in_the_artifacts_folder(world: World, in_a_preset: bool) -> None:
+    request = Request("remove_pauses", "Front")
+    if in_a_preset:
+        request = with_preset(world, preset("Cut", ("remove_pauses", {})), audio_target_field="Front")
+    assert world.process(request, Front=world.clip("a.mp3")).status == "written"
+    artifacts = world.calls[0][1]["steps"][0]["artifacts"]
+    assert Path(artifacts["dir"]).parent == world.out.parent
+
+
+def test_a_new_file_that_was_moved_into_the_media_folder_is_no_problem(world: World) -> None:
+    def moved(path: Path) -> str:
+        return path.rename(world.media / path.name).name
+
+    world.tools = world.tools._replace(add_media=moved)
+    assert world.process(FASTER, Front=world.clip("a.mp3")).status == "written"
+    request = with_preset(world, preset("Fast", ("faster", {})), audio_target_field="Front")
+    assert world.process(request, Front="[sound:a.mp3]").status == "written"
 
 
 class Note(dict):
@@ -282,8 +351,9 @@ def test_a_field_changed_during_the_run_stays_as_it_is_now(world: World) -> None
 
 
 def test_nothing_written_leaves_no_undo_entry(world: World) -> None:
-    col = Collection(a="no audio")
-    report = run(col, [1], FASTER, world.tools, lambda: False, lambda *_: None)
+    col, lines = Collection(a="no audio"), []
+    report = run(col, [1], FASTER, world.tools, lambda: False, lambda *line: lines.append(line))
+    assert lines[1] == ("SKIP note 1: source field 'Front' has no supported sound reference", report)
     assert (report.skipped, col.entries, report.changes) == (1, [], None)
     assert report.progress == "Processed 1/1 notes. Current audio: no audio. Failures: 0."
 
@@ -298,7 +368,8 @@ def test_cancel_finishes_what_is_under_way_and_starts_no_other_note(world: World
         canceled.set()
         return call(method, params)
 
-    def log(line: str, _report: Report) -> None:
+    def log(line: str, report: Report) -> None:
+        assert report.total == 9  # the window shows its counts beside every line
         lines.append(line)
 
     tools = world.tools._replace(call=cancel_during_the_first)
@@ -310,3 +381,57 @@ def test_cancel_finishes_what_is_under_way_and_starts_no_other_note(world: World
 def test_canceling_during_the_last_note_is_a_completed_run(world: World) -> None:
     report = run(many(world, 1), [1], FASTER, world.tools, lambda: len(world.calls) > 0, lambda *_: None)
     assert report.summary.startswith("Completed: 1/1")
+
+
+def test_an_error_of_ankis_without_a_text_gets_one(world: World) -> None:
+    col, lines = many(world, 1), []
+
+    def fail(_: Any) -> None:
+        raise RuntimeError
+
+    col.update_note = fail  # type: ignore[method-assign]
+    run(col, [1], FASTER, world.tools, lambda: False, lambda line, _: lines.append(line))
+    col.get_note = fail  # type: ignore[method-assign, assignment]
+    run(col, [1], FASTER, world.tools, lambda: False, lambda line, _: lines.append(line))
+    assert lines[1].startswith("FAIL note 1 (1.mp3): AQE-BATCH-001: failed to update target field 'Front' Help: ")
+    assert lines[3].startswith("FAIL note 1: AQE-BATCH-001: note load failed Help: ")
+
+
+PAUSES = {"pause_aggressiveness": "gentle", "pause_detection_algorithm": "silero_vad", "pause_threshold": 0.5}
+
+
+@pytest.mark.parametrize(
+    ("request_", "shown"),
+    [
+        (
+            Request("slower", "F", None, {"speed_step": 1.5}),
+            "'slower', source='F', target=None, parameters=speed_step=1.5",
+        ),
+        (
+            Request("volume_up", "F", None, {"volume_step_db": 3}),
+            "'volume_up', source='F', target=None, parameters=volume_step_db=3",
+        ),
+        (
+            Request("volume_down", "F", None, {"volume_step_db": 3}),
+            "'volume_down', source='F', target=None, parameters=volume_step_db=3",
+        ),
+        (
+            Request("remove_pauses", "F", None, PAUSES),
+            "'remove_pauses', source='F', target=None, "
+            "parameters=pause_aggressiveness=gentle, pause_detection_algorithm=silero_vad",
+        ),
+        (Request("graph", "F", "Back"), "'graph', source='F', target='Back', parameters=defaults"),
+        (
+            Request("preset", "F", preset=Preset("p", "P", (), None), audio_target_field="A"),
+            "'preset', source='F', target=None, parameters=preset='P', audio_target_field='A'",
+        ),
+        (
+            Request("preset", "F", preset=Preset("p", "P", (), None), graph_target_field="G"),
+            "'preset', source='F', target=None, parameters=preset='P', graph_target_field='G'",
+        ),
+    ],
+)
+def test_the_log_starts_with_what_runs(world: World, request_: Request, shown: str) -> None:
+    lines: list[str] = []
+    run(Collection(), [], request_, world.tools, lambda: False, lambda line, _: lines.append(line))
+    assert lines == [f"Starting batch: 0 notes, operation={shown}."]

@@ -52,8 +52,9 @@ def test_run_folders_older_than_30_days_go_and_nothing_else(tmp_path: Path) -> N
     outside = _folder(tmp_path, "elsewhere", 400)
     link = root / "clip__20261101_200102_345678_ffffffff"
     link.symlink_to(outside, target_is_directory=True)
-    assert clean_up(root, now=NOW.timestamp()) == 1
-    assert not old.exists()
+    older = _folder(root, "clip__20261001_200102_345678_0a1b2c3d", 62)
+    assert clean_up(root, now=NOW.timestamp()) == 2
+    assert not old.exists() and not older.exists()
     assert recent.exists() and foreign.exists() and link.is_symlink() and (outside / "manifest.json").exists()
 
 
@@ -65,6 +66,7 @@ def test_cleaning_runs_at_most_once_a_day(tmp_path: Path) -> None:
     root.mkdir()
     assert clean_up(root, now=now) == 0
     late = _folder(root, "clip__20261101_200102_345678_0a1b2c3d", 31)
+    assert clean_up(root, now=now) == 0
     assert clean_up(root, now=now + DAY - 60) == 0
     assert late.exists()
     assert clean_up(root, now=now + DAY) == 1
@@ -76,15 +78,15 @@ def test_cleaning_runs_at_most_once_a_day(tmp_path: Path) -> None:
 
 
 def test_the_session_starts_the_clean_up_thread_once_an_hour(monkeypatch, tmp_path: Path) -> None:
-    started: list[str] = []
+    started: list[tuple[str, dict[str, object]]] = []
     now = [100.0]
 
     class Thread:
-        def __init__(self, *, name: str, **_: object) -> None:
-            self.name = name
+        def __init__(self, *, name: str, **work: object) -> None:
+            self.name, self.work = name, work
 
         def start(self) -> None:
-            started.append(self.name)
+            started.append((self.name, self.work))
 
     monkeypatch.setattr(pause_artifacts, "_asked", None)
     monkeypatch.setattr(pause_artifacts.threading, "Thread", Thread)
@@ -92,7 +94,33 @@ def test_the_session_starts_the_clean_up_thread_once_an_hour(monkeypatch, tmp_pa
     pause_artifacts.start_clean_up(tmp_path)
     now[0] += 3599
     pause_artifacts.start_clean_up(tmp_path)
-    assert started == ["snappy-clean-up"]
+    # A daemon: Anki does not wait for it when it closes.
+    assert started == [("snappy-clean-up", {"target": clean_up, "args": (tmp_path,), "daemon": True})]
     now[0] += 1
     pause_artifacts.start_clean_up(tmp_path)
     assert len(started) == 2
+
+
+def test_on_windows_a_folder_always_keeps_a_part_of_the_clips_name() -> None:
+    names = []
+    with pytest.raises(ValueError, match="too long for Windows"):
+        for length in range(100, 260):
+            names.append(new_run(Path("C:/" + "y" * length), "clip.mp3", now=NOW, token="0a1b2c3d", windows=True).name)
+    assert names[0].startswith("clip__") and names[-1].startswith("c__")
+
+
+def test_the_clean_up_goes_by_the_clock_and_passes_over_what_it_cannot_delete(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "aqe_artifacts"
+    old = _folder(root, "clip__20201101_200102_345678_0a1b2c3d", 31)
+    os.utime(old, (0, 0))
+    remove = os.rmdir
+
+    def locked(path: str, **options: int) -> None:
+        raise PermissionError("another program has it open")
+
+    monkeypatch.setattr(pause_artifacts.os, "rmdir", locked)
+    assert clean_up(root) == 0 and old.exists()
+    monkeypatch.setattr(pause_artifacts.os, "rmdir", remove)
+    (root / ".cleaned").unlink()
+    os.utime(old, (0, 0))
+    assert clean_up(root) == 1 and not old.exists()

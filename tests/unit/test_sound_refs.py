@@ -169,3 +169,18 @@ def test_replace_only_updates_selected_reference_when_multiple_exist() -> None:
     reference = find_sound_references(html)[1]
 
     assert replace_sound_reference(html, reference, "updated.wav") == "[sound:first.mp3] and [sound:updated.wav]"
+
+
+@pytest.mark.parametrize(
+    ("field_html", "expected"),
+    [
+        ("1] [sound:a.mid] x]", ["a.mid"]),  # brackets around a reference are no part of it
+        ("1] [sound:a.mp3] x]", ["a.mp3"]),
+        ("[sound:a [sound:b.mp3]", ["b.mp3"]),  # one that is not closed is none
+        ("[sound:a]b.mp3] x]", ["a]b.mp3"]),
+    ],
+)
+def test_a_reference_ends_at_its_own_bracket(field_html: str, expected: list[str]) -> None:
+    references = find_sound_references(field_html)
+    assert [ref.filename for ref in references] == expected
+    assert [field_html[ref.start : ref.end] for ref in references] == [f"[sound:{name}]" for name in expected]

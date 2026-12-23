@@ -331,6 +331,13 @@ describe("Undo and redo", () => {
     expect(toggle(0, "redo").getAttribute("aria-label")).toBe("Redo history");
   });
 
+  it("stay disabled when an operation ends without a new file", async () => {
+    const runtime = await mounted();
+    button(0, "faster").click();
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Broken." });
+    for (const ord of [0, 1]) expect([button(ord, "undo").disabled, button(ord, "redo").disabled]).toEqual([true, true]);
+  });
+
   it("follow the field's history events, and ignore other notes' and fields'", async () => {
     const runtime = await mounted();
     runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Previous edit"], redo: [] });
@@ -1218,6 +1225,21 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     expect(input(0, "speed", "value").value).toBe("2");
   });
 
+  it("the saved defaults show at once in a popover that is open", async () => {
+    const runtime = await mounted();
+    const defaults = (speed_step: number, volume_step_db: number, pause: number) =>
+      runtime.receive({ type: "defaults", note: "n1", ord: 2, quick: { speed_step, volume_step_db }, play: { repeat: true, pause } });
+    open(0, "speed");
+    defaults(2, 6, 0);
+    expect(input(0, "speed", "value").value).toBe("2");
+    open(0, "volume");
+    defaults(2, 15, 0);
+    expect(input(0, "volume", "value").value).toBe("15");
+    open(0, "play");
+    defaults(2, 15, 3);
+    expect(input(0, "play", "value").value).toBe("3");
+  });
+
   it("a field's values stay with its position when the next note loads, like the original", async () => {
     const runtime = await mounted();
     open(0, "speed");
@@ -1600,6 +1622,14 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     button(0, "convert").click();
     expect(document.querySelector(".sae-menu")).toBeNull();
     expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "flac" }]);
+  });
+
+  it("a new default is checked at once in the open popover of a field without its own format", async () => {
+    const runtime = await mounted();
+    open(0);
+    runtime.receive({ type: "defaults", note: "n1", ord: 2, quick: { ...QUICK, output_format: "flac" }, play: { repeat: true, pause: 0 } });
+    expect(part(0, "preset-flac")!.getAttribute("aria-checked")).toBe("true");
+    expect(part(0, "preset-mp3")!.getAttribute("aria-checked")).toBe("false");
   });
 
   it("Promote saves the field's format; untouched fields follow it (F-SPL-04, F-SPL-06)", async () => {
@@ -2094,6 +2124,11 @@ describe("Several files in one field (SPEC C8)", () => {
     expect(text).toContain("…");
     expect(text.length).toBeLessThan(40);
     expect(chip()!.title).toBe(long);
+  });
+
+  it("a name that just fits is shown whole", async () => {
+    await mounted(["recording_of_a_sentence1.mp3", "b.ogg"]);
+    expect(chip()!.textContent).toBe("1/2 recording_of_a_sentence1.mp3 ▾");
   });
 
   it("the menu lists the files with the current one checked; picking one moves every command to it", async () => {

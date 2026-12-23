@@ -1,0 +1,17 @@
+# Mutation tests (suite #13, `scripts/dev.py mutants rust`): the code that plans, in crates/ops, and the planning
+# functions of the crates beside it. What runs FFmpeg or a model takes minutes a mutant and is held by the goldens.
+examine_globs = [
+  "crates/ops/src/**",
+  "crates/protocol/src/lib.rs",
+  "crates/engine/src/{jobs,export,denoise,pauses,early_cut}.rs",
+]
+# Deleted struct fields are tried in all of these files: cargo-mutants 27.1 doesn't ask examine_re about them.
+examine_re = [
+  "^crates/ops/src/",
+  "^crates/protocol/src/lib.rs.* parse_incoming",
+  "^crates/engine/src/jobs.rs.* (edit_of|background_workers)( |$)",
+  "^crates/engine/src/export.rs.* policy( |$)",
+  "^crates/engine/src/denoise.rs.* (deep_filter_policy|Stages::new|Stages::encode_command)( |$)",
+  "^crates/engine/src/pauses.rs.* (shell_line|mime_type|intervals_json|timeline_json)( |$)",
+  "^crates/engine/src/early_cut.rs.* (Lengths::keep|Cut::give)( |$)",
+]

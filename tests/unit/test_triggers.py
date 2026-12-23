@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from snappy_audio_editor.batch import Tools
-from snappy_audio_editor.triggers import State, Triggers, jobs_for, read_rules
+from snappy_audio_editor.triggers import State, Triggers, check_rules, jobs_for, read_rules
 
 CONFIG = json.loads((Path(__file__).parents[2] / "addon/snappy_audio_editor/config.json").read_text(encoding="utf-8"))
 GRAPH = CONFIG["audio_processing_presets"][0]["graph"]["parameters"]
@@ -61,9 +64,14 @@ class World:
         self.restart()
 
     def restart(self) -> None:
-        col = SimpleNamespace(path="/c.anki2", get_note=lambda _id: Note(self.saved), update_note=self.update)
+        col = SimpleNamespace(path="/c.anki2", get_note=self.note, update_note=self.update)
         self.triggers = Triggers(col, self.folder, self.threads.append)
         self.triggers.on_changes = self.published.append
+
+    def note(self, note_id: int) -> Note:
+        if note_id != Note.id:
+            raise KeyError("no such note")
+        return Note(self.saved)
 
     def clip(self, name: str) -> str:
         (self.media / name).write_bytes(b"clip")
@@ -106,8 +114,11 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path: Path) -> World:
-    return World(tmp_path)
+def world(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> Iterator[World]:
+    caplog.set_level(logging.INFO)
+    yield World(tmp_path)
+    # What went wrong in a thread is only in the log.
+    assert not [record for record in caplog.get_records("call") if record.levelno >= logging.ERROR]
 
 
 @pytest.mark.parametrize(
@@ -123,9 +134,36 @@ def world(tmp_path: Path) -> World:
         {"note_type": None},
     ],
 )
-def test_a_broken_rule_is_left_out_and_the_others_work(broken: dict[str, Any]) -> None:
+def test_a_broken_rule_is_left_out_and_the_others_work(
+    broken: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
     config = {**CONFIG, "audio_trigger_rules": [rule("a", **broken), "no rule", rule("b"), rule("b")]}
     assert [r.id for r in read_rules(config)] == ["b"]
+    assert [line.partition(": ")[0] for line in caplog.messages] == ["a trigger rule is not used"] * 3
+    assert caplog.messages[1:] == [
+        "a trigger rule is not used: Trigger rule must be an object",
+        "a trigger rule is not used: Duplicate trigger rule ID: b",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("broken", "message"),
+    [
+        ("no rule", "Trigger rule must be an object"),
+        (rule(name=""), "Trigger name must be a text"),
+        (rule(id=None), "Trigger rule ID must be a text"),
+        (rule(event="open"), "Invalid trigger event: open"),
+        (rule(source_field=" "), "Trigger source field must be a text"),
+        (rule(note_type=None), "Trigger note type and parameters must be objects"),
+        (rule(note_type={"id": 5}), "Trigger note type name must be a text"),
+        (rule(operation="hum"), "Unsupported trigger operation: hum"),
+        (rule(action_type="share"), "Invalid trigger action type: share"),
+        (rule(target_field="Back"), "A trigger rule needs a target field for its graph, and only for that"),
+    ],
+)
+def test_settings_say_what_is_wrong_with_a_rule(broken: Any, message: str) -> None:
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        check_rules({**CONFIG, "audio_trigger_rules": [broken]})
 
 
 @pytest.mark.parametrize(
@@ -136,24 +174,32 @@ def test_a_broken_rule_is_left_out_and_the_others_work(broken: dict[str, Any]) -
         ({"event": "add"}, 0),
         ({"note_type": {"id": 6, "name": "Basic"}}, 0),
         ({"note_type": {"id": None, "name": "Basic"}}, 1),
+        ({"note_type": {"id": "5", "name": "Basic"}}, 1),  # no number: the name counts
         ({"source_field": "Back"}, 0),
         ({"source_field": "Gone"}, 0),
     ],
 )
 def test_which_rules_apply(world: World, changes: dict[str, Any], jobs: int) -> None:
     world.config["audio_trigger_rules"] = [rule(**changes)]
-    assert world.save() == jobs
+    assert world.save() == jobs == len(world.threads)
+    world.config["audio_trigger_rules"].append(rule("next"))
+    assert world.save() == jobs + 1
+    assert len(world.threads) == 1  # which works through all of them
 
 
-def test_a_file_is_worked_on_once_also_after_a_restart(world: World) -> None:
-    world.config["audio_trigger_rules"] = [rule()]
+@pytest.mark.parametrize("change", [{}, {"operation": "faster", "parameters": {"speed_step": 1.5}}])
+def test_a_file_is_worked_on_once_also_after_a_restart(world: World, change: dict[str, Any], caplog) -> None:
+    world.config["audio_trigger_rules"] = [rule(**change)]
     world.save()
     world.work()
     made = world.saved["Front"]
-    assert made.endswith(".mp3]") and made != "[sound:a.wav]"
+    assert made.endswith(".wav]" if change else ".mp3]") and made != "[sound:a.wav]"
     assert world.published == ["changes"]
     entry = world.state['[7,"r","Front"]']
     assert (entry["status"], f"[sound:{entry['last_handled_field_filename']}]") == ("succeeded", made)
+    assert entry["last_error"] is None
+    assert abs(datetime.fromisoformat(entry["updated_at"]) - datetime.now(UTC)) < timedelta(minutes=1)
+    assert caplog.messages == [f"trigger r: written note 7: replaced audio with {made[7:-1]}"]
     for _ in range(2):
         world.save()
         world.work()
@@ -216,7 +262,7 @@ def test_rules_on_the_same_field_follow_one_another(world: World) -> None:
     world.work()
     assert [method for method, _ in world.calls] == ["render", "svg"]
     assert f"[sound:{Path(world.calls[1][1]['path']).name}]" == world.saved["Front"]
-    assert world.saved["Back"].startswith("<img")
+    assert world.saved["Back"].startswith("<img") and world.saved["Front"].endswith(".mp3]")
 
 
 def test_newer_audio_makes_the_older_job_obsolete(world: World) -> None:
@@ -240,20 +286,25 @@ def test_a_field_changed_meanwhile_is_kept_and_the_next_save_tries_again(world: 
     world.during = lambda: world.saved.update(Back="typed")
     world.work()
     assert world.saved["Back"] == "typed" and world.published == []
-    assert world.state['[7,"g","Front"]']["status"] == "failed"
+    entry = world.state['[7,"g","Front"]']
+    assert (entry["status"], entry["last_error"]) == (
+        "failed",
+        "target field 'Back' changed during trigger processing",
+    )
     world.during = lambda: None
     world.save()
     world.work()
     assert world.saved["Back"].startswith("<img")
 
 
-@pytest.mark.parametrize("now", ["another file", "no audio"])
+@pytest.mark.parametrize("now", ["another file", "no audio", "no field"])
 def test_a_graph_of_audio_that_is_gone_is_not_written(world: World, now: str) -> None:
     world.config["audio_trigger_rules"] = [graph_rule(event="add")]
     world.save("add")
-    world.during = lambda: world.saved.update(Front=world.clip("b.wav") if now == "another file" else "")
+    changed = {"another file": world.clip("b.wav"), "no audio": ""}
+    world.during = lambda: world.saved.update(Front=changed[now]) if now in changed else world.saved.clear()
     world.work()
-    assert world.saved["Back"] == "old" and world.published == []
+    assert world.saved.get("Back", "old") == "old" and world.published == []
     assert not State(world.folder, "/c.anki2").entries
 
 
@@ -264,6 +315,7 @@ def test_a_failure_is_remembered_with_its_reason(world: World) -> None:
     world.work()
     entry = world.state['[7,"r","Front"]']
     assert entry["status"] == "failed" and "Invalid data." in entry["last_error"]
+    assert world.published == []
     assert world.saved["Front"] == "[sound:a.wav]"
 
 
@@ -281,3 +333,78 @@ def test_closing_the_collection_drops_the_work(world: World) -> None:
     world.during = world.triggers.stop
     world.work()
     assert world.saved["Front"] == "[sound:a.wav]" and world.published == []
+
+
+def test_a_field_that_was_removed_since_is_left_alone(world: World) -> None:
+    world.config["audio_trigger_rules"] = [rule()]
+    world.save()
+    del world.saved["Front"]
+    world.work()
+    assert world.calls == [] and world.published == []
+
+
+def test_a_rule_changed_while_it_works_starts_again_and_only_the_new_result_counts(world: World) -> None:
+    world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 1.5})]
+    world.save()
+
+    def changed_meanwhile() -> None:
+        world.during = lambda: None
+        world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 2.0})]
+        world.save()
+
+    world.during = changed_meanwhile
+    world.work()
+    speeds = [step["speed"] for _, params in world.calls for step in params["steps"] if step["op"] == "speed"]
+    assert speeds == [1.5, 2.0] and world.published == ["changes"]
+    assert world.saved["Front"] == f"[sound:{world.calls[1][1]['output_stem']}.wav]"
+
+
+def test_two_fields_with_the_same_file_are_each_worked_on(world: World) -> None:
+    world.saved["Back"] = "[sound:a.wav]"
+    world.config["audio_trigger_rules"] = [rule(), rule("back", source_field="Back")]
+    world.save()
+    world.work()
+    assert [Path(params["source"]).name for _, params in world.calls] == ["a.wav", "a.wav"]
+    assert world.saved["Front"].endswith(".mp3]") and world.saved["Back"].endswith(".mp3]")
+
+
+@pytest.mark.parametrize("graph", [True, False])
+def test_another_target_field_is_filled_too(world: World, graph: bool) -> None:
+    world.saved["More"] = ""
+    if graph:
+        made = graph_rule()
+    else:
+        steps = [{"id": "s", "operation": "faster", "parameters": {}}]
+        preset = {"id": "p", "name": "P", "steps": steps, "graph": {"enabled": True, "parameters": GRAPH}}
+        world.config["audio_processing_presets"] = [preset]
+        made = rule(action_type="preset", operation=None, preset_id="p", target_field="Back")
+    for target in ("Back", "More"):
+        world.config["audio_trigger_rules"] = [{**made, "target_field": target}]
+        world.save()
+        world.work()
+        assert world.saved[target].startswith("<img")
+
+
+def test_what_a_rule_does_is_written_as_it_was_in_the_versions_before() -> None:
+    """The state on disk holds it: another spelling would do every rule again on every note, after an update."""
+    parameters = {"target_format": "mp3", "a": 1}
+    (first,) = read_rules({"audio_trigger_rules": [rule(parameters=parameters)]})
+    assert first.fingerprint == '["operation",null,"convert",{"a":1,"target_format":"mp3"}]'
+    assert State(Path("/x"), "/c.anki2").path.name == f"{hashlib.sha256(b'/c.anki2').hexdigest()[:16]}.json"
+
+
+def test_a_job_that_goes_wrong_is_logged_and_the_next_one_runs(tmp_path: Path, caplog) -> None:
+    world = World(tmp_path)
+    world.triggers = Triggers(world.triggers.col, tmp_path, world.threads.append)  # nobody listens to it
+    world.config["audio_trigger_rules"] = [rule("bad"), rule("good")]
+
+    def no_update(note: Note) -> str:
+        world.triggers.col.update_note = world.update
+        raise RuntimeError("the collection is closed")
+
+    world.triggers.col.update_note = no_update
+    world.save()
+    world.work()
+    (error,) = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert error.getMessage() == "trigger bad on note 7 failed"
+    assert world.saved["Front"].endswith(".mp3]")

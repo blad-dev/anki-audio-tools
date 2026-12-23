@@ -57,6 +57,11 @@ def test_settings_come_over_and_the_rest_keeps_its_defaults() -> None:
     assert OURS["editor_button_modes"]["aqe:play"] == "icon", "the defaults were changed"
 
 
+def test_a_setting_of_another_kind_is_passed_on_for_its_reader_to_judge() -> None:
+    config = imports.merged_config({"editor_button_modes": "text", "speed_step": {"aqe:play": 1}}, OURS)
+    assert (config["editor_button_modes"], config["speed_step"]) == ("text", {"aqe:play": 1})
+
+
 @pytest.mark.parametrize("version", [None, 1])
 def test_settings_older_than_the_delete_buttons_get_them(version: int | None) -> None:
     config = imports.merged_config({"_config_version": version, "visible_editor_buttons": ["aqe:play"]}, OURS)
@@ -88,10 +93,12 @@ def test_what_its_triggers_did_is_not_done_again(tmp_path: Path) -> None:
             "last_handled_field_filename": "a.mp3",
             "action_fingerprint": "theirs",
             "generation_token": "x",
+            "updated_at": "2026-01-02T03:04:05+00:00",
         },
         '[8,"mp3","Front"]': {"status": "failed", "action_fingerprint": "theirs"},
         '[9,"gone","Front"]': {"status": "succeeded", "last_handled_field_filename": "b.mp3"},
         "no key": {"status": "succeeded"},
+        '[11,["mp3"],"Front"]': {"status": "succeeded"},
         '[10,"mp3","Front"]': "no entry",
     }
     source = original / "aqe_artifacts" / "trigger_state" / "0123456789abcdef.json"
@@ -102,8 +109,31 @@ def test_what_its_triggers_did_is_not_done_again(tmp_path: Path) -> None:
     assert found.name == source.name
     entries = json.loads(found.read_text(encoding="utf-8"))
     assert list(entries) == ['[7,"mp3","Front"]']
-    assert entries['[7,"mp3","Front"]']["last_handled_field_filename"] == "a.mp3"
-    assert entries['[7,"mp3","Front"]']["action_fingerprint"] == read_rules(config)[0].fingerprint
+    assert entries['[7,"mp3","Front"]'] == {
+        "status": "succeeded",
+        "last_handled_field_filename": "a.mp3",
+        "action_fingerprint": read_rules(config)[0].fingerprint,
+        "last_error": None,
+        "updated_at": "2026-01-02T03:04:05+00:00",
+    }
+
+
+def test_the_triggers_of_every_profile_come_over_beside_what_ours_did(tmp_path: Path) -> None:
+    original, artifacts = addon(tmp_path, "original"), tmp_path / "ours"
+    source = original / "aqe_artifacts" / "trigger_state"
+    source.mkdir(parents=True)
+    key, other = '[7,"mp3","Front"]', '[8,"mp3","Front"]'
+    for name in ("1.json", "2.json"):
+        found = {key: {"status": "succeeded", "last_handled_field_filename": f"{name}.mp3"}}
+        (source / name).write_text(json.dumps(found), encoding="utf-8")
+    (source / "3.json").write_text("[1]", encoding="utf-8")
+    ours = artifacts / "trigger_state" / "2.json"
+    ours.parent.mkdir(parents=True)
+    ours.write_text(json.dumps({key: {"status": "failed"}, other: {"status": "failed"}}), encoding="utf-8")
+    imports.import_trigger_state(original, artifacts, {"audio_trigger_rules": [rule("mp3")]})
+    first, second = (json.loads(path.read_text(encoding="utf-8")) for path in sorted(ours.parent.iterdir()))
+    assert first[key]["last_handled_field_filename"] == "1.json.mp3"
+    assert second == {key: {"status": "failed"}, other: {"status": "failed"}}  # ours is the newer
 
 
 def test_nothing_to_import_makes_no_files(tmp_path: Path) -> None:
@@ -111,6 +141,12 @@ def test_nothing_to_import_makes_no_files(tmp_path: Path) -> None:
     imports.import_trigger_state(original, tmp_path / "ours", {})
     assert not (tmp_path / "ours").exists()
     assert imports.undo_history(original) is None
+    history = original / "user_files" / "persistent_undo.sqlite3"
+    history.mkdir(parents=True)
+    assert imports.undo_history(original) is None  # no file
+    history.rmdir()
+    history.touch()
+    assert imports.undo_history(original) == history
 
 
 def row(note: int, old: str, new: str) -> dict[str, Any]:

@@ -50,8 +50,8 @@ def test_the_config_rides_along_only_when_given_and_every_mount_merges_the_page_
 
 def test_a_note_without_audio_only_clears_controls_and_loads_nothing() -> None:
     js = bootstrap_js({"note": "8", "fields": []}, URL)
-    assert URL not in js
-    assert "__snappy" in js
+    mount = '__snappy.mount(Object.assign({},window.__snappyC,{"note":"8","fields":[]}))'
+    assert js == f"window.__snappy&&{mount};"
 
 
 def test_the_bootstrap_stays_under_1_kb_for_a_typical_note() -> None:
@@ -64,6 +64,11 @@ def test_the_bootstrap_stays_under_1_kb_for_a_typical_note() -> None:
 def test_filenames_cannot_break_out_of_the_script() -> None:
     js = bootstrap_js({"note": "1", "fields": [{"ord": 0, "files": ["</script><b>x.mp3"]}]}, URL)
     assert "</script>" not in js
+    names = ["</script><b>x.mp3", "line\u2028and\u2029paragraph.mp3", "青山.mp3"]
+    js = bootstrap_js({"note": "1", "fields": [{"ord": 0, "files": names}]}, URL)
+    literal = js[js.index('{"note"') : js.rindex("}") + 1]
+    assert json.loads(literal)["fields"][0]["files"] == names
+    assert "青山" in literal and not {"\u2028", "\u2029"} & set(literal)  # no longer than it need be
 
 
 def test_play_settings_default_to_repeat_without_a_pause() -> None:

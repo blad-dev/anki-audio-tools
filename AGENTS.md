@@ -59,6 +59,7 @@ This is the target layout from SPEC §10. Create folders as the milestones need 
 - `check`, `test`: static checks; Python, Rust and UI unit tests. `--no-rust-build` where FFmpeg is not built yet.
 - `test-e2e`, `perf [--slack 3]`: real Anki from `.venv-tests/venv` (or `SNAPPY_ANKI_PYTHON`); pytest args pass through. `perf` writes `e2e-artifacts/perf.json`. `--desktop` opens real windows (only with the owner's OK). They use the release engine and the built UI bundle: run `build` first after Rust or UI changes.
 - `diff`: the original's own code and the engine edit and analyze every clip of `tests/corpus/manifest.json` (SPEC §8.3; ~2 min; needs `main`'s last commit, which it fetches). `fuzz [--seconds N]`: cargo-fuzz on the protocol and on damaged media.
+- `mutants [python|ui|rust] [--jobs 2] [--package snappy-ops]`: suite #13, mutation tests (tools and results in `.mutation/`). A change no unit test notices fails it: write the test, or give the reason in `tests/mutation/explained.toml`.
 - `pack-engine`, `pack-addon`: the release's files in `dist/`. A tag `v<VERSION of runtime.py>` publishes them (`.github/workflows/release.yml`); engine changes need a new `ENGINE_VERSION` (runtime.py, `engine/Cargo.toml`, `engine.lock.json`) once that engine is released. A new library or model needs its license: `scripts/release.py`.
 - `codegen`: regenerate after a schema change: Python and TS types and constants, and Rust constants from `common.schema.json` (`engine/crates/protocol/src/contracts.rs`). `acceptance-status`: ACCEPTANCE.md ticks vs. ported tests.
 

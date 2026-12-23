@@ -83,6 +83,7 @@ describe("the series the graph draws", () => {
     expect(formatTime(0, 1999)).toBe("0 ms");
     expect(formatTime(999.6, 1999)).toBe("1000 ms");
     expect(formatTime(7000, 14000)).toBe("7.00s");
+    expect(formatTime(1000, 2000)).toBe("1.00s");
   });
 
   it("labels start, middle and end, without repeating a label", () => {
@@ -95,11 +96,12 @@ describe("the series the graph draws", () => {
     expect(pitchAxisLabels(100.4, 299.6)).toEqual(["300 Hz", "100 Hz"]);
     expect(pitchAxisLabels(null, null)).toEqual([]);
     expect(pitchAxisLabels(120, null)).toEqual([]);
+    expect(pitchAxisLabels(null, 120)).toEqual([]);
   });
 
   it("breaks the pitch line at unvoiced frames and skips single points", () => {
     const model = graphModel(track("a.wav", { pitch_hz: [100, 150, null, 200, null, 300] }));
-    expect(model.paths.map((path) => path.length)).toEqual([2]);
+    expect(model.paths).toEqual([[[0, 100], [10, 150]]]);
     expect(model.pitchPoints).toBe(2);
     expect(model.intensityPoints).toBe(6);
   });
@@ -110,6 +112,7 @@ describe("the series the graph draws", () => {
       [1.8, 0.3],
       [3.4, 0.5],
     ]);
+    expect(columnPeaks([0.1, 0.5], [0.5, 0.5])).toEqual([[0.1, 0.5]]);
     expect(columnPeaks([], [])).toEqual([]);
     expect(columnPeaks([2, 7], [0.5, Number.NaN])).toEqual([[2, 0.5], [7, 0]]);
   });
@@ -121,6 +124,13 @@ describe("the series the graph draws", () => {
     expect(pitchAt(series, 15)).toBeNull();
     expect(pitchAt(series, 45)).toBe(275);
     expect(pitchAt(series, 60)).toBeNull();
+  });
+
+  it("reads a voiced frame's own pitch also beside unvoiced ones, up to the last frame, and none outside the frames", () => {
+    const series = { times_ms: [10, 20, 30, 40, 50], pitch_hz: [null, 200, null, 220, 240] };
+    expect([10, 15, 20, 25, 30, 35, 40, 50].map((ms) => pitchAt(series, ms))).toEqual([null, null, 200, null, null, null, 220, 240]);
+    expect(pitchAt({ times_ms: [10, 20], pitch_hz: [100, 200] }, 5)).toBeNull();
+    expect(pitchAt({ times_ms: [], pitch_hz: [] }, 0)).toBeNull();
   });
 });
 
@@ -831,6 +841,7 @@ describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
     expect(shiftEdge({ startMs: 0, endMs: 1000 }, "end", "next", markers)).toBe("No later marker is available.");
     expect(shiftEdge({ startMs: 0, endMs: 500 }, "end", "previous", markers)).toBe("That marker would cross the other selection edge.");
     expect(shiftEdge({ startMs: 480, endMs: 900 }, "end", "previous", markers)).toBe("That marker would make the selection too short.");
+    expect(shiftEdge({ startMs: 470, endMs: 900 }, "end", "previous", markers)).toEqual({ startMs: 470, endMs: 520 });
   });
 
   it("is not there while the setting is off and the toolbar has no Back and Forward", async () => {

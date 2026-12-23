@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -20,6 +21,7 @@ from snappy_audio_editor.operations import (
     denoise_params,
     denoise_summary,
     make_output_stem,
+    make_visualization_stem,
     operation_summary,
     pitch_hum_params,
     pitch_hum_summary,
@@ -70,13 +72,14 @@ def test_volume_steps_accumulate_and_stop_at_the_limits() -> None:
     assert downs == [-15.0, -30.0, -40.0, -40.0]
     small = EditConfig(volume_step_db=2.345)
     assert EditState().apply("volume-up", small).volume_db == 2.35  # Python round(), as the original
+    assert EditState().apply("volume-down", small).volume_db == -2.35
     both = EditState().apply("faster", config).apply("volume-down", config)
     assert (both.speed, both.volume_db) == (1.5, -15.0)
 
 
 def test_unknown_operations_are_rejected() -> None:
     assert EDIT_OPS == ("slower", "faster", "volume-down", "volume-up")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Unknown edit operation: louder$"):
         EditState().apply("louder", EditConfig())
 
 
@@ -241,6 +244,9 @@ def test_compress_says_which_level_it_used() -> None:
         (None, None, None, 512, "Current: unknown, unknown, channels unknown, size 512 bytes (512 bytes)"),
         (400, 8000, 1, 2048, "Current: 1 kbps, 8000 Hz, channels 1, size 2 KB (2,048 bytes)"),
         (64_000, 16000, 1, 0, "Current: 64 kbps, 16000 Hz, channels 1, size unknown"),
+        (1_411_200, 44100, 2, 1024, "Current: 1411 kbps, 44100 Hz, channels 2, size 1 KB (1,024 bytes)"),
+        (None, 8000, 1, 100 * 1024**3, "Current: unknown, 8000 Hz, channels 1, size 100 GB (107,374,182,400 bytes)"),
+        (None, 8000, 1, 1024**5, "Current: unknown, 8000 Hz, channels 1, size 1024 TB (1,125,899,906,842,624 bytes)"),
     ],
 )
 def test_the_source_info_line_reads_like_the_originals(
@@ -263,6 +269,8 @@ def test_denoise_renders_the_current_file_in_the_configured_format() -> None:
     }
     params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "nonsense", post_filter=False, limit_db=12)
     assert (params["format"], params["steps"][0]["post_filter"]) == ("source", False)
+    params = denoise_params("/m/clip.ogg", "/out", "x", "standard", "mp3", post_filter=False, limit_db=12)
+    assert params["format"] == "mp3"
     assert denoise_summary("standard", 12) == "Cleaned audio with Standard."
     assert denoise_summary("rnnoise", 6) == "Cleaned audio with RNNoise."
     assert denoise_summary("voice_only", 12) == "Cleaned audio with Spleeter."
@@ -323,6 +331,10 @@ def test_shorten_pauses_gives_silero_its_own_numbers() -> None:
         }
     )
     params = shorten_pauses_params("/m/clip.ogg", "/out", "x", pauses, {}, "/a/run", NOW, limit_db=6)
+    assert (params["source"], params["output_dir"], params["output_stem"]) == ("/m/clip.ogg", "/out", "x")
+    assert params["format"] == "source"
+    noted = params["steps"][0]["artifacts"]["config"]
+    assert (noted["output_format"], noted["speed"]) == ("source", {"min": 0.2, "max": 5.0})  # the defaults
     step = {key: value for key, value in params["steps"][0].items() if key != "artifacts"}
     assert step == {
         "op": "shorten_pauses",
@@ -356,3 +368,39 @@ def test_region_edits_follow_the_configured_output_format_and_ignore_an_invalid_
 def test_region_edits_say_what_they_did_like_the_original() -> None:
     assert region_summary(500, 1250, keep=False) == "Deleted selection 500-1250 ms."
     assert region_summary(500, 1250, keep=True) == "Kept only selection 500-1250 ms."
+
+
+def test_an_edit_keeps_the_pauses_cut() -> None:
+    cut = EditState(pauses=(("pause_aggressiveness", "gentle"),))
+    for op in EDIT_OPS:
+        assert cut.apply(op, EditConfig()).pauses == cut.pauses
+
+
+def test_shorten_pauses_ignores_an_invalid_format_and_notes_a_filter_that_is_off() -> None:
+    config = {"output_format": "exe", "deep_filter_post_filter": False}
+    params = shorten_pauses_params("/m/a.ogg", "/out", "x", pause_settings({}), config, "/a/run", NOW, limit_db=6)
+    assert params["format"] == "source"
+    assert params["steps"][0]["artifacts"]["config"]["deep_filter_post_filter"] is False
+
+
+@pytest.mark.parametrize(
+    ("source", "output_format", "extension"),
+    [
+        (".mp3", "flac", ".flac"),
+        (".flac", "mp3", ".mp3"),
+        (".flac", "m4a", ".m4a"),
+        (".flac", "wav", ".wav"),
+        (".flac.", "source", ".flac"),  # Anki's names may end in dots and spaces
+        (".aiff", "source", ".mp3"),
+    ],
+)
+def test_a_long_name_leaves_room_for_the_new_extension(source: str, output_format: str, extension: str) -> None:
+    stem = make_output_stem("x" * 300 + source, output_format, now=NOW, token="0" * 8)
+    assert len(stem + extension) == 120
+
+
+def test_new_files_keep_hyphens_and_get_a_name_of_their_own() -> None:
+    names = [make_output_stem("a-b_c.mp3", "source") for _ in range(2)]
+    assert names[0] != names[1]
+    assert re.fullmatch(r"a-b_c__aqe_\d{8}_\d{6}_\d{6}_[0-9a-f]{8}", names[0])
+    assert len(make_visualization_stem("x" * 300 + ".mp3", NOW) + ".svg") == 120

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,12 @@ def test_the_shipped_preset_denoises_shortens_pauses_and_makes_louder() -> None:
         (lambda p: p.update(id=" "), "Preset ID must not be empty"),
         (lambda p: p.update(name=None), "Preset name must be a string"),
         (lambda p: p.update(steps={}), "Preset steps must be a list"),
+        (lambda p: p["steps"].append("faster"), "Preset step must be an object"),
+        (lambda p: p["steps"][0].update(id=None), "Preset step ID must be a string"),
+        (lambda p: p["steps"][0].update(operation=""), "Preset step operation must not be empty"),
+        (lambda p: p.update(graph=None), "Preset graph must be an object"),
+        (lambda p: p["graph"].update(parameters=[]), "Preset graph parameters must be an object"),
+        (lambda p: p.update(id="fine"), "Duplicate preset ID: fine"),
         (lambda p: p["steps"][0].update(operation="graph"), "Unsupported preset operation: graph"),
         (lambda p: p["steps"][0].update(parameters=3), "Preset step parameters must be an object"),
         (lambda p: p["steps"].append(p["steps"][0]), "Duplicate preset step ID: s0"),
@@ -72,7 +79,7 @@ def test_a_broken_preset_says_what_is_wrong_and_the_menu_lists_none(break_it: An
     broken = copy.deepcopy(preset(("faster", {})))
     break_it(broken)
     config = {"audio_processing_presets": [preset(("slower", {}), name="Fine"), broken]}
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         read_presets(config)
     assert preset_options(config) == []
 
@@ -189,3 +196,30 @@ def test_a_run_closed_early_leaves_nothing(tmp_path: Path) -> None:
     run.steps.send(run.make(next(run.steps), "mp3"))
     run.steps.close()
     assert run.files() == [] and run.source.exists()
+
+
+def test_presets_that_are_no_list_or_no_objects_are_refused() -> None:
+    for presets, message in (
+        ({"a": 1}, "audio_processing_presets must be a list"),
+        (["fast"], "Processing preset must be an object"),
+    ):
+        with pytest.raises(ValueError, match=f"^{message}$"):
+            read_presets({"audio_processing_presets": presets})
+
+
+def test_a_step_that_cuts_pauses_notes_what_it_ran_with(tmp_path: Path) -> None:
+    run = Run(tmp_path, preset(("remove_pauses", {})), output_format="flac")
+    artifacts = next(run.steps)["steps"][0]["artifacts"]
+    assert artifacts["config"]["output_format"] == "source"
+    assert Path(artifacts["dir"]).parent == tmp_path
+
+
+def test_a_file_that_is_gone_already_does_not_stop_a_run(tmp_path: Path) -> None:
+    run = Run(tmp_path, preset(("faster", {}), ("faster", {}), ("faster", {})))
+    first = run.make(next(run.steps), "mp3")
+    second = run.make(run.steps.send(first), "mp3")
+    first.unlink()
+    run.steps.send(second)
+    second.unlink()
+    run.steps.close()
+    assert run.files() == []

@@ -389,3 +389,8 @@ def test_any_recording_button_shows_the_whole_recording_panel(one: str) -> None:
         "show-recording-file",
         "pitch-hum",
     ]
+
+
+def test_the_saved_pitch_hum_mode_is_used() -> None:
+    assert quick_settings({"pitch_hum_mode": "pitch_tier"})["pitch_hum_mode"] == "pitch_tier"
+    assert quick_settings({"pitch_hum_mode": "loud"})["pitch_hum_mode"] == "direct"

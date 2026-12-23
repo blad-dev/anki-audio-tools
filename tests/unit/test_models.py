@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from addon.snappy_audio_editor.models import CHECK_MS, KEEP_MS, ModelKeeper
+from snappy_audio_editor.models import CHECK_MS, KEEP_MS, ModelKeeper
 
 
 class Clock:

@@ -28,12 +28,14 @@ only_mutate = [
 # "XXtextXX" shows whether a test reads a text; its upper and lower case would only ask the same again.
 disable_mutation_types = ["string.lower", "string.upper"]
 use_git_change_detection = false
-timeout_constant = 5.0
+timeout_constant = 0.5
+timeout_multiplier = 10
 pytest_add_cli_args = ["-p", "no:cacheprovider"]
 pytest_add_cli_args_test_selection = [
   "tests/unit/test_batch.py",
   "tests/unit/test_diagnostics.py",
   "tests/unit/test_editor_mount.py",
+  "tests/unit/test_errors.py",
   "tests/unit/test_export.py",
   "tests/unit/test_field_session.py",
   "tests/unit/test_graph_prefetch.py",
@@ -43,6 +45,7 @@ pytest_add_cli_args_test_selection = [
   "tests/unit/test_pause_artifacts.py",
   "tests/unit/test_persistent_undo.py",
   "tests/unit/test_presets.py",
+  "tests/unit/test_records.py",
   "tests/unit/test_review_targets.py",
   "tests/unit/test_settings.py",
   "tests/unit/test_sound_refs.py",
