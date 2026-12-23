@@ -19,6 +19,7 @@ from .operations import (
     compress_params,
     convert_params,
     denoise_params,
+    loudness_params,
     make_output_stem,
     render_params,
     shorten_pauses_params,
@@ -29,7 +30,17 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 # The operations that make a new file, by their names in the config (F-BAT-01, F-PRE-01, F-TRG-01).
-TRANSFORMS = ("convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up")
+TRANSFORMS = (
+    "convert",
+    "reduce_size",
+    "denoise",
+    "remove_pauses",
+    "slower",
+    "faster",
+    "volume_down",
+    "volume_up",
+    "loudness",
+)
 
 
 def with_parameters(operation: str, config: Mapping[str, Any], parameters: Mapping[str, Any]) -> dict[str, Any]:
@@ -113,6 +124,8 @@ def job(
             datetime.now(),
             limit_db=quick[LIMIT],
         )
+    if operation == "loudness":
+        return loudness_params(*where, stem, output_format)
     if operation not in TRANSFORMS:
         raise ValueError(f"Unsupported audio operation: {operation}")
     state = EditState().apply(operation.replace("_", "-"), EditConfig.from_config(config))

@@ -2,6 +2,7 @@
 
 pub mod graph;
 pub mod hum;
+pub mod loudness;
 pub mod pauses;
 mod policy;
 mod size_reduction;

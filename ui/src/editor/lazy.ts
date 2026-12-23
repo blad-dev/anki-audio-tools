@@ -4,8 +4,10 @@
 import type {
   BridgeCommand,
   ConvertFormat,
+  Copied,
   DenoiseAlgorithm,
   EditOp,
+  MountData,
   NeuralModel,
   PauseAggressiveness,
   PauseDetector,
@@ -15,12 +17,14 @@ import type {
   SizeReductionMode,
   SourceInfoEvent,
   TakeEvent,
+  ToolbarCommand,
 } from "../shared/contracts";
 import {
   SIZE_REDUCTION_BITRATE_KBPS_RANGE,
   SIZE_REDUCTION_LEVELS,
   SIZE_REDUCTION_SAMPLE_RATE_HZ_VALUES,
 } from "../shared/contracts";
+import { BUTTONS } from "./buttons";
 import { Commands } from "./commands";
 import { showSounds } from "./caret";
 import { seekableCopy } from "./seekable";
@@ -55,7 +59,9 @@ import {
   pausePreset,
 } from "./options";
 import { RECORDING_STYLE, Voices } from "./recording";
+import { REGION_BUTTONS } from "./region-buttons";
 import { SELECTION_TOOLBAR_STYLE } from "./selection-toolbar";
+import { boxOf, sizeNow } from "./size";
 import { TOOLTIP_STYLE, Tooltips } from "./tooltip";
 import {
   addStyle,
@@ -67,33 +73,31 @@ import {
   type Menus,
   type MenusFactory,
   type QuickKind,
+  type RegionOp,
   type TakeCommand,
-  HUM_TITLE,
-  PAUSES_TITLE,
   PAUSE_KEYS,
   QUICK_KEY,
-  SHARE_TITLE,
   TITLES,
-  compressTitle,
-  convertTitle,
-  denoiseTitle,
   formatLabel,
   isChoice,
   isEdit,
   levelLabel,
   needsEngine,
 } from "./shared";
+import { BUTTON_TITLES, HUM_TITLE, PAUSES_TITLE, SHARE_TITLE, addTitles, compressTitle, convertTitle, denoiseTitle, syncTitles } from "./titles";
+import { keyText } from "../shared/keys";
 import { t } from "../shared/t";
 
 const TEXT = {
   sourceInfoLoading: t`Loading source info...`,
   playDescription: t`Playback and repeat options for this field.`,
   playAudio: t`Play audio`,
-  playTitle: t`Play or pause the current audio`,
   playSelection: t`Play or pause the selected audio fragment`,
   playPart: t`Play selection`,
   pausePart: t`Pause selection`,
   busy: t`Wait for the current audio operation to finish.`,
+  pace: t`Playback speed`,
+  paceTitle: t`Plays the audio slower, at the same pitch. The file stays as it is.`,
   repeat: t`Repeat`,
   repeatTitle: t`Repeat selected region, or the whole graph when no region is selected.`,
   repeatPause: t`Pause between repeats`,
@@ -184,26 +188,27 @@ const COUNTDOWN = "voice_recording_countdown_seconds";
 const numberKey = (kind: QuickKind | "record-voice") => (kind === "record-voice" ? COUNTDOWN : QUICK_KEY[kind]);
 const ADVANCE = "chorusing_auto_advance_by_default";
 const AFTER = "chorusing_auto_advance_repeats";
+const PACE = "playback_speed_percent";
 interface QuickSpec {
   description: string;
   video: string;
-  runs: ReadonlyArray<readonly [op: EditOp, text: string, name: string, title: string]>;
+  runs: ReadonlyArray<readonly [op: EditOp, text: string, name: string]>;
 }
 const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   speed: {
     description: t`How much faster or slower to make the audio.`,
     video: VIDEOS.speed,
     runs: [
-      ["slower", t`Make slower`, t`Slower`, t`Create a new file with slower audio`],
-      ["faster", t`Make faster`, t`Faster`, t`Create a new file with faster audio`],
+      ["slower", t`Make slower`, t`Slower`],
+      ["faster", t`Make faster`, t`Faster`],
     ],
   },
   volume: {
     description: t`How much louder or quieter to make the audio.`,
     video: VIDEOS.volume,
     runs: [
-      ["volume-down", t`Make quieter`, t`Volume -`, t`Create a new file with quieter audio`],
-      ["volume-up", t`Make louder`, t`Volume +`, t`Create a new file with louder audio`],
+      ["volume-down", t`Make quieter`, t`Volume -`],
+      ["volume-up", t`Make louder`, t`Volume +`],
     ],
   },
 };
@@ -220,6 +225,7 @@ const STYLE = POPOVER_STYLE + HELP_STYLE + TOOLTIP_STYLE + GRAPH_STYLE + SELECTI
 
 interface OpenMenu {
   field: FieldControls;
+  toggle: HTMLElement;
   kind: MenuKind;
   node: HTMLElement;
   arrow: HTMLElement;
@@ -230,6 +236,10 @@ interface SourceInfo {
   text: string | null; // null: Python has not answered yet
   error: boolean;
 }
+
+/** The menus that are lists of actions; the others are small windows. */
+const LISTS: readonly MenuKind[] = ["file", "undo", "redo", "copy-file", "copy-selection", "region"];
+const pageConfig = (): Partial<MountData> => (window as { __snappyC?: Partial<MountData> }).__snappyC ?? {};
 
 class SplitMenus implements Menus {
   readonly commands: Commands;
@@ -271,6 +281,7 @@ class SplitMenus implements Menus {
     };
     document.addEventListener("scroll", place, { capture: true, passive: true });
     window.addEventListener("resize", place, { passive: true });
+    document.addEventListener("contextmenu", (event) => this.onContextMenu(event));
     addStyle(STYLE);
     this.tooltips = new Tooltips((node, title) => this.describe(node, title));
   }
@@ -282,6 +293,8 @@ class SplitMenus implements Menus {
     const command = node.dataset.saeCommand;
     if (node.closest(".sae-selection-toolbar") && command === "play") title = field?.state === "playing" ? TEXT.pausePart : TEXT.playPart;
     else if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
+    const keys = pageConfig().keys?.[command ?? ""] as string | undefined;
+    if (keys) title += ` (${keyText(keys)})`;
     if (!(node as HTMLButtonElement).disabled) return [title, ""];
     const why = this.voices.reason(command);
     if (why) return [title, why];
@@ -290,6 +303,12 @@ class SplitMenus implements Menus {
     if (command === "chorusing-back") return [title, TEXT.noBack];
     if (command === "chorusing-forward") return [title, TEXT.noForward];
     return [title, command === "undo" ? t`Nothing to undo yet` : command === "redo" ? t`Nothing to redo yet` : ""];
+  }
+
+  titles = addTitles;
+
+  syncTitles(field: FieldControls): void {
+    syncTitles(this.host, field);
   }
 
   help(field: FieldControls, toggle: HTMLElement): void {
@@ -303,11 +322,12 @@ class SplitMenus implements Menus {
     return this.menu !== null;
   }
 
-  open(field: FieldControls, kind: MenuKind): void {
-    const toggle = field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${kind}"]`);
+  // ``anchor``: what it opens at, if not the button that has it.
+  open(field: FieldControls, kind: MenuKind, anchor?: HTMLElement): void {
+    const toggle = anchor ?? field.root.querySelector<HTMLElement>(`[data-sae-menu="${kind}"]`);
     if (!toggle) return;
     this.tooltips.hide();
-    const list = kind === "file" || kind === "undo" || kind === "redo";
+    const list = LISTS.includes(kind);
     const node = h("div", {
       class: list ? "sae-menu" : "sae-menu sae-popover",
       role: list ? "menu" : "dialog",
@@ -315,9 +335,10 @@ class SplitMenus implements Menus {
       "data-kind": kind,
     });
     const arrow = h("span", { class: "sae-menu-arrow" });
-    toggle.after(node, arrow);
+    if (field.graph && this.graphs.get(field)?.node.contains(toggle)) field.root.append(node, arrow); // the plot has looks and gestures of its own
+    else toggle.after(node, arrow);
     toggle.setAttribute("aria-expanded", "true");
-    this.menu = { field, kind, node, arrow };
+    this.menu = { field, toggle, kind, node, arrow };
     this.fill(this.menu);
     this.place();
     this.warm(this.menu);
@@ -350,15 +371,16 @@ class SplitMenus implements Menus {
     this.menu = null;
     menu.node.remove();
     menu.arrow.remove();
-    const toggle = this.toggleOf(menu);
-    toggle?.setAttribute("aria-expanded", "false");
-    if (refocus) toggle?.focus();
+    const { toggle } = menu;
+    toggle.setAttribute("aria-expanded", "false");
+    if (refocus) toggle.focus();
+    if (toggle.classList.contains("sae-menu-anchor")) toggle.remove();
   }
 
   click(event: Event, target: Element | null): boolean {
     const menu = this.menu;
     if (!menu) return false;
-    if (target && this.toggleOf(menu)?.contains(target)) return false; // the runtime's toggle closes it
+    if (target && menu.toggle.contains(target)) return false; // the runtime's toggle closes it
     if (!target || !menu.node.contains(target)) {
       this.close(false);
       return false;
@@ -400,7 +422,7 @@ class SplitMenus implements Menus {
         host.setLocal(field.ord, CHOICES[menu.kind].key, choice as never);
         this.warm(menu);
       }
-      host.syncTitles(field);
+      this.syncTitles(field);
       this.syncChoice(menu);
     } else if (button.dataset.saeDetector !== undefined) {
       this.setPauses(field.ord, { pause_detection_algorithm: button.dataset.saeDetector as PauseDetector });
@@ -426,6 +448,24 @@ class SplitMenus implements Menus {
     } else if (button.dataset.saeRun === "play") {
       this.close(true);
       host.playPause(field);
+    } else if (button.dataset.saeTo !== undefined) {
+      const to = Number(button.dataset.saeTo);
+      const part = menu.kind === "copy-selection";
+      this.close(false);
+      if (part) this.commands.cut(field, "copy-selection", to);
+      else this.commands.copyFile(field, to);
+    } else if (button.dataset.saeRegion !== undefined) {
+      const wanted = button.dataset.saeRegion;
+      if (wanted === "fields") {
+        menu.kind = this.host.partial(field) ? "copy-selection" : "copy-file";
+        this.fill(menu);
+        this.place();
+        menu.node.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
+      } else {
+        this.close(false);
+        if (wanted === "play") host.playPause(field);
+        else this.commands.cut(field, wanted as RegionOp);
+      }
     } else if (button.dataset.saeFile !== undefined) {
       this.close(true);
       host.pickFile(field, Number(button.dataset.saeFile));
@@ -443,6 +483,7 @@ class SplitMenus implements Menus {
     const menu = this.menu;
     if (menu && this.saving === menu) this.showSaved(menu);
     this.saving = null;
+    if (menu?.kind === "play") this.syncPace(menu);
     if (menu && isNumberKind(menu.kind)) this.syncNumber(menu);
     else if (menu && isChoice(menu.kind)) this.syncChoice(menu);
     else if (menu?.kind === "graph") this.syncGraph(menu);
@@ -553,13 +594,8 @@ class SplitMenus implements Menus {
     this.showSourceInfo(field);
   }
 
-  private toggleOf(menu: OpenMenu): HTMLButtonElement | null {
-    return menu.field.root.querySelector<HTMLButtonElement>(`[data-sae-menu="${menu.kind}"]`);
-  }
-
   private place(): void {
-    const toggle = this.menu && this.toggleOf(this.menu);
-    if (this.menu && toggle) placePopover(this.menu.node, this.menu.arrow, toggle);
+    if (this.menu) placePopover(this.menu.node, this.menu.arrow, this.menu.toggle);
   }
 
   private fill(menu: OpenMenu): void {
@@ -590,12 +626,98 @@ class SplitMenus implements Menus {
         return button({ class: "sae-menu-item", role: "menuitemradio", "aria-checked": picked, "data-sae-file": String(index) }, `${index + 1} ${name}`);
       });
       menu.node.replaceChildren(...files);
+    } else if (kind === "copy-file" || kind === "copy-selection") {
+      this.fillFields(menu);
+    } else if (kind === "region") {
+      this.fillRegion(menu);
     } else {
       const steps = field.history[kind].map((label, index) =>
         button({ class: "sae-menu-item", role: "menuitem", "data-sae-history": kind, "data-sae-steps": String(index + 1) }, label),
       );
       menu.node.replaceChildren(...steps);
     }
+  }
+
+  key(command: ToolbarCommand): void {
+    const active = document.activeElement;
+    const fields = Array.from(document.querySelectorAll(".sae-controls"), (root) => this.host.fieldFor(root)).filter((field) => field?.filename);
+    const field = fields.find((each) => each!.root.contains(active) || each!.root.previousElementSibling?.contains(active)) ?? fields[0];
+    if (!field) return;
+    const shown = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
+    if (shown) {
+      shown.click(); // nothing happens while it is disabled
+      return;
+    }
+    // Its button is hidden: one for this press alone.
+    const hidden = button({ "data-sae-command": command });
+    const region = command in REGION_BUTTONS; // with a part selected these have a button in the graph
+    if (region || (this.host.engine && needsEngine(hidden)) || ((command === "undo" || command === "redo") && !field.history[command].length)) return;
+    if (command === "copy-file") {
+      const anchor = h("span", { class: "sae-menu-anchor", tabindex: "-1" });
+      this.close(false);
+      field.root.prepend(anchor);
+      if (!this.host.busy) this.open(field, command, anchor);
+      return;
+    }
+    hidden.hidden = true;
+    field.root.append(hidden);
+    hidden.click();
+    hidden.remove();
+  }
+
+  // Where a copy can go (SPEC C18): the note's other fields.
+  private fillFields(menu: OpenMenu): void {
+    const items = (pageConfig().names ?? []).flatMap((name, ord) =>
+      ord === menu.field.ord ? [] : [button({ class: "sae-menu-item", role: "menuitem", "data-sae-to": String(ord) }, name)],
+    );
+    const title = h("p", { class: "sae-pop-desc" }, items.length ? t`Copy into:` : t`This note has no other field.`);
+    menu.node.replaceChildren(title, ...items);
+  }
+
+  // A right-click on the selected region: what its small toolbar does, in words (SPEC C18).
+  private fillRegion(menu: OpenMenu): void {
+    const { field } = menu;
+    const cuts = this.host.partial(field) ? (["copy-selection", "fields", "delete-selection", "delete-rest"] as const) : (["fields"] as const);
+    const items = (["play", ...cuts] as const).map((name) => {
+      const [text, drawing] =
+        name === "play"
+          ? [field.state === "playing" ? TEXT.pausePart : TEXT.playPart, icon(field.state === "playing" ? "pause" : "play")]
+          : name === "fields"
+            ? [`${BUTTONS["copy-file"][0]}...`, icon("copy")]
+            : [REGION_BUTTONS[name][0], REGION_BUTTONS[name][2]];
+      const node = button({ class: "sae-menu-item sae-menu-drawn", role: "menuitem", "data-sae-region": name }, text);
+      node.insertAdjacentHTML("afterbegin", drawing);
+      return node;
+    });
+    menu.node.replaceChildren(...items);
+  }
+
+  // The selection's own menu instead of the browser's (SPEC C18).
+  private onContextMenu(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    const field = this.host.fieldFor(target);
+    const graph = field && this.graphs.get(field);
+    const plot = target?.closest(".sae-graph-plot");
+    if (!field || !graph || !plot || this.host.busy || !graph.inSelection(event.clientX)) return;
+    event.preventDefault();
+    this.close(false);
+    const anchor = h("span", { class: "sae-menu-anchor", tabindex: "-1" });
+    const { left, top } = boxOf(plot);
+    const size = sizeNow();
+    anchor.style.left = `${event.clientX / size - left}px`;
+    anchor.style.top = `${event.clientY / size - top}px`;
+    plot.append(anchor);
+    this.open(field, "region", anchor);
+  }
+
+  offerRemoval(field: FieldControls, copied: Copied): void {
+    const action = button({ "data-testid": `sae-remove-copy-${field.ord}` }, t`Remove again`);
+    action.addEventListener("click", () => {
+      if (this.host.busy) return;
+      this.host.lock(field);
+      this.host.send({ cmd: "remove-copy", note: this.host.note, ord: field.ord, copied });
+    });
+    field.status.append(action);
   }
 
   // A popover's title row, with what belongs beside the title and the button that makes its values the defaults (F-SPL-04).
@@ -642,7 +764,7 @@ class SplitMenus implements Menus {
       this.head(runs.length === 1 ? runs[0]![2] : TITLES[kind], `sae-split-${menu.field.ord}-${kind}-save-default`, field),
       this.description(spec.description, spec.video),
       ...scale,
-      h("div", { class: "sae-pop-runs" }, ...runs.map(([op, text, , title]) => this.run(menu, op, text, title))),
+      h("div", { class: "sae-pop-runs" }, ...runs.map(([op, text]) => this.run(menu, op, text, BUTTON_TITLES[op]))),
     );
     this.syncNumber(menu);
   }
@@ -663,18 +785,38 @@ class SplitMenus implements Menus {
       "data-sae-after": "",
       "data-testid": `sae-split-${ord}-play-auto-advance-repeats`,
     });
+    const pace = h("input", { type: "range", min: "50", max: "100", step: "5", "aria-label": TEXT.pace, "data-sae-pace": "", "data-testid": `sae-split-${ord}-play-speed` });
     menu.node.replaceChildren(
       this.head(t`Play`, `sae-split-${ord}-play-save-default`),
       this.description(TEXT.playDescription, VIDEOS.play),
+      h("div", { class: "sae-pop-head", title: TEXT.paceTitle }, h("label", {}, TEXT.pace)),
+      slider(pace),
       h("label", { class: "sae-pop-check", title: `${TEXT.repeat}\n${TEXT.repeatTitle}` }, repeat, TEXT.repeat),
       h("div", { class: "sae-pop-head" }, h("label", {}, TEXT.repeatPause), field),
       ...scale,
       h("label", { class: "sae-pop-check" }, advance, TEXT.autoAdvance),
       h("div", { class: "sae-pop-head" }, h("label", {}, TEXT.advanceAfter), h("span", { class: "sae-pop-number" }, after, "x")),
-      h("div", { class: "sae-pop-runs" }, this.run(menu, "play", TEXT.playAudio, TEXT.playTitle)),
+      h("div", { class: "sae-pop-runs" }, this.run(menu, "play", TEXT.playAudio, BUTTON_TITLES.play)),
     );
     this.syncNumber(menu);
     this.syncAdvance(menu);
+    this.syncPace(menu);
+  }
+
+  // Slower playback of the file as it is (SPEC C19).
+  private syncPace(menu: OpenMenu): void {
+    const input = menu.node.querySelector<HTMLInputElement>("[data-sae-pace]");
+    if (!input) return;
+    const value = this.host.quickValue(menu.field.ord, PACE);
+    input.value = String(value);
+    syncPin(input, `${value} %`);
+  }
+
+  private setPace(menu: OpenMenu, percent: number): void {
+    const { audio, ord } = menu.field;
+    this.host.setLocal(ord, PACE, percent);
+    if (audio) audio.playbackRate = percent / 100;
+    this.syncPace(menu);
   }
 
   // Auto-advance needs Repeat, and its number auto-advance: without Repeat the field keeps its choice, shown off (F-CHO-04).
@@ -731,7 +873,7 @@ class SplitMenus implements Menus {
     select.value = String(field.preset);
     select.addEventListener("change", () => {
       field.preset = Number(select.value);
-      this.host.syncTitles(field);
+      this.syncTitles(field);
     });
     menu.node.replaceChildren(
       h("div", { class: "sae-pop-head" }, h("strong", {}, t`Preset`)),
@@ -917,7 +1059,7 @@ class SplitMenus implements Menus {
     const { field, kind } = menu;
     if (kind === "play") {
       const advance = field.repeat && this.host.quickValue(field.ord, ADVANCE);
-      return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause, [ADVANCE]: advance, [AFTER]: this.host.quickValue(field.ord, AFTER) };
+      return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause, [ADVANCE]: advance, [AFTER]: this.host.quickValue(field.ord, AFTER), [PACE]: this.host.quickValue(field.ord, PACE) };
     }
     const keys: readonly QuickKey[] =
       kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ["pause_aggressiveness", "pause_detection_algorithm", ...PAUSE_KEYS[this.host.quickValue(field.ord, "pause_detection_algorithm")]] : [isChoice(kind) ? CHOICES[kind].key : numberKey(kind as QuickKind)];
@@ -1005,6 +1147,10 @@ class SplitMenus implements Menus {
     if (input?.dataset.saeGraphSlider !== undefined && menu?.node.contains(input)) {
       this.host.setLocal(menu.field.ord, DROPOUTS.key, clampDropouts(Number(input.value)));
       this.syncGraph(menu);
+      return;
+    }
+    if (input?.dataset.saePace !== undefined && menu?.node.contains(input)) {
+      this.setPace(menu, Number(input.value));
       return;
     }
     if (input?.dataset.saeAfter !== undefined && menu?.node.contains(input)) {

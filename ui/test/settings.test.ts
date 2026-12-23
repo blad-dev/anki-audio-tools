@@ -6,6 +6,7 @@ import type { DialogEvent, DialogView, SettingsConfig, SettingsView } from "../s
 
 const { _config_version, ...CONFIG } = DEFAULTS as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
 const ABOUT = { version: "2.0.0", addon_id: "snappy", collection: true, folder: "/a", log_file: "/a/log", commit: "", commit_message: "", engine_status: "Starting", platform: "linux", engine_folder: "/a/bin" };
+const KEYS = { play: "Ctrl+Shift+Space", graph: "Ctrl+Shift+G", undo: "Ctrl+Shift+Z", redo: "Ctrl+Shift+Y" };
 let sent: Array<Record<string, unknown>>;
 let receive: (message: DialogView | DialogEvent) => void;
 
@@ -14,7 +15,7 @@ const box = (id: string) => find<HTMLInputElement>(id);
 const card = (slug: string) => find(`button-settings-${slug}`);
 
 async function show(config: Partial<SettingsConfig> = {}): Promise<void> {
-  receive({ view: "settings", config: { ...structuredClone(CONFIG), ...config }, about: ABOUT } as SettingsView);
+  receive({ view: "settings", config: { ...structuredClone(CONFIG), ...config }, about: ABOUT, shortcuts: KEYS } as unknown as SettingsView);
   await allCards();
   expect(sent).toEqual([{ cmd: "note-types" }]); // once everything shows
   sent = [];
@@ -106,7 +107,7 @@ describe("General: which buttons the toolbar shows (F-SET-02)", () => {
     await show();
     const cards = [...find("toolbar-visibility-buttons").children];
     expect(cards.map((node) => node.querySelector("h4")!.textContent)).toEqual([
-      "Play", "Graph", "Folder", "Share", "Preset", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Markers", "Record / Play yours",
+      "Play", "Graph", "Folder", "Share", "Copy to field", "Preset", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Same Loudness", "Markers", "Record / Play yours",
       "Pitch Hum", "Convert", "Compress Audio", "Copy Region", "Delete Region", "Delete the rest", "Undo", "Redo", "Settings",
     ]);
     expect(find("button-settings-denoise-standard-description").textContent).toBe("Removes noise and sometimes background music.");
@@ -116,6 +117,24 @@ describe("General: which buttons the toolbar shows (F-SET-02)", () => {
     expect(card("settings").classList.contains("sae-bare")).toBe(true);
     expect(card("play").classList.contains("sae-bare")).toBe(false);
     expect(document.body.textContent).not.toContain("No extra settings");
+  });
+
+  it("shows the toolbar as it will be", async () => {
+    await show({ visible_editor_buttons: ["aqe:play", "aqe:faster"], audio_processing_presets: [] });
+    const buttons = () => [...find("toolbar-preview").querySelectorAll<HTMLElement>("button:not(.sae-split-toggle)")].map((node) => node.textContent || `(${node.getAttribute("aria-label")})`);
+    const modes = structuredClone(CONFIG.editor_button_modes) as Record<string, string>;
+    const drawn = (command: string, label: string) => (modes[command] === "icon" ? `(${label})` : label);
+    expect(buttons()).toEqual([drawn("aqe:play", "Play"), drawn("aqe:faster", "Faster")]);
+    expect(find("toolbar-preview").hasAttribute("inert")).toBe(true);
+    box("button-settings-faster-visibility-show").click();
+    if (modes["aqe:play"] === "icon") box("button-settings-play-mode-icon").click();
+    expect(buttons()).toEqual(["Play"]);
+    box("button-settings-preset-visibility-show").click(); // there is no preset
+    expect(buttons()).toEqual(["Play"]);
+    box("button-settings-play-visibility-show").click();
+    expect(find("toolbar-preview").textContent).toBe("No buttons");
+    box("button-settings-delete-rest-visibility-show").click();
+    expect(find("toolbar-preview").textContent).toContain("Selected region");
   });
 
   it("shows and hides a button, and draws it as an icon or as text", async () => {

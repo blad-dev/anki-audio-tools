@@ -30,6 +30,8 @@ def test_the_settings_of_every_past_version_come_over(version: str) -> None:
     added: set[str] = set(imports.BUTTONS_OF_VERSION_2) if theirs["_config_version"] < 2 else set()
     if (known | added) & set(imports.BUTTONS_OF_VERSION_2):
         added.add("aqe:copy-selection")  # ours, beside them (SPEC C14)
+    if known | added:
+        added |= {"aqe:copy-file", "aqe:loudness"}  # ours too (SPEC C17, C18)
     assert set(shown[BUTTONS]) == known | added
     assert shown[MODES] == OURS[MODES] | {
         key: mode for key, mode in theirs.get(MODES, {}).items() if key in OURS[MODES]

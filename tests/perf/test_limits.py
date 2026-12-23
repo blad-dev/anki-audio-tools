@@ -683,7 +683,7 @@ def test_p10_settings_dialog_open(anki_mw) -> None:
         assert wait_for_js(
             dialog, "document.querySelectorAll('.sae-card')[1].getBoundingClientRect().bottom > innerHeight"
         ), "no full page"
-        wait_for_js_condition(dialog, "document.querySelectorAll('.sae-card').length", lambda v: v == 23, timeout=5)
+        wait_for_js_condition(dialog, "document.querySelectorAll('.sae-card').length", lambda v: v == 25, timeout=5)
         return dialog, frame - clicked
 
     def page_builds() -> int:

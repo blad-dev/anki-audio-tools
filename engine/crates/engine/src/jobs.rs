@@ -22,6 +22,7 @@ use crate::denoise::{denoise, Models, Tool};
 use crate::export::export;
 use crate::health::health;
 use crate::hum::pitch_hum;
+use crate::loudness::level;
 use crate::pauses::shorten_pauses;
 use crate::{emit_error, emit_ok, emit_progress};
 
@@ -432,10 +433,11 @@ fn edit_of(steps: &[Step]) -> Result<Edit, Failure> {
             | Step::Region { .. }
             | Step::Denoise { .. }
             | Step::ShortenPauses(_)
-            | Step::PitchHum { .. } => {
+            | Step::PitchHum { .. }
+            | Step::Loudness { .. } => {
                 return Err(Failure::new(
                     ErrorCode::Protocol,
-                    "compress, region, denoise and pitch_hum stand alone, and pauses are cut once",
+                    "compress, region, denoise, pitch_hum and loudness stand alone, and pauses are cut once",
                 ))
             }
         };
@@ -547,6 +549,20 @@ pub(crate) fn render(
             duration_ms: finished_ms(&hummed.output)?,
             format: hummed.format,
             ffmpeg_equivalent: hummed.command,
+            compute_ms,
+            model_ms: None,
+        });
+    }
+    if let [Step::Loudness { always }] = p.steps.as_slice() {
+        let started = Instant::now();
+        let announce = |argv: &[String]| emit_progress(id, json!({ "ffmpeg_equivalent": argv }));
+        let levelled = level(p, *always, &probed.meta, cancel, &announce)?;
+        let compute_ms = started.elapsed().as_secs_f64() * 1000.0;
+        return Ok(RenderResult {
+            output: levelled.output.to_string_lossy().into_owned(),
+            duration_ms: finished_ms(&levelled.output)?,
+            format: levelled.format,
+            ffmpeg_equivalent: levelled.command,
             compute_ms,
             model_ms: None,
         });

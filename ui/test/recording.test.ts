@@ -89,6 +89,7 @@ describe("The Record / Play yours panel", () => {
     const panel = button("record-voice").closest<HTMLElement>(".sae-panel")!;
     expect([panel.getAttribute("role"), panel.getAttribute("aria-label")]).toEqual(["group", "Record / Play yours"]);
     expect(panel.firstElementChild!.textContent).toBe("Record / Play yours");
+    panel.dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect((panel.firstElementChild as HTMLElement).title).toBe("Record your voice for the current graph, then play, share, or show your latest recording.");
     const split = panel.querySelector<HTMLElement>(".sae-split")!;
     expect(Array.from(split.querySelectorAll("button"), (node) => node.dataset.saeCommand ?? node.dataset.saeMenu)).toEqual([...RECORDING, "record-voice"]);

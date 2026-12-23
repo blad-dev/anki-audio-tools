@@ -26,6 +26,27 @@ function outdated<T>(found: [string, T][], wanted: readonly string[]): [string, 
   return found.flatMap(([old, at], index) => (old === wanted[index] ? [] : [[old, at, wanted[index]] as [string, T, string]])).reverse();
 }
 
+const squeezed = (text: string): string => text.replace(/\s/g, "");
+
+/** The sound that ``text`` has at its end, after other text than the last one there ``now`` (Copy to field, SPEC C18). */
+function addedLast<T>(found: [string, T][], wanted: readonly string[], now: string, text: string): string | null {
+  const last = wanted[found.length];
+  if (!last || wanted.length !== found.length + 1 || found.some(([name], index) => name !== wanted[index])) return null;
+  const before = text.trimEnd().endsWith(last) ? text.slice(0, text.lastIndexOf(last)).trim() : null;
+  const previous = found[found.length - 1]?.[0];
+  return before === null || (previous ? before.endsWith(previous) : !before !== !now.trim()) ? null : last;
+}
+
+/** The sound that was taken out again: ``text`` is what is there ``now``, but for it. */
+function takenOut<T>(found: [string, T][], wanted: readonly string[], now: string, text: string): [string, T] | null {
+  if (found.length !== wanted.length + 1) return null;
+  for (const sound of [...found].reverse()) {
+    const at = now.lastIndexOf(sound[0]);
+    if (squeezed(now.slice(0, at) + now.slice(at + sound[0].length)) === squeezed(text)) return sound;
+  }
+  return null;
+}
+
 const sounds = <T>(text: string, at: (index: number) => T): [string, T][] => Array.from(text.matchAll(SOUND), (match) => [match[0], at(match.index)]);
 
 /** Shows the sounds of the field's new ``html`` in the input of ``container`` that has the caret. */
@@ -33,7 +54,18 @@ export function showSounds(container: Element, html: string): void {
   if (!container.contains(document.activeElement)) return; // Anki shows the new text itself
   const source = container.querySelector<HTMLElement & { CodeMirror?: CodeMirror }>(".CodeMirror")?.CodeMirror;
   if (source?.hasFocus()) {
-    for (const [old, index, name] of outdated(sounds(source.getValue(), Number), html.match(SOUND) ?? [])) {
+    const value = source.getValue();
+    const wanted = html.match(SOUND) ?? [];
+    const there = sounds(value, Number);
+    const last = addedLast(there, wanted, value, html);
+    const gone = takenOut(there, wanted, value, html);
+    if (gone) source.replaceRange("", source.posFromIndex(gone[1]), source.posFromIndex(gone[1] + gone[0].length));
+    if (last) {
+      const end = source.posFromIndex(value.length);
+      source.replaceRange(value.trim() ? ` ${last}` : last, end, end);
+      return;
+    }
+    for (const [old, index, name] of outdated(there, wanted)) {
       source.replaceRange(name, source.posFromIndex(index), source.posFromIndex(index + old.length));
     }
     return;
@@ -47,5 +79,14 @@ export function showSounds(container: Element, html: string): void {
     found.push(...sounds(text.data, (index): [Text, number] => [text, index]));
   }
   const text = new DOMParser().parseFromString(html, "text/html").body.textContent;
-  for (const [old, [node, index], name] of outdated(found, text.match(SOUND) ?? [])) node.replaceData(index, old.length, name);
+  const wanted = text.match(SOUND) ?? [];
+  const now = editable.textContent ?? "";
+  const last = addedLast(found, wanted, now, text);
+  if (last) {
+    editable.append(now.trim() ? ` ${last}` : last);
+    return;
+  }
+  const gone = takenOut(found, wanted, now, text);
+  if (gone) gone[1][0].deleteData(gone[1][1], gone[0].length);
+  for (const [old, [node, index], name] of outdated(found, wanted)) node.replaceData(index, old.length, name);
 }

@@ -4,8 +4,9 @@
 // pointer or the keyboard focus is on the element, and put back when it leaves.
 const DISTANCE = 8; // px above the element (or below: too high up, or data-sae-tip="below"), and to the window's edges
 
+import { boxOf, sizeNow } from "./size";
 export const TOOLTIP_STYLE =
-  ".sae-tooltip{position:fixed;z-index:10002;box-sizing:border-box;max-width:min(32ch,calc(100vw - 24px));width:max-content;padding:6px 8px;border:1px solid var(--border,rgba(128,128,128,.55));" +
+  ".sae-tooltip{position:fixed;zoom:var(--sae-size,1);z-index:10002;box-sizing:border-box;max-width:min(32ch,calc(100vw/var(--sae-size,1) - 24px));width:max-content;padding:6px 8px;border:1px solid var(--border,rgba(128,128,128,.55));" +
   "border-radius:8px;background:var(--canvas-elevated,Canvas);color:var(--fg,CanvasText);box-shadow:0 10px 24px rgb(0 0 0/18%),inset 0 1px 0 rgb(255 255 255/14%);" +
   'font:11px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none}.sae-tooltip[hidden]{display:none}';
 
@@ -87,11 +88,13 @@ export class Tooltips {
     this.bubble.textContent = tooltipText(node, title, reason);
     if (picture) this.bubble.append(picture);
     this.bubble.hidden = false;
-    const anchor = node.getBoundingClientRect();
-    const { width, height } = this.bubble.getBoundingClientRect();
+    const anchor = boxOf(node);
+    const { width, height } = boxOf(this.bubble);
+    const size = sizeNow();
+    const [wide, high] = [innerWidth / size, innerHeight / size];
     const left = picture ? anchor.left : anchor.left + anchor.width / 2 - width / 2;
     const top = anchor.top - DISTANCE - height;
-    this.bubble.style.left = `${Math.max(DISTANCE, Math.min(left, innerWidth - width - DISTANCE))}px`;
-    this.bubble.style.top = `${top >= DISTANCE && node.dataset.saeTip !== "below" ? top : Math.min(anchor.bottom + DISTANCE, innerHeight - height - DISTANCE)}px`;
+    this.bubble.style.left = `${Math.max(DISTANCE, Math.min(left, wide - width - DISTANCE))}px`;
+    this.bubble.style.top = `${top >= DISTANCE && node.dataset.saeTip !== "below" ? top : Math.min(anchor.bottom + DISTANCE, high - height - DISTANCE)}px`;
   }
 }

@@ -1,6 +1,6 @@
 // Toolbar icons, as the original drew them (F-TB-03). SVG markup, so a toolbar is still one cloned template.
 //
-// Lucide 1.3.0 (ISC, https://lucide.dev): play, pause, folder-open, share, file-audio, minimize-2, snail, sparkles, timer-reset, waves, skip-back, skip-forward, volume-1, volume-2, undo-2, circle, refresh-cw,
+// Lucide 1.3.0 (ISC, https://lucide.dev): play, pause, folder-open, share, copy, audio-lines, file-audio, minimize-2, snail, sparkles, timer-reset, waves, skip-back, skip-forward, volume-1, volume-2, undo-2, circle, refresh-cw,
 // redo-2, chevron-down, save, chart-line, circle-question-mark, settings; in recording.ts square; in help.ts external-link, bug, lightbulb, trash-2; in selection-toolbar.ts scissors. The hare is the original's: Framework7's hare (MIT) with outline motion lines. Notices are in
 // addon/snappy_audio_editor/THIRD_PARTY_NOTICES.md.
 
@@ -12,6 +12,8 @@ const LUCIDE = {
   pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
   "folder-open": "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
   share: "M12 2v13|m16 6-4-4-4 4|M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8",
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2|M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  "audio-lines": "M2 10v3|M6 6v11|M10 3v18|M14 8v7|M18 5v13|M22 10v3",
   "minimize-2": "m14 10 7-7|M20 10h-6V4|m3 21 7-7|M4 14h6v6",
   "file-audio":
     "M4 6.835V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-.343|M14 2v5a1 1 0 0 0 1 1h5|M2 19a2 2 0 0 1 4 0v1" +

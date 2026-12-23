@@ -14,6 +14,7 @@ const NOTE_TYPES: NoteTypesEvent["note_types"] = [
 const FASTER: PresetConfig = { id: "p1", name: "Faster", steps: [{ id: "s1", operation: "faster", parameters: { speed_step: 1.25 } }], graph: { enabled: false, parameters: GRAPH } };
 const DRAWN: PresetConfig = { id: "p2", name: "Drawn", steps: [], graph: { enabled: true, parameters: GRAPH } };
 const RULE: TriggerConfig = { id: "t1", name: "Convert", enabled: true, event: "edit", note_type: { id: 22, name: "Vocabulary" }, source_field: "Audio", action_type: "operation", operation: "convert", preset_id: null, target_field: null, parameters: { target_format: "flac" } };
+const KEYS = { play: "Ctrl+Shift+Space", graph: "Ctrl+Shift+G", undo: "Ctrl+Shift+Z", redo: "Ctrl+Shift+Y" };
 let sent: Array<Record<string, unknown>>;
 let receive: (message: DialogView | DialogEvent) => void;
 
@@ -24,7 +25,7 @@ const names = (kind: string) => texts(`[data-testid^="${kind}-list-"] > span`);
 const options = (id: string) => [...find<HTMLSelectElement>(id).options].map((option) => option.text);
 
 function show(tab: string, config: Partial<SettingsConfig> = {}, noteTypes = true): void {
-  receive({ view: "settings", config: { ...JSON.parse(JSON.stringify(CONFIG)), ...JSON.parse(JSON.stringify(config)) }, about: ABOUT } as SettingsView);
+  receive({ view: "settings", config: { ...JSON.parse(JSON.stringify(CONFIG)), ...JSON.parse(JSON.stringify(config)) }, about: ABOUT, shortcuts: KEYS } as unknown as SettingsView);
   if (noteTypes) receive({ type: "note-types", note_types: NOTE_TYPES });
   click(`settings-tab-${tab}`);
 }
@@ -111,7 +112,7 @@ describe("The Presets tab (F-SET-03)", () => {
 
   it("adds, moves and removes steps", () => {
     show("presets", { audio_processing_presets: [FASTER] });
-    expect(options("preset-add-step-operation")).toEqual(["Denoise", "Shorten Pauses", "Convert", "Slower", "Faster", "Volume -", "Volume +"]);
+    expect(options("preset-add-step-operation")).toEqual(["Denoise", "Shorten Pauses", "Convert", "Slower", "Faster", "Volume -", "Volume +", "Same Loudness"]);
     pick("preset-add-step-operation", "volume_up");
     click("preset-add-step");
     click("preset-add-step");

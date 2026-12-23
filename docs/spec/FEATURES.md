@@ -82,7 +82,8 @@ The English locale `original-1.9:addon/anki_audio_quick_editor/locales/en.json` 
 - **F-TB-15: Pitch Hum.** A split button with mode Pitch-to-hum or PitchTier and a "Hum it now" button.
 - **F-TB-16: Slower / Faster.** The grouped split "Speed": a shared speed-step menu with "Make slower" and "Make faster".
 - **F-TB-17: Volume − / +.** The grouped split "Volume": a shared dB-step menu with "Make quieter" and "Make louder".
-- **F-TB-18: Delete Region / Delete the rest.** Plain buttons, also shown in the selection toolbar. Both need a graph selection. v2 has a third, Copy Region: the selection as a further file (SPEC C14).
+- **F-TB-18: Delete Region / Delete the rest.** Plain buttons, also shown in the selection toolbar. Both need a graph selection. v2 has a third, Copy Region: the selection as a further file (SPEC C14), with an arrow beside it for another field (SPEC C18).
+- **v2's own buttons.** Same Loudness (SPEC C17) and Copy to field (SPEC C18).
 - **F-TB-19: Undo / Redo.** History split buttons. The primary segment moves one step. The menu lists up to `editor_history_size` (max 100) operation summaries, and clicking one jumps several steps. The jump is validated in Python.
 - **F-TB-20: Settings.** Opens the Settings dialog. The editor controls refresh after Save.
 - **F-TB-21: Record / Stop.** A split button with the countdown seconds. It needs a drawn graph.
@@ -408,8 +409,11 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `selection_marker_shift_buttons_enabled` | false | |
 | `editor_history_size` | 100 | 1–100 |
 | `language` | "" | "" (Anki's), de, en, ja, ru, vi, zh_CN, zh_TW; v2's own, see C15 |
+| `interface_size_percent` | 100 | 100, 110, 125, 150, 175, 200; v2's own, see C21 |
 | `batch_files_at_once` | 0 | 0 (auto), 1, 2, 4, 8; v2's own, see C12 |
-| `visible_editor_buttons` | 17 commands (F-TB-01) and Copy Region | enum of 26 commands |
+| `keyboard_shortcuts` | {} | command → Qt key combination, "" for none; v2's own, see C20 |
+| `playback_speed_percent` | 100 | 50..100; v2's own, see C19 |
+| `visible_editor_buttons` | 17 commands (F-TB-01), Copy Region, Copy to field and Same Loudness | enum of 28 commands |
 | `editor_button_modes` | per command | text, icon |
 | `graph_voice_range` | general | bass, low, general, high, child |
 | `graph_recording_condition` | auto | auto, very_noisy, noisy, normal, clean, studio |

@@ -12,6 +12,7 @@ mod export;
 mod health;
 mod hum;
 mod jobs;
+mod loudness;
 mod pauses;
 
 use std::io::{BufRead, Write};

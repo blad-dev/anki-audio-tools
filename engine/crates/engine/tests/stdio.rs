@@ -968,6 +968,86 @@ fn pitch_hum_gives_what_the_original_gave() {
     assert_eq!(file_names(&dir).len(), 4, "only the hums are left");
 }
 
+fn loudness(source: &Path, dir: &Path, stem: &str) -> Value {
+    json!({
+        "source": source, "output_dir": dir, "output_stem": stem,
+        "steps": [{"op": "loudness"}], "format": "source",
+    })
+}
+
+/// What ffmpeg's own meter says of a clip on two speakers: LUFS, and the true peak in dBFS.
+fn measured(path: &Path) -> (f64, f64) {
+    let out = Command::new(tools().join("ffmpeg"))
+        .args(["-hide_banner", "-i"])
+        .arg(path)
+        .args(["-af", "loudnorm=dual_mono=true:print_format=json", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    let said: Value = serde_json::from_str(&text[text.rfind('{').expect(&text)..=text.rfind('}').unwrap()]).unwrap();
+    let number = |key: &str| said[key].as_str().unwrap().parse().unwrap();
+    (number("input_i"), number("input_tp"))
+}
+
+#[test]
+fn same_loudness_brings_every_clip_to_the_same_level() {
+    let dir = temp_dir("loudness");
+    let (mut engine, ..) = Engine::start();
+    let real = repo_path("tests/e2e/fixtures/audio/forvo_Vertrag.ogg");
+    let quiet = tone(&dir, "quiet.wav", 4.0, &["-af", "volume=-20dB"]);
+    let loud = dir.join("loud.mp3");
+    ffmpeg(&[
+        "-stream_loop",
+        "5",
+        "-i",
+        real.to_str().unwrap(),
+        "-af",
+        "volume=20dB",
+        loud.to_str().unwrap(),
+    ]);
+    let long = dir.join("long.ogg");
+    ffmpeg(&[
+        "-stream_loop",
+        "3",
+        "-i",
+        real.to_str().unwrap(),
+        "-ac",
+        "2",
+        long.to_str().unwrap(),
+    ]);
+    for (id, source) in [quiet, loud, long].iter().enumerate() {
+        let (before, _) = measured(source);
+        let reply = engine.call(id as u64 + 1, "render", loudness(source, &dir, &format!("same{id}")));
+        let ok = &reply["ok"];
+        let output = PathBuf::from(ok["output"].as_str().unwrap_or_else(|| panic!("{reply}")));
+        assert_eq!(output.extension(), source.extension());
+        let (after, peak) = measured(&output);
+        assert!((after + 16.0).abs() < 0.8, "{source:?}: from {before} to {after} LUFS");
+        assert!(peak < 0.5, "{source:?}: a peak of {peak} dB");
+        let (was, is) = (ffprobe_duration_ms(source), ffprobe_duration_ms(&output));
+        assert!(was.abs_diff(is) < 60, "{was} ms became {is}");
+        // Once more changes nothing, and says so.
+        let again = engine.call(id as u64 + 10, "render", loudness(&output, &dir, "again"));
+        assert_eq!(again["error"]["detail"]["unchanged"], json!(true), "{again}");
+        // But a preset's next step gets its file.
+        let mut step = loudness(&output, &dir, &format!("step{id}"));
+        step["steps"][0]["always"] = json!(true);
+        let made = engine.call(id as u64 + 20, "render", step);
+        assert!(Path::new(made["ok"]["output"].as_str().unwrap()).is_file(), "{made}");
+    }
+    let silent = dir.join("silent.wav");
+    ffmpeg(&["-f", "lavfi", "-i", "anullsrc", "-t", "1", silent.to_str().unwrap()]);
+    let reply = engine.call(30, "render", loudness(&silent, &dir, "none"));
+    assert_eq!(
+        reply["error"]["message"],
+        json!("There is no sound in this audio."),
+        "{reply}"
+    );
+    assert!(!file_names(&dir)
+        .iter()
+        .any(|name| name.starts_with("none") || name.starts_with("again")));
+}
+
 #[test]
 fn pitch_hum_keeps_every_source_format() {
     // SPEC C10: the original could not hum Ogg and Opus files, nor M4A, which Praat cannot read.

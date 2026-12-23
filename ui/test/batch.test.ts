@@ -82,7 +82,7 @@ describe("The Batch form", () => {
   it("offers the original's operations, Preset only when there is one, and every field of every note type", () => {
     show(VIEW);
     const texts = (id: string) => [...find<HTMLSelectElement>(id).options].map((option) => option.text);
-    expect(texts("batch-operation")).toEqual(["Graph", "Convert", "Compress Audio", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Preset"]);
+    expect(texts("batch-operation")).toEqual(["Graph", "Convert", "Compress Audio", "Denoise", "Shorten Pauses", "Slower", "Faster", "Volume -", "Volume +", "Same Loudness", "Preset"]);
     expect(texts("batch-source-field")).toEqual(["Basic / Front", "Basic / Back", "Cloze / Text"]);
     expect(names()).toEqual(["Operation", "Source field", "Target field"]);
     show({ ...VIEW, presets: [] });

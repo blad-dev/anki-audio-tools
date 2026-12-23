@@ -1,5 +1,6 @@
 // The Settings window's look: the original's (settings_ui/src/settings/styles.css and its components).
 import { ACCENT_DARK } from "./run";
+import { STYLE } from "../editor/toolbar";
 
 const DARK = ":is(html.night-mode,body.nightMode,[data-bs-theme=dark])";
 const FILL_DARK = "{--accent-fill:#8ab4ff;--accent-fill-text:#06111f}";
@@ -34,7 +35,16 @@ export const SETTINGS_STYLE =
   ".sae-card-body{align-content:start;display:grid;gap:14px;grid-column:2;min-height:27px}" +
   // nothing more to set: one line
   ".sae-card.sae-bare{grid-template-columns:1fr;padding:8px 0}.sae-bare header{align-items:center;gap:8px 16px;grid-template-columns:minmax(0,1fr) auto}.sae-bare .sae-card-title>div{align-items:baseline;display:flex;flex-wrap:wrap;gap:0 10px}" +
-  ".sae-settings .sae-language{justify-self:start;width:min(100%,260px)}" +
+  // the toolbar's preview: the editor's own look, twice the class against this window's buttons
+  STYLE.replaceAll(".sae-controls", ".sae-preview-bar.sae-preview-bar") +
+  `.sae-preview{background:var(--canvas,Canvas);border-bottom:1px solid ${LINE};min-height:44px;padding:4px 0;position:sticky;top:0;z-index:5}.sae-preview .sae-preview-bar.sae-preview-bar{margin:0}` +
+  // the shortcuts
+  `.sae-intro{${SUBTLE};margin:0;max-width:44rem}.sae-shortcuts{column-gap:32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}` +
+  `.sae-shortcut{align-content:center;align-items:center;border-top:1px solid ${LINE};display:grid;gap:4px 6px;grid-template-columns:minmax(0,1fr) 150px auto auto;min-height:40px;padding:4px 0}` +
+  ".sae-shortcut-name{align-items:center;display:flex;gap:8px;min-width:0}.sae-shortcut-name svg{flex:0 0 18px}.sae-shortcut .sae-button{height:30px;min-width:30px;padding:0}" +
+  ".sae-shortcut input{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:5px;box-sizing:border-box;color:var(--fg,FieldText);cursor:pointer;font:inherit;height:30px;padding:4px 8px;width:100%}" +
+  ".sae-shortcut .sae-note{color:var(--accent-danger,#b42318);grid-column:1/-1;justify-self:end}.sae-shortcut .sae-note:empty{display:none}" +
+  ".sae-settings .sae-looks{grid-template-columns:repeat(auto-fit,minmax(200px,260px))}" +
   // a group's buttons
   ".sae-panel-rows{align-content:start;background:var(--canvas-inset,rgba(0,0,0,.03));border:1px solid var(--border,rgba(0,0,0,.12));border-radius:6px;box-shadow:inset 3px 0 0 var(--accent-border);display:grid;grid-column:2;min-width:0;padding:4px 10px}" +
   ".sae-panel-row{align-items:center;display:grid;gap:10px;grid-template-columns:minmax(0,1fr) auto;min-height:38px;padding:6px 0}.sae-panel-row+.sae-panel-row{border-top:1px solid var(--border,rgba(0,0,0,.12))}" +

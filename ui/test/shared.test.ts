@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { errorPage } from "../src/editor/links";
 import { clampCap, pauseNumber, pauseNumbersOf } from "../src/editor/options";
 import { RESOURCES } from "../src/editor/resources";
-import { isMenuKind, needsEngine } from "../src/editor/shared";
+import { needsEngine } from "../src/editor/shared";
 import { tooltipText } from "../src/editor/tooltip";
 
 function button(attributes: Record<string, string>, text = ""): HTMLButtonElement {
@@ -49,11 +49,6 @@ describe("what a control is", () => {
     expect(needsEngine(button({ "data-sae-menu": "denoise" }))).toBe(true);
     expect(needsEngine(button({ "data-sae-command": "undo" }))).toBe(false);
     expect(needsEngine(button({}))).toBe(false);
-  });
-
-  it("opens a menu only for the kinds there are", () => {
-    expect(["file", "graph", "speed", "convert"].every(isMenuKind)).toBe(true);
-    expect([undefined, "faster", ""].some(isMenuKind)).toBe(false);
   });
 });
 

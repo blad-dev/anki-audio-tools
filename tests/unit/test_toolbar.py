@@ -39,16 +39,17 @@ PAUSE_DEFAULTS = {
     "pitch_hum_mode": "direct",
     "chorusing_auto_advance_by_default": False,
     "chorusing_auto_advance_repeats": 3,
+    "playback_speed_percent": 100,
     "voice_recording_countdown_seconds": 0,
 }
 
 
-def test_defaults_are_the_originals_17_visible_commands_and_copy_region_and_per_command_modes() -> None:
-    assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 18
+def test_defaults_are_the_originals_17_visible_commands_and_our_three_and_per_command_modes() -> None:
+    assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 20
     assert "aqe:volume-up" not in DEFAULT_VISIBLE_EDITOR_BUTTONS
     assert DEFAULT_EDITOR_BUTTON_MODES["aqe:slower"] == "icon"
     assert DEFAULT_EDITOR_BUTTON_MODES["aqe:preset"] == "text"
-    assert len(DEFAULT_EDITOR_BUTTON_MODES) == 26
+    assert len(DEFAULT_EDITOR_BUTTON_MODES) == 28
 
 
 def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume() -> None:
@@ -57,11 +58,13 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "graph", "mode": "icon"},
         {"command": "show-file", "mode": "icon"},
         {"command": "share", "mode": "icon"},
+        {"command": "copy-file", "mode": "icon"},
         {"command": "preset", "mode": "text"},
         {"command": "denoise", "mode": "text"},
         {"command": "remove-pauses", "mode": "text"},
         {"command": "slower", "mode": "icon"},
         {"command": "faster", "mode": "icon"},
+        {"command": "loudness", "mode": "icon"},
         {"command": "chorusing-back", "mode": "icon"},
         {"command": "chorusing-forward", "mode": "icon"},
         {"command": "reduce-size", "mode": "text"},

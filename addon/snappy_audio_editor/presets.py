@@ -77,6 +77,8 @@ def run_steps(
             params = job(step.operation, settings, current, output_dir, artifact_dir, name=source.name)
             if params is None:
                 continue  # already in that format
+            if step.operation == "loudness" and len(preset.steps) > 1:
+                params["steps"][0]["always"] = True  # the steps after it need its file
             made = yield params
             if current != source:
                 current.unlink(missing_ok=True)

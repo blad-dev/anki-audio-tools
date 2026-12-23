@@ -181,7 +181,13 @@ export interface ProbeResult {
   sample_fmt: string | null;
 }
 
-export type Step = SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep | PitchHumStep;
+export type Step = SpeedStep | VolumeStep | CompressStep | RegionStep | DenoiseStep | ShortenPausesStep | PitchHumStep | LoudnessStep;
+
+/** Same Loudness (SPEC C17): the clip at -16 LUFS, its peaks at most -1.5 dBFS. Alone in its render. */
+export interface LoudnessStep {
+  op: "loudness";
+  always?: boolean;
+}
 
 /** Pitch Hum (F-OPS-19, F-OPS-20): a hum with the pitch and loudness that Praat finds with the graph's settings. Alone in its render. */
 export interface PitchHumStep {
@@ -325,7 +331,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
+export type BridgeCommand = PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
 
 export type MeantFile = string;
 
@@ -452,6 +458,39 @@ export interface CompressCommand {
   channels: number;
 }
 
+/** Same Loudness (SPEC C17): the field's current file at the loudness every other one gets; the result is the new base. */
+export interface LoudnessCommand {
+  cmd: "loudness";
+  note: string;
+  ord: number;
+  file: number;
+  name?: MeantFile;
+}
+
+/** Copy to field (SPEC C18): the current file goes to the end of another field too; no new file is made. */
+export interface CopyFileCommand {
+  cmd: "copy-file";
+  note: string;
+  ord: number;
+  file: number;
+  name?: MeantFile;
+  to: number;
+}
+
+/** Remove again (SPEC C18): takes what the last copy from this field added back out. */
+export interface RemoveCopyCommand {
+  cmd: "remove-copy";
+  note: string;
+  ord: number;
+  copied: Copied;
+}
+
+/** A copy: its file name, and the field it was added to. */
+export interface Copied {
+  ord: number;
+  name: string;
+}
+
 /** Delete Region, or with keep Delete the rest (F-TB-18, F-OPS-21): the result is the new base. With beside (Copy Region, SPEC C14) the result is a further file in the field, after file. Refused if the field's file is no longer source, the one the selection was made on. */
 export interface RegionCommand {
   cmd: "region";
@@ -464,6 +503,7 @@ export interface RegionCommand {
   end_ms: number;
   keep: boolean;
   beside?: boolean;
+  to?: number;
 }
 
 /** Draw the graph of the field's current file (F-TB-07, F-GRA-01) with the field's own graph settings; Python checks them (F-GRA-11). */
@@ -535,9 +575,9 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "playback_speed_percent" | "voice_recording_countdown_seconds" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
 
-export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
+export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
 
 /** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
@@ -602,6 +642,7 @@ export interface StatusEvent {
   kind: StatusKind;
   text: string;
   code?: string;
+  copied?: Copied;
   title?: string;
 }
 
@@ -705,6 +746,7 @@ export interface QuickSettings {
   pitch_hum_mode: PitchHumMode;
   chorusing_auto_advance_by_default: boolean;
   chorusing_auto_advance_repeats: number;
+  playback_speed_percent: number;
   voice_recording_countdown_seconds: number;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
@@ -713,9 +755,9 @@ export interface QuickSettings {
   graph_connect_short_dropouts_ms: GraphConnectShortDropoutsMs;
 }
 
-export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "settings" | "copy-selection" | "delete-selection" | "delete-rest";
+export type ToolbarCommand = "play" | "graph" | "show-file" | "share" | "copy-file" | "preset" | "denoise" | "remove-pauses" | "slower" | "faster" | "volume-down" | "volume-up" | "loudness" | "chorusing-back" | "chorusing-forward" | "record-voice" | "play-recording" | "share-recording" | "show-recording-file" | "pitch-hum" | "convert" | "reduce-size" | "undo" | "redo" | "settings" | "copy-selection" | "delete-selection" | "delete-rest";
 
-export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest"] as const;
+export const TOOLBAR_COMMAND_VALUES = ["play", "graph", "show-file", "share", "copy-file", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "loudness", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest"] as const;
 
 export interface ToolbarButton {
   command: ToolbarCommand;
@@ -728,9 +770,9 @@ export interface FieldGroup {
   fields: Array<string>;
 }
 
-export type BatchOperation = "graph" | "convert" | "reduce_size" | "denoise" | "remove_pauses" | "slower" | "faster" | "volume_down" | "volume_up" | "preset";
+export type BatchOperation = "graph" | "convert" | "reduce_size" | "denoise" | "remove_pauses" | "slower" | "faster" | "volume_down" | "volume_up" | "loudness" | "preset";
 
-export const BATCH_OPERATION_VALUES = ["graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "preset"] as const;
+export const BATCH_OPERATION_VALUES = ["graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "loudness", "preset"] as const;
 
 export interface BatchPreset {
   id: string;
@@ -798,6 +840,8 @@ export interface TriggerConfig {
   parameters: Record<string, unknown>;
 }
 
+export type Shortcuts = Record<string, unknown>;
+
 /** Every setting the Settings window edits (F-SET-02..05), by its key in the config. */
 export interface SettingsConfig {
   speed_step: number;
@@ -823,6 +867,7 @@ export interface SettingsConfig {
   pitch_hum_mode: PitchHumMode;
   chorusing_auto_advance_by_default: boolean;
   chorusing_auto_advance_repeats: number;
+  playback_speed_percent: number;
   voice_recording_countdown_seconds: number;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
@@ -841,12 +886,14 @@ export interface SettingsConfig {
   chorusing_marker_interval_ms: number;
   editor_history_size: number;
   language: "" | "en" | "de" | "ja" | "ru" | "vi" | "zh_CN" | "zh_TW";
+  interface_size_percent: 100 | 110 | 125 | 150 | 175 | 200;
   batch_files_at_once: 0 | 1 | 2 | 4 | 8;
   enable_reviewer_editor: boolean;
   debug_logging: boolean;
   show_ffmpeg_commands: boolean;
   visible_editor_buttons: Array<string>;
   editor_button_modes: Record<string, unknown>;
+  keyboard_shortcuts: Shortcuts;
   audio_processing_presets: Array<PresetConfig>;
   audio_trigger_rules: Array<TriggerConfig>;
 }
@@ -870,6 +917,7 @@ export interface SettingsView {
   view: "settings";
   config: SettingsConfig;
   about: SettingsAbout;
+  shortcuts: Shortcuts;
 }
 
 export type DialogView = BatchView | ExportView | SettingsView;
@@ -995,5 +1043,8 @@ export interface MountData {
   graph?: boolean;
   markers?: number;
   shift?: boolean;
+  names?: Array<string>;
+  keys?: Shortcuts;
+  size?: number;
   test?: boolean;
 }

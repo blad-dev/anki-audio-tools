@@ -242,6 +242,17 @@ def denoise_summary(algorithm: str, limit_db: int) -> str:
     return tr("Cleaned audio with {0}.", label)
 
 
+def loudness_params(source_path: str, output_dir: str, output_stem: str, output_format: object) -> dict[str, Any]:
+    """The engine `render` params that make a file as loud as every other one (SPEC C17)."""
+    return {
+        "source": source_path,
+        "output_dir": output_dir,
+        "output_stem": output_stem,
+        "steps": [{"op": "loudness"}],
+        "format": output_format if output_format in OUTPUT_FORMAT_VALUES else "source",
+    }
+
+
 PITCH_HUM_LABELS = {"direct": tr("Pitch-to-hum"), "pitch_tier": tr("PitchTier")}
 
 

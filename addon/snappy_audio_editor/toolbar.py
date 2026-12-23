@@ -49,12 +49,14 @@ DEFAULT_VISIBLE_EDITOR_BUTTONS = (
     "aqe:chorusing-next",
     "aqe:show-file",
     "aqe:share",
+    "aqe:copy-file",
     "aqe:preset",
     "aqe:reduce-size",
     "aqe:remove-pauses",
     "aqe:denoise-standard",
     "aqe:slower",
     "aqe:faster",
+    "aqe:loudness",
     "aqe:copy-selection",
     "aqe:delete-selection",
     "aqe:delete-rest",
@@ -79,6 +81,7 @@ DEFAULT_EDITOR_BUTTON_MODES = {
         "aqe:show-recording-file",
         "aqe:show-file",
         "aqe:share",
+        "aqe:copy-file",
         "aqe:preset",
         "aqe:convert",
         "aqe:reduce-size",
@@ -92,6 +95,7 @@ DEFAULT_EDITOR_BUTTON_MODES = {
         "aqe:delete-rest",
         "aqe:volume-down",
         "aqe:volume-up",
+        "aqe:loudness",
         "aqe:undo",
         "aqe:redo",
         "aqe:settings",
@@ -157,7 +161,11 @@ _CHOICES = {
 LIMIT = "dpdfnet_attn_limit_db"
 AUTO_ADVANCE = "chorusing_auto_advance_by_default"
 # Whole numbers: lowest, highest and default.
-_WHOLE = {"chorusing_auto_advance_repeats": (1, 20, 3), "voice_recording_countdown_seconds": (0, 10, 0)}
+_WHOLE = {
+    "chorusing_auto_advance_repeats": (1, 20, 3),
+    "playback_speed_percent": (50, 100, 100),
+    "voice_recording_countdown_seconds": (0, 10, 0),
+}
 # Whether a detector hears a cleaned clip unless the config says otherwise.
 _PREPROCESS = {"pause_silencedetect_preprocess_denoise": True, "pause_silero_preprocess_denoise": False}
 DROPOUTS = "graph_connect_short_dropouts_ms"

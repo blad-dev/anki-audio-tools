@@ -10,7 +10,7 @@ const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", l
 export class Commands {
   constructor(private readonly host: MenuHost) {}
 
-  run(field: FieldControls, kind: ChoiceKind): void {
+  run(field: FieldControls, kind: ChoiceKind | "loudness"): void {
     const { host } = this;
     if (host.busy) return;
     const { ord } = field;
@@ -28,6 +28,9 @@ export class Commands {
         sample_rate_hz: host.quickValue(ord, "size_reduction_sample_rate_hz"),
         channels: host.quickValue(ord, "size_reduction_channels"),
       });
+    } else if (kind === "loudness") {
+      this.start(field, t`Measuring loudness...`);
+      host.send({ cmd: "loudness", ...at });
     } else if (kind === "denoise") {
       const algorithm = host.quickValue(ord, "denoise_algorithm");
       this.start(field, algorithm === "voice_only" ? t`Separating vocals with Spleeter...` : t`Denoising with ${DENOISE_NAMES[algorithm]}...`);
@@ -69,8 +72,16 @@ export class Commands {
     this.host.send(source === undefined ? command : { ...command, source });
   }
 
+  /** Adds the field's file to the field at ``to`` as well (SPEC C18). */
+  copyFile(field: FieldControls, to: number): void {
+    if (this.host.busy || field.filename === null) return;
+    this.host.lock(field);
+    this.host.send({ cmd: "copy-file", note: this.host.note, ord: field.ord, file: field.file, to });
+  }
+
   // Python cuts nothing if the field's file is no longer the one the selection was made on (F-OPS-21).
-  cut(field: FieldControls, op: RegionOp): void {
+  // ``to``: the field a copy goes into, if not this one.
+  cut(field: FieldControls, op: RegionOp, to?: number): void {
     const part = this.host.partial(field);
     if (this.host.busy || !part || field.filename === null) return;
     const beside = op === "copy-selection";
@@ -86,6 +97,7 @@ export class Commands {
       end_ms: Math.round(part.endMs),
       keep,
       ...(beside && { beside }),
+      ...(to !== undefined && { to }),
     });
   }
 

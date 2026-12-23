@@ -439,6 +439,12 @@ def test_settings_triggers(anki_mw, camera, monkeypatch) -> None:
         shoot(camera, dialog, "settings-triggers-preset")
 
 
+def test_settings_shortcuts(anki_mw, camera, monkeypatch) -> None:
+    with settings(anki_mw, camera, monkeypatch) as dialog:
+        click(dialog, test_id("settings-tab-shortcuts"))
+        shoot(camera, dialog, "settings-shortcuts")
+
+
 def test_settings_diagnostics(anki_mw, camera, monkeypatch) -> None:
     with settings(anki_mw, camera, monkeypatch) as dialog:
         tab(dialog, "diagnostics")

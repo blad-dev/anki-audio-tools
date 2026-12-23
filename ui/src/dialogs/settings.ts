@@ -6,6 +6,7 @@ import { coded } from "./form";
 import { DiagnosticsTab, resources } from "./settings-diagnostics";
 import { generalPanel } from "./settings-general";
 import { PresetsTab } from "./settings-presets";
+import { ShortcutsTab } from "./settings-shortcuts";
 import { TriggersTab, settleRules } from "./settings-triggers";
 import { t } from "../shared/t";
 
@@ -40,6 +41,7 @@ export class SettingsDialog {
       { name: t`General`, testId: "general", panel: () => generalPanel(this.config, () => this.askNoteTypes()) },
       { name: t`Presets`, testId: "presets", panel: () => new PresetsTab(this.config).node },
       { name: t`Triggers`, testId: "triggers", panel: () => this.triggersPanel() },
+      { name: t`Shortcuts`, testId: "shortcuts", panel: () => new ShortcutsTab(this.config, view.shortcuts as Record<string, string>).node },
       { name: t`Diagnostics & About`, testId: "diagnostics", panel: () => this.diagnosticsPanel() },
     ];
     this.tabs = h("div", { class: "sae-tabs", role: "tablist", "aria-label": t`Settings sections` }, ...tabs.map((tab) => this.tab(tab)));

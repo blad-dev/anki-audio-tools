@@ -2,6 +2,7 @@
 // F-CHO-01). Only there when the settings turn them on; the practice buttons will use the same markers.
 import { MIN_SELECTION_MS, type Range } from "./region";
 import type { FieldControls, Mark } from "./shared";
+import { sizeNow } from "./size";
 import { t } from "../shared/t";
 
 export type Edge = "start" | "end";
@@ -168,7 +169,7 @@ export class Markers {
 
   private placeStrip(at: PlotPlace, durationMs: number): void {
     const markers = this.mark().markers ?? [];
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = (window.devicePixelRatio || 1) * sizeNow();
     const key = [at.startMs, at.endMs, at.left, at.right, at.top, ratio, ...markers].join();
     this.strip.hidden = false;
     if (key === this.drawn) return; // a selection's drag changes nothing here

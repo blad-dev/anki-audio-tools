@@ -161,7 +161,7 @@ class Run:
         self.source = folder / source
         self.source.write_bytes(b"clip")
         self.out = folder / "out"
-        self.out.mkdir()
+        self.out.mkdir(exist_ok=True)
         (chosen,) = read_presets({"audio_processing_presets": [raw]})
         self.preset: Preset = chosen
         self.steps = run_steps(chosen, {**CONFIG, **config}, self.source, self.out, lambda name: folder / name)
@@ -189,6 +189,13 @@ def test_the_steps_run_on_each_others_files_and_only_the_last_one_stays(tmp_path
     with pytest.raises(StopIteration):
         run.steps.send(last)
     assert run.files() == [last] and run.source.exists()
+
+
+def test_loudness_is_always_made_among_other_steps_and_only_when_needed_alone(tmp_path: Path) -> None:
+    alone = next(Run(tmp_path, preset(("loudness", {}))).steps)
+    assert alone["steps"] == [{"op": "loudness"}]
+    run = Run(tmp_path, preset(("loudness", {}), ("faster", {})))
+    assert next(run.steps)["steps"] == [{"op": "loudness", "always": True}]
 
 
 def test_a_run_closed_early_leaves_nothing(tmp_path: Path) -> None:

@@ -23,7 +23,7 @@ const TEXTS: ListTexts = {
   copyTip: t`Copy this preset before experimenting with changes.`,
   deleteTip: t`Delete this preset from Settings, editor quick actions, Browser batch, and trigger choices.`,
 };
-const TRANSFORMS = (["denoise", "remove_pauses", "convert", "slower", "faster", "volume_down", "volume_up"] as const).map((operation) => [operation, operationLabel(operation)] as const);
+const TRANSFORMS = (["denoise", "remove_pauses", "convert", "slower", "faster", "volume_down", "volume_up", "loudness"] as const).map((operation) => [operation, operationLabel(operation)] as const);
 const PAUSE_NUMBERS = ["pause_threshold", "pause_min_silence_seconds", "pause_min_speech_seconds"] as const;
 const GRAPH_KEYS = ["graph_voice_range", "graph_recording_condition", "graph_smoothness", DROPOUTS.key, "graph_voice_lock"] as const;
 

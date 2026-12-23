@@ -1,13 +1,15 @@
 // Settings, General: a card for each toolbar button, with whether it shows and its own settings (F-SET-02). The look
 // and the texts are the original's (settings_ui/src/settings).
-import type { SettingsConfig, ToolbarCommand } from "../shared/contracts";
+import { type SettingsConfig, TOOLBAR_COMMAND_VALUES, type ToolbarCommand } from "../shared/contracts";
 import { BUTTONS } from "../editor/buttons";
 import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph";
 import { icon } from "../editor/icons";
 import { FORMATS, HUM_MODES, SHARE_TARGETS } from "../editor/options";
 import { button, h } from "../editor/popover";
 import { REGION_BUTTONS } from "../editor/region-buttons";
-import { formatLabel } from "../editor/shared";
+import { BUTTON_TITLES } from "../editor/titles";
+import { type RegionOp, formatLabel } from "../editor/shared";
+import { type RowButton, createTemplate } from "../editor/toolbar";
 import { asset } from "./assets";
 import { check, choices, decorated, labelled, number, type NumberOptions, select } from "./form";
 import { AUDIO_LINES, MIC } from "./icons";
@@ -43,7 +45,8 @@ const item = (command: ToolbarCommand, description = ""): Item => {
     const [label, title, shapes] = REGION_BUTTONS[command];
     return { command, label, description: title, icon: shapes };
   }
-  const [label, title, name] = BUTTONS[command];
+  const [label, name] = BUTTONS[command];
+  const title = BUTTON_TITLES[command];
   return { command, label, description: description || title, icon: icon(name) };
 };
 
@@ -59,6 +62,7 @@ const CARDS: readonly Card[] = [
   single("graph"),
   single("show-file"),
   single("share"),
+  single("copy-file"),
   single("preset", PRESET),
   single("denoise", t`Removes noise and sometimes background music.`),
   single("remove-pauses", "", "demo-shorten-pauses.webm"),
@@ -66,6 +70,7 @@ const CARDS: readonly Card[] = [
   single("faster"),
   single("volume-down"),
   single("volume-up"),
+  single("loudness"),
   {
     ...item("chorusing-back", t`Move the selected region between practice markers.`),
     label: t`Markers`,
@@ -90,7 +95,7 @@ const CARDS: readonly Card[] = [
   single("settings"),
 ];
 
-type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "min_volume_db" | "max_volume_db" | "editor_history_size" | "repeat_pause_seconds" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "graph_connect_short_dropouts_ms";
+type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "min_volume_db" | "max_volume_db" | "editor_history_size" | "repeat_pause_seconds" | "playback_speed_percent" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "graph_connect_short_dropouts_ms";
 type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
 
 // The cards that fill the window at its first frame (P10): the others, far below its edge, follow right after it.
@@ -105,6 +110,7 @@ export function generalPanel(config: SettingsConfig, shown: () => void): HTMLEle
 
 class General {
   readonly node: HTMLElement;
+  private readonly toolbar = h("div", { class: "sae-preview", "data-testid": "toolbar-preview", inert: "" });
   private inputs = new Map<string, HTMLInputElement[]>(); // a setting's fields: two cards may share one
 
   constructor(
@@ -120,6 +126,7 @@ class General {
         cards.append(...CARDS.slice(FIRST).map((card) => this.card(card)));
         cards.after(batchCard(config));
         addLanguages();
+        this.preview();
         shown();
       }),
     );
@@ -127,7 +134,7 @@ class General {
       "div",
       { class: "sae-stack" },
       h("h2", {}, t`General`),
-      language,
+      h("div", { class: "sae-cells sae-looks" }, language, sizeField(config)),
       h(
         "section",
         { class: "sae-section", "aria-labelledby": "toolbar-visibility-title" },
@@ -138,6 +145,7 @@ class General {
           h("p", {}, t`Choose which quick editor buttons are shown beside audio fields.`),
         ),
         this.toggle("enable_reviewer_editor", t`Show editor controls while reviewing`),
+        this.toolbar,
         cards,
       ),
     );
@@ -151,6 +159,29 @@ class General {
     const ids = commands.map(configId);
     const others = this.config.visible_editor_buttons.filter((id) => !ids.includes(id));
     this.config.visible_editor_buttons = shown ? [...others, ...ids] : others;
+    this.preview();
+  }
+
+  // The toolbar as it will be, which stays in sight above the cards.
+  private preview(): void {
+    if (!this.toolbar.isConnected) return;
+    const shown = TOOLBAR_COMMAND_VALUES.filter((command) => this.shows(command) && (command !== "preset" || this.config.audio_processing_presets.length > 0));
+    const asIcon = (command: ToolbarCommand): boolean => this.config.editor_button_modes[configId(command)] === "icon";
+    const row = shown.flatMap((command) => (command in BUTTONS ? [{ command, mode: asIcon(command) ? "icon" : "text" } as RowButton] : []));
+    const cuts = shown.flatMap((command) => {
+      if (!(command in REGION_BUTTONS)) return [];
+      const [label, , drawing] = REGION_BUTTONS[command as RegionOp];
+      const node = button({ class: "sae-button" }, asIcon(command) ? "" : label);
+      if (asIcon(command)) node.innerHTML = drawing;
+      return [node];
+    });
+    const bar = createTemplate(row).content.firstElementChild!;
+    bar.classList.replace("sae-controls", "sae-preview-bar");
+    for (const node of bar.querySelectorAll(".sae-help,.sae-status,[data-sae-split=file]")) node.remove();
+    for (const node of bar.querySelectorAll<HTMLButtonElement>("button")) node.disabled = false;
+    if (cuts.length) bar.append(h("span", { class: "sae-panel" }, h("span", {}, t`Selected region`), ...cuts));
+    if (!bar.childElementCount) bar.append(t`No buttons`);
+    this.toolbar.replaceChildren(bar);
   }
 
   private card(card: Card): HTMLElement {
@@ -207,6 +238,7 @@ class General {
     const key = configId(command);
     return check(t`Icon`, `${id}-mode-icon`, this.config.editor_button_modes[key] === "icon", ICON, (icons) => {
       this.config.editor_button_modes = { ...this.config.editor_button_modes, [key]: icons ? "icon" : "text" };
+      this.preview();
     });
   }
 
@@ -215,6 +247,7 @@ class General {
     switch (command) {
       case "play":
         return [
+          this.number("playback_speed_percent", t`Playback speed`, { range: [50, 100], step: 5, unit: "%" }),
           this.toggle("repeat_playback_by_default", t`Repeat playback by default`),
           this.number("repeat_pause_seconds", t`Pause between repeats (s)`, { range: [0, 10], step: 0.1, unit: "s" }),
           this.toggle("chorusing_auto_advance_by_default", t`Auto-advance chorusing by default`),
@@ -329,9 +362,18 @@ function languageField(config: SettingsConfig): [HTMLElement, () => void] {
   };
   list.addEventListener("change", () => (config.language = list.value as SettingsConfig["language"]));
   const field = labelled(t`Language`, list);
-  field.classList.add("sae-language");
   field.append(h("span", { class: "sae-note" }, t`Takes effect when Anki is started again.`));
   return [field, fill];
+}
+
+// Anki's own "User interface size" enlarges everything; this one only what is ours (SPEC C21).
+function sizeField(config: SettingsConfig): HTMLElement {
+  const sizes = [100, 110, 125, 150, 175, 200].map((percent) => [String(percent), `${percent} %`] as const);
+  const list = select(t`Text size`, "size", sizes, String(config.interface_size_percent));
+  list.addEventListener("change", () => (config.interface_size_percent = Number(list.value) as SettingsConfig["interface_size_percent"]));
+  const field = labelled(t`Text size`, list);
+  field.append(h("span", { class: "sae-note" }, t`Of the toolbar, its menus and these windows. For all of Anki: its Preferences, Appearance, User interface size.`));
+  return field;
 }
 
 // Batch and Export have no toolbar button; the original had no such setting (owner, 2026-12-23).

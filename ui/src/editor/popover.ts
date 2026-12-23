@@ -1,3 +1,4 @@
+import { boxOf, sizeNow } from "./size";
 // The parts the popovers are built from, and their look: the original's (split-popovers.css).
 
 type Child = Node | string | null;
@@ -50,11 +51,13 @@ const MIN_HEIGHT = 120; // px; in a window with less room than this beside the b
  * Centred under its toggle, or above it when only there is room, and kept beside it while the page scrolls.
  */
 export function placePopover(node: HTMLElement, arrow: HTMLElement, toggle: HTMLElement): void {
-  const anchor = toggle.getBoundingClientRect();
+  const anchor = boxOf(toggle);
+  const size = sizeNow();
+  const [wide, high] = [innerWidth / size, innerHeight / size];
   const scrolled = node.scrollTop;
   node.style.maxHeight = ""; // its own height, from its styles
-  const { width, height } = node.getBoundingClientRect();
-  const below = innerHeight - anchor.bottom - GAP - MARGIN;
+  const { width, height } = boxOf(node);
+  const below = high - anchor.bottom - GAP - MARGIN;
   const above = anchor.top - GAP - MARGIN;
   const up = height > below && above > below;
   const room = Math.max(MIN_HEIGHT, up ? above : below);
@@ -62,9 +65,9 @@ export function placePopover(node: HTMLElement, arrow: HTMLElement, toggle: HTML
   node.scrollTop = scrolled;
   const shown = Math.min(height, room);
   const middle = anchor.left + anchor.width / 2;
-  const clamp = (value: number, high: number): number => Math.max(MARGIN, Math.min(value, high - MARGIN));
-  const left = clamp(middle - width / 2, innerWidth - width);
-  const top = clamp(up ? anchor.top - GAP - shown : anchor.bottom + GAP, innerHeight - shown);
+  const clamp = (value: number, most: number): number => Math.max(MARGIN, Math.min(value, most - MARGIN));
+  const left = clamp(middle - width / 2, wide - width);
+  const top = clamp(up ? anchor.top - GAP - shown : anchor.bottom + GAP, high - shown);
   node.style.left = `${left}px`;
   node.style.top = `${top}px`;
   arrow.classList.toggle("up", up);
@@ -89,15 +92,18 @@ export const POPOVER_STYLE =
   "--sae-accent-text:color-mix(in srgb,#123a8c 86%,currentColor)}}" +
   `${DARK} .sae-controls{--sae-accent-line:rgb(145 181 255/82%);--sae-accent-text:rgb(225 236 255);--sae-accent-soft:rgb(83 133 255/34%);--sae-focus:rgb(145 181 255/48%)}` +
   ".sae-menu,.sae-menu *,.sae-help-body,.sae-help-body *{box-sizing:border-box}" +
-  ".sae-menu{position:fixed;z-index:10000;display:grid;align-content:start;min-width:180px;width:max-content;max-width:min(300px,calc(100vw - 16px));" +
-  "max-height:280px;overflow:auto;padding:10px;border:1px solid var(--sae-border);border-radius:8px;color:var(--fg,CanvasText);" +
+  ".sae-menu{position:fixed;z-index:10000;display:grid;align-content:start;min-width:180px;width:max-content;max-width:min(300px,calc(100vw/var(--sae-size,1) - 16px));" +
+  "max-height:280px;overflow:hidden auto;padding:10px;border:1px solid var(--sae-border);border-radius:8px;color:var(--fg,CanvasText);" +
   "background:var(--canvas,Canvas);box-shadow:0 10px 24px rgb(0 0 0/22%)}" +
-  ".sae-menu-arrow{position:fixed;z-index:10001;width:0;height:0;border:8px solid transparent;border-top-width:0;border-bottom-color:currentColor;pointer-events:none}" +
-  ".sae-menu-arrow.up{border-width:8px 8px 0;border-top-color:currentColor}" +
+  // Half of a square standing on its corner, in the menu's colours, over the menu's edge.
+  ".sae-menu-arrow{position:fixed;z-index:10001;width:16px;height:9px;overflow:hidden;pointer-events:none}.sae-menu-arrow.up{margin-top:-1px}" +
+  '.sae-menu-arrow::before{content:"";position:absolute;left:2px;top:3px;width:12px;height:12px;box-sizing:border-box;transform:rotate(45deg);background:var(--canvas,Canvas);border:1px solid var(--sae-border)}' +
+  ".sae-menu-arrow.up::before{top:-6px}" +
   ".sae-menu-item{font:inherit;text-align:left;margin:0;padding:6px 8px;border:0;border-radius:5px;background:transparent;color:inherit;cursor:pointer;overflow-wrap:anywhere}" +
-  ".sae-menu-item:is(:hover,:focus-visible){background:var(--sae-accent-soft)}" +
+  ".sae-menu-item:is(:hover,:focus-visible){background:var(--sae-accent-soft)}.sae-menu-drawn{display:flex;align-items:center;gap:8px}" +
+  ".sae-menu-anchor{position:absolute;width:1px;height:1px;outline:0;pointer-events:none}" +
   '.sae-menu-item[aria-checked="true"]::before{content:"✓ "}.sae-menu-item[aria-checked="false"]::before{content:"   ";white-space:pre}' +
-  ".sae-popover{gap:8px;min-width:210px;max-height:calc(100vh - 16px)}.sae-popover p{margin:0}" +
+  ".sae-popover{gap:8px;min-width:210px;max-height:calc(100vh/var(--sae-size,1) - 16px)}.sae-popover p{margin:0}" +
   '.sae-popover[data-kind="graph"]{width:300px}.sae-popover[data-kind="play"]{min-width:240px}' +
   ".sae-pop-head,.sae-pop-range{display:flex;align-items:center;justify-content:space-between}.sae-pop-head{gap:8px}" +
   ".sae-pop-head>strong,.sae-pop-head>label{flex:1 1 auto}.sae-pop-head>strong{font-weight:400}.sae-pop-range{font-size:11px}" +

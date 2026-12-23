@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from anki.utils import int_version
 from aqt import mw
 
-from . import file_reveal, file_sharing, recording, reviewer, runtime
+from . import file_reveal, file_sharing, recording, reviewer, runtime, shortcuts
 from .contracts import CONVERT_FORMAT_VALUES, NEURAL_MODEL_VALUES, SHARE_TARGET_VALUES
 from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
 from .errors import (
@@ -51,6 +51,7 @@ from .operations import (
     denoise_params,
     denoise_summary,
     format_label,
+    loudness_params,
     make_output_stem,
     operation_summary,
     pitch_hum_params,
@@ -68,7 +69,15 @@ from .pause_artifacts import new_run
 from .persistent_undo import Edit, Row, Target, restored_field_html, state_from_json
 from .presets import preset_by_id, preset_options, run_steps
 from .review_targets import renumbered
-from .sound_refs import SoundReference, insert_sound_after, replace_sound_reference, supported_sound_references
+from .sound_refs import (
+    SoundReference,
+    add_sound,
+    insert_sound_after,
+    replace_sound_reference,
+    supported_sound_references,
+    without_last_sound,
+)
+from .text_size import size_percent
 from .toolbar import LIMIT, graph_settings, pause_settings, quick_settings, quick_value, toolbar_buttons
 
 if TYPE_CHECKING:
@@ -76,6 +85,7 @@ if TYPE_CHECKING:
 
     from .contracts import (
         BridgeEvent,
+        Copied,
         DrawEvent,
         FieldEvent,
         GraphEvent,
@@ -127,6 +137,9 @@ COMMANDS = frozenset(
         "source-info",
         "analyze",
         "region",
+        "loudness",
+        "copy-file",
+        "remove-copy",
         "denoise",
         "remove-pauses",
         "pitch-hum",
@@ -160,13 +173,27 @@ class Take(NamedTuple):
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "take", "takes", "token", "typed_at", "unseen")
+    __slots__ = (
+        "copies",
+        "fields",
+        "lost",
+        "requests",
+        "restoring",
+        "sharing",
+        "take",
+        "takes",
+        "token",
+        "typed_at",
+        "unseen",
+    )
 
     def __init__(self, token: str, fields: dict[int, list[FieldSession]]) -> None:
         self.token = token
         self.fields = fields  # each audio field's files in field order (SPEC C8)
         self.requests: dict[str, int] = {}  # running engine requests by field key
         self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
+        # What was copied into a field (SPEC C14, C18), and whether its file was made for that.
+        self.copies: dict[tuple[int, str], bool] = {}
         self.restoring = False  # a persistent undo is being checked on the worker thread
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
         self.take: Take | None = None  # being recorded, written or analyzed
@@ -225,6 +252,7 @@ def close(editor: Any) -> None:
     if editor in SESSIONS:
         _let_go(editor)
         del SESSIONS[editor]
+        shortcuts.remove(editor)
         editor.web.eval(bootstrap_js({"note": "", "fields": []}, ""))
 
 
@@ -262,6 +290,9 @@ def open_note(
             "toolbar": toolbar,
             "quick": quick_settings(config),
             **marker_settings(config),
+            "names": list(note.keys()),
+            "keys": shortcuts.shortcuts(config),
+            "size": size_percent(config) / 100,
         }
         if presets:
             page_config["presets"] = presets
@@ -275,6 +306,9 @@ def open_note(
         else:
             _watch_page(editor)
             PAGE_CONFIG[editor] = key
+            shortcuts.remove(editor)
+        if not shortcuts.installed(editor):
+            shortcuts.install(editor, config)
         _prefetch(editor, config, [fs for files in fields.values() for fs in files])
     data = {"note": token, "fields": found}
     mount = bootstrap_js(data, runtime.web_url("editor-core.js"), page_config)
@@ -443,7 +477,7 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     return (True, None)
 
 
-def _once_saved(editor: Any, work: Callable[[], None]) -> None:
+def _once_saved(editor: Any, work: Callable[[], object]) -> None:
     """Do ``work`` once the page has saved what the user has just typed: an edit writes every field anew, and would
     take the text away. Nobody waits for the page unless somebody types."""
     session = _session(editor)
@@ -486,6 +520,10 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     if command["cmd"] == "record-stop":
         _stop_recording(editor, session, ord_)
         return
+    if command["cmd"] == "remove-copy" and not session.busy:
+        copied = command.get("copied")
+        _once_saved(editor, lambda: _session(editor) is session and _remove_copy(editor, session, ord_, copied))
+        return
     if not _is_index(index):
         return
     assert isinstance(index, int)
@@ -517,6 +555,11 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _share(editor, session, fs, _file_of(session, fs, command), command.get("target"))
     elif command["cmd"] == "compress":
         _compress(editor, session, fs, command)
+    elif command["cmd"] == "loudness":
+        _same_loudness(editor, session, fs)
+    elif command["cmd"] == "copy-file":
+        to = command.get("to")
+        _once_saved(editor, lambda: _session(editor) is session and _copy_file(editor, session, fs, to))
     elif command["cmd"] == "region":
         _delete_region(editor, session, fs, command)
     elif command["cmd"] == "denoise":
@@ -593,7 +636,10 @@ def _follow(editor: Any, session: EditorSession, ord_: int, *, shown: str | None
             session.lost.add(ord_)
             for fs in session.fields[ord_]:
                 _drop_prefetch(editor, fs)
-            _send(editor, _source_event(token, ord_, []))
+            _send(editor, _source_event(token, ord_, [], shown))
+        if shown is not None:  # we took its last sound out: it is as before the copy, without a toolbar (SPEC C18)
+            session.lost.discard(ord_)
+            del session.fields[ord_]
         return None
     old = session.fields[ord_]
     if ord_ not in session.lost and [fs.current_filename for fs in old] == names:
@@ -866,6 +912,16 @@ def _compress(editor: Any, session: EditorSession, fs: FieldSession, command: di
     _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary, tr("Compressing audio"))
 
 
+def _same_loudness(editor: Any, session: EditorSession, fs: FieldSession) -> None:
+    """Make the current file as loud as every other one; the result is the new base (SPEC C17)."""
+    output_format = _config().get("output_format", "source")
+    stem = make_output_stem(fs.current_filename, output_format)
+    source = str(_media_dir() / fs.current_filename)
+    params = loudness_params(source, str(runtime.output_dir()), stem, output_format)
+    pending = fs.begin_edit(EditState(), new_base=True)
+    _render(editor, session, fs, pending, params, tr("Set to the same loudness."), tr("Measuring loudness"))
+
+
 def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
     """Cut the graph's selection out of the current file, or everything else; the result is the new base (F-TB-18,
     F-OPS-06, F-OPS-21). The engine refuses a selection that leaves nothing or changes nothing."""
@@ -882,8 +938,13 @@ def _delete_region(editor: Any, session: EditorSession, fs: FieldSession, comman
     stem = make_output_stem(fs.current_filename, output_format)
     params = region_params(str(current), str(runtime.output_dir()), stem, start_ms, end_ms, output_format, keep=keep)
     if command.get("beside") is True and keep:  # Copy Region (SPEC C14): this file and its state stay as they are
+        to, names = command.get("to", fs.ord), list(editor.note.keys())
+        if not _is_index(to) or to >= len(names):
+            return
         summary = region_summary(start_ms, end_ms, keep=keep, beside=True)
-        _render(editor, session, fs, fs.begin_edit(fs.state), params, summary, tr("Copying region"), beside=True)
+        if to != fs.ord:
+            summary = tr("Copied selection {0} into {1}.", f"{start_ms}-{end_ms} ms", names[to])
+        _render(editor, session, fs, fs.begin_edit(fs.state), params, summary, tr("Copying region"), to=to)
         return
     summary = region_summary(start_ms, end_ms, keep=keep)
     label = tr("Deleting rest with ffmpeg") if keep else tr("Deleting region with ffmpeg")
@@ -1246,11 +1307,11 @@ def _render(
     *,
     steps: Generator[dict[str, Any], Path] | None = None,
     draw: DrawEvent | None = None,
-    beside: bool = False,
+    to: int | None = None,
 ) -> None:
     """Run the engine render for ``generation``, ``label`` saying so meanwhile; its file goes into the field with
-    ``summary`` as status, ``beside`` the current file or else in its place. A preset's further ``steps`` run first,
-    each on the file before; ``draw`` follows the end."""
+    ``summary`` as status: in the place of the current file, or beside it, or in the field ``to``. A preset's further
+    ``steps`` run first, each on the file before; ``draw`` follows the end."""
     assert mw is not None and mw.col is not None
     if not Path(params["source"]).is_file():
         fs.abandon(generation)
@@ -1285,9 +1346,7 @@ def _render(
             if _is_current(editor_ref, token, fs, generation):
                 request(reply["next"])
             return
-        _on_render_done(
-            editor_ref, token, fs, key, generation, reply, summary, denoises=denoises, draw=draw, beside=beside
-        )
+        _on_render_done(editor_ref, token, fs, key, generation, reply, summary, denoises=denoises, draw=draw, to=to)
 
     def progress(update: dict[str, Any]) -> None:
         argv = update.get("ffmpeg_equivalent")
@@ -1358,7 +1417,7 @@ def _on_render_done(
     *,
     denoises: bool = False,
     draw: DrawEvent | None = None,
-    beside: bool = False,
+    to: int | None = None,
 ) -> None:
     editor = editor_ref()
     session = _session(editor)
@@ -1381,8 +1440,13 @@ def _on_render_done(
 
     def apply() -> None:
         if _is_current(editor_ref, token, fs, generation):
-            put = _add_beside if beside else _apply_output
-            put(editor, fs, generation, reply["media"], token, summary)
+            if to is None:
+                _apply_output(editor, fs, generation, reply["media"], token, summary)
+            elif to == fs.ord:
+                _add_beside(editor, fs, generation, reply["media"], token, summary)
+            else:
+                fs.abandon(generation)
+                _add_to(editor, fs, to, reply["media"], summary, made=True)
             if draw is not None and fs.current_filename == reply["media"]:
                 _send(editor, draw)
         else:
@@ -1440,7 +1504,66 @@ def _add_beside(editor: Any, fs: FieldSession, generation: int, name: str, token
     session = _session(editor)
     assert session is not None
     _follow(editor, session, fs.ord, shown=new_html)
-    _send_status(editor, token, fs.ord, "info", summary)
+    _say_copied(editor, session, fs.ord, fs.ord, name, summary, made=True)
+
+
+def _say_copied(
+    editor: Any, session: EditorSession, ord_: int, to: int, name: str, summary: str, *, made: bool
+) -> None:
+    """The status after a copy, which offers to remove it again (SPEC C18); ``made``: the file is only there for it."""
+    session.copies[to, name] = made
+    copied: Copied = {"ord": to, "name": name}
+    _send(
+        editor,
+        {"type": "status", "note": session.token, "ord": ord_, "kind": "info", "text": summary, "copied": copied},
+    )
+
+
+def _copy_file(editor: Any, session: EditorSession, fs: FieldSession, to: object) -> None:
+    """Add the current file to the field ``to`` as well (SPEC C18)."""
+    names = list(editor.note.keys())
+    if not _is_index(to) or to == fs.ord or to >= len(names):  # type: ignore[operator]
+        return
+    assert isinstance(to, int)
+    _add_to(editor, fs, to, fs.current_filename, tr("Copied {0} into {1}.", fs.current_filename, names[to]), made=False)
+
+
+def _add_to(editor: Any, fs: FieldSession, to: int, name: str, summary: str, *, made: bool) -> None:
+    """Put a sound at the end of another field, which gets a toolbar if it had none; its text stays as it is."""
+    session = _session(editor)
+    assert session is not None
+    new_html = add_sound(editor.note.fields[to], name)
+    _write_field(editor, to, new_html)
+    if to in session.fields:
+        _follow(editor, session, to, shown=new_html)
+    elif not isinstance(editor, reviewer.ReviewerEditor):  # there, a field is where the card's template has it
+        files = [ref.filename for ref in supported_sound_references(new_html)]
+        session.fields[to] = [FieldSession(fs.note_id, to, each, index) for index, each in enumerate(files)]
+        _send(editor, _source_event(session.token, to, files, new_html))
+        for each in session.fields[to]:
+            each.history_size = fs.history_size
+            if fs.note_id > 0:
+                _load_persistent(editor, session.token, each)
+        _prefetch(editor, _config(), session.fields[to])
+    _say_copied(editor, session, fs.ord, to, name, summary, made=made)
+
+
+def _remove_copy(editor: Any, session: EditorSession, ord_: int, copied: object) -> None:
+    """Take a copy back out of its field (SPEC C18); a file made for it goes to Anki's media trash."""
+    to, name = (copied.get("ord"), copied.get("name")) if isinstance(copied, dict) else (None, None)
+    if not isinstance(to, int) or not isinstance(name, str) or (to, name) not in session.copies:
+        return
+    made = session.copies.pop((to, name))
+    new_html = without_last_sound(editor.note.fields[to], name)
+    if new_html is None:
+        _send_status(editor, session.token, ord_, "info", tr("The copy is no longer in the field."))
+        return
+    _write_field(editor, to, new_html)
+    if to in session.fields:
+        _follow(editor, session, to, shown=new_html)
+    if made and all(name != ref.filename for html in editor.note.fields for ref in supported_sound_references(html)):
+        _trash(name)
+    _send_status(editor, session.token, ord_, "info", tr("Removed the copy again."))
 
 
 def _write_field(editor: Any, ord_: int, new_html: str) -> None:

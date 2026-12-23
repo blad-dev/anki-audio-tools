@@ -45,6 +45,15 @@ describe("the rich text", () => {
     expect(shown("[sound:a.mp3]", "[sound:w.mp3] [sound:a.mp3]")).toBe("[sound:a.mp3]");
   });
 
+  it("gets a sound copied into the field at its end, and loses it again (SPEC C18)", () => {
+    expect(shown("<b>word</b>", "<b>word</b> [sound:c.mp3]")).toBe("<b>word</b> [sound:c.mp3]");
+    expect(shown("", "[sound:c.mp3]")).toBe("[sound:c.mp3]");
+    expect(shown("[sound:a.mp3] word", "[sound:a.mp3] word [sound:c.mp3]")).toBe("[sound:a.mp3] word [sound:c.mp3]");
+    expect(shown("<b>word</b> [sound:c.mp3]", "<b>word</b>")).toBe("<b>word</b> ");
+    expect(shown("[sound:a.mp3] x [sound:c.mp3]", "[sound:a.mp3] x")).toBe("[sound:a.mp3] x ");
+    expect(shown("[sound:a.mp3] typed", "[sound:a.mp3] [sound:c.mp3]")).toBe("[sound:a.mp3] [sound:c.mp3] typed");
+  });
+
   it("stays as it is with more or fewer sounds, or without the caret", () => {
     expect(shown("[sound:a.mp3] [sound:b.mp3]", "[sound:c.mp3]")).toBe("[sound:a.mp3] [sound:b.mp3]");
     expect(shown("nothing", "[sound:c.mp3]")).toBe("nothing");

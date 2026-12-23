@@ -25,6 +25,7 @@ export const DEFAULT_QUICK: QuickSettings = {
   pitch_hum_mode: "direct",
   chorusing_auto_advance_by_default: false,
   chorusing_auto_advance_repeats: 3,
+  playback_speed_percent: 100,
   voice_recording_countdown_seconds: 0,
   graph_voice_range: "general",
   graph_recording_condition: "auto",

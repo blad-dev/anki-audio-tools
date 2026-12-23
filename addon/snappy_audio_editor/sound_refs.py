@@ -142,6 +142,21 @@ def replace_sound_reference(
     return f"{field_html[: reference.start]}[sound:{name}]{field_html[reference.end :]}"
 
 
+def add_sound(field_html: str, filename: str) -> str:
+    """``field_html`` with a further Anki sound tag at its end."""
+    tag = f"[sound:{html.escape(filename, quote=False)}]"
+    return f"{field_html} {tag}" if field_html.strip() else tag
+
+
+def without_last_sound(field_html: str, filename: str) -> str | None:
+    """``field_html`` without the last tag of ``filename``, and the space before it; None if it has none."""
+    found = [ref for ref in supported_sound_references(field_html) if ref.filename == filename]
+    if not found:
+        return None
+    before = field_html[: found[-1].start]
+    return before.removesuffix(" ") + field_html[found[-1].end :]
+
+
 def insert_sound_after(field_html: str, reference: SoundReference, new_filename: str) -> str:
     """``field_html`` with a further Anki sound tag after ``reference``."""
     name = html.escape(new_filename, quote=False)

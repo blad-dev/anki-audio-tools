@@ -49,6 +49,7 @@ afterEach(() => {
 describe("The Preset button (F-TB-10)", () => {
   it("runs the first preset at first, and its title names it as it is written", () => {
     expect(preset().textContent).toBe("Preset");
+    preset().dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(preset().title).toBe("Running Clean & <b>loud</b>...");
     preset().click();
     expect(commands("preset")).toEqual([{ cmd: "preset", note: "n1", ord: 0, file: 0, id: "clean" }]);

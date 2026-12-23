@@ -19,6 +19,7 @@ export const SELECTION_TOOLBAR_STYLE =
   ".sae-graph .sae-selection-toolbar button{display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;width:26px;height:26px;margin:0;padding:0;" +
   "border:1px solid var(--sae-border);border-radius:6px;background:transparent;color:inherit;font-size:11px;white-space:nowrap;cursor:pointer}" +
   ".sae-graph .sae-selection-toolbar button[hidden]{display:none}.sae-graph .sae-selection-toolbar button.sae-text{width:auto;padding:0 8px}" +
+  ".sae-graph .sae-selection-toolbar .sae-more{width:16px;margin-left:-3px;border-left-width:0;border-top-left-radius:0;border-bottom-left-radius:0}.sae-more>svg{width:12px;height:12px}" +
   ".sae-graph .sae-selection-toolbar button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}" +
   ".sae-graph .sae-selection-toolbar .sae-cut{border-color:var(--sae-cut-border);color:var(--sae-cut-text)}" +
   ".sae-graph .sae-selection-toolbar .sae-cut:is(:hover,:focus-visible){background:var(--sae-cut)}" +
@@ -53,6 +54,18 @@ export class SelectionToolbar {
       for (const type of ["mouseleave", "blur", "click"]) button.addEventListener(type, () => this.clearPreview());
       return button;
     });
+    const copy = this.cuts.find((button) => button.dataset.saeCommand === "copy-selection");
+    if (copy) {
+      // Into another field of the note (SPEC C18).
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "sae-more";
+      more.dataset.saeMenu = "copy-selection";
+      more.title = t`Copy the region into another field`;
+      for (const [name, value] of [["aria-label", more.title], ["aria-haspopup", "menu"], ["aria-expanded", "false"]] as const) more.setAttribute(name, value);
+      more.innerHTML = icon("chevron-down");
+      this.cuts.splice(this.cuts.indexOf(copy) + 1, 0, more);
+    }
     node.append(play, ...this.cuts);
     plot.append(node);
   }

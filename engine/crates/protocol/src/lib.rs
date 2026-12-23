@@ -173,6 +173,11 @@ pub enum Step {
         mode: PitchHumMode,
         settings: GraphSettings,
     },
+    /// Same Loudness (SPEC C17): alone in its render; ``always``: also a clip that has it already.
+    Loudness {
+        #[serde(default)]
+        always: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

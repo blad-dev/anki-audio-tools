@@ -51,7 +51,7 @@ def test_settings_come_over_and_the_rest_keeps_its_defaults() -> None:
     assert config.keys() == OURS.keys()
     assert config["_config_version"] == OURS["_config_version"]
     assert config["speed_step"] == 1.2
-    assert config["visible_editor_buttons"] == ["aqe:play"]
+    assert config["visible_editor_buttons"] == ["aqe:play", "aqe:copy-file", "aqe:loudness"]
     assert config["editor_button_modes"] == {**OURS["editor_button_modes"], "aqe:play": "text"}
     assert config["audio_processing_presets"] == []
     assert config["volume_step_db"] == OURS["volume_step_db"]
@@ -74,20 +74,24 @@ def test_a_setting_of_another_kind_is_passed_on_for_its_reader_to_judge() -> Non
 COPY = "aqe:copy-selection"
 
 
-def test_copy_region_which_the_original_does_not_have_comes_with_its_delete_buttons() -> None:
+NEW = ["aqe:copy-file", "aqe:loudness"]  # SPEC C17, C18
+
+
+def test_the_buttons_the_original_does_not_have_come_along() -> None:
     def buttons(*theirs: str) -> list[str]:
         config = {"_config_version": 3, "visible_editor_buttons": list(theirs)}
         return imports.merged_config(config, OURS)["visible_editor_buttons"]
 
-    assert buttons("aqe:play", "aqe:delete-rest") == ["aqe:play", "aqe:delete-rest", COPY]
-    assert buttons("aqe:delete-selection") == ["aqe:delete-selection", COPY]
-    assert buttons("aqe:play") == ["aqe:play"]
+    assert buttons("aqe:play", "aqe:delete-rest") == ["aqe:play", "aqe:delete-rest", COPY, *NEW]
+    assert buttons("aqe:delete-selection") == ["aqe:delete-selection", COPY, *NEW]
+    assert buttons("aqe:play") == ["aqe:play", *NEW]
+    assert buttons() == [], "its user wants no toolbar"
 
 
 @pytest.mark.parametrize("version", [None, 1])
 def test_settings_older_than_the_delete_buttons_get_them(version: int | None) -> None:
     config = imports.merged_config({"_config_version": version, "visible_editor_buttons": ["aqe:play"]}, OURS)
-    assert config["visible_editor_buttons"] == ["aqe:play", "aqe:delete-selection", "aqe:delete-rest", COPY]
+    assert config["visible_editor_buttons"] == ["aqe:play", "aqe:delete-selection", "aqe:delete-rest", COPY, *NEW]
     without = imports.merged_config({"_config_version": version}, OURS)
     assert without["visible_editor_buttons"] == OURS["visible_editor_buttons"]
 

@@ -6,12 +6,14 @@ import pytest
 from snappy_audio_editor.errors import UnsupportedAudioError
 from snappy_audio_editor.sound_refs import (
     SUPPORTED_AUDIO_EXTENSIONS,
+    add_sound,
     find_sound_references,
     is_supported_audio_filename,
     replace_sound_reference,
     safe_media_basename,
     select_first_sound_reference,
     supported_sound_references,
+    without_last_sound,
 )
 
 COMMON_AUDIO_EXTENSIONS = (".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm")
@@ -193,3 +195,15 @@ def test_a_name_goes_into_the_field_escaped_as_anki_does() -> None:
     written = replace_sound_reference(html, find_sound_references(html)[0], "why&not 'it' <1>.mp3")
     assert written == "x [sound:why&amp;not 'it' &lt;1&gt;.mp3] y"
     assert find_sound_references(written)[0].filename == "why&not 'it' <1>.mp3"
+
+
+@pytest.mark.parametrize("text", ["", "<b>word</b>", "[sound:a.mp3]", "[sound:a&amp;b.mp3] word"])
+def test_a_copied_sound_goes_to_the_end_and_comes_out_again(text: str) -> None:
+    added = add_sound(text, "a&b.mp3")
+    assert added == f"{text} [sound:a&amp;b.mp3]".lstrip()
+    assert without_last_sound(added, "a&b.mp3") == text
+
+
+def test_only_the_last_tag_of_that_file_comes_out() -> None:
+    assert without_last_sound("[sound:a.mp3] x [sound:a.mp3] y", "a.mp3") == "[sound:a.mp3] x y"
+    assert without_last_sound("[sound:b.mp3]", "a.mp3") is None

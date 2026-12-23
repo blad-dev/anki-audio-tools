@@ -22,6 +22,7 @@ from aqt.qt import QDialog, QOpenGLContext, Qt, QUrl, QVBoxLayout
 from aqt.webview import AnkiWebView
 
 from . import runtime
+from .text_size import fitted, size_percent
 
 if TYPE_CHECKING:
     from .contracts import DialogCommand, DialogEvent, DialogView
@@ -52,6 +53,7 @@ class HostDialog(QDialog):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self.web: AnkiWebView | None = None
         self.loaded = False
+        self.percent = 100
         self.in_use = False
         self.session_window = False  # the window kept for the session, not a second one
         self.opened_at: float | None = None
@@ -113,11 +115,23 @@ class HostDialog(QDialog):
 
     def _on_loaded(self, _ok: bool) -> None:
         self.loaded = True
+        if self.percent != 100 and self.web is not None:
+            self.web.setZoomFactor(self.percent / 100)
         if self._steps:
             host().schedule_build(self)
         view, self._view = self._view, None
         if view is not None:
             self.send(view)
+
+    def enlarge(self, percent: int, size: tuple[int, int]) -> None:
+        """The user's text size (SPEC C21). A window still being built gets it once it has its page."""
+        self.percent = percent
+        if self.loaded and self.web is not None and self.web.zoomFactor() != percent / 100:
+            self.web.setZoomFactor(percent / 100)
+        screen = (mw or self).screen()
+        assert screen is not None
+        room = screen.availableSize()
+        self.resize(*fitted(size, percent, (room.width() * 9 // 10, room.height() * 9 // 10)))
 
     def show_view(self, view: DialogView, controller: Controller) -> None:
         self.controller = controller
@@ -230,7 +244,7 @@ class DialogHost:
         dialog.opened_at = time.perf_counter()
         dialog.setWindowTitle(title)
         dialog.setMinimumSize(*(size or MINIMUM))
-        dialog.resize(*(size or SIZE))
+        dialog.enlarge(size_percent(runtime.config()), size or SIZE)
         dialog.setWindowModality(Qt.WindowModality.NonModal if over is None else Qt.WindowModality.ApplicationModal)
         if view is not None and controller is not None:
             dialog.show_view(view, controller)

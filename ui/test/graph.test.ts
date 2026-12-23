@@ -80,6 +80,13 @@ beforeEach(() => {
   vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });
 
+/** The tooltip of a button, once the pointer has reached its toolbar (the texts are in editor-lazy.js). */
+function titleOf(node: HTMLElement): string {
+  // Not on the button itself: a hovered one lends its title to the tooltip.
+  node.closest(".sae-controls")!.dispatchEvent(new Event("pointerover", { bubbles: true }));
+  return node.title;
+}
+
 describe("the series the graph draws", () => {
   it("formats times as the original did: ms below 2 s, seconds with two decimals above", () => {
     expect(formatTime(0, 1999)).toBe("0 ms");
@@ -148,7 +155,7 @@ describe("the Graph button", () => {
     const commands = Array.from(root().querySelectorAll("[data-sae-command]"), (node) => node.getAttribute("data-sae-command"));
     expect(commands.slice(0, 2)).toEqual(["play", "graph"]);
     expect(graphButton().textContent).toBe("Graph");
-    expect(graphButton().title).toBe("Draw a pitch/intensity graph");
+    expect(titleOf(graphButton())).toBe("Draw a pitch/intensity graph");
     expect(api().graph(0)).toMatchObject({ active: false, hidden: true, hasTrack: false, graphButtonLabel: "Graph", graphButtonState: "graph" });
   });
 
@@ -170,11 +177,12 @@ describe("the Graph button", () => {
     expect(root().querySelector<HTMLButtonElement>(".sae-graph-play")!.disabled).toBe(true);
     expect(status.classList.contains("sae-spin")).toBe(true);
     expect(api().graph(0)).toMatchObject({ active: true, allButtonsDisabled: true, graphButtonLabel: "Redraw", graphButtonState: "redraw" });
-    expect(graphButton().title).toBe("Redraw the pitch graph");
+    expect(titleOf(graphButton())).toBe("Redraw the pitch graph");
   });
 
   it("runs no other command and does not touch the toolbar while an analysis may be there at once", async () => {
     const runtime = await mounted();
+    titleOf(graphButton());
     const before = root().outerHTML;
     graphButton().click();
     graphButton().click();
@@ -754,6 +762,68 @@ describe("the selection toolbar (F-TB-18, F-OPS-21)", () => {
     expect(root().querySelector(".sae-status")!.textContent).toBe("Copied.");
     expect(api().graph(0)).toMatchObject({ selection: { startMs: 1000, endMs: 2000 } });
     expect(bar()!.hidden).toBe(false);
+  });
+
+  const menu = () => root().querySelector<HTMLElement>(".sae-menu");
+  const items = () => Array.from(menu()!.querySelectorAll<HTMLElement>("[role^=menuitem]"), (node) => node.textContent);
+  const choose = (text: string) => Array.from(menu()!.querySelectorAll<HTMLElement>("[role^=menuitem]")).find((node) => node.textContent === text)!.click();
+  const names = (...fields: string[]) => ((window as { __snappyC?: object }).__snappyC = { names: fields });
+  const rightClick = (at: number) => {
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10 + 600 * at });
+    plot().dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("copies the selection into the field picked beside Copy Region (SPEC C18)", async () => {
+    names("Front", "Back", "Extra");
+    await drawn();
+    select(0.25, 0.5);
+    release(0.5);
+    bar()!.querySelector<HTMLButtonElement>('[data-sae-menu="copy-selection"]')!.click();
+    expect(items()).toEqual(["Back", "Extra"]);
+    choose("Extra");
+    expect(menu()).toBeNull();
+    expect(regionCommands()).toEqual([
+      { cmd: "region", note: "n1", ord: 0, file: 0, source: "a.wav", start_ms: 1000, end_ms: 2000, keep: true, beside: true, to: 2 },
+    ]);
+  });
+
+  it("has a menu of its own for a right-click on the selection, and leaves any other to the browser (SPEC C18)", async () => {
+    names("Front", "Back");
+    const runtime = await drawn();
+    expect(rightClick(0.5)).toBe(true);
+    expect(items()).toEqual(["Play selection", "Copy to field..."]); // the whole clip is selected
+    menu()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect([menu(), root().querySelector(".sae-menu-anchor")]).toEqual([null, null]);
+    select(0.25, 0.5);
+    release(0.5);
+    expect([rightClick(0.75), menu()]).toEqual([false, null]);
+    expect(rightClick(0.3)).toBe(true);
+    expect(items()).toEqual(["Play selection", "Copy Region", "Copy to field...", "Delete Region", "Delete the rest"]);
+    choose("Copy to field...");
+    expect(items()).toEqual(["Back"]);
+    choose("Back");
+    expect(regionCommands()).toEqual([expect.objectContaining({ keep: true, beside: true, to: 1 })]);
+    expect(rightClick(0.3)).toBe(false); // busy
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Copied." });
+    rightClick(0.3);
+    choose("Delete the rest");
+    expect(regionCommands()[1]).toMatchObject({ keep: true, start_ms: 1000 });
+    expect(regionCommands()[1]).not.toHaveProperty("beside");
+  });
+
+  it("plays and pauses with Space once the graph was clicked, but not in a review (SPEC C20)", async () => {
+    const played = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    await drawn();
+    const playing = () => bar()!.querySelector('[data-sae-command="play"]')!.getAttribute("aria-label");
+    const space = () => plot().dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    expect(space()).toBe(false); // taken: the page does not scroll
+    expect([playing(), played.mock.calls.length]).toEqual(["Pause", 1]);
+    space();
+    expect(playing()).toBe("Play");
+    root().previousElementSibling!.className = "";
+    expect(space()).toBe(true);
+    expect(playing()).toBe("Play");
   });
 
   it("deletes the selection with Backspace only while the graph itself has the focus", async () => {

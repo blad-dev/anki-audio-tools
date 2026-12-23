@@ -131,7 +131,7 @@
       }
     },
     "Step": {
-      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region, denoise, shorten_pauses or pitch_hum step stands alone.",
+      "description": "At most one step of each kind; the engine applies them in the original's order (F-OPS-07): volume, then speed. A compress, region, denoise, shorten_pauses, pitch_hum or loudness step stands alone.",
       "oneOf": [
         { "$ref": "#/$defs/SpeedStep" },
         { "$ref": "#/$defs/VolumeStep" },
@@ -139,8 +139,19 @@
         { "$ref": "#/$defs/RegionStep" },
         { "$ref": "#/$defs/DenoiseStep" },
         { "$ref": "#/$defs/ShortenPausesStep" },
-        { "$ref": "#/$defs/PitchHumStep" }
+        { "$ref": "#/$defs/PitchHumStep" },
+        { "$ref": "#/$defs/LoudnessStep" }
       ]
+    },
+    "LoudnessStep": {
+      "type": "object",
+      "description": "Same Loudness (SPEC C17): the clip at -16 LUFS, its peaks at most -1.5 dBFS. Alone in its render.",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "loudness" },
+        "always": { "type": "boolean", "description": "Among a preset's steps: a clip that is loud enough already is written too, instead of the answer that nothing changes." }
+      }
     },
     "PitchHumStep": {
       "type": "object",

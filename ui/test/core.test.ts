@@ -5,7 +5,7 @@ import type { FieldControls, MenuHost } from "../src/editor/shared";
 
 import type { MountData, ToolbarButton } from "../src/shared/contracts";
 
-type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
+type Runtime = { mount(data: MountData): void; receive(event: unknown): void; key(command: string): void };
 declare global {
   interface Window {
     __snappy?: Runtime;
@@ -51,6 +51,13 @@ function button(ord: number, command: string): HTMLButtonElement {
   return document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-command="${command}"]`)!;
 }
 
+/** The tooltip of a button, once the pointer has reached its toolbar (the texts are in editor-lazy.js). */
+function titleOf(node: HTMLElement): string {
+  // Not on the button itself: a hovered one lends its title to the tooltip.
+  node.closest(".sae-controls")!.dispatchEvent(new Event("pointerover", { bubbles: true }));
+  return node.title;
+}
+
 function status(ord: number): HTMLElement {
   return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-status`)!;
 }
@@ -89,6 +96,7 @@ describe("mounting", () => {
       ["graph", "Graph"],
       ["show-file", "Folder"],
       ["share", "Share"],
+      ["copy-file", "Copy to field"],
       ["preset", "Preset"],
       ["denoise", "Denoise"],
       ["remove-pauses", "Shorten Pauses"],
@@ -96,6 +104,7 @@ describe("mounting", () => {
       ["faster", "Faster"],
       ["volume-down", "Volume -"],
       ["volume-up", "Volume +"],
+      ["loudness", "Same Loudness"],
       ["chorusing-back", "Back"],
       ["chorusing-forward", "Forward"],
       ["record-voice", "Record"],
@@ -109,10 +118,10 @@ describe("mounting", () => {
       ["redo", "Redo"],
       ["settings", "Settings"],
     ]);
-    expect(button(0, "slower").title).toBe("Create a new file with slower audio");
-    expect(button(0, "faster").title).toBe("Create a new file with faster audio");
-    expect(button(0, "volume-down").title).toBe("Create a new file with quieter audio");
-    expect(button(0, "volume-up").title).toBe("Create a new file with louder audio");
+    expect(titleOf(button(0, "slower"))).toBe("Create a new file with slower audio");
+    expect(titleOf(button(0, "faster"))).toBe("Create a new file with faster audio");
+    expect(titleOf(button(0, "volume-down"))).toBe("Create a new file with quieter audio");
+    expect(titleOf(button(0, "volume-up"))).toBe("Create a new file with louder audio");
     expect(status(0).getAttribute("role")).toBe("status");
   });
 
@@ -345,13 +354,13 @@ describe("Undo and redo", () => {
     runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Previous edit"], redo: [] });
     runtime.receive({ type: "history", note: "old", ord: 1, file: 0, undo: ["x"], redo: ["y"] });
     expect(button(0, "undo").disabled).toBe(false);
-    expect(button(0, "undo").title).toBe("Undo the last action and restore the previous file");
+    expect(titleOf(button(0, "undo"))).toBe("Undo the last action and restore the previous file");
     expect(button(0, "redo").disabled).toBe(true);
     expect(button(1, "undo").disabled).toBe(true);
     runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: [], redo: ["Increased speed to x1.5."] });
     expect(button(0, "undo").disabled).toBe(true);
     expect(button(0, "redo").disabled).toBe(false);
-    expect(button(0, "redo").title).toBe("Redo the last undone action and restore the next file");
+    expect(titleOf(button(0, "redo"))).toBe("Redo the last undone action and restore the next file");
   });
 
   it("send one step and wait for Python like an edit", async () => {
@@ -595,7 +604,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(api().playback(0)).toEqual({ state: "stopped", repeat: false, pause: 0, label: "Play", src: null });
     button(0, "play").click();
     expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause", src: "a.mp3" });
-    expect(button(0, "play").title).toBe("Play or pause the current audio");
+    expect(titleOf(button(0, "play"))).toBe("Play or pause the current audio");
     setTime(1);
     audio(0).dispatchEvent(new Event("ended"));
     expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
@@ -873,20 +882,41 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     await mounted(true);
     const menu = playMenu(0);
     const part = (name: string) => menu.querySelector<HTMLInputElement>(`[data-testid="sae-split-0-play-${name}"]`)!;
-    expect(menu.querySelector(".sae-pin")!.textContent).toBe("0 s");
+    const pin = () => part("slider").parentElement!.querySelector(".sae-pin")!.textContent;
+    expect(pin()).toBe("0 s");
     expect(["0", "0.5", "2", "10"].map((preset) => part(`preset-${preset}`).textContent)).toEqual(["0 s", "0.5 s", "2 s", "10 s"]);
     part("preset-2").click();
     expect([part("value").value, part("slider").value, part("preset-2").getAttribute("aria-pressed")]).toEqual(["2", "2", "true"]);
     part("slider").value = "3.5";
     part("slider").dispatchEvent(new Event("input", { bubbles: true }));
-    expect([part("value").value, menu.querySelector(".sae-pin")!.textContent, api().playback(0).pause]).toEqual(["3.5", "3.5 s", 3.5]);
+    expect([part("value").value, pin(), api().playback(0).pause]).toEqual(["3.5", "3.5 s", 3.5]);
     expect(part("run-play").textContent).toBe("Play audio");
     part("run-play").click();
     expect(calls).toEqual(["play a.mp3 at 0"]);
     expect(document.querySelector(".sae-menu")).toBeNull();
   });
 
-  const ADVANCE = { chorusing_auto_advance_by_default: false, chorusing_auto_advance_repeats: 3 };
+  it("the Play popover's speed slows the field's playback at once and for good, and makes no file (SPEC C19)", async () => {
+    fakeAudio();
+    await mounted(true);
+    button(0, "play").click();
+    const audio = controls()[0].querySelector("audio")!;
+    expect(audio.playbackRate).toBe(1);
+    const speed = playMenu(0).querySelector<HTMLInputElement>('[data-testid="sae-split-0-play-speed"]')!;
+    expect([speed.value, speed.min, speed.max]).toEqual(["100", "50", "100"]);
+    speed.value = "75";
+    speed.dispatchEvent(new Event("input", { bubbles: true }));
+    expect([audio.playbackRate, speed.parentElement!.querySelector(".sae-pin")!.textContent]).toEqual([0.75, "75 %"]);
+    audio.playbackRate = 1; // what loading the clip anew does
+    button(0, "play").click();
+    button(0, "play").click();
+    expect(audio.playbackRate).toBe(0.75);
+    button(1, "play").click();
+    expect(controls()[1].querySelector("audio")!.playbackRate).toBe(1);
+    expect(sent).toEqual([]);
+  });
+
+  const ADVANCE = { chorusing_auto_advance_by_default: false, chorusing_auto_advance_repeats: 3, playback_speed_percent: 100 };
 
   it("Promote saves Repeat and the pause; later notes and fields without their own pause start from them (F-SPL-04)", async () => {
     fakeAudio();
@@ -1162,7 +1192,7 @@ describe("Toolbar (F-TB-01..03)", () => {
     const runtime = await loadRuntime();
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }] });
     expect(labels()).toEqual([
-      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Preset", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Back", "Forward", "Record", "Play yours", "Share yours", "Show yours", "Options", "Pitch Hum", "Options", "Convert", "Options",
+      "Play", "Options", "Graph", "Options", "Folder", "Share", "Options", "Options", "Preset", "Options", "Denoise", "Options", "Shorten Pauses", "Options", "Slower", "Faster", "Options", "Volume -", "Volume +", "Options", "Same Loudness", "Back", "Forward", "Record", "Play yours", "Share yours", "Show yours", "Options", "Pitch Hum", "Options", "Convert", "Options",
       "Compress Audio", "Options", "Undo", "Options", "Redo", "Options", "Settings",
     ]);
   });
@@ -1366,7 +1396,7 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
 
   it("cleans the field's file, says so and locks the toolbar until Python answers", async () => {
     const runtime = await mounted();
-    expect(button(0, "denoise").title).toBe("Create a new file cleaned with Standard");
+    expect(titleOf(button(0, "denoise"))).toBe("Create a new file cleaned with Standard");
     button(0, "denoise").click();
     expect(commands()).toEqual([{ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "standard", limit_db: 12 }]);
     expect(status(0).textContent).toBe("Denoising with Standard...");
@@ -1393,8 +1423,8 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(part("preset-rnnoise").textContent).toContain("RNNoise");
     part("preset-rnnoise").click();
     expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, model: "rnnoise" });
-    expect(button(0, "denoise").title).toBe("Create a new file cleaned with RNNoise");
-    expect(button(2, "denoise").title).toBe("Create a new file cleaned with Standard");
+    expect(titleOf(button(0, "denoise"))).toBe("Create a new file cleaned with RNNoise");
+    expect(titleOf(button(2, "denoise"))).toBe("Create a new file cleaned with Standard");
     part("run-denoise").click();
     expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "rnnoise", limit_db: 12 });
     expect(status(0).textContent).toBe("Denoising with RNNoise...");
@@ -1406,8 +1436,8 @@ describe("Denoise (F-TB-14, F-OPS-12)", () => {
     expect(part("preset-voice_only").textContent).toContain("Spleeter");
     part("preset-voice_only").click();
     expect(commands()[1]).toEqual({ cmd: "warm", note: "n1", ord: 0, model: "voice_only" });
-    expect(button(0, "denoise").title).toBe("Create a new file cleaned with Spleeter");
-    expect(button(2, "denoise").title).toBe("Create a new file cleaned with Standard");
+    expect(titleOf(button(0, "denoise"))).toBe("Create a new file cleaned with Spleeter");
+    expect(titleOf(button(2, "denoise"))).toBe("Create a new file cleaned with Standard");
     part("run-denoise").click();
     expect(commands()[2]).toEqual({ cmd: "denoise", note: "n1", ord: 0, file: 0, algorithm: "voice_only", limit_db: 12 });
     expect(status(0).textContent).toBe("Separating vocals with Spleeter...");
@@ -1471,7 +1501,7 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
 
   it("shortens the field's file with the saved level and locks the toolbar", async () => {
     await mounted();
-    expect(button(0, "remove-pauses").title).toBe("Create a new file with shorter pauses");
+    expect(titleOf(button(0, "remove-pauses"))).toBe("Create a new file with shorter pauses");
     button(0, "remove-pauses").click();
     expect(commands()).toEqual([{ ...COMMAND, ...NORMAL }]);
     expect(status(0).textContent).toBe("Processing...");
@@ -1614,7 +1644,7 @@ describe("Pitch Hum (F-TB-15, F-OPS-19)", () => {
 
   it("hums the field's file, says so and locks the toolbar until Python answers", async () => {
     const runtime = await mounted();
-    expect(button(0, "pitch-hum").title).toBe(TITLE);
+    expect(titleOf(button(0, "pitch-hum"))).toBe(TITLE);
     button(0, "pitch-hum").click();
     expect(commands()).toEqual([COMMAND]);
     expect(status(0).textContent).toBe("Rendering pitch hum...");
@@ -1675,7 +1705,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
 
   it("Folder asks Python to show the file and leaves the toolbar usable", async () => {
     await mounted();
-    expect(button(0, "show-file").title).toBe("Show the current audio file in its folder");
+    expect(titleOf(button(0, "show-file"))).toBe("Show the current audio file in its folder");
     button(0, "show-file").click();
     expect(commands()).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 0 }]);
     expect(button(0, "convert").disabled).toBe(false);
@@ -1683,7 +1713,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
 
   it("Settings asks Python for its window and leaves the toolbar usable (F-TB-20)", async () => {
     await mounted();
-    expect([button(0, "settings").textContent, button(0, "settings").title]).toEqual(["Settings", "Open Snappy Audio Editor settings"]);
+    expect([button(0, "settings").textContent, titleOf(button(0, "settings"))]).toEqual(["Settings", "Open Snappy Audio Editor settings"]);
     expect(button(0, "settings").closest(".sae-split")).toBeNull();
     button(0, "settings").click();
     expect(commands()).toEqual([{ cmd: "settings", note: "n1", ord: 0 }]);
@@ -1692,7 +1722,7 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
 
   it("Convert names the field's format, converts to it and locks the toolbar until Python answers", async () => {
     const runtime = await mounted();
-    expect(button(0, "convert").title).toBe("Create a new MP3 file");
+    expect(titleOf(button(0, "convert"))).toBe("Create a new MP3 file");
     button(0, "convert").click();
     expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "mp3" }]);
     expect(status(0).textContent).toBe("Converting to MP3...");
@@ -1712,8 +1742,8 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     expect(part(0, "preset-flac")!.title).toBe("Lossless and smaller than WAV. Good for archiving, but less portable than MP3.");
     part(0, "preset-flac")!.click();
     expect(part(0, "preset-flac")!.getAttribute("aria-checked")).toBe("true");
-    expect(button(0, "convert").title).toBe("Create a new FLAC file");
-    expect(button(2, "convert").title).toBe("Create a new MP3 file");
+    expect(titleOf(button(0, "convert"))).toBe("Create a new FLAC file");
+    expect(titleOf(button(2, "convert"))).toBe("Create a new MP3 file");
     button(0, "convert").click();
     expect(document.querySelector(".sae-menu")).toBeNull();
     expect(commands()).toEqual([{ cmd: "convert", note: "n1", ord: 0, file: 0, format: "flac" }]);
@@ -1734,12 +1764,12 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     part(0, "save-default")!.click();
     expect(commands()).toEqual([{ cmd: "defaults", note: "n1", ord: 0, values: { output_format: "wav" } }]);
     runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { ...QUICK, output_format: "wav" }, play: { repeat: true, pause: 0 } });
-    expect(button(2, "convert").title).toBe("Create a new WAV file");
+    expect(titleOf(button(2, "convert"))).toBe("Create a new WAV file");
   });
 
   it("a default of Same as source checks no format and says so in the tooltip, like the original", async () => {
     await mounted({ ...QUICK, output_format: "source" });
-    expect(button(0, "convert").title).toBe("Create a new Same as source file");
+    expect(titleOf(button(0, "convert"))).toBe("Create a new file in another format: choose it in the menu beside this button");
     const menu = open(0);
     expect(Array.from(menu.querySelectorAll("[data-sae-choice]")).every((node) => node.getAttribute("aria-checked") === "false")).toBe(true);
   });
@@ -1760,9 +1790,9 @@ describe("Convert and Folder (F-TB-08, F-TB-11, F-PLY-05)", () => {
     open(0);
     part(0, "preset-m4a")!.click();
     runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["d.wav"] }], toolbar: TOOLBAR, quick: QUICK } as MountData);
-    expect(button(0, "convert").title).toBe("Create a new M4A file");
+    expect(titleOf(button(0, "convert"))).toBe("Create a new M4A file");
     runtime.mount({ note: "n3", fields: [{ ord: 0, files: ["d.wav"] }], toolbar: [{ command: "convert", mode: "icon" }], quick: QUICK } as MountData);
-    expect(button(0, "convert").title).toBe("Create a new M4A file");
+    expect(titleOf(button(0, "convert"))).toBe("Create a new M4A file");
     expect(button(0, "convert").getAttribute("aria-label")).toBe("Convert");
   });
 
@@ -1827,7 +1857,7 @@ describe("Share (F-TB-09)", () => {
 
   it("uploads to the field's target and locks the toolbar until Python answers", async () => {
     const runtime = await mounted();
-    expect(button(0, "share").title).toBe("Share this file online and copy the link to the clipboard");
+    expect(titleOf(button(0, "share"))).toBe("Share this file online and copy the link to the clipboard");
     button(0, "share").click();
     expect(commands()).toEqual([{ cmd: "share", note: "n1", ord: 0, file: 0, target: "litterbox" }]);
     expect(status(0).textContent).toBe("Sharing to Litterbox...");
@@ -1904,7 +1934,7 @@ describe("Compress Audio (F-TB-12)", () => {
 
   it("compresses with the field's level and caps, and names the level", async () => {
     const runtime = await mounted();
-    expect(button(0, "reduce-size").title).toBe("Compress audio with Normal compression");
+    expect(titleOf(button(0, "reduce-size"))).toBe("Compress audio with Normal compression");
     button(0, "reduce-size").click();
     expect(commands()).toEqual([
       { cmd: "compress", note: "n1", ord: 0, file: 0, mode: "normal", bitrate_kbps: 64, sample_rate_hz: 32000, channels: 1 },
@@ -1930,11 +1960,11 @@ describe("Compress Audio (F-TB-12)", () => {
     expect(part<HTMLInputElement>(0, "size-reduction-bitrate-kbps").value).toBe("64");
     part(0, "preset-aggressive").click();
     expect(levels()[2]).toEqual(["Aggressive", "true"]);
-    expect(button(0, "reduce-size").title).toBe("Compress audio with Aggressive compression");
+    expect(titleOf(button(0, "reduce-size"))).toBe("Compress audio with Aggressive compression");
     expect(part<HTMLInputElement>(0, "size-reduction-bitrate-kbps").value).toBe("40");
     expect(part<HTMLSelectElement>(0, "size-reduction-sample-rate-hz").value).toBe("22050");
     expect(part<HTMLSelectElement>(0, "size-reduction-channels").value).toBe("1");
-    expect(button(1, "reduce-size").title).toBe("Compress audio with Normal compression");
+    expect(titleOf(button(1, "reduce-size"))).toBe("Compress audio with Normal compression");
   });
 
   it("Advanced Params caps are the field's own, clamped, and the run button uses them", async () => {
@@ -2013,8 +2043,8 @@ describe("Compress Audio (F-TB-12)", () => {
       size_reduction_mode: "gentle", size_reduction_bitrate_kbps: 96, size_reduction_sample_rate_hz: 44100, size_reduction_channels: 2,
     };
     runtime.receive({ type: "defaults", note: "n1", ord: 1, quick, play: { repeat: true, pause: 0 } });
-    expect(button(0, "reduce-size").title).toBe("Compress audio with Aggressive compression");
-    expect(button(1, "reduce-size").title).toBe("Compress audio with Gentle compression");
+    expect(titleOf(button(0, "reduce-size"))).toBe("Compress audio with Aggressive compression");
+    expect(titleOf(button(1, "reduce-size"))).toBe("Compress audio with Gentle compression");
   });
 });
 
@@ -2421,5 +2451,110 @@ describe("while the audio engine is still being downloaded (SPEC §7)", () => {
     expect(asked()).toBe(0);
     runtime.receive({ type: "engine", text: "" });
     expect(asked()).toBe(1);
+  });
+});
+
+describe("Copy to field and Same Loudness (SPEC C17, C18)", () => {
+  const items = () => Array.from(document.querySelectorAll<HTMLElement>(".sae-menu [role^=menuitem]"));
+  const mounted = async (...names: string[]) => {
+    (window as { __snappyC?: object }).__snappyC = { names };
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }], test: true });
+    sent.length = 0;
+    return runtime;
+  };
+  const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)) as Record<string, unknown>);
+
+  it("copies the file into the field picked in the button's list, which then has a toolbar", async () => {
+    const runtime = await mounted("Front", "Back", "Extra");
+    button(0, "copy-file").click();
+    expect(items().map((node) => node.textContent)).toEqual(["Back", "Extra"]);
+    items()[0].click();
+    expect(commands()).toEqual([{ cmd: "copy-file", note: "n1", ord: 0, file: 0, to: 1 }]);
+    expect(controls()[0].dataset.busy).toBe("true");
+    runtime.receive({ type: "source", note: "n1", ord: 1, files: ["a.mp3"], html: "[sound:a.mp3]" });
+    runtime.receive({ type: "history", note: "n1", ord: 1, file: 0, undo: ["Faster"], redo: [] });
+    expect(controls().map((node) => [node.dataset.saeOrd, node.dataset.saeSource, node.previousElementSibling?.getAttribute("data-index")])).toEqual([
+      ["0", "a.mp3", "0"],
+      ["1", "a.mp3", "1"],
+    ]);
+    expect(button(1, "undo").disabled).toBe(true); // locked like the others until the copy is done
+    const copied = { ord: 1, name: "a.mp3" };
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Copied a.mp3 into Back.", copied });
+    expect(controls().map((node) => node.dataset.busy)).toEqual([undefined, undefined]);
+    expect(button(1, "undo").disabled).toBe(false);
+    expect(message(0)).toBe("Copied a.mp3 into Back.");
+    const remove = status(0).querySelector("button")!;
+    expect(remove.textContent).toBe("Remove again");
+    remove.click();
+    expect(commands()[1]).toEqual({ cmd: "remove-copy", note: "n1", ord: 0, copied });
+    expect(controls()[0].dataset.busy).toBe("true");
+    runtime.receive({ type: "source", note: "n1", ord: 1, files: [], html: "" });
+    expect(controls().map((node) => node.dataset.saeOrd)).toEqual(["0"]); // as before the copy
+  });
+
+  it("says so when the note has no other field", async () => {
+    await mounted("Front");
+    button(0, "copy-file").click();
+    expect(items()).toEqual([]);
+    expect(document.querySelector(".sae-menu")!.textContent).toBe("This note has no other field.");
+  });
+
+  it("asks for the same loudness, and locks the toolbar until Python answers", async () => {
+    await mounted("Front");
+    button(0, "loudness").click();
+    expect(message(0)).toBe("Measuring loudness...");
+    expect(commands()).toEqual([{ cmd: "loudness", note: "n1", ord: 0, file: 0 }]);
+    expect(controls()[0].dataset.busy).toBe("true");
+  });
+});
+
+describe("Keyboard shortcuts (SPEC C20)", () => {
+  const mounted = async (toolbar?: ToolbarButton[]) => {
+    (window as { __snappyC?: object }).__snappyC = { names: ["Front", "Back"], keys: { play: "Ctrl+Shift+Space", undo: "Ctrl+Shift+Z" } };
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }], test: true, ...(toolbar && { toolbar }) } as MountData);
+    sent.length = 0;
+    return runtime;
+  };
+  const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)) as Record<string, unknown>);
+
+  it("run the button of the field being typed in, else of the first one with audio", async () => {
+    const runtime = await mounted();
+    runtime.key("faster");
+    expect(commands()).toEqual([expect.objectContaining({ cmd: "edit", op: "faster", ord: 0 })]);
+    runtime.key("slower"); // locked while the first one runs
+    expect(sent.length).toBe(1);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Done." });
+    const typing = document.querySelectorAll<HTMLElement>(".field-container")[1];
+    typing.tabIndex = 0;
+    typing.focus();
+    runtime.key("slower");
+    expect(commands()[1]).toMatchObject({ cmd: "edit", op: "slower", ord: 1 });
+  });
+
+  it("work for a hidden button too, unless it could not do anything", async () => {
+    const runtime = await mounted([{ command: "play", mode: "icon" }] as ToolbarButton[]);
+    const before = controls()[0].innerHTML;
+    runtime.key("undo"); // nothing to undo
+    runtime.key("delete-selection"); // nothing is selected
+    expect(sent).toEqual([]);
+    runtime.receive({ type: "history", note: "n1", ord: 0, file: 0, undo: ["Faster"], redo: [] });
+    runtime.key("undo");
+    expect(commands()).toEqual([expect.objectContaining({ cmd: "history", direction: "undo", steps: 1, ord: 0 })]);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "" });
+    runtime.key("copy-file");
+    const list = document.querySelector<HTMLElement>(".sae-menu")!;
+    expect(list.textContent).toContain("Back");
+    list.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(controls()[0].querySelectorAll("[data-sae-command]").length).toBe(before.split("data-sae-command").length - 1);
+  });
+
+  it("show in the tooltip of their button", async () => {
+    document.querySelectorAll(".sae-tooltip").forEach((node) => node.remove());
+    await mounted();
+    controls()[0].dispatchEvent(new Event("pointerover", { bubbles: true }));
+    button(0, "play").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(document.querySelector(".sae-tooltip")!.textContent).toContain("(Ctrl+Shift+Space)");
   });
 });

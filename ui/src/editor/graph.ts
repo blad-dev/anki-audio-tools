@@ -14,6 +14,7 @@ import { GRAPH_CONNECT_SHORT_DROPOUTS_MS_RANGE } from "../shared/contracts";
 import { icon } from "./icons";
 import { clampToRange, expandRange, isClick, normalizeRange, type Range, resizeRange, stepStart } from "./region";
 import type { FieldControls, GraphState, MenuHost } from "./shared";
+import { boxOf, sizeNow } from "./size";
 import {
   KEY_PAN,
   WHEEL_PAN,
@@ -886,7 +887,7 @@ export class FieldGraph {
     const model = this.model;
     if (!track || !model) return;
     const width = this.plot.clientWidth;
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = (window.devicePixelRatio || 1) * sizeNow();
     if (!force && width === this.width && ratio === this.ratio) return;
     const started = performance.now();
     this.width = width;
@@ -1073,6 +1074,13 @@ export class FieldGraph {
     this.counter.setAttribute("aria-label", label);
   }
 
+  /** Whether ``clientX`` is on the selected part of the plot. */
+  inSelection(clientX: number): boolean {
+    const { selection } = this;
+    const ms = this.msAt(clientX);
+    return this.track !== null && selection !== null && ms >= selection.startMs && ms <= selection.endMs;
+  }
+
   /** The time in the clip ``clientX`` is at on the plot, as it shows now. */
   private msAt(clientX: number): number {
     const { left, width } = this.plotBox();
@@ -1256,15 +1264,16 @@ export class FieldGraph {
   ): { cursorMs: number; cursorX: number } | null {
     if (!this.track) return null;
     this.setCursor(this.msAt(clientX));
-    const rect = this.cursor.getBoundingClientRect();
-    return { cursorMs: this.cursorMs, cursorX: rect.left + rect.width / 2 };
+    const { left, width } = boxOf(this.cursor);
+    return { cursorMs: this.cursorMs, cursorX: (left + width / 2) * sizeNow() };
   }
 
+  // Where the plot's time axis is, as pointer events count.
   private plotBox(): { left: number; width: number } {
-    const rect = this.canvas.getBoundingClientRect();
+    const size = sizeNow();
     return {
-      left: rect.left + SIDE * this.scale,
-      width: (this.logical - 2 * SIDE) * this.scale,
+      left: (boxOf(this.canvas).left + SIDE * this.scale) * size,
+      width: (this.logical - 2 * SIDE) * this.scale * size,
     };
   }
 
@@ -1404,7 +1413,10 @@ export class FieldGraph {
     if (event.defaultPrevented || !this.track) return;
     const key = event.key;
     if (key === "Backspace" && event.target === this.plot && this.host.partial(this.field)) this.commands.cut(this.field, "delete-selection");
-    else if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
+    else if (key === " " && event.target === this.plot && this.field.root.previousElementSibling?.matches(".field-container")) {
+      // In the editor only: in a review Space is Anki's (SPEC C20).
+      if (!event.repeat && !this.host.busy) this.host.playPause(this.field);
+    } else if (key === "+" || key === "=") this.zoomBy(ZOOM_FACTOR);
     else if (key === "-" || key === "_") this.zoomBy(1 / ZOOM_FACTOR);
     else if (key === "0") this.fit();
     else if ((key === "ArrowLeft" || key === "ArrowRight") && canPan(this.view))
@@ -1433,7 +1445,7 @@ export class FieldGraph {
 
   private scrollRange(): number {
     const scroller = this.scroller;
-    const client = scroller.clientWidth || scroller.getBoundingClientRect().width || 1;
+    const client = scroller.clientWidth || boxOf(scroller).width || 1;
     const measured = scroller.scrollWidth - client;
     return measured > 0 ? measured : Math.max(0, client * (this.spacerPercent / 100) - client);
   }
@@ -1470,7 +1482,7 @@ export class FieldGraph {
       cursorVisible: track !== null && !this.cursor.hidden,
       cursorMs: this.cursorMs,
       anchorMs: this.anchorMs,
-      cursorX: this.cursor.hidden ? 0 : this.cursor.getBoundingClientRect().left + 0.75,
+      cursorX: this.cursor.hidden ? 0 : (boxOf(this.cursor).left + 0.75) * sizeNow(),
       progressMs: this.live ? this.cursorMs : this.anchorMs,
       flag: this.flagText().join(" "),
       viewportStartMs: this.view.startMs,

@@ -16,6 +16,7 @@ from . import runtime
 from .errors import AQE_FILE_REVEAL_FAILED, AQE_RUNTIME_ASSET_MISSING, AQE_SETTINGS_INVALID_PAYLOAD
 from .l10n import tr
 from .settings import changes, checked, settings_config
+from .shortcuts import default_shortcuts
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -48,7 +49,10 @@ def open_settings(on_closed: Closed | None = None) -> HostDialog:
     if _open is None:
         controller = SettingsController(settings_config(runtime.config()))
         dialog = host().open(
-            TITLE, {"view": "settings", "config": controller.shown, "about": about()}, controller, size=SIZE
+            TITLE,
+            {"view": "settings", "config": controller.shown, "about": about(), "shortcuts": default_shortcuts()},
+            controller,
+            size=SIZE,
         )
         _open = dialog, controller
     dialog, controller = _open

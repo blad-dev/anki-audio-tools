@@ -24,6 +24,7 @@ import type {
   StatusEvent,
   StatusKind,
   ToolbarButton,
+  ToolbarCommand,
 } from "../shared/contracts";
 import { icon } from "./icons";
 import { errorPage } from "./links";
@@ -41,19 +42,15 @@ import {
   QUICK_OF,
   type RegionButton,
   type RegionOp,
-  type TakeCommand,
-  TITLES,
-  compressTitle,
-  convertTitle,
-  denoiseTitle,
   presetTitle,
   addStyle,
   isChoice,
   isEdit,
-  isMenuKind,
   mediaUrl,
   needsEngine,
 } from "./shared";
+import { setSize } from "./size";
+import { BACK, createTemplate, isHistory, isOwn, isStep, isTake, RECORD, type RowButton, STYLE } from "./toolbar";
 import { BUTTONS, type RowCommand } from "./buttons";
 import { t } from "../shared/t";
 
@@ -67,27 +64,19 @@ const LAZY_URL = ((document.currentScript as HTMLScriptElement | null)?.src || "
 const TEXT = {
   play: BUTTONS.play[0],
   pause: t`Pause`,
-  playTitle: BUTTONS.play[1],
   help: t`Help`,
-  helpTitle: t`Show editor help`,
   processing: t`Processing...`,
   noAudio: t`No [sound:...] reference found in the current field.`,
   analyzing: t`Analyzing...`,
   graph: BUTTONS.graph[0],
-  graphTitle: BUTTONS.graph[1],
   redraw: t`Redraw`,
-  redrawTitle: t`Redraw the pitch graph`,
 };
 
-type RowButton = ToolbarButton & { command: RowCommand };
 const REGION: readonly RegionOp[] = ["copy-selection", "delete-selection", "delete-rest"];
 const isRegion = (command?: string): command is RegionOp => REGION.includes(command as RegionOp);
 const isRegionButton = (item: ToolbarButton): item is RegionButton => isRegion(item.command);
 const isRowButton = (item: ToolbarButton): item is RowButton => !isRegionButton(item);
 
-const BACK = "chorusing-back";
-const FORWARD = "chorusing-forward";
-const RECORD = "record-voice";
 const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), ...REGION].map(
   (command) => ({ command, mode: "text" }),
 );
@@ -130,122 +119,6 @@ function emptyHistory(): Record<HistoryDirection, string[]> {
 const NO_SEEK = /\.(ogg|oga|opus)$/i;
 const MAX_COPY_MS = 300_000; // a mono copy of 5 minutes takes 29 MB
 
-// The buttons that are disabled for reasons of their own, not only by the lock.
-const isStep = (command: string | undefined): command is typeof BACK | typeof FORWARD => command === BACK || command === FORWARD;
-const isTake = (command: string | undefined): command is TakeCommand => command !== undefined && command.includes("record");
-const isHistory = (command: string | undefined): command is HistoryDirection => command === "undo" || command === "redo";
-const isOwn = (command: string | undefined): boolean => isHistory(command) || isStep(command) || isTake(command);
-
-// Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
-// icon with the label as its accessible name.
-function commandButton({ command, mode }: RowButton): string {
-  const [label, title, iconName] = BUTTONS[command];
-  const disabled = isOwn(command) ? " disabled" : "";
-  // aria-label before disabled, as a kept toolbar's reset writes them (see reset).
-  const named = mode === "icon" ? ` aria-label="${label}"` : "";
-  const look = mode === "icon" ? "sae-button sae-icon" : "sae-button";
-  return `<button type="button" class="${look}" data-sae-command="${command}" title="${title}"${named}${disabled}>${mode === "icon" ? icon(iconName) : label}</button>`;
-}
-
-function toggleButton(kind: MenuKind, popup: "menu" | "dialog", ariaLabel: string): string {
-  return (
-    `<button type="button" class="sae-button sae-split-toggle" data-sae-menu="${kind}" aria-haspopup="${popup}" aria-expanded="false" ` +
-    `aria-label="${ariaLabel}">${icon("chevron-down")}</button>`
-  );
-}
-
-function split(name: string, buttons: string, toggle: string): string {
-  return `<span class="sae-split" data-sae-split="${name}">${buttons}${toggle}</span>`;
-}
-
-function panel(label: string, title: string, body: string): string {
-  return `<span class="sae-panel" role="group" aria-label="${label}"><span aria-hidden="true" title="${title}">${label}</span>${body}</span>`;
-}
-
-// One template per toolbar configuration; every mount clones it (P1). The file picker (SPEC C8) is in every
-// toolbar, first and hidden until a field has two files: showing it costs a third of inserting it (P1). Slower+Faster and Volume -/+ share a
-// popover (F-TB-16, F-TB-17); Play, Undo and Redo are split buttons of their own (F-TB-06, F-TB-19).
-function createTemplate(toolbar: readonly RowButton[]): HTMLTemplateElement {
-  let html = "";
-  let paired = false;
-  for (let index = 0; index < toolbar.length; index += 1) {
-    const item = toolbar[index];
-    const command = item.command;
-    if (isEdit(command)) {
-      const kind = QUICK_OF[command];
-      let group = commandButton(item);
-      while (index + 1 < toolbar.length && isEdit(toolbar[index + 1].command) && QUICK_OF[toolbar[index + 1].command as EditOp] === kind) {
-        index += 1;
-        group += commandButton(toolbar[index]);
-      }
-      html += split(kind, group, toggleButton(kind, "dialog", t`${TITLES[kind]} quick settings`));
-    } else if (command === BACK && toolbar[index + 1]?.command === FORWARD) {
-      // The Markers panel (F-CHO-03): both buttons or, as single buttons, one.
-      const both = commandButton(item) + commandButton(toolbar[(index += 1)]);
-      html += panel(t`Markers`, t`Move the selected region between practice markers.`, both);
-    } else if (command === RECORD) {
-      // Python shows the recording panel's four buttons or none (F-TB-21..24).
-      const four = toolbar.slice(index, index + 4).map(commandButton).join("");
-      index += 3;
-      const about = t`Record your voice for the current graph, then play, share, or show your latest recording.`;
-      html += panel(t`Record / Play yours`, about, split(RECORD, four, toggleButton(RECORD, "dialog", t`Record quick settings`)));
-    } else if (command === "show-file" || command === "settings" || isStep(command)) {
-      html += commandButton(item);
-    } else {
-      const history = isHistory(command);
-      const pair = command === "undo" && toolbar[index + 1]?.command === "redo"; // they wrap together
-      const name = BUTTONS[command][0];
-      const label = history ? t`${name} history` : t`${name} quick settings`;
-      if (pair) html += '<span class="sae-pair">';
-      html += split(command, commandButton(item), toggleButton(command as MenuKind, history ? "menu" : "dialog", label));
-      if (paired) html += "</span>";
-      paired = pair;
-    }
-  }
-  const template = document.createElement("template");
-  const picker =
-    '<span class="sae-split" data-sae-split="file" hidden>' +
-    '<button type="button" class="sae-button" data-sae-menu="file" aria-haspopup="menu" aria-expanded="false"></button></span>';
-  const help = `<button type="button" class="sae-help" aria-expanded="false" title="${TEXT.helpTitle}">${icon("circle-help")}${TEXT.help}</button>`;
-  template.innerHTML = `<div class="sae-controls" role="toolbar">${picker}${html}${help}<span class="sae-status" role="status" aria-live="polite"></span></div>`;
-  return template;
-}
-
-const STYLE =
-  // Anki's theme, not the desktop's, also where Anki's page does not say so (the reviewer).
-  ".sae-controls{color-scheme:light}.night-mode .sae-controls{color-scheme:dark}" +
-  ".sae-controls{--sae-border:var(--border,rgba(128,128,128,.55));position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 10px;padding:6px 8px;" +
-  'border:1px solid var(--sae-border);border-radius:10px;font:12px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}' +
-  // Room for the file chip on the top border, only where there is one (SPEC C8: one file looks as before).
-  ".sae-controls[data-files]{margin-top:14px}" +
-  '.sae-controls[data-busy="true"]{border-style:dashed}' +
-  // Under .sae-controls, so that Anki's own style of every button does not win.
-  ".sae-controls .sae-button{font:inherit;box-sizing:border-box;height:27px;margin:0;padding:4px 8px;border-radius:7px;cursor:pointer;" +
-  "border:1px solid var(--sae-border);background:transparent;color:inherit}" +
-  ".sae-controls .sae-button.sae-icon{min-width:30px;padding:4px 6px}" +
-  // Anki greys a disabled button's text itself: with the fading it would be hardly visible.
-  ".sae-controls :is(.sae-button,.sae-graph-zoom button):disabled{opacity:.45;cursor:not-allowed;color:inherit!important;background:transparent!important;" +
-  "border-bottom-color:var(--sae-border)!important}" +
-  // Help has its row: the triangle before it turns when the panel is open (F-STA-03).
-  ".sae-controls .sae-help{display:flex;flex:1 0 100%;align-items:center;gap:5px;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}" +
-  '.sae-help::before{content:"";border:solid transparent;border-width:4px 0 4px 6px;border-left-color:currentColor;transform-origin:35% 50%;transition:transform .12s}' +
-  ".sae-status{flex:1 0 100%;white-space:pre-wrap}" +
-  '.sae-status[data-kind="error"]{font-weight:700}' +
-  ".sae-status :is(a,button){margin:0 0 0 6px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}" +
-  ".sae-button>svg{display:block}" +
-  ".sae-split,.sae-pair{display:inline-flex}.sae-pair{gap:5px}.sae-split[hidden]{display:none}" +
-  ".sae-panel{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:9px;background:color-mix(in srgb,Canvas 94%,var(--sae-border))}" +
-  ".night-mode .sae-panel{background:color-mix(in srgb,Canvas 90%,var(--sae-border))}.sae-panel>span:first-child{font-size:11px;padding:0 5px;white-space:nowrap}" +
-  ".sae-controls .sae-panel .sae-button{background:color-mix(in srgb,Canvas 90%,transparent)!important}" +
-  // The file chip sits on the top border, out of the flow: showing it moves no button, and a one-file field looks as before.
-  '.sae-split[data-sae-split="file"]{position:absolute;top:-13px;right:10px;background:var(--canvas,Canvas)}' +
-  '.sae-controls [data-sae-split="file"]>.sae-button{height:auto;padding:1px 6px;font-size:11px;line-height:13px;border-radius:4px}' +
-  ".sae-controls .sae-split>.sae-button:not(:last-of-type){border-right-width:0;border-top-right-radius:0;border-bottom-right-radius:0;padding:4px 6px}" +
-  ".sae-controls .sae-split>.sae-button:not(:first-of-type){border-top-left-radius:0;border-bottom-left-radius:0}" +
-  ".sae-controls .sae-split>.sae-split-toggle{width:16px;padding:0 1px}.sae-split-toggle>svg{width:12px;height:12px}" +
-  ".sae-spin::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:-1px;" +
-  "border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sae-spin .8s linear infinite}" +
-  "@keyframes sae-spin{to{transform:rotate(360deg)}}";
 
 class Runtime implements MenuHost {
   private templates = new Map<string, HTMLTemplateElement>();
@@ -316,6 +189,7 @@ class Runtime implements MenuHost {
     this.typedAt = -Infinity;
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
+    setSize(data.size ?? 1);
     this.quick = { ...this.quick, ...data.quick };
     this.presets = data.presets ?? [];
     const toolbar = data.toolbar ?? ALL_TEXT;
@@ -358,7 +232,12 @@ class Runtime implements MenuHost {
       this.applyDefaults(event.quick, event.play);
       return;
     }
-    const field = this.fields.get(event.ord);
+    let field = this.fields.get(event.ord);
+    if (!field && event.type === "source" && event.html) {
+      this.waiting.push(event); // Copy to field: this one had no audio before (SPEC C18)
+      this.mountReady(this.timings[this.timings.length - 1]);
+      field = this.fields.get(event.ord);
+    }
     if (!field) {
       if (event.type === "history" && this.waiting.some((item) => item.ord === event.ord)) this.early.set(`${event.ord}:${event.file}`, event);
       return;
@@ -407,6 +286,7 @@ class Runtime implements MenuHost {
     let template = this.templates.get(key);
     if (!template) {
       template = createTemplate(toolbar);
+      this.menus?.titles(template.content);
       this.templates.set(key, template);
     }
     return template;
@@ -427,20 +307,6 @@ class Runtime implements MenuHost {
     this.pauses.set(field.ord, seconds);
   }
 
-  // Convert and Compress name the field's format and level (F-TB-11, F-TB-12); written only when changed (P1).
-  syncTitles(field: FieldControls): void {
-    const titles: ReadonlyArray<readonly [string, string]> = [
-      ["convert", convertTitle(this.quickValue(field.ord, "output_format"))],
-      ["reduce-size", compressTitle(this.quickValue(field.ord, "size_reduction_mode"))],
-      ["denoise", denoiseTitle(this.quickValue(field.ord, "denoise_algorithm"))],
-      ["preset", presetTitle(this.presets[field.preset]?.name ?? "")],
-    ];
-    for (const [command, title] of titles) {
-      const button = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
-      if (button && button.title !== title) button.title = title;
-    }
-  }
-
   // New defaults reach every field position that has not set its own value (F-SPL-06); a value equal to the
   // new default is no longer the field's own.
   private applyDefaults(quick: QuickSettings, play: PlaySettings): void {
@@ -456,7 +322,7 @@ class Runtime implements MenuHost {
     for (const [ord, pause] of this.pauses) if (pause === play.pause) this.pauses.delete(ord);
     for (const field of this.fields.values()) {
       field.pause = this.pauses.get(field.ord) ?? play.pause;
-      this.syncTitles(field);
+      this.menus?.syncTitles(field);
     }
     this.menus?.refresh();
   }
@@ -523,7 +389,7 @@ class Runtime implements MenuHost {
       if (this.drawsGraphs) this.undrawn.push(controls);
       if (kept) this.reset(controls);
       this.syncPicker(controls);
-      this.syncTitles(controls);
+      this.menus?.syncTitles(controls);
       if (this.busy) this.setLocked(controls, true);
       if (this.engine) this.showEngine(controls);
       for (let index = 0; index < files.length; index += 1) {
@@ -547,6 +413,16 @@ class Runtime implements MenuHost {
     if (timing.mountMs) timing.mountMs += performance.now() - started;
   }
 
+  private release(field: FieldControls): void {
+    this.stopPlayback(field);
+    this.menus?.dropGraph(field);
+    this.dropCopy(field);
+    if (!field.audio) return;
+    field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
+    field.audio.load?.();
+    field.audio.remove();
+  }
+
   private dispose(): void {
     this.closeMenus();
     this.busy = null;
@@ -555,14 +431,7 @@ class Runtime implements MenuHost {
     this.observer?.disconnect();
     this.observer = null;
     for (const field of this.fields.values()) {
-      this.stopPlayback(field);
-      this.menus?.dropGraph(field);
-      this.dropCopy(field);
-      if (field.audio) {
-        field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
-        field.audio.load?.();
-        field.audio.remove();
-      }
+      this.release(field);
       this.spare.set(field.ord, { root: field.root, template: this.template });
     }
     this.fields.clear();
@@ -610,8 +479,13 @@ class Runtime implements MenuHost {
     if (this.menus) return this.menus;
     const factory = win.__snappyLazy;
     if (factory) {
-      this.menus = factory(this);
-      return this.menus;
+      const menus = (this.menus = factory(this));
+      for (const { content } of this.templates.values()) menus.titles(content);
+      for (const field of this.fields.values()) {
+        menus.titles(field.root);
+        menus.syncTitles(field);
+      }
+      return menus;
     }
     if (!this.lazy) {
       const script = (this.lazy = document.createElement("script"));
@@ -732,12 +606,11 @@ class Runtime implements MenuHost {
     event.preventDefault();
     const menuKind = button.dataset.saeMenu;
     if (menuKind !== undefined) {
-      if (!isMenuKind(menuKind)) return;
       if (this.menus?.isOpen()) {
         this.menus.close(false);
         return;
       }
-      this.withMenus(field, (menus) => this.busy || menus.open(field, menuKind));
+      this.withMenus(field, (menus) => this.busy || menus.open(field, menuKind as MenuKind));
       return;
     }
     const unplayable = button.dataset.saeRecover;
@@ -751,7 +624,7 @@ class Runtime implements MenuHost {
       this.playPause(field);
     } else if (isEdit(command)) {
       this.startEdit(field, command);
-    } else if (isChoice(command)) {
+    } else if (isChoice(command) || command === "loudness") {
       this.withMenus(field, (menus) => menus.commands.run(field, command));
     } else if (command === "preset") {
       this.runPreset(field);
@@ -846,8 +719,8 @@ class Runtime implements MenuHost {
     const state = field.graph ? "redraw" : "graph";
     if (button.dataset.saeGraph === state) return;
     button.dataset.saeGraph = state;
-    const [label, title] = field.graph ? [TEXT.redraw, TEXT.redrawTitle] : [TEXT.graph, TEXT.graphTitle];
-    button.title = title;
+    const label = field.graph ? TEXT.redraw : TEXT.graph;
+    this.menus?.syncTitles(field);
     if (button.hasAttribute("aria-label")) button.setAttribute("aria-label", label);
     else button.textContent = label;
   }
@@ -977,6 +850,12 @@ class Runtime implements MenuHost {
     if (field.state !== "playing" || audio.paused || audio.currentTime * 1000 < field.windowEnd) return false;
     this.passEnded(field, audio);
     return true;
+  }
+
+  // A shortcut (SPEC C20): the menus know which field it is for.
+  key(command: ToolbarCommand): void {
+    const [field] = this.fields.values();
+    if (field) this.withMenus(field, (menus) => menus.key(command));
   }
 
   send(command: BridgeCommand): void {
@@ -1249,6 +1128,7 @@ class Runtime implements MenuHost {
 
   // A refused play (no autoplay without a gesture) leaves the field stopped; an AbortError is our own pause.
   private playAudio(field: FieldControls, audio: HTMLAudioElement): void {
+    audio.playbackRate = this.quickValue(field.ord, "playback_speed_percent") / 100;
     void audio.play()?.catch((error: unknown) => {
       if ((error as Error | null)?.name === "NotAllowedError" && field.audio === audio) this.stopPlayback(field);
     });
@@ -1357,6 +1237,8 @@ class Runtime implements MenuHost {
 
   private applyStatus(field: FieldControls, event: StatusEvent): void {
     this.setStatus(field, event.kind, event.text, { code: event.code, title: event.title });
+    const { copied } = event;
+    if (copied) this.withMenus(field, (menus) => menus.offerRemoval(field, copied));
     if (event.kind === "processing") return;
     if (this.analyzing === field || (this.drawing === field && this.busy !== field && event.kind === "error")) {
       // Graph or Redraw failed: the graph area stays, empty, and the button reads Redraw (F-TB-07).
@@ -1374,6 +1256,12 @@ class Runtime implements MenuHost {
   private applySource(field: FieldControls, event: SourceEvent): void {
     this.stopPlayback(field);
     this.showSounds(field, event.html);
+    if (event.html !== undefined && !event.files.length) {
+      this.release(field); // Python took its only sound out again (SPEC C18)
+      this.fields.delete(field.ord);
+      field.root.remove();
+      return;
+    }
     const picked = field.filename;
     const kept = picked !== null && event.files[field.file] === picked;
     field.files = event.files.slice();

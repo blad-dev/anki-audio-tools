@@ -1,0 +1,53 @@
+"""The keyboard shortcuts (SPEC C20): which button has which key."""
+
+from __future__ import annotations
+
+import pytest
+from snappy_audio_editor.shortcuts import chosen_shortcuts, default_shortcuts, shortcuts
+
+DEFAULTS = {"play": "Ctrl+Shift+Space", "graph": "Ctrl+Shift+G", "undo": "Ctrl+Shift+Z", "redo": "Ctrl+Shift+Y"}
+
+
+@pytest.fixture(autouse=True)
+def _linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+
+
+def test_four_buttons_have_a_key_and_a_mac_other_ones_for_undo_and_redo(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert shortcuts({}) == default_shortcuts() == DEFAULTS
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert shortcuts({}) == {**DEFAULTS, "undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K"}
+
+
+def test_the_users_own_keys_go_before_the_defaults() -> None:
+    config = {"keyboard_shortcuts": {"play": "", "faster": "F6", "slower": "Ctrl+Shift+G"}}
+    assert shortcuts(config) == {
+        "faster": "F6",
+        "slower": "Ctrl+Shift+G",  # and no longer Graph's
+        "undo": "Ctrl+Shift+Z",
+        "redo": "Ctrl+Shift+Y",
+    }
+
+
+@pytest.mark.parametrize(
+    "broken", [None, 3, [], {"faster": 3}, {"faster": "E"}, {"nothing": "F6"}, {"faster": "Shift+E"}]
+)
+def test_a_broken_setting_leaves_the_defaults(broken: object) -> None:
+    assert shortcuts({"keyboard_shortcuts": broken}) == DEFAULTS
+    assert chosen_shortcuts(broken) is None
+
+
+def test_only_what_differs_from_the_defaults_is_kept() -> None:
+    assert chosen_shortcuts({"play": "Ctrl+Shift+Space", "redo": "", "faster": "", "graph": "Alt+G"}) == {
+        "redo": "",
+        "graph": "Alt+G",
+    }
+
+
+@pytest.mark.parametrize("keys", ["F6", "Shift+F6", "Ctrl+Alt+Shift+Left", "Meta+Ctrl+1", "Alt+Space"])
+def test_every_key_the_settings_can_make_is_known_to_qt(keys: str) -> None:
+    from aqt.qt import QKeySequence
+
+    assert chosen_shortcuts({"faster": keys}) == {"faster": keys}
+    sequence = QKeySequence.fromString(keys, QKeySequence.SequenceFormat.PortableText)
+    assert sequence.toString(QKeySequence.SequenceFormat.PortableText) == keys

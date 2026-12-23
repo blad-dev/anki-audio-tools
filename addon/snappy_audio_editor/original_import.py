@@ -52,8 +52,10 @@ def merged_config(
     version = theirs.get("_config_version")
     if BUTTONS in theirs and isinstance(buttons, list) and not (isinstance(version, int) and version >= 2):
         buttons += [button for button in BUTTONS_OF_VERSION_2 if button not in buttons]
-    if BUTTONS in theirs and isinstance(buttons, list) and any(button in buttons for button in BUTTONS_OF_VERSION_2):
-        buttons.append("aqe:copy-selection")  # the original has none (SPEC C14)
+    if BUTTONS in theirs and isinstance(buttons, list) and buttons:  # what the original lacks (SPEC C14, C17, C18)
+        if any(button in buttons for button in BUTTONS_OF_VERSION_2):
+            buttons.append("aqe:copy-selection")
+        buttons += ["aqe:copy-file", "aqe:loudness"]
     return config
 
 

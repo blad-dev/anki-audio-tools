@@ -3,6 +3,7 @@
 import type {
   BridgeCommand,
   ConvertFormat,
+  Copied,
   EditOp,
   GraphEvent,
   GraphSettings,
@@ -27,7 +28,7 @@ import { t } from "../shared/t";
 export type { Range };
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise" | "remove-pauses" | "pitch-hum";
-export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | "preset" | QuickKind | ChoiceKind;
+export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | "preset" | "copy-file" | "copy-selection" | "region" | QuickKind | ChoiceKind;
 export type TakeCommand = Extract<ToolbarCommand, "record-voice" | "play-recording" | "share-recording" | "show-recording-file">;
 export type PlayState = "stopped" | "playing" | "paused";
 
@@ -117,7 +118,6 @@ export interface MenuHost {
   setLocal<K extends QuickKey>(ord: number, key: K, value: QuickSettings[K]): void;
   /** The pause between repeats, in seconds; the field position keeps it for later notes. */
   setPause(field: FieldControls, seconds: number): void;
-  syncTitles(field: FieldControls): void;
   /** What a press on the toolbar's Play does. */
   playPause(field: FieldControls): void;
   /** The page still has the field. */
@@ -159,11 +159,19 @@ export interface MenuHost {
 // The split buttons' menus and popovers, from editor-lazy.js.
 export interface Menus {
   readonly commands: Commands;
+  /** Gives a toolbar, or the template of one, its tooltips. */
+  titles(root: ParentNode): void;
+  /** The tooltips that name what the field has chosen, or whether its graph is drawn. */
+  syncTitles(field: FieldControls): void;
   open(field: FieldControls, kind: MenuKind): void;
   close(refocus: boolean): void;
   isOpen(): boolean;
   /** Opens or closes the field's Help panel under ``toggle`` (F-STA-03). */
   help(field: FieldControls, toggle: HTMLElement): void;
+  /** A shortcut (SPEC C20): runs ``command`` in the field being typed in, else in the first one with audio. */
+  key(command: ToolbarCommand): void;
+  /** After a copy its status offers to remove it again (SPEC C18). */
+  offerRemoval(field: FieldControls, copied: Copied): void;
   /** A click anywhere: closes the menu when outside it; true when the click belonged to the menu. */
   click(event: Event, target: Element | null): boolean;
   /** New defaults (F-SPL-06): an open popover shows the field's values again. */
@@ -272,14 +280,11 @@ export const PAUSE_KEYS = {
   silero_vad: ["pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise"],
 } as const;
 export const presetTitle = (name: string): string => t`Running ${name}...`;
-export const PAUSES_TITLE = t`Create a new file with shorter pauses`;
-export const HUM_TITLE = t`Create a new file that turns speech into a pitch-preserving hum`;
-export const SHARE_TITLE = t`Share this file online and copy the link to the clipboard`;
 export const QUICK_KEY: Readonly<Record<QuickKind, "speed_step" | "volume_step_db">> = { speed: "speed_step", volume: "volume_step_db" };
 export const QUICK_OF: Readonly<Record<EditOp, QuickKind>> = { slower: "speed", faster: "speed", "volume-down": "volume", "volume-up": "volume" };
 
 // What works while the audio engine is still being downloaded.
-const WITHOUT_ENGINE = ["play", "undo", "redo", "share", "show-file", "settings", "file"];
+const WITHOUT_ENGINE = ["play", "undo", "redo", "share", "copy-file", "show-file", "settings", "file"];
 export function needsEngine({ dataset }: HTMLElement): boolean {
   const command = dataset.saeCommand ?? dataset.saeMenu;
   return command !== undefined && !WITHOUT_ENGINE.includes(command);
@@ -293,41 +298,14 @@ export function isChoice(kind: string | undefined): kind is ChoiceKind {
   return kind === "convert" || kind === "share" || kind === "reduce-size" || kind === "denoise" || kind === "remove-pauses" || kind === "pitch-hum";
 }
 
-export function isMenuKind(kind: string | undefined): kind is MenuKind {
-  return (
-    kind === "undo" ||
-    kind === "redo" ||
-    kind === "play" ||
-    kind === "file" ||
-    kind === "graph" ||
-    kind === "record-voice" ||
-    kind === "preset" ||
-    kind === "speed" ||
-    kind === "volume" ||
-    isChoice(kind)
-  );
-}
-
 export function formatLabel(format: ConvertFormat): string {
   return format === "source" ? t`Same as source` : format.toUpperCase();
 }
 
-export function convertTitle(format: ConvertFormat): string {
-  return t`Create a new ${formatLabel(format)} file`;
-}
-
 export const DENOISE_NAMES: Readonly<Record<DenoiseAlgorithm, string>> = { standard: t`Standard`, rnnoise: t`RNNoise`, dpdfnet: t`DPDFNet`, voice_only: t`Spleeter` };
-
-export function denoiseTitle(algorithm: DenoiseAlgorithm): string {
-  return t`Create a new file cleaned with ${DENOISE_NAMES[algorithm]}`;
-}
 
 const LEVEL_LABELS: Readonly<Record<SizeReductionMode, string>> = { gentle: t`Gentle`, normal: t`Normal`, aggressive: t`Aggressive` };
 export const levelLabel = (mode: SizeReductionMode): string => LEVEL_LABELS[mode];
-
-export function compressTitle(mode: SizeReductionMode): string {
-  return t`Compress audio with ${levelLabel(mode)} compression`;
-}
 
 export function mediaUrl(filename: string): string {
   return encodeURIComponent(filename).replace(/%2F/g, "/");
