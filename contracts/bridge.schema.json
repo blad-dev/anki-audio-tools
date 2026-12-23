@@ -501,6 +501,7 @@
         "kind": { "$ref": "#/$defs/StatusKind" },
         "text": { "type": "string" },
         "code": { "type": "string" },
+        "aside": { "type": "boolean", "description": "About something beside the work, e.g. that Settings opened: it ends no lock, and is not shown over running work." },
         "copied": { "$ref": "#/$defs/Copied", "description": "What was just copied: the status offers to remove it again (SPEC C18)." },
         "title": { "type": "string", "description": "Tooltip of the status line, e.g. the engine's command (F-STA-01)." }
       }

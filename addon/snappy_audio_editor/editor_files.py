@@ -32,6 +32,7 @@ from .editor_session import (
     log,
     media_dir,
     send,
+    send_aside,
     send_error,
     send_status,
     session_of,
@@ -80,11 +81,11 @@ def reveal(editor: Any, session: EditorSession, fs: FieldSession, path: Path) ->
     try:
         file_reveal.reveal(path)
     except FileNotFoundError:
-        send_error(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
+        send_aside(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
     except file_reveal.RevealError as exc:
-        send_error(editor, session.token, fs.ord, str(exc), AQE_FILE_REVEAL_FAILED)
+        send_aside(editor, session.token, fs.ord, str(exc), AQE_FILE_REVEAL_FAILED)
     else:
-        send_status(editor, session.token, fs.ord, "info", tr("Showing {0} in folder", name))
+        send_aside(editor, session.token, fs.ord, tr("Showing {0} in folder", name))
 
 
 def share(editor: Any, session: EditorSession, fs: FieldSession, path: Path, target: object) -> None:

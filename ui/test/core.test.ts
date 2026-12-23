@@ -1055,9 +1055,11 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       audio(0).dispatchEvent(new Event("error"));
       await vi.waitFor(() => expect(status(0).textContent).toContain("AQE-MEDIA-002"));
       status(0).textContent = "";
+      calls.length = 0;
       button(0, "play").click();
+      expect(calls).toEqual(["load a.mp3", "play a.mp3 at 0"]); // it may be there by now, after a sync
+      audio(0).dispatchEvent(new Event("error"));
       await vi.waitFor(() => expect(status(0).textContent).toContain("AQE-MEDIA-002"));
-      expect(calls).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -2553,6 +2555,32 @@ describe("Stop (SPEC C32)", () => {
     button(0, "faster").click();
     vi.advanceTimersByTime(500);
     expect(stop()).toBeNull(); // the wait begins anew
+  });
+
+  it("comes also while another field's graph is drawn by itself (F-GRA-09)", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }, { ord: 1, files: ["b.mp3"] }], test: true } as MountData);
+    button(0, "faster").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const other = (kind: string, text: string) => runtime.receive({ type: "status", note: "n1", ord: 1, kind, text } as Parameters<typeof runtime.receive>[0]);
+    other("processing", "Analyzing...");
+    button(0, "faster").click();
+    vi.advanceTimersByTime(500);
+    other("processing", "Still analyzing...");
+    vi.advanceTimersByTime(500);
+    expect(stop()).not.toBeNull();
+  });
+
+  it("a word on something beside the work ends no lock", async () => {
+    const runtime = await mounted();
+    const aside = { type: "status", note: "n1", ord: 0, kind: "info", text: "Closed settings.", aside: true } as const;
+    runtime.receive(aside);
+    expect(controls()[0].querySelector(".sae-status")!.textContent).toBe("Closed settings.");
+    button(0, "faster").click();
+    const working = controls()[0].querySelector(".sae-status")!.textContent;
+    runtime.receive(aside);
+    expect(button(0, "faster").disabled).toBe(true);
+    expect(controls()[0].querySelector(".sae-status")!.textContent).toBe(working);
   });
 
   it("is not there for an upload, which cannot be taken back, but for the edit after it", async () => {

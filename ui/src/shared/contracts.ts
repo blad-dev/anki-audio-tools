@@ -659,6 +659,7 @@ export interface StatusEvent {
   kind: StatusKind;
   text: string;
   code?: string;
+  aside?: boolean;
   copied?: Copied;
   title?: string;
 }

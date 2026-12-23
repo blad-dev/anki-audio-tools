@@ -153,10 +153,8 @@ export abstract class Playback {
     for (const other of this.fields.values()) if (other !== field) this.stopPlayback(other); // one at a time
     field.afterEdit = afterEdit;
     field.moved = false;
-    if (audio.error) {
-      this.explainError(field, audio);
-      return;
-    }
+    // The file may have come since, with a sync; else the error comes again, and is explained then.
+    if (audio.error) this.setSource(field, audio, audio.getAttribute("src") ?? "");
     const region = this.windowOf(field, atRegionStart);
     field.windowEnd = region && region.endMs < (field.track?.duration_ms ?? 0) ? region.endMs : Infinity;
     this.setPlayState(field, "playing");

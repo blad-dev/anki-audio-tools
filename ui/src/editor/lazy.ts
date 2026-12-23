@@ -90,7 +90,8 @@ class SplitMenus implements Menus {
   // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
   private graphs = new Map<FieldControls, FieldGraph>();
   private readonly voices: Voices;
-  private patience = 0; // until a running command gets its Stop
+  private patience = 0; // until a running command gets its Stop, and whose it is
+  private patient: FieldControls | null = null;
   private stoppable = false; // it has it
   private prepared: { field: FieldControls; graph: FieldGraph } | null = null;
   private resized =
@@ -517,6 +518,7 @@ class SplitMenus implements Menus {
   }
 
   working(field: FieldControls, busy: boolean): void {
+    if (this.host.busy && this.host.busy !== field) return; // a graph that another field draws by itself
     if (!busy) {
       clearTimeout(this.patience);
       this.patience = 0;
@@ -524,7 +526,9 @@ class SplitMenus implements Menus {
       this.commands.sharing = false;
     } else if (this.stoppable) {
       this.offerStop(field); // the status has a new text
-    } else if (!this.patience) {
+    } else if (!this.patience || this.patient !== field) {
+      clearTimeout(this.patience);
+      this.patient = field;
       this.patience = window.setTimeout(() => {
         this.patience = 0;
         this.stoppable = this.host.busy === field && !this.voices.active(field) && !this.commands.sharing;

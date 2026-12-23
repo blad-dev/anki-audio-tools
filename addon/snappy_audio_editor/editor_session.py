@@ -31,6 +31,7 @@ if TYPE_CHECKING:
         GraphSettings,
         HistoryEvent,
         SourceEvent,
+        StatusEvent,
         StatusKind,
     )
 
@@ -53,6 +54,7 @@ class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
     __slots__ = (
+        "behind",
         "copies",
         "fields",
         "lost",
@@ -65,7 +67,6 @@ class EditorSession:
         "takes",
         "token",
         "typed_at",
-        "behind",
         "unseen",
     )
 
@@ -268,6 +269,14 @@ def send_error(editor: Any, token: str, ord_: int, text: str, code: str) -> None
 
 def send_status(editor: Any, token: str, ord_: int, kind: StatusKind, text: str) -> None:
     send(editor, {"type": "status", "note": token, "ord": ord_, "kind": kind, "text": text})
+
+
+def send_aside(editor: Any, token: str, ord_: int, text: str, code: str | None = None) -> None:
+    """About something the page did not wait for: whatever runs there by now goes on, and stays locked."""
+    status: StatusEvent = {"type": "status", "note": token, "ord": ord_, "kind": "info", "text": text, "aside": True}
+    if code is not None:
+        status = {**status, "kind": "error", "code": code}
+    send(editor, status)
 
 
 def trash(name: str | None) -> None:

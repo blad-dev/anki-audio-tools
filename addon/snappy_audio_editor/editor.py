@@ -59,6 +59,7 @@ from .editor_session import (
     once_saved,
     prefetch,
     send,
+    send_aside,
     send_error,
     send_status,
     session_of,
@@ -220,16 +221,15 @@ def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
         session = session_of(editor)
         if editor is None or session is None or not session.fields:
             return  # another note by now, without audio
-        if session.busy:  # any word of ours would unlock the page now, and end a recording there without its Stop
-            if saved:  # with the new settings once that is done; nothing is taken from under it
-                later(RETRY_MS, lambda: closed(saved))
+        if saved and session.busy:  # with the new settings once that is done; nothing is taken from under it
+            later(RETRY_MS, lambda: closed(saved))
             return
         if saved:
             session = _show_settings(editor, session)
-        send_status(editor, session.token, ord_ if ord_ in session.fields else min(session.fields), "info", CLOSED)
+        send_aside(editor, session.token, ord_ if ord_ in session.fields else min(session.fields), CLOSED)
 
     open_settings(closed)
-    send_status(editor, session.token, ord_, "info", OPENED)
+    send_aside(editor, session.token, ord_, OPENED)
 
 
 def _show_settings(editor: Any, session: EditorSession) -> EditorSession:
@@ -477,7 +477,7 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
     for key, value in values.items() if isinstance(values, dict) else ():
         checked[key] = play_value(key, value) if key in PLAY_KEYS else quick_value(key, value)
     if not checked or None in checked.values():
-        send_error(editor, session.token, ord_, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
+        send_aside(editor, session.token, ord_, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
         return
     config = {**current_config(), **checked}
     mw.addonManager.writeConfig(__name__, config)
@@ -492,8 +492,8 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
             "quick": quick_settings(config),
             "play": play_settings(config),
         },
-        {"type": "status", "note": session.token, "ord": ord_, "kind": "info", "text": SPLIT_DEFAULTS_SAVED},
     )
+    send_aside(editor, session.token, ord_, SPLIT_DEFAULTS_SAVED)
 
 
 def show_new_audio(editor: Any) -> None:

@@ -742,6 +742,12 @@ class Runtime extends Playback implements MenuHost {
       if (field.state === "playing") this.tick(field);
       if (this.drawing === field) this.drawing = null;
       this.drawNext();
+    } else if (asked) {
+      this.follow(field); // its sound changed while the lock kept the new one waiting
+    } else if (this.drawing === field && this.busy) {
+      this.drawing = null; // likewise: its turn comes again after the lock
+      field.graph = false;
+      this.undrawn.unshift(field);
     }
   }
 
@@ -962,10 +968,11 @@ class Runtime extends Playback implements MenuHost {
   }
 
   private applyStatus(field: FieldControls, event: StatusEvent): void {
+    if (event.aside && this.busy === field) return;
     this.setStatus(field, event.kind, event.text, { code: event.code, title: event.title });
     const { copied } = event;
     if (copied) this.withMenus(field, (menus) => menus.offerRemoval(field, copied));
-    if (event.kind === "processing") return;
+    if (event.kind === "processing" || event.aside) return;
     if (this.analyzing === field || (this.drawing === field && this.busy !== field && event.kind === "error")) {
       // Graph or Redraw failed: the graph area stays, empty, and the button reads Redraw (F-TB-07).
       if (this.analyzing === field) this.analyzing = null;
@@ -986,6 +993,8 @@ class Runtime extends Playback implements MenuHost {
       this.release(field); // Python took its only sound out again (SPEC C18)
       this.fields.delete(field.ord);
       field.root.remove();
+      this.undrawn = this.undrawn.filter((each) => each !== field);
+      this.skipDrawing(field);
       return;
     }
     const picked = field.filename;
@@ -996,10 +1005,13 @@ class Runtime extends Playback implements MenuHost {
     this.select(field, kept ? field.file : Math.max(0, picked === null ? 0 : field.files.indexOf(picked)));
     if (this.busy !== field) this.setStatus(field, "info", "");
     this.follow(field);
-    if (this.drawing === field && field.filename === null) {
-      this.drawing = null;
-      this.drawNext();
-    }
+    if (field.filename === null) this.skipDrawing(field);
+  }
+
+  // Its sound is gone, and with it the graph that was being drawn by itself.
+  private skipDrawing(field: FieldControls): void {
+    if (this.drawing === field) this.drawing = null;
+    this.drawNext();
   }
 
   // Anki leaves the input that has the caret as it is.

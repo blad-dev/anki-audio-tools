@@ -242,6 +242,30 @@ describe("the Graph button", () => {
     expect(analyzeCommands()[1]).toMatchObject({ ord: 1 });
   });
 
+  it("a copy removed again while its graph is drawn or waits for it stops none of the next (SPEC C18)", async () => {
+    const runtime = await loadRuntime();
+    document.querySelector(".fields")!.insertAdjacentHTML("beforeend", '<div class="field-container" data-index="2"></div>');
+    const fields = [0, 1, 2].map((ord) => ({ ord, files: [`${ord}.wav`] }));
+    runtime.mount({ note: "n1", fields, test: true, graph: true } as unknown as MountData);
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(1));
+    runtime.receive({ type: "source", note: "n1", ord: 1, files: [], html: "" });
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: [], html: "" });
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(2));
+    expect(analyzeCommands()[1]).toMatchObject({ ord: 2 });
+  });
+
+  it("the sound changes while the user waits for Graph: the new one is analyzed", async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true } as unknown as MountData);
+    root().querySelector<HTMLButtonElement>('[data-sae-command="graph"]')!.click();
+    expect(analyzeCommands()).toHaveLength(1);
+    runtime.receive({ type: "source", note: "n1", ord: 0, files: ["new.wav"] });
+    runtime.receive(track("a.wav"));
+    expect(analyzeCommands()).toHaveLength(2);
+    runtime.receive(track("new.wav"));
+    await vi.waitFor(() => expect(api().graph(0)).toMatchObject({ hasTrack: true }));
+  });
+
   it("a toolbar without Graph or Play has a graph without their controls (F-GRA-03)", async () => {
     const runtime = await loadRuntime();
     const toolbar = [{ command: "slower", mode: "text" }] as MountData["toolbar"];

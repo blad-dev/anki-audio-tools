@@ -720,6 +720,7 @@ if TYPE_CHECKING:
         kind: StatusKind
         text: str
         code: NotRequired[str]
+        aside: NotRequired[bool]
         copied: NotRequired[Copied]
         title: NotRequired[str]
 
