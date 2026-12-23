@@ -8,9 +8,11 @@ import os
 from pathlib import Path
 
 from tests.e2e.cursor_helpers import open_real_graph_editor, real_clip, real_mp3, shift_drag, wait_for_graph
+from tests.e2e.dialog_helpers import open_settings_dialog
 from tests.e2e.editor_helpers import basic_audio_note, button_selector, open_editor, wait_for_single_controls
 from tests.e2e.helpers import run_js, wait_for_js_condition
 from tests.e2e.playback_helpers import configure, stop_audio, trusted_click, wait_for_playback
+from tests.e2e.reviewer_helpers import leave_review, prepare_reviewer, show_answer, wait_for_controls
 
 ACTIVE_FIELD = "document.activeElement?.closest('.field-container')?.dataset.index ?? null"
 
@@ -111,3 +113,54 @@ def test_only_a_field_with_several_files_makes_room_for_the_picker(anki_mw) -> N
     finally:
         editor.set_note(None)
         parent.close()
+
+
+# Our dropdowns whose list could not be read: it has the option's text, and its background or else white.
+LISTS = """
+(() => {
+  const light = (color) => color.match(/[\\d.]+/g).slice(0, 3).reduce((sum, part) => sum + Number(part), 0) / 765;
+  const lists = [...document.querySelectorAll(".sae-controls select")].filter((node) => node.options.length);
+  return [getComputedStyle(document.querySelector(".sae-controls")).colorScheme, lists.length, lists
+    .filter((node) => {
+      const { backgroundColor, color } = getComputedStyle(node.options[0]);
+      return /, 0\\)$/.test(backgroundColor) || Math.abs(light(backgroundColor) - light(color)) < 0.5;
+    })
+    .map((node) => node.outerHTML.slice(0, 90))];
+})()
+"""
+
+
+def test_dropdowns_and_inputs_follow_ankis_theme_not_the_desktops(anki_mw) -> None:
+    from aqt.theme import Theme
+
+    previous = anki_mw.pm.theme()
+
+    def check(web, scheme: str) -> None:
+        shown = wait_for_js_condition(web, LISTS, lambda state: state and state[1] > 0)
+        assert (shown[0], shown[2]) == (scheme, [])
+
+    try:
+        for theme, scheme in ((Theme.DARK, "dark"), (Theme.LIGHT, "light")):
+            anki_mw.set_theme(theme)
+            editor, parent, _track = open_real_graph_editor(anki_mw, real_clip(anki_mw))
+            try:
+                check(editor.web, scheme)
+            finally:
+                editor.set_note(None)
+                parent.close()
+            dialog = open_settings_dialog(anki_mw)
+            try:
+                check(dialog, scheme)
+            finally:
+                dialog.close()
+            configure(anki_mw, enable_reviewer_editor=True)
+            reviewer, _note, _clip, _ord = prepare_reviewer(anki_mw, f"theme_{scheme}.mp3")
+            try:
+                show_answer(reviewer)
+                wait_for_controls(reviewer.web)
+                shown = wait_for_js_condition(reviewer.web, LISTS, bool)
+                assert shown[0] == scheme
+            finally:
+                leave_review(anki_mw)
+    finally:
+        anki_mw.set_theme(previous)

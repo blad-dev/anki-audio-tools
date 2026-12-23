@@ -1098,7 +1098,9 @@ describe("Back, Forward and auto-advance (F-CHO-02..04)", () => {
     const advance = control("auto-advance");
     const after = control("auto-advance-repeats");
     expect([advance.checked, after.value, advance.disabled]).toEqual([false, "3", false]);
+    expect(after.disabled).toBe(true); // it counts for auto-advance only
     advance.click();
+    expect(after.disabled).toBe(false);
     after.value = "99";
     after.dispatchEvent(new Event("change", { bubbles: true }));
     expect(after.value).toBe("20");
@@ -1111,7 +1113,9 @@ describe("Back, Forward and auto-advance (F-CHO-02..04)", () => {
     expect([advance.checked, advance.disabled, after.disabled]).toEqual([false, true, true]);
     expect(saved()).toMatchObject({ repeat_playback_by_default: false, chorusing_auto_advance_by_default: false });
     control("repeat").click();
-    expect(advance.checked).toBe(true);
+    expect([advance.checked, after.disabled]).toEqual([true, false]);
+    advance.click();
+    expect(after.disabled).toBe(true);
   });
 });
 

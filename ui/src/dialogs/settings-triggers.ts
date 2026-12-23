@@ -1,9 +1,9 @@
 // Settings, Triggers tab: rules that run an operation or a preset when a note is added or edited (F-SET-04).
 import type { BatchOperation, NoteTypesEvent, PresetConfig, SettingsConfig, TriggerConfig } from "../shared/contracts";
 import { h } from "../editor/popover";
-import { labelled } from "./form";
+import { check } from "./form";
 import { OPERATIONS } from "./operations";
-import { ListTab, chooser, copyOf, newId, tipped, type ListTexts } from "./settings-list";
+import { ListTab, chooser, copyOf, newId, type ListTexts } from "./settings-list";
 import { withOwn } from "./settings-presets";
 import { t } from "../shared/t";
 
@@ -82,10 +82,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
   }
 
   protected beside(rule: TriggerConfig): HTMLElement {
-    const box = h("input", { type: "checkbox", "data-testid": "trigger-enabled" });
-    box.checked = rule.enabled;
-    box.addEventListener("change", () => (rule.enabled = box.checked));
-    return tipped(labelled(t`Enabled`, box), t`Turn this rule on or off without deleting it.`);
+    return check(t`Enabled`, "trigger-enabled", rule.enabled, t`Turn this rule on or off without deleting it.`, (value) => (rule.enabled = value));
   }
 
   protected parts(rule: TriggerConfig): HTMLElement[] {

@@ -22,6 +22,7 @@ from unittest.mock import patch
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+ORDER = ROOT / "e2e-artifacts" / "order.txt"
 ADDON_DIR = ROOT / "addon" / "snappy_audio_editor"
 ADDON_NUMERIC_ID = "1000000003"
 EXE = ".exe" if sys.platform == "win32" else ""
@@ -418,6 +419,17 @@ def _no_modal_dialogs(monkeypatch):
 
     monkeypatch.setattr(QDialog, "exec", refuse)
     monkeypatch.setattr(QMessageBox, "exec", refuse)
+
+
+def pytest_sessionstart() -> None:
+    ORDER.unlink(missing_ok=True)
+
+
+def pytest_runtest_logstart(nodeid: str) -> None:
+    """The order of the tests so far, for a run whose process dies: it prints neither the test nor the seed."""
+    ORDER.parent.mkdir(exist_ok=True)
+    with ORDER.open("a", encoding="utf-8") as order:
+        order.write(f"{nodeid}\n")
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:

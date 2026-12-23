@@ -79,6 +79,14 @@ jobs:
         run: |
           screen=(); [ "$RUNNER_OS" = Linux ] && screen=(xvfb-run -a -s "-screen 0 1920x1080x24")
           "${screen[@]}" python scripts/dev.py test-e2e -rfEs --tb=short
+      - name: The crash report
+        if: ${{ failure() && runner.os == 'macOS' }}
+        shell: bash
+        run: |
+          tail -n 3 e2e-artifacts/order.txt || true
+          sleep 20 # the system writes it after the process has ended
+          mkdir -p e2e-artifacts/crash
+          cp ~/Library/Logs/DiagnosticReports/*.ips e2e-artifacts/crash/ || true
       - name: Screenshots
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.anki == 'stable' }} # approved for this system and version
         run: python scripts/dev.py screenshots -rfEs --tb=short

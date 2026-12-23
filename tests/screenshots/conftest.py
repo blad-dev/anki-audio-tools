@@ -71,6 +71,7 @@ from tests.e2e.conftest import (  # noqa: E402 - * leaves names with _ out
 )
 from tests.e2e.helpers import _run_event_loop_step, run_js, wait_for_js_condition  # noqa: E402
 from tests.screenshots import pictures  # noqa: E402
+from tests.screenshots.straight import crooked  # noqa: E402
 
 APPROVED = HERE / "approved" / "linux"
 OUT = ROOT / "e2e-artifacts" / "screenshots"
@@ -158,13 +159,18 @@ class Camera:
             left, top, right, bottom = wait_for_js_condition(web, _box_js(selector), bool, timeout=5.0)
             return pictures.pixels(web.grab())[top:bottom, left:right]
 
+        self._measure(web, name)
         self._take(name, grab)
 
     def page(self, web: Any, name: str) -> None:
         """All of a web view, with the focus on nothing: a window opens with it on its first control."""
         run_js(web, "document.activeElement?.blur()")
         painted(web)
+        self._measure(web, name)
         self._take(name, lambda: pictures.pixels(web.grab()))
+
+    def _measure(self, web: Any, name: str) -> None:
+        self.problems += [f"{self.theme}/{name}: {what}" for what in crooked(web)]
 
     def widget(self, widget: QWidget, name: str) -> None:
         self._take(name, lambda: pictures.pixels(widget.grab()))

@@ -73,7 +73,15 @@ export function placePopover(node: HTMLElement, arrow: HTMLElement, toggle: HTML
 }
 
 // The accent colours need color-mix() (Chromium 111); older ones keep the plain values.
+/** A dropdown's list is a window of the browser's own, white unless its options have a background. */
+export const OPTION_STYLE = ".sae-controls option{background:var(--canvas-elevated,Field);color:var(--fg,FieldText)}";
+/** Fields have their text in the middle; a number's arrows, there under the pointer only, take no room from it. */
+export const FIELD_STYLE =
+  ".sae-controls :is(input,select){text-align:center;text-align-last:center}.sae-controls input[type=number]{position:relative}" +
+  ".sae-controls input[type=number]::-webkit-inner-spin-button{position:absolute;inset:0 2px 0 auto;height:auto;margin:0}";
 export const POPOVER_STYLE =
+  OPTION_STYLE +
+  FIELD_STYLE +
   ".sae-controls{--sae-accent-line:#1d4ed8;--sae-accent-text:#123a8c;--sae-accent-soft:rgb(29 78 216/20%);--sae-focus:rgb(29 78 216/34%)}" +
   "@supports (color:color-mix(in srgb,red,blue)){.sae-controls{--sae-accent-line:color-mix(in srgb,#1d4ed8 76%,var(--sae-border));" +
   "--sae-accent-text:color-mix(in srgb,#123a8c 86%,currentColor)}}" +
@@ -94,7 +102,7 @@ export const POPOVER_STYLE =
   ".sae-pop-number{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--fg-subtle,GrayText)}" +
   ".sae-menu :is(input[type=number],select){height:24px;margin:0;padding:2px 5px;border:1px solid var(--sae-border);border-radius:5px;" +
   "background:var(--canvas-elevated,Field);color:var(--fg,CanvasText);font:inherit;font-size:11px;font-weight:400}" +
-  ".sae-menu input[type=number]{width:66px;text-align:right}.sae-menu input[type=checkbox]{margin:0}" +
+  ".sae-menu input[type=number]{width:66px}.sae-menu input[type=checkbox]{margin:0}" +
   ".sae-menu :is(input,select,button,a,summary):focus-visible{outline:2px solid var(--sae-focus);outline-offset:1px}" +
   ".sae-pop-preset{display:grid;gap:6px;font-size:11px;font-weight:700}.sae-menu .sae-pop-preset>select{box-sizing:border-box;width:100%;height:auto;min-height:30px;padding:4px 8px;" +
   "font:inherit;font-weight:400;border:1px solid var(--border,ButtonBorder);border-radius:6px;background:var(--canvas-elevated,Field);color:var(--fg,FieldText)}" +
@@ -108,7 +116,7 @@ export const POPOVER_STYLE =
   "border:solid var(--sae-border);border-width:0 1px 1px 0}" +
   ".sae-pop-row{display:flex;flex-wrap:wrap;gap:5px}.sae-pop-runs{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}" +
   // Under .sae-menu, so that Anki's own style of every button does not win.
-  ".sae-menu .sae-pop-button{display:inline-flex;align-items:center;margin:0;min-height:24px;padding:3px 6px;border:1px solid var(--sae-border);border-radius:7px;" +
+  ".sae-menu .sae-pop-button{display:inline-flex;align-items:center;justify-content:center;margin:0;min-height:24px;padding:3px 6px;border:1px solid var(--sae-border);border-radius:7px;" +
   "background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}.sae-pop-button>svg{display:block}" +
   '.sae-menu .sae-pop-button:is([aria-checked="true"],[aria-pressed="true"]){border-color:var(--sae-accent-line);box-shadow:inset 0 0 0 1px var(--sae-accent-line);color:var(--sae-accent-text)}' +
   ".sae-menu .sae-pop-run{min-width:62px;min-height:26px;padding:4px 8px;font-size:12px}" +
@@ -116,7 +124,7 @@ export const POPOVER_STYLE =
   ".sae-menu .sae-pop-save.saved{background:var(--sae-accent-soft);border-color:var(--sae-accent-line);box-shadow:inset 0 0 0 1px var(--sae-accent-line)}" +
   ".sae-pop-group{display:grid;gap:4px}.sae-pop-extra[hidden]{display:none}.sae-pop-group h4{margin:0;font-size:11px;font-weight:700}.sae-pop-group .sae-pop-row{margin-top:2px}.sae-pop-field{margin-top:10px}.sae-pop-field h4{font-size:.8rem}" +
   ".sae-advanced summary{cursor:pointer;font-size:11px;font-weight:700;color:var(--fg-subtle,GrayText)}.sae-advanced[open]{display:grid}.sae-advanced .sae-source-info{margin:6px 0 2px}" +
-  ".sae-caps{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:10px}.sae-cap{display:grid;align-content:start;gap:4px;font-size:11px}" +
+  ".sae-caps{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:10px}.sae-cap{display:grid;align-content:end;gap:4px;font-size:11px}" +
   ".sae-cap>span{display:flex;align-items:center;gap:5px}.sae-cap .sae-cap-help{display:inline-flex;color:var(--fg-subtle,GrayText)}" +
-  ".sae-cap .sae-pop-number>input{flex:1 1 auto;width:auto;min-width:0;height:34px;padding:6px 8px;border-radius:6px;font-size:12px}.sae-cap select{width:100%}" +
-  ".sae-cap-check{display:flex;align-items:center;gap:4px}";
+  ".sae-menu .sae-cap>:is(input:not([type=checkbox]),select){width:100%;min-width:0;height:30px;padding:4px 8px;border-radius:6px;font-size:12px}" +
+  ".sae-cap-check{display:flex;align-items:center;align-self:end;gap:6px;min-height:30px}";

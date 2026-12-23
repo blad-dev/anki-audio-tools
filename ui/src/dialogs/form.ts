@@ -58,7 +58,6 @@ export function choices<T extends string | number>(
   values: ReadonlyArray<readonly [T, string, string]>,
   value: T,
   choose: (value: T) => void,
-  plain = false,
 ): HTMLElement {
   const buttons = values.map(([v, text, tip]) => {
     const node = button({ class: "sae-choice", role: "radio", "aria-checked": String(v === value), "data-testid": `${testId}-${v}`, title: tip }, text);
@@ -68,8 +67,8 @@ export function choices<T extends string | number>(
     });
     return node;
   });
-  const group = h("div", { class: "sae-choices", role: "radiogroup", "aria-label": name, "data-testid": testId }, ...(plain ? buttons.flatMap((node) => [h("span", {}, node), " "]) : buttons));
-  return h("div", { class: plain ? "sae-field sae-plain" : "sae-field" }, h("span", {}, name), group);
+  const group = h("div", { class: "sae-choices", role: "radiogroup", "aria-label": name, "data-testid": testId }, ...buttons);
+  return h("div", { class: "sae-field" }, h("span", {}, name), group);
 }
 
 export interface NumberOptions {

@@ -677,13 +677,14 @@ class SplitMenus implements Menus {
     this.syncAdvance(menu);
   }
 
-  // Auto-advance needs Repeat: without it the field keeps its choice, shown off (F-CHO-04).
+  // Auto-advance needs Repeat, and its number auto-advance: without Repeat the field keeps its choice, shown off (F-CHO-04).
   private syncAdvance(menu: OpenMenu, typing = false): void {
     const { ord, repeat } = menu.field;
     const advance = menu.node.querySelector<HTMLInputElement>("[data-sae-advance]")!;
     const after = menu.node.querySelector<HTMLInputElement>("[data-sae-after]")!;
-    advance.disabled = after.disabled = !repeat;
+    advance.disabled = !repeat;
     advance.checked = repeat && this.host.quickValue(ord, ADVANCE);
+    after.disabled = !advance.checked;
     if (!typing) after.value = String(this.host.quickValue(ord, AFTER));
   }
 
@@ -844,7 +845,7 @@ class SplitMenus implements Menus {
       h(
         "div",
         { class: "sae-caps" },
-        cap("size_reduction_bitrate_kbps", "bitrate-kbps", ...CAP_TEXT.size_reduction_bitrate_kbps, bitrate, h("span", { class: "sae-pop-number" }, bitrate, "kbps")),
+        cap("size_reduction_bitrate_kbps", "bitrate-kbps", ...CAP_TEXT.size_reduction_bitrate_kbps, bitrate),
         cap("size_reduction_sample_rate_hz", "sample-rate-hz", ...CAP_TEXT.size_reduction_sample_rate_hz, rates),
         cap("size_reduction_channels", "channels", ...CAP_TEXT.size_reduction_channels, channels),
       ),
@@ -871,10 +872,10 @@ class SplitMenus implements Menus {
     const id = (name: string): string => `sae-split-${menu.field.ord}-remove-pauses-pause-${name}`;
     const detector = this.detector(menu.field.ord);
     const keys = PAUSE_KEYS[detector];
-    const numbers = pauseNumbersOf(detector).map(({ slug, label, help, range, step, unit }, index) => {
+    const numbers = pauseNumbersOf(detector).map(({ slug, label, help, range, step }, index) => {
       const key = keys[index] as PauseNumberKey;
       const input = h("input", { type: "number", min: String(range[0]), max: String(range[1]), step: String(step) });
-      return h("label", { class: "sae-cap" }, this.capLabel(key, id(slug), label, help, input), h("span", { class: "sae-pop-number" }, input, unit));
+      return h("label", { class: "sae-cap" }, this.capLabel(key, id(slug), label, help, input), input);
     });
     const box = h("input", { type: "checkbox" });
     const cleaned = h("label", { class: "sae-cap sae-cap-check" }, box, this.capLabel(keys[3], id("preprocess-denoise"), ...PREPROCESS, box));
@@ -1044,6 +1045,7 @@ class SplitMenus implements Menus {
       this.syncAdvance(menu);
     } else if (control.dataset.saeAdvance !== undefined) {
       this.host.setLocal(menu.field.ord, ADVANCE, (control as HTMLInputElement).checked);
+      this.syncAdvance(menu);
     } else if (control.dataset.saeAfter !== undefined) this.setAfter(menu, control as HTMLInputElement, false);
   }
 

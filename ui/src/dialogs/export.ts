@@ -107,10 +107,10 @@ function option(control: HTMLElement, text: string): HTMLElement {
 }
 
 export const EXPORT_STYLE =
-  ".sae-export fieldset{border:0;margin:0;padding:0}.sae-export :is(legend,label[for]){color:var(--fg-subtle,currentColor);font-size:11px;font-weight:700}" +
-  ".sae-options{display:flex;flex-wrap:wrap;gap:6px}.sae-export .sae-option{align-items:center;display:inline-flex;gap:5px;min-height:24px}.sae-export .sae-option span{color:inherit;font-weight:400}" +
+  ".sae-export fieldset{border:0;margin:0;min-width:0;padding:0}.sae-export legend{margin-bottom:6px;padding:0}.sae-export :is(legend,label[for]){color:var(--fg-subtle,currentColor);font-size:11px;font-weight:700}" +
+  ".sae-options{display:flex;flex-wrap:wrap;gap:0 14px}.sae-export .sae-option{align-items:center;display:inline-flex;gap:5px;min-height:30px}.sae-export .sae-option input{margin:0}.sae-export .sae-option span{color:inherit;font-weight:400}" +
   ".sae-export>.sae-option{align-self:end}.sae-path{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) auto}" +
   ".sae-path input{background:var(--canvas-elevated,Field);border:1px solid var(--border,ButtonBorder);border-radius:6px;box-sizing:border-box;color:var(--fg,FieldText);font:inherit;font-size:11px;min-height:30px;min-width:0;padding:4px 8px;width:100%}" +
-  ".sae-export .sae-browse{appearance:none;background:transparent;border:1px solid ButtonBorder;border-radius:7px;color:inherit;cursor:pointer;font:inherit;font-size:11px;min-height:30px;padding:4px 8px}" +
+  ".sae-export .sae-browse{appearance:none;box-sizing:border-box;background:transparent;border:1px solid var(--border,ButtonBorder);border-radius:7px;color:inherit;cursor:pointer;font:inherit;font-size:11px;margin:0;min-height:30px;padding:4px 10px}" +
   ".sae-export :is(button,input):disabled{cursor:default;opacity:.7}" +
-  ".sae-export .sae-fields{display:grid;gap:8px;grid-column:1/-1}.sae-groups{display:grid;gap:8px}.sae-groups>div{align-items:baseline;display:grid;gap:8px;grid-template-columns:minmax(92px,auto) 1fr}.sae-groups>div>span{overflow-wrap:anywhere}";
+  ".sae-export .sae-fields{display:grid;gap:8px;grid-column:1/-1}.sae-groups{display:grid;gap:8px}.sae-groups>div{align-items:center;display:grid;gap:8px;grid-template-columns:minmax(92px,auto) 1fr}.sae-groups>div>span{overflow-wrap:anywhere}";

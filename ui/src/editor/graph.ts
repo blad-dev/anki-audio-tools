@@ -280,7 +280,7 @@ export const GRAPH_STYLE =
   // Under .sae-graph for the same reason.
   ".sae-graph .sae-graph-settings :is(select,input){box-sizing:border-box;min-height:24px;margin:0;padding:0;border:0;background:transparent;color:var(--fg,CanvasText);font:inherit;font-size:13px;font-weight:400}" +
   ".sae-graph .sae-graph-settings select{min-width:8em;padding-right:18px}" +
-  ".sae-graph .sae-graph-settings input{width:61px;padding:2px 5px;border:1px solid var(--sae-border);border-radius:5px;background:var(--canvas-elevated,Canvas);font-size:11px;text-align:right}.sae-graph-settings small{font-size:11px}";
+  ".sae-graph .sae-graph-settings input{width:61px;padding:2px 5px;border:1px solid var(--sae-border);border-radius:5px;background:var(--canvas-elevated,Canvas);font-size:11px}.sae-graph-settings small{font-size:11px}";
 
 export function formatTime(ms: number, durationMs: number): string {
   return durationMs < 2000

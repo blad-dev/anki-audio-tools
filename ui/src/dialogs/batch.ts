@@ -152,12 +152,11 @@ export class BatchForm implements RunForm {
     const show = (): void => void (limit.hidden = this.quick.denoise_algorithm !== "dpdfnet");
     const { algorithm, limit } = denoiseFields(this.quick, IDS, t`Suppressor`, () => show());
     show();
-    algorithm.lastElementChild!.classList.add("sae-wrap");
     return [algorithm, limit];
   }
 
   private compress(): HTMLElement[] {
-    const { level, details } = compressFields(this.quick, IDS, true);
+    const { level, details } = compressFields(this.quick, IDS);
     return [level, details];
   }
 

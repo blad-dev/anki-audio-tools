@@ -25,7 +25,7 @@ export function denoiseFields(quick: QuickSettings, ids: Ids, name: string, chos
   };
 }
 
-export function compressFields(quick: QuickSettings, ids: Ids, plain = false): { level: HTMLElement; details: HTMLDetailsElement } {
+export function compressFields(quick: QuickSettings, ids: Ids): { level: HTMLElement; details: HTMLDetailsElement } {
   const id = `${ids.advanced}size-reduction`;
   const caps = (): HTMLElement => {
     const [low, high] = SIZE_REDUCTION_BITRATE_KBPS_RANGE;
@@ -35,7 +35,7 @@ export function compressFields(quick: QuickSettings, ids: Ids, plain = false): {
       node.addEventListener("change", () => Object.assign(quick, { [key]: Number(node.value) }));
       return advanced(name, help, node, testId);
     };
-    const bitrate = number(quick.size_reduction_bitrate_kbps, { range: [low, high], step: 1, unit: "kbps", testId: `${id}-bitrate-kbps` }, (value) => {
+    const bitrate = number(quick.size_reduction_bitrate_kbps, { range: [low, high], step: 1, testId: `${id}-bitrate-kbps` }, (value) => {
       quick.size_reduction_bitrate_kbps = clampCap("size_reduction_bitrate_kbps", value);
     });
     return h(
@@ -53,7 +53,7 @@ export function compressFields(quick: QuickSettings, ids: Ids, plain = false): {
     Object.assign(quick, { size_reduction_mode: mode, size_reduction_bitrate_kbps: bitrate_kbps, size_reduction_sample_rate_hz: sample_rate_hz, size_reduction_channels: channels });
     details.lastElementChild!.replaceWith(caps());
   };
-  return { level: choices(t`Default compression level`, `${ids.choice}size-reduction-mode`, levels, quick.size_reduction_mode, choose, plain), details };
+  return { level: choices(t`Default compression level`, `${ids.choice}size-reduction-mode`, levels, quick.size_reduction_mode, choose), details };
 }
 
 export function pauseFields(quick: QuickSettings, ids: Ids): { level: HTMLElement; detector: HTMLElement; details: HTMLDetailsElement } {
@@ -64,7 +64,7 @@ export function pauseFields(quick: QuickSettings, ids: Ids): { level: HTMLElemen
     const inputs = pauseNumbersOf(detector).map((spec, index) => {
       const key = keys[index] as (typeof keys)[0 | 1 | 2];
       const testId = `${id}-${spec.slug}`;
-      const input = number(quick[key], { range: spec.range, step: spec.step, unit: spec.unit, testId }, (value) => (quick[key] = pauseNumber(spec, value)));
+      const input = number(quick[key], { range: spec.range, step: spec.step, testId }, (value) => (quick[key] = pauseNumber(spec, value)));
       return advanced(spec.label, spec.help, input, testId);
     });
     return h("div", {}, ...inputs, advancedCheck(...PREPROCESS, quick[keys[3]], `${id}-preprocess-denoise`, (value) => (quick[keys[3]] = value)));
