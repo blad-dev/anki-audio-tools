@@ -752,6 +752,23 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     }
   });
 
+  it("Repeat switched off during the pause between repeats ends playback", async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls } = fakeAudio();
+      await mounted(true, 1.5);
+      button(0, "play").click();
+      audio(0).dispatchEvent(new Event("ended"));
+      document.querySelector<HTMLButtonElement>('.sae-controls[data-sae-ord="0"] [data-sae-menu="play"]')!.click();
+      document.querySelector<HTMLInputElement>('[data-testid="sae-split-0-play-repeat"]')!.click();
+      expect(api().playback(0)).toMatchObject({ state: "stopped", label: "Play" });
+      vi.advanceTimersByTime(5000);
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("the Play menu sets Repeat and the pause for its field only, starting from the mount settings", async () => {
     await mounted(true, 0.5);
     const menu = playMenu(0);
@@ -900,7 +917,7 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     }
   });
 
-  it("a load error while nothing plays shows on the next Play click", async () => {
+  it("a file that can't be loaded says so once the pointer reaches the toolbar, and again on Play", async () => {
     const { calls } = fakeAudio();
     vi.stubGlobal("fetch", () => Promise.resolve({ status: 404 }));
     try {
@@ -908,7 +925,8 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       controls()[0].dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
       Object.defineProperty(audio(0), "error", { value: { code: 4 }, configurable: true });
       audio(0).dispatchEvent(new Event("error"));
-      expect(status(0).textContent).toBe("");
+      await vi.waitFor(() => expect(status(0).textContent).toContain("AQE-MEDIA-002"));
+      status(0).textContent = "";
       button(0, "play").click();
       await vi.waitFor(() => expect(status(0).textContent).toContain("AQE-MEDIA-002"));
       expect(calls).toEqual([]);
@@ -1108,6 +1126,7 @@ describe("Speed and Volume quick settings (F-TB-16, F-TB-17, F-SPL)", () => {
     ]);
     expect(part(0, "speed", "run-slower")?.textContent).toBe("Make slower");
     expect(part(0, "speed", "run-faster")?.textContent).toBe("Make faster");
+    expect(part(0, "speed", "run-faster")?.title).toBe("Create a new file with faster audio");
     expect(part(0, "speed", "save-default")?.getAttribute("aria-label")).toBe("Promote these settings to default");
   });
 
@@ -1443,19 +1462,27 @@ describe("Shorten Pauses (F-TB-13, F-OPS-10)", () => {
     expect(values()).toEqual(["-45", "0.3", "0.1"]);
   });
 
-  it("Promote saves the level and every number (F-SPL-04)", async () => {
+  it("Promote saves the level and the chosen detector's numbers (F-SPL-04)", async () => {
     await mounted();
     open(0);
     part("preset-gentle").click();
     part("save-default").click();
-    const values = { ...PAUSES, pause_aggressiveness: "gentle", pause_silencedetect_threshold_db: -42, pause_silencedetect_min_silence_seconds: 0.45, pause_silencedetect_min_speech_seconds: 0.12 };
+    const values = {
+      pause_aggressiveness: "gentle",
+      pause_detection_algorithm: "silencedetect",
+      pause_silencedetect_threshold_db: -42,
+      pause_silencedetect_min_silence_seconds: 0.45,
+      pause_silencedetect_min_speech_seconds: 0.12,
+      pause_silencedetect_preprocess_denoise: PAUSES.pause_silencedetect_preprocess_denoise,
+    };
     expect(commands().slice(-1)[0]).toEqual({ cmd: "defaults", note: "n1", ord: 0, values });
   });
 });
 
 describe("Pitch Hum (F-TB-15, F-OPS-19)", () => {
   const TOOLBAR = ["play", "pitch-hum", "undo"].map((command) => ({ command, mode: "text" }));
-  const COMMAND = { cmd: "pitch-hum", note: "n1", ord: 0, file: 0, mode: "direct" };
+  const settings = { voice_range: "general", recording_condition: "auto", smoothness: "very_smooth", voice_lock: "balanced", connect_short_dropouts_ms: 240 };
+  const COMMAND = { cmd: "pitch-hum", note: "n1", ord: 0, file: 0, mode: "direct", settings };
   const TITLE = "Create a new file that turns speech into a pitch-preserving hum";
   const commands = () => sent.map((message) => JSON.parse(message.slice("snappy:".length)));
   const part = (ord: number, name: string) => document.querySelector<HTMLElement>(`[data-testid="sae-split-${ord}-pitch-hum-${name}"]`)!;
@@ -1463,7 +1490,7 @@ describe("Pitch Hum (F-TB-15, F-OPS-19)", () => {
 
   async function mounted(): Promise<Runtime> {
     const runtime = await loadRuntime();
-    const quick = { speed_step: 1.5, volume_step_db: 15, output_format: "source", pitch_hum_mode: "direct" };
+    const quick = { speed_step: 1.5, volume_step_db: 15, output_format: "source", pitch_hum_mode: "direct", graph_voice_range: "general", graph_recording_condition: "auto", graph_smoothness: "very_smooth", graph_voice_lock: "balanced", graph_connect_short_dropouts_ms: 240 };
     runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }, { ord: 2, files: ["c.wav"] }], toolbar: TOOLBAR, quick } as unknown as MountData);
     return runtime;
   }
@@ -1474,6 +1501,7 @@ describe("Pitch Hum (F-TB-15, F-OPS-19)", () => {
     button(0, "pitch-hum").click();
     expect(commands()).toEqual([COMMAND]);
     expect(status(0).textContent).toBe("Rendering pitch hum...");
+    expect(status(0).classList.contains("sae-spin")).toBe(true); // work in progress has the spinner
     expect(button(2, "pitch-hum").disabled).toBe(true);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "Invalid data", code: "AQE-AUDIO-001" });
     expect(button(2, "pitch-hum").disabled).toBe(false);

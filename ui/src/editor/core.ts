@@ -271,7 +271,7 @@ class Runtime implements MenuHost {
   private templates = new Map<string, HTMLTemplateElement>();
   private template = this.templateFor(ALL_TEXT.filter(isRowButton));
   regionButtons: readonly RegionButton[] = [];
-  markerIntervalMs: number | null = null;
+  markerIntervalMs = 500;
   markerShift = false;
   markerStrip = false;
   note = "";
@@ -329,7 +329,7 @@ class Runtime implements MenuHost {
     const toolbar = data.toolbar ?? ALL_TEXT;
     this.template = this.templateFor(toolbar.filter(isRowButton));
     this.regionButtons = toolbar.filter(isRegionButton);
-    this.markerIntervalMs = data.markers ?? null;
+    this.markerIntervalMs = data.markers ?? 500;
     this.markerShift = data.shift === true;
     this.markerStrip = this.markerShift || toolbar.filter((item) => isStep(item.command)).length === 2;
     this.drawsGraphs = data.graph === true;
@@ -522,6 +522,8 @@ class Runtime implements MenuHost {
         windowEnd: Infinity,
         frame: 0,
         passes: null,
+        passStart: 0,
+        said: "",
       };
       this.fields.set(field.ord, controls);
       if (this.drawsGraphs) this.undrawn.push(controls);
@@ -672,7 +674,8 @@ class Runtime implements MenuHost {
       audio.addEventListener("ended", () => this.onEnded(field, audio));
       audio.addEventListener("timeupdate", () => this.atWindowEnd(field, audio)); // frames stop in a hidden window
       audio.addEventListener("error", () => {
-        if (field.state === "playing") this.explainError(field, audio);
+        // Also before Play: the pointer has reached the toolbar, or a graph was drawn.
+        if (field.state === "playing" || (!this.busy && this.fields.get(field.ord) === field)) this.explainError(field, audio);
       });
       field.root.appendChild(audio);
     }
@@ -808,7 +811,7 @@ class Runtime implements MenuHost {
       if (this.analyzing !== field || field.track) return;
       this.showLock();
       this.setGraphButton(field);
-      this.setStatus(field, "processing", TEXT.analyzing, { spin: true });
+      this.setStatus(field, "processing", TEXT.analyzing);
       this.loadMenus()?.graph(field);
     }, SHOW_ANALYZING_MS);
   }
@@ -827,7 +830,7 @@ class Runtime implements MenuHost {
     window.setTimeout(() => {
       if (this.drawing !== field || field.track) return;
       this.setGraphButton(field);
-      if (!field.status.textContent) this.setStatus(field, "processing", TEXT.analyzing, { spin: true });
+      if (!field.status.textContent) this.setStatus(field, "processing", TEXT.analyzing);
       this.loadMenus()?.graph(field);
     }, SHOW_ANALYZING_MS);
   }
@@ -864,7 +867,7 @@ class Runtime implements MenuHost {
       field.analyses += 1;
     }
     if (asked) {
-      this.setStatus(field, "info", "");
+      this.setStatus(field, "info", field.said);
       this.unlock(field);
     } else if (this.drawing === field && field.status.textContent === TEXT.analyzing) {
       this.setStatus(field, "info", "");
@@ -926,6 +929,7 @@ class Runtime implements MenuHost {
     if (patch.selection !== undefined) {
       mark.selection = patch.selection;
       mark.stepped = patch.stepped;
+      if (!patch.selection) field.passStart = 0; // a cleared selection leaves the whole clip to repeat
     }
     const audio = field.audio;
     if (!audio) return;
@@ -935,6 +939,7 @@ class Runtime implements MenuHost {
     if (resume && field.state === "playing") {
       this.clearWait(field);
       this.countPasses(field);
+      field.passStart = start;
       this.playFrom(field, audio, start, false);
       this.tick(field);
     } else if (field.state === "paused") {
@@ -1016,6 +1021,7 @@ class Runtime implements MenuHost {
     if (this.busy || this.fields.get(field.ord) !== field || index < 0 || index >= field.files.length) return;
     if (index === field.file) return;
     this.stopPlayback(field);
+    this.menus?.dropTake(field);
     this.select(field, index);
     this.setStatus(field, "info", "");
     this.follow(field);
@@ -1186,7 +1192,8 @@ class Runtime implements MenuHost {
     this.setPlayState(field, "playing");
     if (fromStart) {
       this.countPasses(field);
-      this.playFrom(field, audio, region?.startMs ?? 0, afterEdit);
+      field.passStart = region?.startMs ?? 0;
+      this.playFrom(field, audio, field.passStart, afterEdit);
     } else this.playAudio(field, audio);
     this.tick(field);
   }
@@ -1248,6 +1255,11 @@ class Runtime implements MenuHost {
     this.setPlayState(field, "paused");
   }
 
+  // Repeat was switched off: a pass that waits for its pause does not come any more.
+  endWait(field: FieldControls): void {
+    if (field.wait !== null) this.stopPlayback(field);
+  }
+
   private stopPlayback(field: FieldControls): void {
     this.clearWait(field);
     field.audio?.pause();
@@ -1273,7 +1285,7 @@ class Runtime implements MenuHost {
   }
 
   // A pass reached its end, the clip's or the selection's. Without repeat playback stops, with the cursor back at the
-  // selection's start; with it the pass starts again there, or at the clip's start, after the field's pause (F-PLY-02).
+  // selection's start; with it the pass starts again there, or without one where Play began, after the field's pause (F-PLY-02).
   private passEnded(field: FieldControls, audio: HTMLAudioElement): void {
     if (field.state !== "playing") return;
     audio.pause();
@@ -1295,7 +1307,7 @@ class Runtime implements MenuHost {
       if (field.state !== "playing") return;
       const again = this.partial(field);
       field.windowEnd = again ? again.endMs : Infinity;
-      this.playFrom(field, audio, again?.startMs ?? 0, false);
+      this.playFrom(field, audio, again?.startMs ?? (this.mark(field).fromStart ? 0 : field.passStart), false);
       this.tick(field);
     }, field.pause * 1000);
   }
@@ -1306,11 +1318,13 @@ class Runtime implements MenuHost {
     this.withMenus(field, (menus) => void menus.commands.explain(field, audio));
   }
 
-  // The status line (F-STA-01): a coded error links to its help page; ``spin`` is the spinner the original showed while
-  // it analyzed (F-TB-07).
-  setStatus(field: FieldControls, kind: StatusKind, text: string, more: { code?: string; title?: string; spin?: boolean } = {}): void {
-    const { code, title = "", spin = false } = more;
-    field.status.classList.toggle("sae-spin", spin);
+  // The status line (F-STA-01): a spinner turns beside work in progress, and a coded error links to its
+  // help page. ``said`` is what comes back after Graph and Redraw.
+  setStatus(field: FieldControls, kind: StatusKind, text: string, more: { code?: string; title?: string } = {}): void {
+    const { code, title = "" } = more;
+    const busy = kind === "processing";
+    if (!busy) field.said = code ? "" : text;
+    field.status.classList.toggle("sae-spin", busy);
     field.status.dataset.kind = kind;
     field.status.textContent = code ? `${code}: ${text}` : text;
     field.status.title = title;
@@ -1327,12 +1341,11 @@ class Runtime implements MenuHost {
     this.setStatus(field, event.kind, event.text, { code: event.code, title: event.title });
     if (event.kind === "processing") return;
     if (this.analyzing === field || (this.drawing === field && this.busy !== field && event.kind === "error")) {
-      // Graph or Redraw failed: the cleared graph area goes, and the button reads Graph again.
+      // Graph or Redraw failed: the graph area stays, empty, and the button reads Redraw (F-TB-07).
       if (this.analyzing === field) this.analyzing = null;
       if (this.drawing === field) this.drawing = null;
-      field.graph = false;
-      this.menus?.dropGraph(field);
       this.setGraphButton(field);
+      this.loadMenus()?.graph(field);
     }
     this.unlock(field);
     this.drawNext();
@@ -1342,6 +1355,7 @@ class Runtime implements MenuHost {
   // stays picked where it moved, else the first is; Python sends every file's history next (SPEC C8).
   private applySource(field: FieldControls, event: SourceEvent): void {
     this.stopPlayback(field);
+    this.menus?.dropTake(field);
     const picked = field.filename;
     const kept = picked !== null && event.files[field.file] === picked;
     field.files = event.files.slice();

@@ -251,7 +251,7 @@ def open_note(
             "play": play_settings(config),
             "toolbar": toolbar,
             "quick": quick_settings(config),
-            **marker_settings(config, [button["command"] for button in toolbar]),
+            **marker_settings(config),
         }
         if presets:
             page_config["presets"] = presets
@@ -413,9 +413,10 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
     assert isinstance(ord_, int)
     try:
         _run_command(context, session, ord_, command)
-    except Exception:  # an error of ours must not leave the toolbar locked
+    except Exception as error:  # an error of ours must not leave the toolbar locked
         log.exception("command %s failed", command["cmd"])
-        _send_error(context, session.token, ord_, COMMAND_FAILED, AQE_AUDIO_PROCESSING_FAILED)
+        text = tr("Audio processing failed. The note was not changed. ({0})", error)
+        _send_error(context, session.token, ord_, text, AQE_AUDIO_PROCESSING_FAILED)
     return (True, None)
 
 
@@ -468,7 +469,7 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     elif command["cmd"] == "remove-pauses":
         _shorten_pauses(editor, session, fs, command)
     elif command["cmd"] == "pitch-hum":
-        _pitch_hum(editor, session, fs, command.get("mode"))
+        _pitch_hum(editor, session, fs, command.get("mode"), command.get("settings"))
     elif command["cmd"] == "preset":
         _run_preset(editor, session, fs, command.get("id"))
     elif command["cmd"] == "history":
@@ -696,16 +697,35 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
 
 def _start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str, value: object = None) -> None:
     """Re-render the base file with the accumulated state after ``op`` (F-OPS-05), with the field's own step."""
-    assert mw is not None and mw.col is not None
     config = _config()
     edit_config = EditConfig.from_config(config).with_value(op, value)
-    state = fs.state.apply(op, edit_config)
+    _render_state(editor, session, fs, fs.state.apply(op, edit_config), config, operation_summary(op, edit_config))
+
+
+def _render_state(
+    editor: Any, session: EditorSession, fs: FieldSession, state: EditState, config: dict[str, Any], summary: str
+) -> None:
+    """Render the base file with everything ``state`` has accumulated (F-OPS-05)."""
     output_format = config.get("output_format", "source")
-    source = Path(mw.col.media.dir()) / fs.base_filename
-    params = render_params(
-        str(source), str(runtime.output_dir()), make_output_stem(fs.base_filename, output_format), state, output_format
-    )
-    _render(editor, session, fs, fs.begin_edit(state), params, operation_summary(op, edit_config))
+    source, stem = str(_media_dir() / fs.base_filename), make_output_stem(fs.base_filename, output_format)
+    output_dir = str(runtime.output_dir())
+    params = render_params(source, output_dir, stem, state, output_format)
+    if state.pauses is not None:
+        pauses = pause_settings({**pause_settings(config), **dict(state.pauses)})
+        try:
+            run = str(new_run(runtime.artifact_root(), fs.base_filename))
+        except ValueError as error:
+            _send_error(editor, session.token, fs.ord, str(error), AQE_AUDIO_PROCESSING_FAILED)
+            return
+        limit_db = int(quick_settings(config)["dpdfnet_attn_limit_db"])
+        cut = shorten_pauses_params(source, output_dir, stem, pauses, config, run, datetime.now(), limit_db=limit_db)
+        (step,) = cut["steps"]
+        params["steps"].append(step)
+        if step["preprocess_denoise"] or step["detector"] == "silero_vad":
+            model_keeper().used()
+    _render(editor, session, fs, fs.begin_edit(state), params, summary)
+    if state.pauses is not None:
+        runtime.clean_up_artifacts()
 
 
 def _convert(editor: Any, session: EditorSession, fs: FieldSession, target: object, source: object) -> None:
@@ -789,8 +809,8 @@ def _denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: o
 
 
 def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
-    """Cut the pauses out of the current file with the field's level and numbers; the result is the new base
-    (F-TB-13, F-OPS-06, F-OPS-10). A value that is none falls back to the saved one."""
+    """Cut the pauses with the field's level and numbers, on top of its speed and volume (F-TB-13, F-OPS-05,
+    F-OPS-10). A value that is none falls back to the saved one."""
     config = _config()
     chosen = {
         "pause_aggressiveness": command.get("aggressiveness"),
@@ -798,34 +818,15 @@ def _shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, comma
     }
     detector = quick_value("pause_detection_algorithm", command.get("detector")) or "silencedetect"
     chosen |= {key: command.get(field) for field, key in PAUSE_KEYS[str(detector)].items()}
-    pauses = {**pause_settings(config), **{k: v for k, v in chosen.items() if quick_value(k, v) is not None}}
-    pauses = pause_settings(pauses)
-    filename = fs.current_filename
-    try:
-        run = new_run(runtime.artifact_root(), filename)
-    except ValueError as error:
-        _send_error(editor, session.token, fs.ord, str(error), AQE_AUDIO_PROCESSING_FAILED)
-        return
-    params = shorten_pauses_params(
-        str(_media_dir() / filename),
-        str(runtime.output_dir()),
-        make_output_stem(filename, config.get("output_format", "source")),
-        pauses,
-        config,
-        str(run),
-        datetime.now(),
-        limit_db=int(quick_settings(config)["dpdfnet_attn_limit_db"]),
-    )
-    if params["steps"][0]["preprocess_denoise"] or detector == "silero_vad":
-        model_keeper().used()
-    summary = shorten_pauses_summary(pauses["pause_aggressiveness"])
-    _render(editor, session, fs, fs.begin_edit(EditState(), new_base=True), params, summary)
-    runtime.clean_up_artifacts()
+    known = {key: value for key, value in chosen.items() if quick_value(key, value) is not None}
+    level = pause_settings({**pause_settings(config), **known})["pause_aggressiveness"]
+    state = EditState(fs.state.speed, fs.state.volume_db, tuple(known.items()))
+    _render_state(editor, session, fs, state, config, shorten_pauses_summary(level))
 
 
-def _pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: object) -> None:
-    """Turn the current file into a hum with its pitch, found with the saved graph settings; the result is the new base
-    (F-TB-15, F-OPS-06, F-OPS-19, F-OPS-20)."""
+def _pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: object, settings: object) -> None:
+    """Turn the current file into a hum with its pitch, found with the field's own graph settings; the result is the new
+    base (F-TB-15, F-OPS-06, F-OPS-19, F-OPS-20)."""
     config = _config()
     chosen = str(quick_value("pitch_hum_mode", mode) or quick_settings(config)["pitch_hum_mode"])
     output_format = config.get("output_format", "source")
@@ -834,7 +835,7 @@ def _pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: obje
         str(runtime.output_dir()),
         make_output_stem(fs.current_filename, output_format),
         chosen,
-        graph_settings(config, None),
+        graph_settings(config, settings),
         output_format,
     )
     pending = fs.begin_edit(EditState(), new_base=True)
@@ -1133,10 +1134,7 @@ def _render(
     assert mw is not None and mw.col is not None
     if not Path(params["source"]).is_file():
         fs.abandon(generation)
-        name = Path(params["source"]).name
-        _send_error(
-            editor, session.token, fs.ord, tr("Audio file not found: {0}", name), AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING
-        )
+        _send_error(editor, session.token, fs.ord, REFERENCED_AUDIO_MISSING, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
         return
     _drop_prefetch(editor, fs)
     editor_ref = weakref.ref(editor)
@@ -1253,6 +1251,9 @@ def _on_render_done(
         fs.abandon(generation)
         error = reply.get("error", {})
         text = str(error.get("message", COMMAND_FAILED))
+        if (error.get("detail") or {}).get("unchanged"):  # nothing went wrong: the file is small enough (F-OPS-18)
+            _send_status(editor, token, fs.ord, "info", text)
+            return
         if denoises:  # F-OPS-16
             text = f"{text} {SUPPORT_REPORT_HINT}"
         _send_error(editor, token, fs.ord, text, str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)))
@@ -1268,7 +1269,7 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
         _send_error(editor, token, fs.ord, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         _trash(name)
         return
-    old_filename, old_state = fs.current_filename, fs.state
+    old_filename, old_base, old_state = fs.current_filename, fs.base_filename, fs.state
     fs.finish(generation, name, summary)
     new_html = replace_sound_reference(old_html, reference, name)
     _show_file(editor, fs, token, new_html, summary)
@@ -1281,7 +1282,8 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
             new_html=new_html,
             old_filename=old_filename,
             new_filename=name,
-            base_filename=fs.base_filename,
+            old_base=old_base,
+            new_base=fs.base_filename,
             old_state=old_state,
             new_state=fs.state,
             summary=summary,

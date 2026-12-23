@@ -56,7 +56,7 @@ def open_batch(browser: Any, note_ids: list[int], groups: list[FieldGroup]) -> H
 
 class BatchController(RunController):
     canceling = tr("Cancel requested; stopping after the current note.")
-    failed = "Batch operation failed: {error}"
+    failed = tr("Batch operation failed: {0}")
     report: Report | None = None  # once the run is over
 
     def begin(self, command: DialogCommand) -> Callable[[], Report]:

@@ -189,7 +189,7 @@ export interface PitchHumStep {
   settings: GraphSettings;
 }
 
-/** Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render. */
+/** Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render, or with the field's volume and speed, which come after it (F-OPS-05). */
 export interface ShortenPausesStep {
   op: "shorten_pauses";
   detector: PauseDetector;
@@ -371,13 +371,14 @@ export interface DrawEvent {
   settings: GraphSettings;
 }
 
-/** Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it. */
+/** Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it (F-GRA-11). */
 export interface PitchHumCommand {
   cmd: "pitch-hum";
   note: string;
   ord: number;
   file: number;
   mode: PitchHumMode;
+  settings: GraphSettings;
 }
 
 /** Remove noise from the field's current file with its algorithm (F-TB-14, F-OPS-12, F-OPS-13, F-OPS-14); the result is the new base. Python checks it. */
@@ -402,7 +403,7 @@ export type PauseSeconds = number;
 
 export const PAUSE_SECONDS_RANGE = [0.01, 10] as const;
 
-/** Cut the pauses out of the field's current file (Shorten Pauses, F-TB-13, F-OPS-10); the result is the new base. Python checks it. */
+/** Cut the pauses out of the field's audio (Shorten Pauses, F-TB-13, F-OPS-10), together with its volume and speed (F-OPS-05). Python checks it. */
 export interface RemovePausesCommand {
   cmd: "remove-pauses";
   note: string;

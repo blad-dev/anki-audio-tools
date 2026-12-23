@@ -19,7 +19,7 @@ export const BATCH_TEXTS: RunTexts = {
   start: t`Start`,
   canceling: t`Cancel requested; stopping after the current note.`,
   // The file stands in the status above; here the original always says "no audio".
-  progress: (processed, total, failures) => `Processed ${processed}/${total} notes. Current audio: no audio. Failures: ${failures}.`,
+  progress: (processed, total, failures) => t`Processed ${processed}/${total} notes. Current audio: ${t`no audio`}. Failures: ${failures}.`,
 };
 
 type FieldKey = "source_field" | "target_field" | "audio_target_field" | "graph_target_field";

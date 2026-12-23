@@ -249,16 +249,18 @@ class Triggers:
             return
         changes = None
         if result.status == "written":
-            result, changes = self._write(job, result)
+            note = self.col.get_note(job.note_id)
+            if audio_of(dict(note.items()).get(job.rule.request.source_field, "")) != job.audio:
+                return  # the note has other audio now: this result is not about it
+            result, changes = self._write(note, result)
         handled = self._handled(job, result)
         self._state.done(job, handled, None if handled is not None else result.message)
         logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
         if changes is not None:
             self.on_changes(changes)
 
-    def _write(self, job: Job, result: Result) -> tuple[Result, Any]:
+    def _write(self, note: Any, result: Result) -> tuple[Result, Any]:
         """Put the new content into the note, unless one of its fields has changed since (F-TRG-03)."""
-        note = self.col.get_note(job.note_id)
         for name, (old, new) in result.fields.items():
             if note[name] != old:
                 message = f"target field {name!r} changed during trigger processing"

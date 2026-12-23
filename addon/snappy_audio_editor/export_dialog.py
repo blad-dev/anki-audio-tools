@@ -31,7 +31,7 @@ def open_export(browser: Any, note_ids: list[int], groups: list[FieldGroup], cho
 
 class ExportController(RunController):
     canceling = tr("Cancel requested. The current file may finish first.")
-    failed = "Audio export failed: {error}"
+    failed = tr("Audio export failed: {0}")
 
     def on_command(self, dialog: HostDialog, command: Any) -> None:
         if command["cmd"] == "choose-destination":

@@ -129,7 +129,7 @@ def test_audio_already_compact_is_left_unchanged_and_says_so(anki_mw) -> None:
         wait_for_js_condition(
             editor.web,
             status_js(),
-            lambda value: value == "AQE-AUDIO-001: Audio is already compact for aggressive size reduction.",
+            lambda value: value == "Audio is already compact for aggressive size reduction.",
             timeout=10.0,
         )
         assert sound_filename(note.fields[0]) == source.name

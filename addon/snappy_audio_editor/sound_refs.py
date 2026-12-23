@@ -59,7 +59,8 @@ def find_sound_references(field_html: str) -> tuple[SoundReference, ...]:
         filename_end = _sound_reference_filename_end(field_html, filename_start, next_start)
         if filename_end is None:
             continue
-        filename = html.unescape(field_html[filename_start:filename_end])
+        # Without a path: a note must not lead out of the media folder.
+        filename = safe_media_basename(html.unescape(field_html[filename_start:filename_end]))
         refs.append(
             SoundReference(
                 tag=field_html[match.start() : filename_end + 1],

@@ -265,6 +265,25 @@ def test_a_missing_binary_fails_requests_with_runtime_003(main_thread, tmp_path)
         engine.stop()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
+def test_an_engine_that_may_not_run_says_how_to_allow_it(main_thread, tmp_path) -> None:
+    program = tmp_path / "the engine"
+    program.write_bytes(b"")
+    engine = EngineClient([str(program)], run_on_main=main_thread)
+    engine.start()
+    try:
+        replies = []
+        engine.request("probe", {}, callback=replies.append)
+        main_thread.run_until(lambda: replies)
+        assert f"chmod +x '{program}'" in replies[0]["error"]["message"]
+        assert engine_client._why_blocked(FileNotFoundError(2, "gone"), "engine") == ""
+        monkey = OSError(22, "a virus")
+        monkey.winerror = 225  # type: ignore[attr-defined]
+        assert engine_client._why_blocked(monkey, "engine") != ""
+    finally:
+        engine.stop()
+
+
 def test_stop_ends_the_engine_and_the_reader_thread(main_thread) -> None:
     engine = client(main_thread, "echo")
     wait_for(lambda: engine.state == "ready")

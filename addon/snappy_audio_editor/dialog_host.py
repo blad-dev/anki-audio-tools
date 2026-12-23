@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 
 SIZE = (720, 560)
+MINIMUM = (680, 520)
 logger = logging.getLogger(__name__)
 
 
@@ -215,7 +216,7 @@ class DialogHost:
         dialog.in_use = True
         dialog.opened_at = time.perf_counter()
         dialog.setWindowTitle(title)
-        dialog.setMinimumSize(*(size or (0, 0)))
+        dialog.setMinimumSize(*(size or MINIMUM))
         dialog.resize(*(size or SIZE))
         dialog.setWindowModality(Qt.WindowModality.NonModal if over is None else Qt.WindowModality.ApplicationModal)
         if view is not None and controller is not None:

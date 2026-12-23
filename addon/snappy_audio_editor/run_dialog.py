@@ -120,7 +120,7 @@ class RunController:
             summary = self.end(future.result())
         except Exception as error:
             logger.exception("the run failed")
-            self._stop(self.failed.format(error=error))
+            self._stop(self.failed.format(error))
             return
         self._stop(summary, code=None)
 

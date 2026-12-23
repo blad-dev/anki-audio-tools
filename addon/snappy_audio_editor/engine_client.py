@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import os
+import shlex
 import subprocess  # nosec B404
 import sys
 import threading
@@ -57,6 +58,22 @@ class _Request(NamedTuple):
     commands: list[list[str]]
 
 
+def _why_blocked(error: OSError, program: str) -> str:
+    """What to do when the system does not let the engine run (F-OPS-23); "" when it is not there."""
+    # Windows: access denied, a virus or unwanted software found, blocked by a group policy.
+    if not isinstance(error, PermissionError) and getattr(error, "winerror", None) not in (5, 225, 226, 1260):
+        return ""
+    if sys.platform == "win32":
+        return tr(
+            "Windows Security, an antivirus program or your organization blocked the audio engine. Close Anki, open Windows Security > Virus & threat protection > Protection history, allow this file and start Anki again: {0}",  # noqa: E501
+            program,
+        )
+    return tr(
+        "The system does not allow the audio engine to run. Close Anki, run this command in a terminal and start Anki again: {0}",  # noqa: E501
+        f"chmod +x {shlex.quote(program)}",
+    )
+
+
 class EngineClient:
     """Talks to one snappy-engine process. All public methods are thread-safe."""
 
@@ -93,6 +110,7 @@ class EngineClient:
         self._restarts: deque[float] = deque()
         self.process: subprocess.Popen[bytes] | None = None
         self.state = "idle"
+        self._missing = ""  # why the installed engine may not start
         self.ready_info: dict[str, Any] = {}
         self.started_at: float | None = None
         self.ready_at: float | None = None
@@ -225,7 +243,7 @@ class EngineClient:
         if self.state == "mismatch":
             return _error(AQE_RUNTIME_ENGINE_MISMATCH, tr("The audio engine does not match this add-on version."))
         if self.state == "missing":
-            return _error(AQE_RUNTIME_ASSET_MISSING, tr("The audio engine is not installed."))
+            return _error(AQE_RUNTIME_ASSET_MISSING, self._missing or tr("The audio engine is not installed."))
         if self.state == "stopped":
             return _error(AQE_RUNTIME_ENGINE_STOPPED, tr("The audio engine is stopped."))
         return None
@@ -328,9 +346,9 @@ class EngineClient:
                 env=self._env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # Windows would open a console for it
             )
-        except OSError:
-            with self._lock:
-                self._fail_pending_locked(_error(AQE_RUNTIME_ASSET_MISSING, tr("The audio engine is not installed.")))
+        except OSError as error:
+            logger.warning("the engine did not start: %s", error)
+            self._missing = _why_blocked(error, self._command[0])
             return "missing"
         if sys.platform == "win32":
             from .windows_job import end_with_this_process

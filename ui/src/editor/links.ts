@@ -20,7 +20,7 @@ export const VIDEOS = {
 
 // The errors that have a help page there; the codes this version added have none.
 const EXPLAINED =
-  /^AQE-(AUDIO-001|BATCH-001|GRAPH-001|MEDIA-00[12]|PLAYBACK-002|RUNTIME-003|SETTINGS-001|UNDO-001)$/;
+  /^AQE-(AUDIO-001|BATCH-001|GRAPH-001|MEDIA-00[12]|PLAYBACK-002|RECORDING-001|RUNTIME-003|SETTINGS-001|UNDO-001)$/;
 
 /** The help page of an error's code, or null when there is none. */
 export function errorPage(code: string): string | null {

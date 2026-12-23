@@ -138,12 +138,13 @@ class Edit(Record):
     """A finished editor edit, to record as one row."""
 
     __slots__ = (
-        "base_filename",
         "media_dir",
+        "new_base",
         "new_filename",
         "new_html",
         "new_state",
         "note_id",
+        "old_base",
         "old_filename",
         "old_html",
         "old_state",
@@ -161,7 +162,8 @@ class Edit(Record):
         new_html: str,
         old_filename: str,
         new_filename: str,
-        base_filename: str,
+        old_base: str,
+        new_base: str,
         old_state: EditState,
         new_state: EditState,
         summary: str,
@@ -173,7 +175,8 @@ class Edit(Record):
         self.new_html = new_html
         self.old_filename = old_filename
         self.new_filename = new_filename
-        self.base_filename = base_filename
+        self.old_base = old_base  # the file ``old_state`` is rendered from
+        self.new_base = new_base
         self.old_state = old_state
         self.new_state = new_state
         self.summary = summary
@@ -284,11 +287,12 @@ def state_to_json(base_filename: str, state: EditState) -> str:
     return json.dumps(
         {
             "left_trim_ms": 0,
-            "remove_internal_pauses_enabled": False,
+            "remove_internal_pauses_enabled": state.pauses is not None,
             "right_trim_ms": 0,
             "source_file": base_filename,
             "speed": state.speed,
             "volume_db": state.volume_db,
+            **({"pauses": dict(state.pauses)} if state.pauses else {}),  # ours; the original takes the saved settings
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -304,10 +308,14 @@ def state_from_json(raw: str, restored_filename: str) -> tuple[str, EditState]:
         return fresh
     if not isinstance(payload, dict) or not isinstance(payload.get("source_file"), str):
         return fresh
-    if payload.get("left_trim_ms") or payload.get("right_trim_ms") or payload.get("remove_internal_pauses_enabled"):
+    if payload.get("left_trim_ms") or payload.get("right_trim_ms"):
         return fresh
+    own = payload.get("pauses")
+    pauses = tuple(own.items()) if isinstance(own, dict) else ()
+    cut = pauses if payload.get("remove_internal_pauses_enabled") else None
     try:
-        return payload["source_file"], EditState(float(payload.get("speed", 1.0)), float(payload.get("volume_db", 0.0)))
+        state = EditState(float(payload.get("speed", 1.0)), float(payload.get("volume_db", 0.0)), cut)
+        return payload["source_file"], state
     except (TypeError, ValueError):
         return fresh
 
@@ -419,8 +427,8 @@ class PersistentUndo:
                 "new_field_html": edit.new_html,
                 "old_filename": edit.old_filename,
                 "new_filename": edit.new_filename,
-                "old_state_json": state_to_json(edit.base_filename, edit.old_state),
-                "new_state_json": state_to_json(edit.base_filename, edit.new_state),
+                "old_state_json": state_to_json(edit.old_base, edit.old_state),
+                "new_state_json": state_to_json(edit.new_base, edit.new_state),
                 "old_media_sha256": old_sha,
                 "old_media_size": old_size,
                 "new_media_sha256": new_sha,

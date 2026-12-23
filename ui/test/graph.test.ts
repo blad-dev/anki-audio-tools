@@ -201,6 +201,28 @@ describe("the Graph button", () => {
     expect(graph.querySelector("canvas")!.getAttribute("aria-label")).toBe("Audio pitch and intensity visualization");
   });
 
+  it("gives the last edit's summary back once the graph is there (F-STA-01)", async () => {
+    const runtime = await mounted();
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Increased speed to x1.5." });
+    graphButton().click();
+    await analyzingShown();
+    expect(root().querySelector(".sae-status")!.textContent).toBe("Analyzing...");
+    runtime.receive(track("a.wav"));
+    expect(root().querySelector(".sae-status")!.textContent).toBe("Increased speed to x1.5.");
+  });
+
+  it("a toolbar without Graph or Play has a graph without their controls (F-GRA-03)", async () => {
+    const runtime = await loadRuntime();
+    const toolbar = [{ command: "slower", mode: "text" }] as MountData["toolbar"];
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, toolbar, graph: true } as unknown as MountData);
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(1));
+    runtime.receive(track("a.wav"));
+    await vi.waitFor(() => expect(api().graph(0)).toMatchObject({ hasTrack: true }));
+    expect(root().querySelector(".sae-graph-plot")).not.toBeNull();
+    expect(root().querySelector(".sae-graph-settings")).toBeNull();
+    expect(root().querySelector(".sae-graph-actions")).toBeNull();
+  });
+
   it("draws once the drawing code arrives when the analysis came first", async () => {
     const runtime = await mounted(false);
     graphButton().click();
@@ -218,8 +240,9 @@ describe("the Graph button", () => {
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", code: "AQE-GRAPH-001", text: "bad file", title: "" });
     expect(api().graph(0)).toMatchObject({ hasTrack: false, allButtonsDisabled: false, statusKind: "error", status: "AQE-GRAPH-001: bad file" });
     expect(root().querySelector(".sae-status")!.classList.contains("sae-spin")).toBe(false);
-    expect(root().querySelector(".sae-graph")).toBeNull();
-    expect(api().graph(0)).toMatchObject({ active: false, graphButtonLabel: "Graph" });
+    // The empty graph area stays, as in the original, and Redraw tries again (F-TB-07).
+    expect(root().querySelector(".sae-graph")).not.toBeNull();
+    expect(api().graph(0)).toMatchObject({ active: true, graphButtonLabel: "Redraw" });
   });
 
   it("clears the graph area at Redraw while the engine analyzes again", async () => {
@@ -780,10 +803,10 @@ describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
 
   afterEach(() => void vi.restoreAllMocks());
 
-  async function drawn(markers?: number): Promise<Runtime> {
+  async function drawn(markers?: number, toolbar?: ToolbarButton[]): Promise<Runtime> {
     vi.spyOn(window.HTMLElement.prototype, "clientWidth", "get").mockReturnValue(620); // jsdom lays nothing out
     const runtime = await loadRuntime();
-    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers, shift: markers !== undefined });
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, markers, shift: markers !== undefined, ...(toolbar && { toolbar }) });
     graphButton().click();
     runtime.receive(track("a.wav", { duration_ms: 4000 }));
     await settled();
@@ -810,8 +833,8 @@ describe("the marker strip and the shift buttons (F-GRA-07, F-CHO-01)", () => {
     expect(shiftEdge({ startMs: 480, endMs: 900 }, "end", "previous", markers)).toBe("That marker would make the selection too short.");
   });
 
-  it("is not there while the setting is off", async () => {
-    await drawn();
+  it("is not there while the setting is off and the toolbar has no Back and Forward", async () => {
+    await drawn(undefined, [{ command: "play", mode: "text" }, { command: "graph", mode: "text" }]);
     expect(strip()).toBeNull();
     expect(root().querySelector(".sae-shift")).toBeNull();
     expect(state().markersMs).toEqual([]);
@@ -989,10 +1012,26 @@ describe("Back, Forward and auto-advance (F-CHO-02..04)", () => {
   it("the marker strip needs both buttons; one alone has no panel and still works", async () => {
     await drawn({}, ["play", "graph", "chorusing-back"]);
     expect(root().querySelector(".sae-panel")).toBeNull();
-    expect(strip().hidden).toBe(true);
+    expect(strip()).toBeNull();
     expect(root().querySelector(".sae-shift")).toBeNull();
     step("back").click();
     expect(start()).toBe(1500);
+  });
+
+  it("auto-advance needs none of the marker buttons (F-CHO-04)", async () => {
+    await drawn(advancing(1), ["play", "graph"]);
+    select(1500, 2000);
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    await pass();
+    expect(start()).toBe(1000);
+  });
+
+  it("without a selection each pass starts where Play began (F-PLY-02)", async () => {
+    await drawn();
+    api().setCursor(0, 800);
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    await pass();
+    expect(audio().currentTime).toBe(0.8);
   });
 
   it("auto-advance moves a repeated selection back after its passes and stops after the whole clip's", async () => {
@@ -1118,8 +1157,7 @@ describe("graphs that draw by themselves (F-GRA-09)", () => {
     const runtime = await mounted();
     await wait(90);
     runtime.receive({ type: "status", note: "n1", ord: 0, kind: "error", text: "No audio.", code: "AQE-GRAPH-001" });
-    expect(root(0).querySelector(".sae-graph")).toBeNull();
-    expect(api().graph(0)).toMatchObject({ active: false, graphButtonLabel: "Graph" });
+    expect(api().graph(0)).toMatchObject({ active: true, hasTrack: false, graphButtonLabel: "Redraw" });
     expect(status(0)).toContain("No audio.");
     expect(asked()).toEqual([0, 1]);
   });

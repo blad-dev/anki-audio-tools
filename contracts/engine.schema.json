@@ -154,7 +154,7 @@
     },
     "ShortenPausesStep": {
       "type": "object",
-      "description": "Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render.",
+      "description": "Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render, or with the field's volume and speed, which come after it (F-OPS-05).",
       "required": ["op", "detector", "aggressiveness", "threshold", "min_silence_seconds", "min_speech_seconds", "preprocess_denoise", "limit_db", "artifacts"],
       "additionalProperties": false,
       "properties": {

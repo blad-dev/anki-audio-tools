@@ -106,7 +106,8 @@ def _three_edits(service: Service, media: Path) -> None:
                 new_html=_html(names[index + 1]),
                 old_filename=names[index],
                 new_filename=names[index + 1],
-                base_filename="source.wav",
+                old_base="source.wav",
+                new_base="source.wav",
                 old_state=states[index],
                 new_state=states[index + 1],
                 summary=summary,
@@ -194,7 +195,8 @@ def test_an_edit_whose_old_file_goes_while_it_is_recorded_is_passed_over(
             new_html=_html("new.mp3"),
             old_filename="gone.mp3",
             new_filename="new.mp3",
-            base_filename="gone.mp3",
+            old_base="gone.mp3",
+            new_base="gone.mp3",
             old_state=EditState(),
             new_state=EditState(1.5),
             summary="",
@@ -242,7 +244,8 @@ def _two_file_edits(service: Service, media: Path) -> str:
                 new_html=fields[index + 1],
                 old_filename=names[old],
                 new_filename=names[new],
-                base_filename=base,
+                old_base=base,
+                new_base=base,
                 old_state=EditState(),
                 new_state=EditState(1.5),
                 summary=f"Edited {old}.",
@@ -308,9 +311,12 @@ def test_without_sqlite_nothing_is_recorded_and_the_chain_is_none(
         ("{}", ("old.mp3", EditState())),
         ("[1]", ("old.mp3", EditState())),
         ("not json", ("old.mp3", EditState())),
-        # The original's trims and pause removal have no v2 state yet: start fresh from the restored file.
+        # The original's trims have no v2 state: start fresh from the restored file.
         ('{"source_file":"s.wav","speed":1.5,"volume_db":0,"left_trim_ms":120}', ("old.mp3", EditState())),
-        ('{"source_file":"s.wav","speed":1.5,"remove_internal_pauses_enabled":true}', ("old.mp3", EditState())),
+        (
+            '{"source_file":"s.wav","speed":1.5,"remove_internal_pauses_enabled":true}',
+            ("s.wav", EditState(1.5, 0.0, ())),
+        ),
     ],
 )
 def test_states_written_by_the_original_are_read(raw: str, expected: tuple[str, EditState]) -> None:
@@ -320,6 +326,41 @@ def test_states_written_by_the_original_are_read(raw: str, expected: tuple[str, 
 def test_state_json_round_trips() -> None:
     raw = state_to_json("s.wav", EditState(2.25, 15.0))
     assert state_from_json(raw, "x.mp3") == ("s.wav", EditState(2.25, 15.0))
+
+
+def test_a_state_with_shortened_pauses_keeps_their_settings_and_the_originals_flag() -> None:
+    pauses = (("algorithm", "silencedetect"), ("min_silence_seconds", 0.3))
+    raw = state_to_json("s.wav", EditState(1.5, 0.0, pauses))
+    assert json.loads(raw)["remove_internal_pauses_enabled"] is True
+    assert state_from_json(raw, "x.mp3") == ("s.wav", EditState(1.5, 0.0, pauses))
+
+
+def test_undo_of_an_edit_that_became_the_base_goes_back_to_the_base_before(service: Service, media: Path) -> None:
+    # Faster, then Denoise: undoing the Denoise must leave the next Faster to the source, not to the faster file.
+    for name in ("source.wav", "a.mp3", "b.mp3"):
+        _file(media, name)
+    service.undo.record(
+        Edit(
+            media_dir=media,
+            note_id=7,
+            ord=0,
+            old_html=_html("a.mp3"),
+            new_html=_html("b.mp3"),
+            old_filename="a.mp3",
+            new_filename="b.mp3",
+            old_base="source.wav",
+            new_base="b.mp3",
+            old_state=EditState(1.5),
+            new_state=EditState(),
+            summary="Cleaned.",
+        )
+    )
+    service.run()
+    with closing(sqlite3.connect(media.parent / "user_files" / "persistent_undo.sqlite3")) as connection:
+        rows = connection.execute("select old_state_json, new_state_json from persistent_undo_operations")
+        old, new = rows.fetchone()
+    assert state_from_json(old, "a.mp3") == ("source.wav", EditState(1.5))
+    assert state_from_json(new, "b.mp3") == ("b.mp3", EditState())
 
 
 def test_collection_id_is_the_sha256_of_the_resolved_media_folder(media: Path) -> None:

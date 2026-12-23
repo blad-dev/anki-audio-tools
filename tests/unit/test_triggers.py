@@ -247,6 +247,16 @@ def test_a_field_changed_meanwhile_is_kept_and_the_next_save_tries_again(world: 
     assert world.saved["Back"].startswith("<img")
 
 
+@pytest.mark.parametrize("now", ["another file", "no audio"])
+def test_a_graph_of_audio_that_is_gone_is_not_written(world: World, now: str) -> None:
+    world.config["audio_trigger_rules"] = [graph_rule(event="add")]
+    world.save("add")
+    world.during = lambda: world.saved.update(Front=world.clip("b.wav") if now == "another file" else "")
+    world.work()
+    assert world.saved["Back"] == "old" and world.published == []
+    assert not State(world.folder, "/c.anki2").entries
+
+
 def test_a_failure_is_remembered_with_its_reason(world: World) -> None:
     world.config["audio_trigger_rules"] = [rule()]
     world.error = "Invalid data."

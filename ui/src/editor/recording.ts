@@ -37,7 +37,8 @@ export const RECORDING_STYLE =
 
 interface Voice {
   phase: TakeState["phase"];
-  startMs: number; // the cursor when Record was pressed
+  startMs: number;
+  clipMs: number; // the clip's length then // the cursor when Record was pressed
   since: number; // when the recording started
   timer: number;
   frame: number;
@@ -57,6 +58,8 @@ function show(button: HTMLButtonElement | null, [label, title]: readonly [string
   }
   if (button.disabled !== disabled) button.disabled = disabled;
 }
+
+const SAME_LENGTH_MS = 120;
 
 export class Voices {
   private readonly voices = new Map<FieldControls, Voice>();
@@ -89,7 +92,8 @@ export class Voices {
     host.hold(field);
     host.showLock();
     const startMs = Math.min(field.track!.duration_ms, host.mark(field).cursorMs);
-    const voice: Voice = { phase: "counting", startMs, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
+    const clipMs = field.track!.duration_ms;
+    const voice: Voice = { phase: "counting", startMs, clipMs, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
       const text = t`Recording starts in ${left}s`;
@@ -132,7 +136,7 @@ export class Voices {
       voice.frame = requestAnimationFrame(step);
     } else {
       voice.phase = "analyzing";
-      host.setStatus(field, "processing", TEXT.analyzing, { spin: true });
+      host.setStatus(field, "processing", TEXT.analyzing);
     }
   }
 
@@ -199,9 +203,13 @@ export class Voices {
     return !!voice && voice.phase !== "ready";
   }
 
-  /** A new analysis is drawn, or awaited: it takes the last recording away. One asked for before Record may come back during it. */
+  /**
+   * A new analysis is drawn, or awaited: it takes the last recording away, but for an edit that left the clip about as
+   * long (Denoise, Convert), as in the original. One asked for before Record may come back during it.
+   */
   redrawn(field: FieldControls): void {
-    if (this.voices.get(field)?.phase === "ready") this.drop(field);
+    const voice = this.voices.get(field);
+    if (voice?.phase === "ready" && Math.abs((field.track?.duration_ms ?? Infinity) - voice.clipMs) > SAME_LENGTH_MS) this.drop(field);
     this.sync(field); // also when this file arrived after the analysis
   }
 

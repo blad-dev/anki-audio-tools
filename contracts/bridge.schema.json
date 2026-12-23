@@ -104,15 +104,16 @@
     },
     "PitchHumCommand": {
       "type": "object",
-      "description": "Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it.",
-      "required": ["cmd", "note", "ord", "file", "mode"],
+      "description": "Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it (F-GRA-11).",
+      "required": ["cmd", "note", "ord", "file", "mode", "settings"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "pitch-hum" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 },
         "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
-        "mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" }
+        "mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
+        "settings": { "$ref": "common.schema.json#/$defs/GraphSettings", "description": "The field's own graph settings: the hum has the pitch its graph shows." }
       }
     },
     "DenoiseCommand": {
@@ -134,7 +135,7 @@
     "PauseSeconds": { "type": "number", "minimum": 0.01, "maximum": 10 },
     "RemovePausesCommand": {
       "type": "object",
-      "description": "Cut the pauses out of the field's current file (Shorten Pauses, F-TB-13, F-OPS-10); the result is the new base. Python checks it.",
+      "description": "Cut the pauses out of the field's audio (Shorten Pauses, F-TB-13, F-OPS-10), together with its volume and speed (F-OPS-05). Python checks it.",
       "required": ["cmd", "note", "ord", "file", "aggressiveness", "detector", "threshold", "min_silence_seconds", "min_speech_seconds", "preprocess_denoise"],
       "additionalProperties": false,
       "properties": {
@@ -964,7 +965,7 @@
           "type": "integer",
           "minimum": 50,
           "maximum": 10000,
-          "description": "The graph has markers, one every so many ms at first (F-CHO-01); without it none. Its marker strip shows with the shift buttons or with both Back and Forward."
+          "description": "The graph's markers are so many ms apart at first (F-CHO-01). Its marker strip shows with the shift buttons or with both Back and Forward."
         },
         "shift": { "type": "boolean", "description": "The buttons at the selection's edges that move it to a marker (F-GRA-07)." },
         "test": { "type": "boolean", "description": "Turns on window.__snappyTest (e2e only)." }

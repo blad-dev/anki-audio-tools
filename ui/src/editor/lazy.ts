@@ -186,23 +186,23 @@ const AFTER = "chorusing_auto_advance_repeats";
 interface QuickSpec {
   description: string;
   video: string;
-  runs: ReadonlyArray<readonly [EditOp, string]>;
+  runs: ReadonlyArray<readonly [op: EditOp, text: string, name: string, title: string]>;
 }
 const QUICK: Readonly<Record<QuickKind, QuickSpec>> = {
   speed: {
     description: t`How much faster or slower to make the audio.`,
     video: VIDEOS.speed,
     runs: [
-      ["slower", t`Make slower`],
-      ["faster", t`Make faster`],
+      ["slower", t`Make slower`, t`Slower`, t`Create a new file with slower audio`],
+      ["faster", t`Make faster`, t`Faster`, t`Create a new file with faster audio`],
     ],
   },
   volume: {
     description: t`How much louder or quieter to make the audio.`,
     video: VIDEOS.volume,
     runs: [
-      ["volume-down", t`Make quieter`],
-      ["volume-up", t`Make louder`],
+      ["volume-down", t`Make quieter`, t`Volume -`, t`Create a new file with quieter audio`],
+      ["volume-up", t`Make louder`, t`Volume +`, t`Create a new file with louder audio`],
     ],
   },
 };
@@ -449,6 +449,7 @@ class SplitMenus implements Menus {
   }
 
   prepareGraph(field: FieldControls): void {
+    this.voices.drop(field); // Redraw takes the recording away
     if (!this.graphs.has(field)) this.prepared = { field, graph: new FieldGraph(field, this.host, this.commands) };
   }
 
@@ -519,6 +520,10 @@ class SplitMenus implements Menus {
 
   recording(field: FieldControls, event: RecordingEvent | TakeEvent): void {
     this.voices.receive(field, event);
+  }
+
+  dropTake(field: FieldControls): void {
+    this.voices.drop(field);
   }
 
   stopTake(field: FieldControls): void {
@@ -629,12 +634,12 @@ class SplitMenus implements Menus {
   private fillQuick(menu: OpenMenu, kind: QuickKind): void {
     const spec = QUICK[kind];
     const { field, scale } = this.numberParts(menu, kind);
-    const runs = spec.runs.filter(([op]) => menu.field.root.querySelector(`[data-sae-command="${op}"]`)).map(([op, text]) => this.run(menu, op, text));
+    const runs = spec.runs.filter(([op]) => menu.field.root.querySelector(`[data-sae-command="${op}"]`));
     menu.node.replaceChildren(
-      this.head(TITLES[kind], `sae-split-${menu.field.ord}-${kind}-save-default`, field),
+      this.head(runs.length === 1 ? runs[0]![2] : TITLES[kind], `sae-split-${menu.field.ord}-${kind}-save-default`, field),
       this.description(spec.description, spec.video),
       ...scale,
-      h("div", { class: "sae-pop-runs" }, ...runs),
+      h("div", { class: "sae-pop-runs" }, ...runs.map(([op, text, , title]) => this.run(menu, op, text, title))),
     );
     this.syncNumber(menu);
   }
@@ -911,7 +916,7 @@ class SplitMenus implements Menus {
       return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause, [ADVANCE]: advance, [AFTER]: this.host.quickValue(field.ord, AFTER) };
     }
     const keys: readonly QuickKey[] =
-      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ALL_PAUSE_KEYS : [isChoice(kind) ? CHOICES[kind].key : numberKey(kind as QuickKind)];
+      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ["pause_aggressiveness", "pause_detection_algorithm", ...PAUSE_KEYS[this.host.quickValue(field.ord, "pause_detection_algorithm")]] : [isChoice(kind) ? CHOICES[kind].key : numberKey(kind as QuickKind)];
     return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
   }
 
@@ -1032,6 +1037,7 @@ class SplitMenus implements Menus {
       else this.syncNumber(menu); // typing ended: show the value it kept
     } else if (control.dataset.saeRepeat !== undefined) {
       menu.field.repeat = (control as HTMLInputElement).checked;
+      if (!menu.field.repeat) this.host.endWait(menu.field);
       this.syncAdvance(menu);
     } else if (control.dataset.saeAdvance !== undefined) {
       this.host.setLocal(menu.field.ord, ADVANCE, (control as HTMLInputElement).checked);

@@ -84,23 +84,29 @@ class EditConfig(Record):
 class EditState(Record):
     """The accumulating edit state of an audio file (F-OPS-05): every edit re-renders the base file."""
 
-    __slots__ = ("speed", "volume_db")
+    __slots__ = ("pauses", "speed", "volume_db")
 
-    def __init__(self, speed: float = 1.0, volume_db: float = 0.0) -> None:
+    def __init__(
+        self, speed: float = 1.0, volume_db: float = 0.0, pauses: tuple[tuple[str, Any], ...] | None = None
+    ) -> None:
         self.speed = speed
         self.volume_db = volume_db
+        self.pauses = pauses  # the settings the pauses are cut with, the saved ones for those it lacks; None: not cut
 
     def apply(self, op: str, config: EditConfig) -> EditState:
         """The state after ``op``, rounded to hundredths and clamped as the original did."""
+        speed, volume_db = self.speed, self.volume_db
         if op == "faster":
-            return EditState(round(min(config.max_speed, self.speed * config.speed_step), 2), self.volume_db)
-        if op == "slower":
-            return EditState(round(max(config.min_speed, self.speed / config.speed_step), 2), self.volume_db)
-        if op == "volume-up":
-            return EditState(self.speed, round(min(config.max_volume_db, self.volume_db + config.volume_step_db), 2))
-        if op == "volume-down":
-            return EditState(self.speed, round(max(config.min_volume_db, self.volume_db - config.volume_step_db), 2))
-        raise ValueError(f"Unknown edit operation: {op}")
+            speed = round(min(config.max_speed, speed * config.speed_step), 2)
+        elif op == "slower":
+            speed = round(max(config.min_speed, speed / config.speed_step), 2)
+        elif op == "volume-up":
+            volume_db = round(min(config.max_volume_db, volume_db + config.volume_step_db), 2)
+        elif op == "volume-down":
+            volume_db = round(max(config.min_volume_db, volume_db - config.volume_step_db), 2)
+        else:
+            raise ValueError(f"Unknown edit operation: {op}")
+        return EditState(speed, volume_db, self.pauses)
 
 
 def render_params(
@@ -282,8 +288,8 @@ def shorten_pauses_params(
     *,
     limit_db: int,
 ) -> dict[str, Any]:
-    """The engine `render` params that cut the pauses out of the current file (F-OPS-10); ``artifact_dir`` keeps
-    every stage and the settings it ran with (F-OPS-11)."""
+    """The engine `render` params that cut the pauses out of a file (F-OPS-10); ``artifact_dir`` keeps every stage and
+    the settings it ran with (F-OPS-11)."""
     output_format = config.get("output_format", "source")
     snapshot = {
         "ffmpeg_path": "",  # the engine links FFmpeg in

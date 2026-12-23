@@ -154,3 +154,31 @@ def test_shorten_pauses_invalid_source_leaves_note_unchanged(anki_mw) -> None:
         editor.set_note(None)
         parent.close()
         remove_runs_of(source)
+
+
+def test_shorten_pauses_accumulates_with_the_other_edits_of_the_same_file(anki_mw) -> None:
+    """Not in the original's e2e. F-OPS-05: each edit renders the base file anew, so a second cut goes no deeper."""
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "pause_accumulates_source.wav"
+    generate_tone_silence_tone(source)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, pause_detection_algorithm="silencedetect", pause_silencedetect_preprocess_denoise=False)
+    editor, parent = open_editor(anki_mw, note)
+
+    def seconds(filename: str) -> float:
+        return probe_audio(ffmpeg_tool("ffprobe"), media_dir / filename).duration_s
+
+    try:
+        wait_for_single_controls(editor, source.name)
+        once = click_and_wait_for_new_file(editor, note, media_dir, "remove-pauses", source.name)
+        assert seconds(once) < seconds(source.name) - 0.2
+        twice = click_and_wait_for_new_file(editor, note, media_dir, "remove-pauses", once)
+        assert abs(seconds(twice) - seconds(once)) < 0.01
+        faster = click_and_wait_for_new_file(editor, note, media_dir, "faster", twice)
+        assert abs(seconds(faster) - seconds(once) / 1.5) < 0.05
+        slower = click_and_wait_for_new_file(editor, note, media_dir, "slower", faster)
+        assert abs(seconds(slower) - seconds(once)) < 0.01
+    finally:
+        editor.set_note(None)
+        parent.close()
+        remove_runs_of(source)

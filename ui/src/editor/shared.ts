@@ -83,6 +83,8 @@ export interface FieldControls {
   frame: number;
   // Auto-advance (F-CHO-04), from the start of a playback: the passes done, and after how many the selection moves.
   passes: { done: number; of: number } | null;
+  passStart: number; // where a pass over the whole clip starts: at the cursor Play began from (F-PLY-02)
+  said: string; // the last status that was no work in progress and no error
 }
 
 // The commands of the graph's selection toolbar; the main toolbar has none of them (F-TB-18).
@@ -105,7 +107,7 @@ export interface MenuHost {
   /** The delete buttons the settings show in the graph's selection toolbar. */
   readonly regionButtons: readonly RegionButton[];
   /** How far apart the graph's markers start; null while nothing uses markers. */
-  readonly markerIntervalMs: number | null;
+  readonly markerIntervalMs: number;
   /** The graph shows the buttons at the selection's edges, and the marker strip. */
   readonly markerShift: boolean;
   readonly markerStrip: boolean;
@@ -139,6 +141,7 @@ export interface MenuHost {
   resume(field: FieldControls): void;
   /** Draw the field's graph: ``wait`` locks the toolbar as Graph does; else it redraws one already shown. */
   analyze(field: FieldControls, wait: boolean): void;
+  endWait(field: FieldControls): void;
   graphSettings(ord: number): GraphSettings;
   /** Every field falls silent. */
   quiet(): void;
@@ -148,7 +151,7 @@ export interface MenuHost {
   lock(field: FieldControls): void;
   showLock(): void;
   unlock(field: FieldControls): void;
-  setStatus(field: FieldControls, kind: StatusKind, text: string, more?: { code?: string; title?: string; spin?: boolean }): void;
+  setStatus(field: FieldControls, kind: StatusKind, text: string, more?: { code?: string; title?: string }): void;
 }
 
 // The split buttons' menus and popovers, from editor-lazy.js.
@@ -190,6 +193,7 @@ export interface Menus {
   record(field: FieldControls, command: TakeCommand): void;
   recording(field: FieldControls, event: RecordingEvent | TakeEvent): void;
   stopTake(field: FieldControls): void;
+  dropTake(field: FieldControls): void;
 }
 
 /** The field's recording (F-REC-01): its phase, and its place on the graph's timeline. */

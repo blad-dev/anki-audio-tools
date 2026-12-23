@@ -217,7 +217,7 @@ if TYPE_CHECKING:
 
 
     class ShortenPausesStep(TypedDict):
-        """Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render."""
+        """Shorten Pauses (F-OPS-10): the pauses found are cut out. Alone in its render, or with the field's volume and speed, which come after it (F-OPS-05)."""
 
         op: Literal["shorten_pauses"]
         detector: PauseDetector
@@ -413,13 +413,14 @@ if TYPE_CHECKING:
 
 
     class PitchHumCommand(TypedDict):
-        """Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it."""
+        """Turn the field's current file into a hum with its pitch (F-TB-15, F-OPS-19, F-OPS-20); the result is the new base. Python checks it (F-GRA-11)."""
 
         cmd: Literal["pitch-hum"]
         note: str
         ord: int
         file: int
         mode: PitchHumMode
+        settings: GraphSettings
 
 
     class DenoiseCommand(TypedDict):
@@ -443,7 +444,7 @@ if TYPE_CHECKING:
 
 
     class RemovePausesCommand(TypedDict):
-        """Cut the pauses out of the field's current file (Shorten Pauses, F-TB-13, F-OPS-10); the result is the new base. Python checks it."""
+        """Cut the pauses out of the field's audio (Shorten Pauses, F-TB-13, F-OPS-10), together with its volume and speed (F-OPS-05). Python checks it."""
 
         cmd: Literal["remove-pauses"]
         note: str

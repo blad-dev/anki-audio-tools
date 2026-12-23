@@ -12,7 +12,7 @@ export const EXPORT_TEXTS: RunTexts = {
   instructions: t`Choose fields and an export destination.`,
   start: t`Export`,
   canceling: t`Cancel requested. The current file may finish first.`,
-  progress: (processed, total, failures) => `Exported ${processed}/${total} audio files. Current audio: No audio. Failures: ${failures}.`,
+  progress: (processed, total, failures) => t`Exported ${processed}/${total} audio files. Current audio: ${t`No audio`}. Failures: ${failures}.`,
 };
 const MODES: ReadonlyArray<readonly [ExportMode, string]> = [
   ["zip", t`Zip archive`],

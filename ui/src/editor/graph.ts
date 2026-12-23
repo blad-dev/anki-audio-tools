@@ -34,7 +34,7 @@ import {
   zoomViewport,
   type Viewport,
 } from "./viewport";
-import { Markers } from "./markers";
+import { Markers, defaultMarkers } from "./markers";
 import { SelectionToolbar } from "./selection-toolbar";
 import { t } from "../shared/t";
 
@@ -415,7 +415,7 @@ export class FieldGraph {
   private readonly canvas: HTMLCanvasElement;
   private readonly cursor: HTMLElement;
   private readonly flag: HTMLElement;
-  private voice!: HTMLSelectElement;
+  private voice?: HTMLSelectElement; // only with a Graph button in the toolbar
   private readonly flagPitch = document.createElement("span");
   private track: GraphEvent | null = null;
   private model: GraphModel | null = null;
@@ -514,7 +514,7 @@ export class FieldGraph {
     plot.addEventListener("wheel", (event) => this.onWheel(event), { passive: false });
     plot.addEventListener("keydown", (event) => this.onKey(event));
     const zoom = (this.zoom = this.zoomButtons());
-    if (host.markerIntervalMs !== null) {
+    if (host.markerStrip) {
       this.markers = new Markers(field, plot, host.markerIntervalMs, { strip: host.markerStrip, shift: host.markerShift }, () => host.mark(field), {
         msAt: (clientX) => this.msAt(clientX),
         changed: () => {
@@ -537,7 +537,9 @@ export class FieldGraph {
     this.spacer.className = "sae-time-scrollbar-spacer";
     scroller.append(this.spacer);
     scrollbar.append(scroller);
-    node.append(actions, plot, zoom, scrollbar, this.settings(host));
+    if (toolbarPlay) node.append(actions);
+    node.append(plot, zoom, scrollbar);
+    if (field.root.querySelector('[data-sae-command="graph"]')) node.append(this.settings(host));
     this.syncSelection();
   }
 
@@ -626,7 +628,8 @@ export class FieldGraph {
   private stepTo(direction: "previous" | "next"): Range | null {
     const track = this.track;
     if (!track || track.filename !== this.field.filename) return null;
-    const { markers = [], stepped } = this.host.mark(this.field);
+    const { stepped } = this.host.mark(this.field);
+    const markers = this.markersMs();
     const selection = this.selection;
     const whole = selection !== null && selection.startMs <= 0 && selection.endMs >= track.duration_ms;
     return stepStart(markers, whole && !stepped ? null : selection, direction, track.duration_ms);
@@ -650,9 +653,15 @@ export class FieldGraph {
   }
 
   /** Auto-advance after the last pass: the selection goes back one marker (F-CHO-04). */
+  // The clip's markers: without a strip nobody moved them.
+  private markersMs(): readonly number[] {
+    if (!this.track) return [];
+    return this.host.mark(this.field).markers ?? defaultMarkers(this.track.duration_ms, this.host.markerIntervalMs);
+  }
+
   advance(): boolean {
     const mark = this.host.mark(this.field);
-    const range = this.track && mark.selection && stepStart(mark.markers ?? [], mark.selection, "previous", this.track.duration_ms);
+    const range = this.track && mark.selection && stepStart(this.markersMs(), mark.selection, "previous", this.track.duration_ms);
     if (!range) return false;
     Object.assign(mark, { selection: range, stepped: true, fromStart: true });
     this.syncSelection();
@@ -771,7 +780,8 @@ export class FieldGraph {
 
   // The voice's tooltip explains the one chosen.
   private nameVoice(): void {
-    const [, label, about] = VOICES.find(([value]) => value === this.voice.value) ?? VOICES[0];
+    if (!this.voice) return;
+    const [, label, about] = VOICES.find(([value]) => value === this.voice?.value) ?? VOICES[0];
     this.voice.title = `${label}\n${about}`;
   }
 
@@ -1468,7 +1478,7 @@ export class FieldGraph {
       xAxisLabels: track ? axisLabels(this.totalMs, this.view.startMs, this.view.endMs) : [],
       yAxisLabels: track ? pitchAxisLabels(...this.pitchBounds()) : [],
       selection: track ? this.selection : null,
-      markersMs: (track && this.host.mark(this.field).markers) ?? [],
+      markersMs: this.markers ? [...this.markersMs()] : [],
       draft: this.draft,
       startHandleVisible: !this.handles.start.hidden,
       endHandleVisible: !this.handles.end.hidden,

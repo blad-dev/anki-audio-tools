@@ -35,6 +35,11 @@ const TEXT = {
   short: t`That marker would make the selection too short.`,
 };
 
+const SHIFTS: Readonly<Record<Edge, Readonly<Record<Direction, string>>>> = {
+  start: { previous: t`Move selection start to previous marker`, next: t`Move selection start to next marker` },
+  end: { previous: t`Move selection end to previous marker`, next: t`Move selection end to next marker` },
+};
+
 export const MARKERS_STYLE =
   ".sae-marker-strip{position:absolute;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--sae-border) 72%,transparent);background:#fff;cursor:pointer}" +
   ".sae-marker-strip>*{position:absolute;pointer-events:none}" +
@@ -107,7 +112,7 @@ export class Markers {
     for (const edge of shown.shift ? (["start", "end"] as const) : [])
       for (const direction of ["previous", "next"] as const) {
         const node = document.createElement("button");
-        const name = `Move selection ${edge} to ${direction} marker`;
+        const name = SHIFTS[edge][direction];
         node.type = "button";
         node.className = "sae-shift";
         node.dataset.direction = direction;

@@ -34,7 +34,7 @@ export class Commands {
       host.send({ cmd: "denoise", ...at, algorithm, limit_db: host.quickValue(ord, "dpdfnet_attn_limit_db") });
     } else if (kind === "pitch-hum") {
       this.start(field, t`Rendering pitch hum...`);
-      host.send({ cmd: "pitch-hum", ...at, mode: host.quickValue(ord, "pitch_hum_mode") });
+      host.send({ cmd: "pitch-hum", ...at, mode: host.quickValue(ord, "pitch_hum_mode"), settings: host.graphSettings(ord) });
     } else if (kind === "remove-pauses") {
       const detector = host.quickValue(ord, "pause_detection_algorithm");
       const keys = PAUSE_KEYS[detector];
