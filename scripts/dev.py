@@ -13,6 +13,7 @@ Run it with the Python of `.venv` (made by `setup`). Commands:
   codegen            regenerate the contract types
   check              ruff, pyright, tsc, eslint, clippy, rustfmt, codegen freshness
   test               Python unit tests, cargo tests, vitest
+  try                an Anki of its own (dist/try) with the add-on as it is now, to use by hand
   test-e2e           acceptance scenarios in real Anki (pytest args pass through)
   perf               speed limits P1-P12 in real Anki; --slack N multiplies every limit
   screenshots        suite #7: pictures of the UI's states beside the approved ones; --approve takes them as approved
@@ -257,13 +258,23 @@ def mutants(args: argparse.Namespace) -> None:
     mutants.main([args.part] if args.part else ["python", "ui", "rust"], args.jobs, args.package or [])
 
 
+def try_out(args: argparse.Namespace) -> None:
+    import try_out
+
+    try_out.main(anki_python(), this_target(), args.fresh)
+
+
+def this_target() -> str:
+    system = {"darwin": "darwin", "win32": "win32"}.get(sys.platform, "linux")
+    machine = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    return f"{machine}-{system}"
+
+
 def pack_engine(_: argparse.Namespace) -> None:
     import release
 
-    system = {"darwin": "darwin", "win32": "win32"}.get(sys.platform, "linux")
-    machine = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
     binary = ENGINE / "target" / "release" / ("snappy-engine.exe" if WINDOWS else "snappy-engine")
-    print(release.pack_engine(binary, f"{machine}-{system}", DIST))
+    print(release.pack_engine(binary, this_target(), DIST))
 
 
 def release_version(args: argparse.Namespace) -> None:
@@ -331,6 +342,9 @@ def main() -> None:
     sub.add_argument("--desktop", action="store_true", help="real windows on this display, not offscreen")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
     sub.set_defaults(func=perf)
+    sub = commands.add_parser("try")
+    sub.add_argument("--fresh", action="store_true", help="forget the last one's profile, notes and settings")
+    sub.set_defaults(func=try_out)
     sub = commands.add_parser("screenshots")
     sub.add_argument("--approve", action="store_true", help="the pictures as they are now become the approved ones")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
