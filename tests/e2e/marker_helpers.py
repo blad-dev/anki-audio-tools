@@ -59,7 +59,36 @@ def wait_for_selection(editor, start_ms: float, end_ms: float) -> dict:
     )
 
 
+# What the audio element did since Play, for a pass that does not start again.
+_LOG = """
+(() => {
+  const audio = window.__snappyTest.audio(0);
+  if (!audio) return;
+  if (!window.__saeAudioLog) {
+    const say = (what) => {
+      const state = `${audio.paused ? ' paused' : ''}${audio.seeking ? ' seeking' : ''} ready ${audio.readyState}`;
+      window.__saeAudioLog.push(`${Math.round(performance.now())} ${what} at ${audio.currentTime.toFixed(3)}${state}`);
+    };
+    for (const name of ['loadstart', 'emptied', 'loadedmetadata', 'canplay', 'play', 'playing', 'pause', 'seeked',
+                        'ended', 'waiting', 'stalled', 'error'])
+      audio.addEventListener(name, () => say(name));
+    for (const name of ['play', 'pause', 'load']) {
+      const original = audio[name].bind(audio);
+      audio[name] = () => {
+        say(`${name}()`);
+        const result = original();
+        result?.catch((error) => say(`refused: ${error.name}`));
+        return result;
+      };
+    }
+  }
+  window.__saeAudioLog = [];
+})()
+"""
+
+
 def play(editor) -> None:
+    run_js(editor.web, _LOG)
     trusted_click(editor, button_selector("play"))
     wait_for_playback(editor, lambda state: state["state"] == "playing")
 
@@ -110,7 +139,8 @@ def end_pass(editor, start_ms: int) -> dict:
         """
         (() => {
           const page = window.__snappyTest;
-          return { ...page.graph(0), playing: page.playing(0), atMs: page.audio(0).currentTime * 1000,
+          return { audio: window.__saeAudioLog, ...page.graph(0), playing: page.playing(0),
+                   atMs: page.audio(0).currentTime * 1000,
                    state: page.playback(0), readyState: page.audio(0).readyState,
                    status: document.querySelector('.sae-status').textContent };
         })()

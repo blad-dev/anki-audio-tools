@@ -143,6 +143,7 @@ jobs:
 
   e2e-macos:
     needs: engine-macos
+    if: ${{ !cancelled() }} # one engine is enough for its own system: the other often gets no runner
     strategy:
       fail-fast: false
       matrix:
