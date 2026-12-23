@@ -1067,8 +1067,9 @@ def _analyze_take(editor: Any, session: EditorSession, take: Take) -> None:
 
 def _file_of(session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> Path:
     """What Folder and Share are about: the field's current file, or its latest recording (F-TB-23, F-TB-24)."""
-    take = session.takes.get(fs.ord) if command.get("take") is True else None
-    return take or _media_dir() / fs.current_filename
+    if command.get("take") is True:
+        return session.takes.get(fs.ord, Path())  # no file: never the clip in the place of a recording
+    return _media_dir() / fs.current_filename
 
 
 def _reveal(editor: Any, session: EditorSession, fs: FieldSession, path: Path) -> None:

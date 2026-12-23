@@ -12,6 +12,7 @@ from typing import Any
 
 from .persistent_undo import DB_FILENAME
 from .triggers import FOLDER as TRIGGER_STATE
+from .triggers import KEY as RULES
 from .triggers import read_rules
 
 PACKAGE = "anki_audio_quick_editor"
@@ -53,8 +54,9 @@ def undo_history(original: Path) -> Path | None:
 
 def import_trigger_state(original: Path, artifacts: Path, config: dict[str, Any]) -> None:
     """What its rules have done is not done again: the entries are the same but for the fingerprint, which says what
-    the rule does. ``config`` has the imported rules."""
-    fingerprints = {rule.id: rule.fingerprint for rule in read_rules(config)}
+    the rule does. ``config`` has the imported rules; one that is off may be turned on later."""
+    rules = [{**rule, "enabled": True} for rule in config.get(RULES) or [] if isinstance(rule, dict)]
+    fingerprints = {rule.id: rule.fingerprint for rule in read_rules({**config, RULES: rules})}
     for source in (original / ARTIFACTS / TRIGGER_STATE).glob("*.json"):
         found = {}
         for key, entry in _read(source).items():

@@ -79,9 +79,11 @@ def rule(name: str) -> dict[str, Any]:
     }
 
 
-def test_what_its_triggers_did_is_not_done_again(tmp_path: Path) -> None:
+@pytest.mark.parametrize("enabled", [True, False])
+def test_what_its_triggers_did_is_not_done_again(tmp_path: Path, enabled: bool) -> None:
+    # A rule that is off keeps its history too: turned on later, it leaves alone what it has done.
     original, artifacts = addon(tmp_path, "original"), tmp_path / "ours"
-    config = {"audio_trigger_rules": [rule("mp3")]}
+    config = {"audio_trigger_rules": [{**rule("mp3"), "enabled": enabled}]}
     theirs = {
         '[7,"mp3","Front"]': {
             "status": "succeeded",
@@ -103,7 +105,10 @@ def test_what_its_triggers_did_is_not_done_again(tmp_path: Path) -> None:
     entries = json.loads(found.read_text(encoding="utf-8"))
     assert list(entries) == ['[7,"mp3","Front"]']
     assert entries['[7,"mp3","Front"]']["last_handled_field_filename"] == "a.mp3"
-    assert entries['[7,"mp3","Front"]']["action_fingerprint"] == read_rules(config)[0].fingerprint
+    assert (
+        entries['[7,"mp3","Front"]']["action_fingerprint"]
+        == read_rules({"audio_trigger_rules": [rule("mp3")]})[0].fingerprint
+    )
 
 
 def test_nothing_to_import_makes_no_files(tmp_path: Path) -> None:
