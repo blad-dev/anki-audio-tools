@@ -361,7 +361,7 @@ why = "How far the search goes around the diagonal, which has room to spare; bey
 
 [[ui]]
 where = "editor/closeness.ts"
-like = 'const ways = \[|if \(.*way < 0.*return'
+like = 'const ways = \['
 why = "A cell outside the matrix or the searched band costs undefined or infinitely much, which is never less."
 
 [[ui]]

@@ -71,7 +71,7 @@ function along(a: Line, b: Line, higher: number, gap: number): { cost: number; h
       }
       const ways = [i && j ? cell - columns - 1 : -1, i ? cell - columns : -1, j ? cell - 1 : -1];
       ways.forEach((way, index) => {
-        if (way < 0 || total[way] === Infinity) return;
+        // Outside the matrix or the searched band it is NaN or Infinity, which is never less.
         const sum = total[way] + cost + (index ? BENT * gap * step : 0);
         if (sum < total[cell]) {
           total[cell] = sum;
