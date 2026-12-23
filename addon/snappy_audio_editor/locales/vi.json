@@ -157,7 +157,7 @@
  "defaults": "mặc định",
  "no audio": "không có âm thanh",
  "unknown": "không rõ",
- "Your recordings on the last note: {0}. Move them to Anki's trash?": "Bản ghi âm của bạn ở phiếu vừa rồi: {0}. Chuyển vào thùng rác của Anki?",
+ "Your recordings on the last note: {0}. Move them to Anki's trash?": "Bản ghi âm của bạn ở ghi chú vừa rồi: {0}. Chuyển vào thùng rác của Anki?",
  "{0} brings them back.": "Dùng {0} để khôi phục chúng.",
  "{0} note {1}{2}: {3}": "{0} ghi chú {1}{2}: {3}",
  "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "“{0}” sẽ được tải lên {1}. Bất kỳ ai có liên kết đều nghe được."

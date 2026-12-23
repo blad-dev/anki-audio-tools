@@ -26,7 +26,7 @@
  "Converted audio to {0}.": "Аудио преобразовано в {0}.",
  "Converting to {0}": "Конвертация в {0}",
  "Copied selection {0} into a new file.": "Выделение {0} скопировано в новый файл.",
- "Copied selection {0} into {1}.": "Фрагмент {0} скопирован в «{1}».",
+ "Copied selection {0} into {1}.": "Выделение {0} скопировано в «{1}».",
  "Copied {0} into {1}.": "{0} скопирован в «{1}».",
  "Copied {0} link for {1}: {2}": "Ссылка {0} для {1} скопирована: {2}",
  "Copying region": "Копирование области",
@@ -157,7 +157,7 @@
  "defaults": "по умолчанию",
  "no audio": "нет аудио",
  "unknown": "неизвестно",
- "Your recordings on the last note: {0}. Move them to Anki's trash?": "Ваши записи к последней записи Anki: {0}. Переместить их в корзину Anki?",
+ "Your recordings on the last note: {0}. Move them to Anki's trash?": "Ваши записи к последней заметке: {0}. Переместить их в корзину Anki?",
  "{0} brings them back.": "Вернуть их можно через {0}.",
  "{0} note {1}{2}: {3}": "{0} заметка {1}{2}: {3}",
  "“{0}” will be uploaded to {1}. Everyone who has the link can hear it.": "Файл «{0}» будет загружен на {1}. Его сможет послушать каждый, у кого есть ссылка."

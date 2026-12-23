@@ -89,7 +89,7 @@
  "Collection available": "集合可用",
  "Combined MP3": "合并 MP3",
  "Compare": "比较",
- "Compare after recording": "录音后对比",
+ "Compare after recording": "录音后比较",
  "Compress Audio": "压缩音频",
  "Compress audio with {0} compression": "用 {0} 级别压缩音频",
  "Compresses to MP3 by reducing bitrate, sample rate, or channels when that is safe.": "在安全时降低比特率、采样率或声道数，压缩为 MP3。",
