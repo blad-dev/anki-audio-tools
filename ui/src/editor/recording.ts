@@ -4,7 +4,9 @@ import type { RecordingEvent, TakeEvent } from "../shared/contracts";
 import { alignedStart } from "./align";
 import type { Commands } from "./commands";
 import { type FieldGraph, pitchRuns } from "./graph";
+import { TRASH } from "./help";
 import { icon, svgIcon } from "./icons";
+import { button, h } from "./popover";
 import { type FieldControls, type MenuHost, type PlayState, type TakeCommand, type TakeState, mediaUrl } from "./shared";
 import { t } from "../shared/t";
 
@@ -19,6 +21,8 @@ const TEXT = {
   stopping: t`Stopping recording...`,
   analyzing: t`Analyzing...`,
   unavailable: t`Browser audio is unavailable.`,
+  attempts: t`Your attempts`,
+  remove: t`Remove this attempt: its file goes to the trash of Anki's media`,
   active: t`Stop the current recording before using this control.`,
 } as const;
 // Why a button is disabled (F-STA-02).
@@ -36,12 +40,16 @@ export const RECORDING_STYLE =
   `.sae-controls{--sae-record:#dc2626;--sae-record-hover:#b91c1c}${DARK} .sae-controls{--sae-record:#ef4444;--sae-record-hover:#dc2626}` +
   '.sae-controls .sae-button[data-sae-command="record-voice"]:enabled{background:var(--sae-record)!important;border-color:var(--sae-record);color:#fff}' +
   '.sae-controls .sae-button[data-sae-command="record-voice"]:enabled:is(:hover,:focus-visible){background:var(--sae-record-hover)!important;border-color:var(--sae-record-hover)}' +
+  ".sae-attempts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-weight:700;color:var(--fg-subtle,GrayText)}.sae-attempts>span{margin-right:4px}" +
+  ".sae-controls .sae-attempts .sae-button{display:grid;place-items:center;min-width:27px;padding:0 6px;color:var(--fg,CanvasText)}.sae-attempts svg{width:14px;height:14px}" +
+  ".sae-controls .sae-attempts [aria-pressed=true]{border-color:var(--sae-voice);box-shadow:inset 0 0 0 1px var(--sae-voice)}" +
   '.sae-controls .sae-button[data-sae-command="play-recording"]:enabled{border-color:var(--sae-record);color:var(--sae-record)}';
 
 interface Voice {
   phase: TakeState["phase"];
-  startMs: number;
-  clipMs: number; // the clip's length then // the cursor when Record was pressed
+  attempt: number; // which one of the graph's it is, from 1
+  startMs: number; // the cursor when Record was pressed, then where the take's voice belongs
+  clipMs: number; // the clip's length then
   loudest: number; // what the microphone has heard so far, 0 to 1
   since: number; // when the recording started
   timer: number;
@@ -67,9 +75,19 @@ const SAME_LENGTH_MS = 120;
 // A level of 0 is -60 dB or less, 1 as loud as it gets; a quiet room is below the first one.
 const HEARD = 0.25;
 const SILENT_MS = 2000;
+const KEPT = 10; // attempts on one graph: more lines are no comparison, and the numbers must fit under it
+
+function free(voice: Voice): void {
+  clearTimeout(voice.timer);
+  cancelAnimationFrame(voice.frame);
+  voice.audio?.pause();
+  voice.audio?.removeAttribute("src"); // frees the media player now
+  voice.audio?.load();
+}
 
 export class Voices {
-  private readonly voices = new Map<FieldControls, Voice>();
+  private readonly voices = new Map<FieldControls, Voice>(); // the one being recorded, or chosen
+  private readonly attempts = new Map<FieldControls, Voice[]>(); // all finished ones, with the chosen one (SPEC C24)
 
   constructor(
     private readonly host: MenuHost,
@@ -87,20 +105,21 @@ export class Voices {
       if (this.drawn(field)) this.begin(field);
     } else if (voice?.phase === "ready") {
       if (command === "play-recording") this.playPause(field, voice);
-      else if (command === "share-recording") this.commands.share(field, true);
-      else host.send({ cmd: "reveal", note: host.note, ord: field.ord, file: field.file, take: true });
+      else if (command === "share-recording") this.commands.share(field, voice.take!.filename);
+      else host.send({ cmd: "reveal", note: host.note, ord: field.ord, file: field.file, take: voice.take!.filename });
     }
   }
 
   // Everything locks until the take is on the graph or the recording failed: F-OPS-22, and other sounds would be recorded.
   private begin(field: FieldControls): void {
     const { host } = this;
-    this.drop(field);
+    const attempt = (this.last(field)?.attempt ?? 0) + 1;
+    this.choose(field, null);
     host.hold(field);
     host.showLock();
     const startMs = Math.min(field.track!.duration_ms, host.mark(field).cursorMs);
     const clipMs = field.track!.duration_ms;
-    const voice: Voice = { phase: "counting", startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
+    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped" };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
       const text = t`Recording starts in ${left}s`;
@@ -172,17 +191,76 @@ export class Voices {
     if (this.drawn(field)) voice.startMs = alignedStart(pitchRuns(field.track!), runs, voice.startMs);
     this.host.setStatus(field, "info", runs.length ? TEXT.drag : "");
     this.host.unlock(field);
-    this.graphOf(field)?.setVoice({
-      startMs: voice.startMs,
-      endMs: voice.startMs + take.duration_ms,
-      runs,
-      moved: (startMs) => {
+    const kept = [...this.kept(field), voice];
+    if (kept.length > KEPT) free(kept.shift()!);
+    this.attempts.set(field, kept);
+    this.choose(field, voice);
+  }
+
+  private kept(field: FieldControls): readonly Voice[] {
+    return this.attempts.get(field) ?? [];
+  }
+
+  private last(field: FieldControls): Voice | null {
+    const kept = this.kept(field);
+    return kept[kept.length - 1] ?? null;
+  }
+
+  /** The panel and the strong line are about ``voice``, one of the field's attempts; null: about none, while a new one is made. */
+  private choose(field: FieldControls, voice: Voice | null): void {
+    this.stopTake(field);
+    if (voice) this.voices.set(field, voice);
+    else this.voices.delete(field);
+    const line = (each: Voice) => {
+      const take = each.take!;
+      const moved = (startMs: number): void => {
         this.stopTake(field);
-        voice.startMs = startMs;
-      },
-      lowHz: take.pitch_min_hz,
-      highHz: take.pitch_max_hz,
+        each.startMs = startMs;
+      };
+      return { startMs: each.startMs, endMs: each.startMs + take.duration_ms, runs: pitchRuns(take), lowHz: take.pitch_min_hz, highHz: take.pitch_max_hz, moved };
+    };
+    const kept = this.kept(field);
+    this.graphOf(field)?.setVoice(voice && line(voice), kept.filter((each) => each !== voice).map(line));
+    this.graphOf(field)?.choice(kept.length > 1 ? this.numbers(field, kept, voice) : null);
+    this.sync(field);
+  }
+
+  // The attempts' numbers, under the graph from the second one on.
+  private numbers(field: FieldControls, kept: readonly Voice[], chosen: Voice | null): HTMLElement {
+    const nodes = kept.map((each) => {
+      const title = t`Attempt ${each.attempt}`;
+      const node = button({ class: "sae-button", title, "aria-label": title, "aria-pressed": String(each === chosen), "data-testid": `sae-attempt-${field.ord}-${each.attempt}` }, String(each.attempt));
+      node.addEventListener("click", () => {
+        const playing = this.voices.get(field)?.playback === "playing";
+        this.choose(field, each);
+        this.focus(field);
+        if (playing) this.playPause(field, each);
+      });
+      return node;
     });
+    const remove = button({ class: "sae-button", title: TEXT.remove, "aria-label": TEXT.remove, "data-testid": `sae-attempt-remove-${field.ord}` });
+    remove.innerHTML = TRASH;
+    remove.addEventListener("click", () => this.remove(field));
+    return h("span", { class: "sae-attempts", role: "group", "aria-label": TEXT.attempts }, h("span", {}, TEXT.attempts), ...nodes, remove);
+  }
+
+  // The numbers are made anew: the keyboard stays on the chosen one.
+  private focus(field: FieldControls): void {
+    field.root.querySelector<HTMLElement>(".sae-attempts [aria-pressed=true]")?.focus();
+  }
+
+  private remove(field: FieldControls): void {
+    const { host } = this;
+    const voice = this.voices.get(field);
+    const kept = this.kept(field);
+    const index = voice ? kept.indexOf(voice) : -1;
+    if (!voice || index < 0) return;
+    const left = kept.filter((each) => each !== voice);
+    this.attempts.set(field, left);
+    this.choose(field, left[Math.min(index, left.length - 1)] ?? null);
+    this.focus(field);
+    free(voice);
+    host.send({ cmd: "remove-take", note: host.note, ord: field.ord, take: voice.take!.filename });
   }
 
   private playPause(field: FieldControls, voice: Voice): void {
@@ -241,19 +319,20 @@ export class Voices {
 
   /** The field has no take any more, nor a recording. */
   drop(field: FieldControls): void {
+    this.kept(field).forEach(free);
+    this.attempts.delete(field);
+    this.abandon(field);
+  }
+
+  // What was being recorded is gone: the last attempt before it is meant again.
+  private abandon(field: FieldControls): void {
     const voice = this.voices.get(field);
     if (!voice) return;
     this.voices.delete(field);
-    clearTimeout(voice.timer);
-    cancelAnimationFrame(voice.frame);
+    free(voice);
     if (voice.timer) this.host.unlock(field); // still counting down: Python knows nothing of it
-    if (voice.audio) {
-      voice.audio.pause();
-      voice.audio.removeAttribute("src"); // frees the media player now
-      voice.audio.load();
-    }
     this.graphOf(field)?.count(0);
-    this.graphOf(field)?.setVoice(null);
+    this.choose(field, this.last(field));
   }
 
   private drawn(field: FieldControls): boolean {
@@ -262,7 +341,7 @@ export class Voices {
 
   /** The panel's buttons as the field's state allows. A lock that ended without a take ended the recording: it failed. */
   sync(field: FieldControls): void {
-    if (this.active(field) && this.host.busy !== field) this.drop(field);
+    if (this.active(field) && this.host.busy !== field) return this.abandon(field); // it comes back here
     const voice = this.voices.get(field);
     const find = (command: TakeCommand) => field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
     const locked = field.root.dataset.busy === "true" || !this.drawn(field);
@@ -286,8 +365,10 @@ export class Voices {
   state(field: FieldControls): TakeState | null {
     const voice = this.voices.get(field);
     if (!voice) return null;
-    const { phase, startMs, take, audio, playback } = voice;
+    const { phase, attempt, startMs, take, audio, playback } = voice;
     return {
+      attempt,
+      attempts: this.kept(field).map((each) => each.attempt),
       phase,
       startMs,
       endMs: startMs + (take?.duration_ms ?? 0),

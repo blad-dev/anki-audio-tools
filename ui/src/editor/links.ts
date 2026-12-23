@@ -1,7 +1,7 @@
 // Where the editor's links go (SPEC D13). The help pages and demo videos are still the original's: this version has none
 // of its own yet. Problems and ideas go to this version's own repository.
 export const SITE = "https://ganqqwerty.github.io/anki-audio-tools/";
-export const REPOSITORY = "https://github.com/blad-dev/anki-audio-tools";
+export const REPOSITORY = "https://github.com/blad-dev/snappy-audio-editor";
 
 const video = (name: string): string => `${SITE}go/video-${name}/`;
 export const VIDEOS = {

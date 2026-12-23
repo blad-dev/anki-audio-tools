@@ -5,14 +5,15 @@ from __future__ import annotations
 import copy
 import shutil
 import subprocess  # nosec B404
+import time
 import wave
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-from PyQt6.QtCore import QRect
+from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtTest import QTest
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, ROOT, import_runtime_addon_module
@@ -107,14 +108,16 @@ def test_copy_menu(anki_mw, theme: str) -> None:
 
 
 def test_recording(anki_mw, theme: str, monkeypatch, tmp_path) -> None:
-    # The same word, spoken a little higher and slower.
+    # The same word, spoken a little higher and slower; the second attempt comes closer.
     ffmpeg_convert(SPEECH, tmp_path / "same.wav", "-af", "atrim=start=0.3,asetpts=N/SR/TB", "-ac", "1")
-    with wave.open(str(tmp_path / "same.wav")) as same, wave.open(str(tmp_path / "higher.wav"), "wb") as higher:
-        higher.setparams(same.getparams())
-        higher.setframerate(round(same.getframerate() * 1.07))
-        higher.writeframes(same.readframes(same.getnframes()))
-    voice = tmp_path / "voice.wav"
-    ffmpeg_convert(tmp_path / "higher.wav", voice, "-af", "atempo=0.86")
+    voices = []
+    for higher, tempo in ((1.12, 0.8), (1.07, 0.86)):
+        with wave.open(str(tmp_path / "same.wav")) as same, wave.open(str(tmp_path / "higher.wav"), "wb") as raised:
+            raised.setparams(same.getparams())
+            raised.setframerate(round(same.getframerate() * higher))
+            raised.writeframes(same.readframes(same.getnframes()))
+        voices.append(tmp_path / f"voice{len(voices)}.wav")
+        ffmpeg_convert(tmp_path / "higher.wav", voices[-1], "-af", f"atempo={tempo}")
 
     class Microphone:
         def __init__(self, path: Path) -> None:
@@ -124,7 +127,7 @@ def test_recording(anki_mw, theme: str, monkeypatch, tmp_path) -> None:
             pass
 
         def stop(self, done) -> None:
-            shutil.copy2(voice, self.path)
+            shutil.copy2(voices.pop(0), self.path)
             done(None)
 
         def cancel(self) -> None:
@@ -137,7 +140,7 @@ def test_recording(anki_mw, theme: str, monkeypatch, tmp_path) -> None:
     buttons = [*defaults(anki_mw)["visible_editor_buttons"], "aqe:record-voice"]
     with note_editor(anki_mw, visible_editor_buttons=buttons) as editor:
         click_graph_and_wait(editor, lambda state: state["pitchPaths"] > 0)
-        for phase in ("recording", "ready"):
+        for phase in ("recording", "ready") * 2:
             run_js(editor.web, f"document.querySelector({button_selector('record-voice')!r}).click()")
             wait_for_graph(editor, lambda s, phase=phase: (s["take"] or {}).get("phase") == phase, timeout=15.0)
         save(editor.web, "recording", theme, ".sae-graph")
@@ -157,41 +160,100 @@ def test_settings(anki_mw, theme: str, tab: str) -> None:
         dialog.close()
 
 
-def test_demo(anki_mw) -> None:
+POINTER = """
+(() => {
+  const node = document.body.appendChild(document.createElement('div'));
+  node.id = 'demo-pointer';
+  node.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;pointer-events:none;width:20px;height:28px';
+  node.innerHTML = '<svg viewBox="0 0 20 28" width="20" height="28"><path d="M2 2v20l5-5 3.5 8 3.5-1.5L10.5 16H18z"'
+    + ' fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+})()
+"""
+
+
+class Film:
+    """Pictures of ``web`` with the time each is seen; a drawn pointer shows what is clicked."""
+
+    def __init__(self, web, folder: Path) -> None:
+        self.web, self.folder = web, folder
+        self.frames: list[tuple[Path, int]] = []  # and hundredths of a second
+        self.at = (430.0, 500.0)
+        run_js(web, POINTER)
+
+    def shoot(self, hundredths: int) -> None:
+        run_js(
+            self.web,
+            f"document.getElementById('demo-pointer').style.transform = 'translate({self.at[0]}px,{self.at[1]}px)'",
+        )
+        QTest.qWait(30)
+        path = self.folder / f"{len(self.frames):04}.png"
+        self.web.grab().scaledToWidth(1100, Qt.TransformationMode.SmoothTransformation).save(str(path))
+        self.frames.append((path, hundredths))
+
+    def place(self, selector: str, x: float = 0.5, y: float = 0.5) -> tuple[float, float]:
+        box = f"document.querySelector({selector!r}).getBoundingClientRect()"
+        return tuple(
+            wait_for_js(self.web, f"(b => [b.left + b.width * {x}, b.top + b.height * {y}])({box})")  # type: ignore[return-value]
+        )
+
+    def go(self, to: tuple[float, float], steps: int = 16, each: Callable[[float], None] | None = None) -> None:
+        """The pointer glides there in ``steps`` pictures, 25 a second."""
+        start = self.at
+        for step in range(1, steps + 1):
+            part = step / steps
+            eased = part * part * (3 - 2 * part)
+            self.at = (start[0] + (to[0] - start[0]) * eased, start[1] + (to[1] - start[1]) * eased)
+            if each is not None:
+                each(eased)
+            self.shoot(4)
+
+    def save(self, target: Path) -> None:
+        arguments = [word for path, delay in self.frames for word in ("-delay", str(delay), str(path))]
+        subprocess.run(["convert", *arguments, "-loop", "0", "-quality", "75", str(target)], check=True)  # nosec B603
+
+
+def test_demo(anki_mw, theme: str, tmp_path) -> None:
     """The moving picture: play, select a part, copy it beside the word."""
-    from aqt.theme import Theme
-
-    anki_mw.set_theme(Theme.DARK)
-    IMAGES.mkdir(parents=True, exist_ok=True)
-    frames = IMAGES / "frames"
-    shutil.rmtree(frames, ignore_errors=True)
-    frames.mkdir()
-    shots: list[Path] = []
-
-    def film(web, ms: int) -> None:
-        for _ in range(ms // 80):
-            shots.append(frames / f"{len(shots):04}.png")
-            web.grab().scaledToWidth(1000).save(str(shots[-1]))
-            QTest.qWait(45)
-
+    plot = '[data-testid="sae-graph-plot-0"]'
+    copy_button = '.sae-selection-toolbar [data-sae-command="copy-selection"]'
     with note_editor(anki_mw) as editor:
         web = editor.web
-        film(web, 800)
         click_graph_and_wait(editor, lambda state: state["pitchPaths"] > 0)
-        film(web, 800)
+        film = Film(web, tmp_path)
+        film.shoot(0)
+        film.frames.clear()
+        QTest.qWait(600)  # until all of it is on the screen
+        film.shoot(90)
+        film.go(film.place(button_selector("play")))
+        film.shoot(25)
+        # Played at a quarter of the speed and shown four times as fast, the cursor moves evenly.
         trusted_click(editor, button_selector("play"))
-        film(web, 2600)
-        for step in range(1, 9):
-            shift_drag(editor, 0.22, 0.22 + 0.05 * step)
-            film(web, 80)
-        film(web, 800)
-        run_js(web, "document.querySelector('.sae-selection-toolbar [data-sae-command=\"copy-selection\"]').click()")
-        wait_for_js_condition(
-            web, "document.querySelector('.sae-status').textContent", lambda t: t.startswith("Copied")
-        )
-        film(web, 2400)
-    subprocess.run(  # nosec B603
-        ["convert", "-delay", "8", "-loop", "0", *map(str, shots), "-quality", "70", str(IMAGES / "demo.webp")],
-        check=True,
-    )
-    shutil.rmtree(frames)
+        QTest.mouseMove(web.focusProxy(), QPoint(1, 1))
+        run_js(web, "window.__snappyTest.audio(0).playbackRate = 0.25")
+        shown, until = 0.0, time.monotonic() + 20
+        while time.monotonic() < until:
+            state = wait_for_graph(editor, lambda _state: True)
+            now = state["progressMs"]
+            if now < shown or now > state["durationMs"] - 60:
+                break
+            if now - shown >= 40:
+                film.shoot(round((now - shown) / 10))
+                shown = now
+            QTest.qWait(10)
+        assert shown > 1000, "it did not play"
+        stop_audio(editor)
+        run_js(web, "window.__snappyTest.setCursor(0, 0)")
+        film.shoot(60)
+        film.go(film.place(plot, 0.22, 0.6), 20)
+        film.shoot(25)
+        film.go(film.place(plot, 0.62, 0.6), 34, lambda part: shift_drag(editor, 0.22, 0.22 + 0.4 * max(part, 0.02)))
+        film.shoot(90)
+        film.go(film.place(copy_button))
+        film.shoot(30)
+        run_js(web, f"document.querySelector({copy_button!r}).click()")
+        status = "document.querySelector('.sae-status').textContent"
+        wait_for_js_condition(web, status, lambda text: text.startswith("Copied"))
+        QTest.qWait(400)  # the field has grown by the new sound
+        film.at = film.place(copy_button)
+        film.shoot(350)
+        film.save(IMAGES / f"demo-{theme}.webp")

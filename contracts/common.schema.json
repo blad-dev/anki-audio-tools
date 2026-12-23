@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/blad-dev/anki-audio-tools/contracts/common.schema.json",
+  "$id": "https://github.com/blad-dev/snappy-audio-editor/contracts/common.schema.json",
   "title": "Shared definitions",
   "description": "Definitions both the engine protocol and the bridge use, kept once. codegen.py turns them into types and constants for Python, TypeScript and Rust.",
   "$defs": {

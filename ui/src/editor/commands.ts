@@ -58,7 +58,7 @@ export class Commands {
   }
 
   // Uploads the field's file, or its latest recording.
-  share(field: FieldControls, take = false): void {
+  share(field: FieldControls, take = ""): void {
     const target = this.host.quickValue(field.ord, "share_target");
     this.start(field, t`Sharing to ${SHARE_NAMES[target]}...`);
     this.host.send({ cmd: "share", note: this.host.note, ord: field.ord, file: field.file, target, ...(take && { take }) });

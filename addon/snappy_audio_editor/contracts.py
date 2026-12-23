@@ -367,7 +367,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
+    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | RemoveTakeCommand | SettingsCommand'
 
 
     MeantFile: TypeAlias = 'str'
@@ -398,6 +398,15 @@ if TYPE_CHECKING:
         cmd: Literal["record-stop"]
         note: str
         ord: int
+
+
+    class RemoveTakeCommand(TypedDict):
+        """Take one of the field's recordings away; its file goes to Anki's media trash (SPEC C24)."""
+
+        cmd: Literal["remove-take"]
+        note: str
+        ord: int
+        take: str
 
 
     class PresetCommand(TypedDict):
@@ -589,7 +598,7 @@ if TYPE_CHECKING:
         ord: int
         file: int
         name: NotRequired[MeantFile]
-        take: NotRequired[bool]
+        take: NotRequired[str]
         target: ShareTarget
 
 
@@ -616,7 +625,7 @@ if TYPE_CHECKING:
         ord: int
         file: int
         name: NotRequired[MeantFile]
-        take: NotRequired[bool]
+        take: NotRequired[str]
 
 
     class EditCommand(TypedDict):

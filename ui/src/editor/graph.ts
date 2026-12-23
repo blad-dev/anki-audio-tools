@@ -424,6 +424,7 @@ export class FieldGraph {
   private track: GraphEvent | null = null;
   private model: GraphModel | null = null;
   private recorded: Voice | null = null;
+  private others: readonly Voice[] = []; // recordings before or after that one (SPEC C24)
   private levels: Array<readonly [number, number]> = []; // [ms, 0..1]: what the microphone hears, while it records
   private live = false; // the audio plays or is paused: the line is its position
   private cursorMs = 0; // the line: where the audio is while it plays or is paused, else the anchor
@@ -813,22 +814,23 @@ export class FieldGraph {
 
   /** The timeline: the clip, or as long as a recording that goes on after it. */
   private get totalMs(): number {
-    return Math.max(this.track?.duration_ms ?? 0, this.recorded?.endMs ?? 0);
+    return Math.max(this.track?.duration_ms ?? 0, this.recorded?.endMs ?? 0, ...this.others.map(({ endMs }) => endMs));
   }
 
-  // The clip's and the recording's pitch share the axis.
+  // The clip's and the recordings' pitch share the axis.
   private pitchBounds(): readonly [number | null, number | null] {
-    const { track, recorded } = this;
+    const { track, recorded, others } = this;
     const known = (...values: Array<number | null | undefined>): number[] => values.filter((hz) => typeof hz === "number");
-    const lows = known(track?.pitch_min_hz, recorded?.lowHz);
-    const highs = known(track?.pitch_max_hz, recorded?.highHz);
+    const lows = known(track?.pitch_min_hz, recorded?.lowHz, ...others.map(({ lowHz }) => lowHz));
+    const highs = known(track?.pitch_max_hz, recorded?.highHz, ...others.map(({ highHz }) => highHz));
     return lows.length && highs.length ? [Math.min(...lows), Math.max(...highs)] : [null, null];
   }
 
-  /** The finished recording drawn over the clip, or none; the line is back at the placed cursor, and a timeline whose length changed is in view whole. */
-  setVoice(voice: Voice | null): void {
-    if (!voice && !this.recorded) return;
+  /** The finished recording drawn over the clip, or none, and faintly the ``others``; the line is back at the placed cursor, and a timeline whose length changed is in view whole. */
+  setVoice(voice: Voice | null, others: readonly Voice[] = []): void {
+    if (!voice && !this.recorded && !this.others.length && !others.length) return;
     this.recorded = voice;
+    this.others = others;
     this.levels = [];
     this.plot.classList.remove("sae-on-voice");
     this.live = false;
@@ -848,6 +850,12 @@ export class FieldGraph {
     const next = playbackFollow(view, ms) ?? view;
     if (sameViewport(next, this.view)) this.placeCursor();
     else this.setView(next);
+  }
+
+  /** What the settings bar has at its end: which recording is meant; null for nothing. */
+  choice(node: HTMLElement | null): void {
+    this.node.querySelector(".sae-attempts")?.remove();
+    if (node) this.node.querySelector(".sae-graph-settings")?.append(node);
   }
 
   /** How loud the microphone is at ``ms`` of the timeline, 0 to 1. */
@@ -994,7 +1002,7 @@ export class FieldGraph {
     context.fillStyle = context.strokeStyle = this.color;
     // Zoomed in, the series stop at the plot's edges; only the frames in view are drawn (F-GRA-04).
     const view = this.view;
-    const zoomed = !isFull(view) || (this.recorded?.startMs ?? 0) < 0;
+    const zoomed = !isFull(view) || [this.recorded, ...this.others].some((voice) => voice && voice.startMs < 0);
     if (zoomed) {
       context.save();
       context.beginPath();
@@ -1043,6 +1051,12 @@ export class FieldGraph {
       context.closePath();
       context.fill();
       context.fillStyle = this.color;
+    }
+    if (this.others.length) {
+      context.globalAlpha = 0.35;
+      context.lineWidth = 1.5;
+      context.strokeStyle = getComputedStyle(this.node).getPropertyValue("--sae-voice");
+      for (const voice of this.others) context.stroke(this.pitchLine(voice.runs, voice.startMs, y));
     }
     if (recorded?.runs.length) {
       context.globalAlpha = 1; // the colour has its own

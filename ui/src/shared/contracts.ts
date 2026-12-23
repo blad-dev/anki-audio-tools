@@ -331,7 +331,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
+export type BridgeCommand = PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | RemoveTakeCommand | SettingsCommand;
 
 export type MeantFile = string;
 
@@ -357,6 +357,14 @@ export interface RecordStopCommand {
   cmd: "record-stop";
   note: string;
   ord: number;
+}
+
+/** Take one of the field's recordings away; its file goes to Anki's media trash (SPEC C24). */
+export interface RemoveTakeCommand {
+  cmd: "remove-take";
+  note: string;
+  ord: number;
+  take: string;
 }
 
 /** Run a saved preset on the field's current file (F-TB-10, F-PRE-02); the result is the new base. Python checks it. */
@@ -536,7 +544,7 @@ export interface ShareCommand {
   ord: number;
   file: number;
   name?: MeantFile;
-  take?: boolean;
+  take?: string;
   target: ShareTarget;
 }
 
@@ -562,7 +570,7 @@ export interface RevealCommand {
   ord: number;
   file: number;
   name?: MeantFile;
-  take?: boolean;
+  take?: string;
 }
 
 export interface EditCommand {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/blad-dev/anki-audio-tools/contracts/bridge.schema.json",
+  "$id": "https://github.com/blad-dev/snappy-audio-editor/contracts/bridge.schema.json",
   "title": "BridgeMessage",
   "description": "Messages between the editor webview and Python. Commands go through pycmd('snappy:' + JSON); events come back as window.__snappy.receive(JSON).",
   "oneOf": [
@@ -37,6 +37,7 @@
         { "$ref": "#/$defs/PresetCommand" },
         { "$ref": "#/$defs/RecordCommand" },
         { "$ref": "#/$defs/RecordStopCommand" },
+        { "$ref": "#/$defs/RemoveTakeCommand" },
         { "$ref": "#/$defs/SettingsCommand" }
       ]
     },
@@ -78,6 +79,18 @@
         "cmd": { "const": "record-stop" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RemoveTakeCommand": {
+      "type": "object",
+      "description": "Take one of the field's recordings away; its file goes to Anki's media trash (SPEC C24).",
+      "required": ["cmd", "note", "ord", "take"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "remove-take" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 },
+        "take": { "type": "string" }
       }
     },
     "PresetCommand": {
@@ -307,7 +320,7 @@
         "ord": { "type": "integer", "minimum": 0 },
         "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "name": { "$ref": "#/$defs/MeantFile" },
-        "take": { "type": "boolean", "description": "The field's latest recording instead (F-TB-23, F-TB-24)." },
+        "take": { "type": "string", "description": "One of the field's recordings instead, by its file name (F-TB-23, F-TB-24)." },
         "target": { "$ref": "#/$defs/ShareTarget" }
       }
     },
@@ -341,7 +354,7 @@
         "ord": { "type": "integer", "minimum": 0 },
         "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "name": { "$ref": "#/$defs/MeantFile" },
-        "take": { "type": "boolean", "description": "The field's latest recording instead (F-TB-23, F-TB-24)." }
+        "take": { "type": "string", "description": "One of the field's recordings instead, by its file name (F-TB-23, F-TB-24)." }
       }
     },
     "EditCommand": {

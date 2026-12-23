@@ -4,12 +4,12 @@
 
 **Edit, compare and practise audio right in Anki's note editor.**
 
-[![Tests](https://github.com/blad-dev/anki-audio-tools/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blad-dev/anki-audio-tools/actions/workflows/ci.yml)
+[![Tests](https://github.com/blad-dev/snappy-audio-editor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blad-dev/snappy-audio-editor/actions/workflows/ci.yml)
 [![Anki 25.09+](https://img.shields.io/badge/Anki-25.09%2B-2f6fdb)](https://apps.ankiweb.net)
 ![Linux, Windows, macOS](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-555)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-3da639)](LICENSE)
 
-[Install](#install) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Questions and problems](https://github.com/blad-dev/anki-audio-tools/issues)
+[Install](#install) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Questions and problems](https://github.com/blad-dev/snappy-audio-editor/issues)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-dark.png">
@@ -24,7 +24,10 @@ You found the perfect recording, but it is too fast, too quiet, or the word you 
 
 Play the word, select a part of it, and copy that part beside it:
 
-<img src="docs/images/demo.webp" width="760" alt="Moving picture: the word plays, a part of the graph is selected, and Copy Region adds it to the field as a second sound">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
+  <img src="docs/images/demo-light.webp" width="760" alt="Moving picture: the word plays, a part of the graph is selected, and Copy Region adds it to the field as a second sound">
+</picture>
 
 ## What it does
 
@@ -49,11 +52,11 @@ The graph shows pitch and loudness, measured by [Praat](https://www.praat.org), 
 
 ### Compare your own voice
 
-Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. While you speak, the graph shows that the microphone hears you.
+Record yourself, and your line is drawn over the speaker's. It starts where the speaker's voice does, even if you began too late, and you can drag it. Record as often as you like: your last ten attempts stay in the graph, so you can hear and compare them. While you speak, the graph shows that the microphone hears you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">
-  <img src="docs/images/recording-light.png" width="760" alt="The graph with two pitch lines: the speaker's, and the user's own in another colour">
+  <img src="docs/images/recording-light.png" width="760" alt="The graph with two pitch lines: the speaker's, and the user's own in another colour, with an earlier attempt drawn faintly">
 </picture>
 
 ### Do it once for a thousand cards
@@ -93,7 +96,7 @@ After a click on the graph, <kbd>Space</kbd> plays and pauses too. Settings → 
 
 It needs Anki 25.09 or newer, on Linux (x86-64), Windows (x86-64) or macOS (Apple silicon or Intel).
 
-1. Get the `.ankiaddon` file from the [releases](https://github.com/blad-dev/anki-audio-tools/releases) and open it with Anki, or choose it in Tools → Add-ons → Install from file.
+1. Get the `.ankiaddon` file from the [releases](https://github.com/blad-dev/snappy-audio-editor/releases) and open it with Anki, or choose it in Tools → Add-ons → Install from file.
 2. Restart Anki. The audio engine for your system downloads in the background once; the editor says when it is ready.
 
 <details>

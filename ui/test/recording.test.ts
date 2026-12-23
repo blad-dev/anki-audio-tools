@@ -230,6 +230,82 @@ describe("Recording (F-REC-01)", () => {
     expect(graph().take!.startMs).toBe(790); // some of its voice stays on the timeline
   });
 
+  describe("Several attempts (SPEC C24)", () => {
+    const numbers = () => Array.from(root().querySelectorAll<HTMLButtonElement>(".sae-attempts [aria-pressed]"));
+    const chosen = () => numbers().filter((node) => node.getAttribute("aria-pressed") === "true").map((node) => node.textContent);
+    const attempt = (number: number) => numbers().find((node) => node.textContent === String(number))!;
+    const again = (number: number, extra: Record<string, unknown> = {}) => {
+      button("record-voice").click();
+      receive({ type: "recording", state: "recording" });
+      take({ filename: `take${number}.wav`, ...extra });
+    };
+
+    it("each stays, the newest is meant, and a number chooses another", () => {
+      page().setCursor(0, 100);
+      again(1, { duration_ms: 500 });
+      expect(numbers()).toEqual([]); // one alone needs no number
+      again(2, { duration_ms: 1400 });
+      expect(chosen()).toEqual(["2"]);
+      expect(graph()).toMatchObject({ durationMs: 1500, take: { attempt: 2, attempts: [1, 2], src: "take2.wav" } });
+      attempt(1).click();
+      expect(chosen()).toEqual(["1"]);
+      expect(document.activeElement).toBe(attempt(1));
+      // The other one is still drawn, so the timeline stays as long.
+      expect(graph()).toMatchObject({ durationMs: 1500, take: { attempt: 1, endMs: 600, src: "take1.wav" } });
+      button("show-recording-file").click();
+      expect(commands("reveal")).toMatchObject([{ take: "take1.wav" }]);
+    });
+
+    it("one plays on as another when that is chosen", () => {
+      again(1);
+      again(2);
+      button("play-recording").click();
+      expect(graph().take).toMatchObject({ attempt: 2, playback: "playing" });
+      attempt(1).click();
+      expect(graph().take).toMatchObject({ attempt: 1, playback: "playing" });
+      attempt(2).click();
+      button("play-recording").click();
+      attempt(1).click();
+      expect(graph().take).toMatchObject({ attempt: 1, playback: "stopped" });
+    });
+
+    it("one can be removed; the next one is meant then, and the numbers stay", () => {
+      again(1);
+      again(2);
+      again(3);
+      attempt(2).click();
+      root().querySelector<HTMLButtonElement>('[data-testid="sae-attempt-remove-0"]')!.click();
+      expect(commands("remove-take")).toEqual([{ cmd: "remove-take", note: "n1", ord: 0, take: "take2.wav" }]);
+      expect(graph().take).toMatchObject({ attempt: 3, attempts: [1, 3] });
+      root().querySelector<HTMLButtonElement>('[data-testid="sae-attempt-remove-0"]')!.click();
+      expect(numbers()).toEqual([]);
+      expect(graph().take).toMatchObject({ attempt: 1, attempts: [1] });
+      again(2);
+      expect(graph().take).toMatchObject({ attempt: 2, attempts: [1, 2] });
+    });
+
+    it("a recording that fails leaves those before it, and a new graph takes them all away", () => {
+      again(1);
+      again(2);
+      button("record-voice").click();
+      receive({ type: "recording", state: "recording" });
+      expect(numbers().every((node) => node.disabled)).toBe(true);
+      receive({ type: "status", kind: "error", text: "Unable to start audio input.", code: "AQE-RECORDING-001" });
+      expect(graph().take).toMatchObject({ phase: "ready", attempt: 2, attempts: [1, 2] });
+      expect(enabled()).toEqual(RECORDING);
+      expect(numbers().some((node) => node.disabled)).toBe(false);
+      drawn();
+      expect(graph().take).toBeNull();
+      expect(numbers()).toEqual([]);
+    });
+
+    it("the oldest goes when there are more than ten", () => {
+      for (let number = 1; number <= 11; number++) again(number);
+      expect(graph().take).toMatchObject({ attempt: 11, attempts: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] });
+      expect(commands("remove-take")).toEqual([]); // its file stays, as every recording's
+    });
+  });
+
   it("a take shorter than the rest of the clip leaves the timeline as it was", () => {
     page().setCursor(0, 100);
     button("record-voice").click();
@@ -250,10 +326,10 @@ describe("Recording (F-REC-01)", () => {
     expect(graph().cursorMs).toBe(900);
   });
 
-  it("a new recording, Redraw and an edit each take the last one away", () => {
+  it("a new recording leaves the last one in sight; Redraw and an edit each take all away", () => {
     recorded();
     button("record-voice").click();
-    expect(graph()).toMatchObject({ durationMs: 1000 });
+    expect(graph()).toMatchObject({ durationMs: 2500, take: { attempt: 2, attempts: [1] } });
     expect(graph().take?.phase).not.toBe("ready");
     receive({ type: "recording", state: "recording" });
     take();
@@ -409,9 +485,9 @@ describe("Play yours, Share yours and Show yours (F-TB-22..24)", () => {
 
   it("shares and shows the take, with the field's own share target", () => {
     button("show-recording-file").click();
-    expect(commands("reveal")).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 0, take: true }]);
+    expect(commands("reveal")).toEqual([{ cmd: "reveal", note: "n1", ord: 0, file: 0, take: "a__aqe_voice_1.wav" }]);
     button("share-recording").click();
-    expect(commands("share")).toEqual([{ cmd: "share", note: "n1", ord: 0, file: 0, target: "litterbox", take: true }]);
+    expect(commands("share")).toEqual([{ cmd: "share", note: "n1", ord: 0, file: 0, target: "litterbox", take: "a__aqe_voice_1.wav" }]);
     expect(graph().status).toBe("Sharing to Litterbox...");
     expect(button("slower").disabled).toBe(true);
     receive({ type: "status", kind: "info", text: "Copied Litterbox link for a__aqe_voice_1.wav: x" });

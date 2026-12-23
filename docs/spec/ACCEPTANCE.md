@@ -262,6 +262,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
 - **`editor_voice_recording_comparison_workflow`**: F-REC
   - [x] `test_editor_voice_recording_comparison_workflow`
   - [x] `test_a_take_starts_with_the_words_voice_and_can_be_dragged` (v2): C23; the voice of a take goes where the clip's starts, the mouse drags it, and Play yours starts at its new place.
+  - [x] `test_attempts_are_kept_heard_and_removed` (v2): C24; three recordings stay, a number chooses the one that is played and shown in its folder, and the bin puts one into the trash.
 
 ## M5
 

@@ -34,7 +34,7 @@ const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["undo-2", t`Undo`, t`Restore the previous edit.`],
   ["redo-2", t`Redo`, t`Restore the undone edit.`],
 ];
-const TRASH = '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>';
+export const TRASH = svgIcon("trash-2", '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>');
 const NOTE = t`Every edit creates a new media file and updates the field to point at it. The original file remains in your media collection.`;
 
 function drawn(markup: string): HTMLElement {
@@ -55,7 +55,7 @@ export function helpBody(ord: number): HTMLElement {
   const items = BUTTONS.map(([name, ...rest]) => item(icon(name), ...rest));
   const [copyRegion, , copyDrawing] = REGION_BUTTONS["copy-selection"];
   items.push(item(copyDrawing, copyRegion, t`Adds the selected region as a new file, beside the clip or in another field.`));
-  items.push(item(svgIcon("trash-2", TRASH), t`Delete Region / Delete the rest`, t`Creates a new file that removes the selected region or keeps only that region.`));
+  items.push(item(TRASH, t`Delete Region / Delete the rest`, t`Creates a new file that removes the selected region or keeps only that region.`));
   const resources = RESOURCES.map(([label, url, shapes]) => {
     const node = link(url, "", "sae-help-command");
     node.append(drawn(svgIcon(label, shapes)), label);

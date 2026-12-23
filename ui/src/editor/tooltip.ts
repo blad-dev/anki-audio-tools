@@ -40,7 +40,10 @@ export class Tooltips {
     document.addEventListener("focusin", (event) => {
       if (event.target instanceof Element && event.target.matches(":focus-visible")) this.reach(event.target);
     });
-    document.addEventListener("focusout", () => this.leave());
+    // An edit disables the focused button, which then loses the focus: the pointer resting on it is no news.
+    document.addEventListener("focusout", () => {
+      if (!this.node?.matches(":hover")) this.leave();
+    });
     document.addEventListener("pointerdown", () => this.hide(), true);
     document.addEventListener("keydown", () => this.hide(), true);
     document.addEventListener("scroll", () => this.hide(), { capture: true, passive: true });

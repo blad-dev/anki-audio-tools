@@ -148,6 +148,7 @@ COMMANDS = frozenset(
         "warm",
         "record",
         "record-stop",
+        "remove-take",
         "settings",
     }
 )
@@ -198,7 +199,7 @@ class EditorSession:
         self.restoring = False  # a persistent undo is being checked on the worker thread
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
         self.take: Take | None = None  # being recorded, written or analyzed
-        self.takes: dict[int, Path] = {}  # each field's latest finished one
+        self.takes: dict[int, dict[str, Path]] = {}  # each field's finished ones, by file name
         # Each field's changes the page has not made yet: the files it had before, and the HTML it gets.
         self.unseen: dict[int, list[tuple[list[str], str]]] = {}
         self.typed_at = float("-inf")  # when the page last said that the user types
@@ -520,6 +521,10 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         return
     if command["cmd"] == "record-stop":
         _stop_recording(editor, session, ord_)
+        return
+    if command["cmd"] == "remove-take":
+        path = session.takes.get(ord_, {}).pop(str(command.get("take")), None)
+        _trash(path.name if path else None)
         return
     if command["cmd"] == "remove-copy" and not session.busy:
         copied = command.get("copied")
@@ -1176,7 +1181,6 @@ def _record(editor: Any, session: EditorSession, fs: FieldSession, requested: ob
         return
     editor_ref = weakref.ref(editor)
     path = _media_dir() / recording.take_name(fs.current_filename)
-    session.takes.pop(fs.ord, None)
 
     def heard(level: float) -> None:
         _send(editor_ref(), {**running, "level": level})
@@ -1229,15 +1233,15 @@ def _analyze_take(editor: Any, session: EditorSession, take: Take) -> None:
             _drop_take(editor, session, take, str(error.get("message") or GRAPH_FAILED))
         else:
             session.take = None
-            session.takes[take.ord] = path
+            session.takes.setdefault(take.ord, {})[path.name] = path
 
     _request_series(editor, session, f"take:{take.ord}", path, take.settings, (event, TAKE_FIELDS), done)
 
 
 def _file_of(session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> Path:
-    """What Folder and Share are about: the field's current file, or its latest recording (F-TB-23, F-TB-24)."""
-    if command.get("take") is True:
-        return session.takes.get(fs.ord, Path())  # no file: never the clip in the place of a recording
+    """What Folder and Share are about: the field's current file, or one of its recordings (F-TB-23, F-TB-24)."""
+    if "take" in command:  # no file for an unknown one: never the clip in the place of a recording
+        return session.takes.get(fs.ord, {}).get(str(command["take"]), Path())
     return _media_dir() / fs.current_filename
 
 

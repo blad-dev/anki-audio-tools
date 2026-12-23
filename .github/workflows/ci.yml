@@ -50,6 +50,7 @@ jobs:
           python -m pip install -q -r requirements-dev.txt
           npm ci --prefix ui --no-audit --no-fund
           (cd engine && rustup toolchain install)
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libegl1 libgl1; fi  # Qt's keys
       # The Rust crates link the static FFmpeg, which only the Linux engine job builds (M0).
       - name: Static checks
         run: python scripts/dev.py check --no-rust-build

@@ -247,10 +247,12 @@ def test_recording(anki_mw, camera, monkeypatch, tmp_path) -> None:
     with editor_page(anki_mw, camera, "word.wav", **config) as editor:
         click_graph_and_wait(editor, lambda state: state["pitchPaths"] > 0)
         run_js(editor.web, "__snappyTest.setCursor(0, 500)")
-        for phase in ("recording", "ready"):
-            click(editor.web, button_selector("record-voice"))
-            wait_for_graph(editor, lambda s, phase=phase: (s["take"] or {}).get("phase") == phase, timeout=15.0)
-        camera.elements(editor.web, "recorded")
+        for picture in ("recorded", "recorded-again"):
+            for phase in ("recording", "ready"):
+                click(editor.web, button_selector("record-voice"))
+                wait_for_graph(editor, lambda s, phase=phase: (s["take"] or {}).get("phase") == phase, timeout=15.0)
+            camera.elements(editor.web, picture)
+            run_js(editor.web, "__snappyTest.setCursor(0, 900)")
 
 
 def test_playing(anki_mw, camera) -> None:

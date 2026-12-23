@@ -211,6 +211,8 @@ export interface Menus {
 /** The field's recording (F-REC-01): its phase, and its place on the graph's timeline. */
 export interface TakeState {
   phase: "counting" | "recording" | "stopping" | "analyzing" | "ready";
+  attempt: number;
+  attempts: number[]; // the finished ones (SPEC C24)
   startMs: number;
   endMs: number;
   pitchPaths: number;

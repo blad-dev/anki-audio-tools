@@ -17,8 +17,8 @@ function button(attributes: Record<string, string>, text = ""): HTMLButtonElemen
 describe("the links (SPEC D13)", () => {
   it("take problems and ideas to this version's own repository", () => {
     expect(RESOURCES.slice(1).map(([, address]) => address)).toEqual([
-      "https://github.com/blad-dev/anki-audio-tools/issues",
-      "https://github.com/blad-dev/anki-audio-tools/discussions",
+      "https://github.com/blad-dev/snappy-audio-editor/issues",
+      "https://github.com/blad-dev/snappy-audio-editor/discussions",
     ]);
   });
 });

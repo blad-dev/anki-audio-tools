@@ -70,6 +70,35 @@ def test_a_disabled_button_shows_its_tooltip_with_the_reason_under_a_real_pointe
         parent.close()
 
 
+def test_an_edit_shows_no_tooltip_at_a_pointer_that_rests_on_the_button_clicked_before(anki_mw) -> None:
+    """The edit disables that button and takes its focus; its tooltip flashed up for as long as the edit took."""
+    editor, parent = _open(anki_mw, "editor_tooltip_edit_source.wav")
+    try:
+        trusted_pointer_to_selector(editor.web, button_selector("play"), click=False)
+        wait_for_js_condition(editor.web, TOOLTIP, lambda text: text and text.startswith("Play"), 5.0)
+        for _ in range(2):  # played and paused
+            trusted_pointer_to_selector(editor.web, button_selector("play"), click=True)
+        run_js(
+            editor.web,
+            """
+            window.__shown = [];
+            const bubble = document.querySelector('.sae-tooltip');
+            new MutationObserver(() => { if (!bubble.hidden) window.__shown.push(bubble.textContent); })
+              .observe(bubble, { attributes: true, childList: true });
+            """,
+        )
+        run_js(editor.web, f"document.querySelector({button_selector('play')!r}).focus()")
+        run_js(editor.web, f"document.querySelector({button_selector('slower')!r}).click()")
+        wait_for_js_condition(editor.web, "document.querySelector('.sae-status').textContent", bool, 10.0)
+        wait_for_js_condition(
+            editor.web, f"document.querySelector({button_selector('play')!r}).disabled", lambda off: off is False, 10.0
+        )
+        assert wait_for_js_condition(editor.web, "JSON.stringify(window.__shown)", bool, 5.0) == "[]"
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 def test_help_and_video_links_open_in_the_browser_and_the_editor_stays(anki_mw, opened_links) -> None:
     editor, parent = _open(anki_mw, "editor_help_source.wav")
     try:

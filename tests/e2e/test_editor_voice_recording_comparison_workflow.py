@@ -294,3 +294,39 @@ def test_a_take_starts_with_the_words_voice_and_can_be_dragged(anki_mw, micropho
     finally:
         editor.set_note(None)
         parent.close()
+
+
+def test_attempts_are_kept_heard_and_removed(anki_mw, microphone, monkeypatch) -> None:
+    """SPEC C24: each recording of a graph stays, a number chooses the one that Play yours, Folder and Share mean."""
+    revealed: list[Path] = []
+    monkeypatch.setattr(import_runtime_addon_module(".file_reveal"), "reveal", revealed.append)
+    editor, parent = open_target(anki_mw, "editor_voice_recording_attempts.wav", 2.0)
+    try:
+        activate(editor)
+        paths = []
+        for _ in range(3):
+            record_from(editor, 0)
+            finish(editor)
+            paths.append(microphone.path)
+        assert len(set(paths)) == 3
+        state = wait_for_graph(editor, lambda s: s["take"]["attempts"] == [1, 2, 3])
+        assert state["take"]["attempt"] == 3
+
+        trusted_click(editor, '[data-testid="sae-attempt-0-1"]')
+        wait_for_graph(editor, lambda s: s["take"]["attempt"] == 1 and s["take"]["src"] == paths[0].name)
+        trusted_click(editor, button_selector("play-recording"))
+        wait_for_graph(editor, lambda s: s["take"]["playback"] == "playing" and s["progressMs"] > 0)
+        trusted_click(editor, '[data-testid="sae-attempt-0-2"]')
+        wait_for_graph(editor, lambda s: s["take"]["attempt"] == 2 and s["take"]["playback"] == "playing")
+        trusted_click(editor, button_selector("play-recording"))
+        trusted_click(editor, button_selector("show-recording-file"))
+        wait_for_condition(lambda: revealed == [paths[1]], timeout=5.0, message="Show yours showed another attempt")
+
+        trusted_click(editor, '[data-testid="sae-attempt-remove-0"]')
+        state = wait_for_graph(editor, lambda s: s["take"]["attempts"] == [1, 3])
+        assert state["take"]["attempt"] == 3
+        wait_for_condition(lambda: not paths[1].exists(), timeout=5.0, message="the attempt's file is still there")
+        assert paths[0].exists() and paths[2].exists()
+    finally:
+        editor.set_note(None)
+        parent.close()

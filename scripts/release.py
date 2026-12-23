@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addon" / "snappy_audio_editor"
 THIRD_PARTY = ROOT / "engine" / "third_party"
-REPOSITORY = "https://github.com/blad-dev/anki-audio-tools"
+REPOSITORY = "https://github.com/blad-dev/snappy-audio-editor"
 TARGETS = ("x86_64-linux", "x86_64-win32", "aarch64-darwin", "x86_64-darwin")  # a release has all of D3
 MAX_ADDON_BYTES = 2_000_000
 LICENSE_NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")

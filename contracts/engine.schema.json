@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/blad-dev/anki-audio-tools/contracts/engine.schema.json",
+  "$id": "https://github.com/blad-dev/snappy-audio-editor/contracts/engine.schema.json",
   "title": "EngineMessage",
   "description": "snappy-engine stdio protocol, version 1. Newline-delimited UTF-8 JSON; Python writes PythonToEngine to stdin, the engine writes EngineToPython to stdout. stderr carries log lines only.",
   "x-protocol": 1,
