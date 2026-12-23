@@ -2509,6 +2509,51 @@ describe("Copy to field and Same Loudness (SPEC C17, C18)", () => {
   });
 });
 
+describe("Stop (SPEC C32)", () => {
+  const stop = () => controls()[0].querySelector<HTMLButtonElement>('[data-testid="sae-stop-0"]');
+  const commands = (cmd: string) => sent.map((message) => JSON.parse(message.slice("snappy:".length)) as Record<string, unknown>).filter((command) => command.cmd === cmd);
+  const mounted = async () => {
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.mp3"] }], test: true } as MountData);
+    button(0, "faster").dispatchEvent(new Event("pointerover", { bubbles: true })); // brings the menus
+    sent.length = 0;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    return runtime;
+  };
+  afterEach(() => void vi.useRealTimers());
+
+  it("comes to an edit that takes long, stays when its status changes, and goes with it", async () => {
+    const runtime = await mounted();
+    button(0, "faster").click();
+    expect(stop()).toBeNull();
+    vi.advanceTimersByTime(1000);
+    expect(stop()!.textContent).toBe("Stop");
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "processing", text: "ffmpeg ..." });
+    stop()!.click();
+    expect(commands("stop")).toEqual([{ cmd: "stop", note: "n1", ord: 0 }]);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Stopped. The note is as it was." });
+    expect([stop(), button(0, "faster").disabled]).toEqual([null, false]);
+    button(0, "faster").click();
+    vi.advanceTimersByTime(500);
+    expect(stop()).toBeNull(); // the wait begins anew
+  });
+
+  it("is not there for an upload, which cannot be taken back, but for the edit after it", async () => {
+    const runtime = await mounted();
+    button(0, "share").click();
+    vi.advanceTimersByTime(5000);
+    expect(stop()).toBeNull();
+    runtime.key("stop");
+    expect(commands("stop")).toEqual([]);
+    runtime.receive({ type: "status", note: "n1", ord: 0, kind: "info", text: "Shared." });
+    button(0, "faster").click();
+    vi.advanceTimersByTime(1000);
+    expect(stop()).not.toBeNull();
+    runtime.key("stop");
+    expect(commands("stop")).toHaveLength(1);
+  });
+});
+
 describe("Keyboard shortcuts (SPEC C20)", () => {
   const mounted = async (toolbar?: ToolbarButton[]) => {
     (window as { __snappyC?: object }).__snappyC = { names: ["Front", "Back"], keys: { play: "Ctrl+Shift+Space", undo: "Ctrl+Shift+Z" } };

@@ -18,6 +18,7 @@ from tests.e2e.editor_helpers import (
     button_selector,
     click_and_wait_for_new_file,
     open_editor,
+    press_shortcut,
     sound_filename,
     status_js,
     type_into_field,
@@ -198,15 +199,6 @@ def test_space_plays_and_pauses_after_a_click_on_the_graph(anki_mw) -> None:
         parent.close()
 
 
-def _shortcut(editor, key: str) -> None:
-    from PyQt6.QtCore import Qt
-    from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QApplication
-
-    held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-    QTest.keyClick(QApplication.focusWidget(), getattr(Qt.Key, f"Key_{key}"), held)
-
-
 def test_the_shortcuts_work_while_typing_and_leave_the_text_alone(anki_mw) -> None:
     source = real_clip(anki_mw)
     note = basic_audio_note(anki_mw, source.name)
@@ -216,23 +208,23 @@ def test_the_shortcuts_work_while_typing_and_leave_the_text_alone(anki_mw) -> No
     try:
         wait_for_single_controls(editor, source.name)
         type_into_field(editor, "typed", 1)
-        _shortcut(editor, "Space")
+        press_shortcut(editor, "Space")
         wait_for_playback(editor, lambda state: state["state"] == "playing")
-        _shortcut(editor, "Space")
+        press_shortcut(editor, "Space")
         wait_for_playback(editor, lambda state: state["state"] == "paused")
-        _shortcut(editor, "E")
+        press_shortcut(editor, "E")
         wait_for_condition(lambda: "__aqe_" in note.fields[0], timeout=30, message="not faster")
         faster = sound_filename(note.fields[0])
         assert (media_dir / faster).is_file()
         _shown(editor, faster)
         wait_for_js_condition(editor.web, BUSY, lambda value: value == "")
-        _shortcut(editor, "Z")
+        press_shortcut(editor, "Z")
         wait_for_condition(lambda: sound_filename(note.fields[0]) == source.name, message="not undone")
         _shown(editor, source.name)
         wait_for_js_condition(editor.web, BUSY, lambda value: value == "")
-        _shortcut(editor, "Y")
+        press_shortcut(editor, "Y")
         wait_for_condition(lambda: sound_filename(note.fields[0]) == faster, message="not redone")
-        _shortcut(editor, "G")
+        press_shortcut(editor, "G")
         wait_for_track(editor, lambda state: state["sourceFilename"] == faster)
         wait_for_condition(lambda: note.fields[1] == "typed", message=f"the text is {note.fields[1]!r}")
     finally:

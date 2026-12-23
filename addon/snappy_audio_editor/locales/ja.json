@@ -1,6 +1,7 @@
 {
  "Aggressive": "強め",
  "Already in {0} format.": "すでに {0} 形式です。",
+ "Always": "常に移動",
  "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "Anki Audio Quick Editor がインストールされています。その設定、プリセット、トリガー、元に戻す履歴を取り込みますか？",
  "Audio export canceled after {0}/{1} audio files.": "{0}/{1} 個の音声ファイル後に書き出しをキャンセルしました。",
  "Audio export completed.": "音声の書き出しが完了しました。",
@@ -58,6 +59,7 @@
  "Log file opened: {0}": "ログファイルを開きました: {0}",
  "Made for another version of the add-on": "アドオンの別のバージョン用です",
  "Measuring loudness": "音量を測定しています",
+ "Move these and all later ones without asking. You can change this in Settings.": "これらと今後の録音を確認なしで移動します。設定で変更できます。",
  "Move to trash": "ゴミ箱に移動",
  "Moved to Anki's trash: {0}. {1} brings them back.": "Anki のゴミ箱に移動しました：{0} 件。「{1}」で元に戻せます。",
  "No [sound:...] reference found in the current field.": "現在のフィールドに [sound:...] 参照が見つかりません。",
@@ -112,6 +114,7 @@
  "Still processing. Please wait.": "まだ処理中です。お待ちください。",
  "Stopped": "停止",
  "Stopped repeatedly": "繰り返し停止しました",
+ "Stopped. The note is as it was.": "中止しました。ノートは元のままです。",
  "Support report revealed: {0}": "サポートレポートファイルを表示しました: {0}",
  "That history item is no longer available.": "その履歴項目はもう利用できません。",
  "The copy is no longer in the field.": "コピーはもうフィールドにありません。",

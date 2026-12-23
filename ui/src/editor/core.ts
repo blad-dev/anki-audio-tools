@@ -24,6 +24,7 @@ import type {
   StatusEvent,
   StatusKind,
   ToolbarButton,
+  KeyCommand,
   ToolbarCommand,
 } from "../shared/contracts";
 import { icon } from "./icons";
@@ -854,7 +855,7 @@ class Runtime implements MenuHost {
   }
 
   // A shortcut (SPEC C20): the menus know which field it is for.
-  key(command: ToolbarCommand): void {
+  key(command: ToolbarCommand | KeyCommand): void {
     const [field] = this.fields.values();
     if (field) this.withMenus(field, (menus) => menus.key(command));
   }
@@ -1239,6 +1240,7 @@ class Runtime implements MenuHost {
     field.status.dataset.kind = kind;
     field.status.textContent = code ? `${code}: ${text}` : text;
     field.status.title = title;
+    this.menus?.working(field, busy);
     const page = code ? errorPage(code) : null;
     if (page === null) return;
     const help = document.createElement("a");

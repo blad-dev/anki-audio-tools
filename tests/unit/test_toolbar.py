@@ -41,6 +41,7 @@ PAUSE_DEFAULTS = {
     "chorusing_auto_advance_repeats": 3,
     "playback_speed_percent": 100,
     "voice_recording_countdown_seconds": 0,
+    "compare_after_recording": False,
 }
 
 

@@ -24,6 +24,7 @@ from .contracts import (
     PAUSE_THRESHOLD_DB_RANGE,
     PAUSE_THRESHOLD_RANGE,
     PITCH_HUM_MODE_VALUES,
+    RECORDINGS_AFTER_NOTE_VALUES,
     SHARE_TARGET_VALUES,
     SIZE_REDUCTION_BITRATE_KBPS_RANGE,
     SIZE_REDUCTION_CHANNELS_RANGE,
@@ -160,6 +161,8 @@ _CHOICES = {
 }
 LIMIT = "dpdfnet_attn_limit_db"
 AUTO_ADVANCE = "chorusing_auto_advance_by_default"
+COMPARE = "compare_after_recording"
+AFTER_NOTE = "recordings_after_note"
 # Whole numbers: lowest, highest and default.
 _WHOLE = {
     "chorusing_auto_advance_repeats": (1, 20, 3),
@@ -215,7 +218,7 @@ def quick_value(key: str, value: object) -> float | str | bool | None:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
             return None
         return min(DPDFNET_ATTN_LIMIT_DB_VALUES, key=lambda limit: (abs(limit - value), -limit))
-    if key in _PREPROCESS or key == AUTO_ADVANCE:
+    if key in _PREPROCESS or key in (AUTO_ADVANCE, COMPARE):
         return value if isinstance(value, bool) else None
     if key in _WHOLE:
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
@@ -253,10 +256,16 @@ def quick_settings(config: dict[str, Any]) -> QuickSettings:
         **pause_settings(config),
         "pitch_hum_mode": quick_value("pitch_hum_mode", config.get("pitch_hum_mode")) or "direct",
         AUTO_ADVANCE: config.get(AUTO_ADVANCE) is True,
+        COMPARE: config.get(COMPARE) is True,
         **_whole_numbers(config),
         **_saved_graph(config),
     }
     return cast("QuickSettings", settings)
+
+
+def after_note(value: object) -> str:
+    """What becomes of the user's recordings on a note they have left (SPEC C30): "ask", "trash" or "keep"."""
+    return value if isinstance(value, str) and value in RECORDINGS_AFTER_NOTE_VALUES else "ask"
 
 
 def _whole_numbers(config: dict[str, Any]) -> dict[str, Any]:

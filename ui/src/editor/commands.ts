@@ -8,6 +8,9 @@ import { type ChoiceKind, DENOISE_NAMES, type FieldControls, type MenuHost, PAUS
 const SHARE_NAMES: Readonly<Record<ShareTarget, string>> = { catbox: "Catbox", litterbox: "Litterbox" };
 
 export class Commands {
+  /** An upload runs, which cannot be taken back. */
+  sharing = false;
+
   constructor(private readonly host: MenuHost) {}
 
   run(field: FieldControls, kind: ChoiceKind | "loudness"): void {
@@ -61,6 +64,7 @@ export class Commands {
   share(field: FieldControls, take = ""): void {
     const target = this.host.quickValue(field.ord, "share_target");
     this.start(field, t`Sharing to ${SHARE_NAMES[target]}...`);
+    this.sharing = true;
     this.host.send({ cmd: "share", note: this.host.note, ord: field.ord, file: field.file, target, ...(take && { take }) });
   }
 
@@ -72,11 +76,11 @@ export class Commands {
     this.host.send(source === undefined ? command : { ...command, source });
   }
 
-  /** Adds the field's file to the field at ``to`` as well (SPEC C18). */
-  copyFile(field: FieldControls, to: number): void {
+  /** Adds the field's file, or its recording ``take``, to the field at ``to`` as well (SPEC C18, C33). */
+  copyFile(field: FieldControls, to: number, take?: string): void {
     if (this.host.busy || field.filename === null) return;
     this.host.lock(field);
-    this.host.send({ cmd: "copy-file", note: this.host.note, ord: field.ord, file: field.file, to });
+    this.host.send({ cmd: "copy-file", note: this.host.note, ord: field.ord, file: field.file, to, ...(take !== undefined && { take }) });
   }
 
   // Python cuts nothing if the field's file is no longer the one the selection was made on (F-OPS-21).

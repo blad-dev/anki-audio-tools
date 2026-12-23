@@ -1,6 +1,7 @@
 {
  "Aggressive": "積極",
  "Already in {0} format.": "已是 {0} 格式。",
+ "Always": "一律",
  "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "已安裝 Anki Audio Quick Editor。要匯入它的設定、預設、觸發器和復原歷史嗎？",
  "Audio export canceled after {0}/{1} audio files.": "音訊匯出在 {0}/{1} 個音訊檔後取消。",
  "Audio export completed.": "音訊匯出完成。",
@@ -58,6 +59,7 @@
  "Log file opened: {0}": "記錄檔已開啟: {0}",
  "Made for another version of the add-on": "適用於附加元件的其他版本",
  "Measuring loudness": "正在測量音量",
+ "Move these and all later ones without asking. You can change this in Settings.": "不再詢問，直接移動這些及以後的錄音。可在設定中變更。",
  "Move to trash": "移到垃圾桶",
  "Moved to Anki's trash: {0}. {1} brings them back.": "已移到 Anki 的垃圾桶：{0}。可透過「{1}」還原。",
  "No [sound:...] reference found in the current field.": "目前欄位中找不到 [sound:...] 參照。",
@@ -112,6 +114,7 @@
  "Still processing. Please wait.": "仍在處理。請稍候。",
  "Stopped": "已停止",
  "Stopped repeatedly": "多次停止",
+ "Stopped. The note is as it was.": "已停止。筆記保持原樣。",
  "Support report revealed: {0}": "已顯示支援報告檔案：{0}",
  "That history item is no longer available.": "該歷史項目已無法使用。",
  "The copy is no longer in the field.": "該副本已不在欄位中。",

@@ -67,12 +67,14 @@ PAUSE_THRESHOLD_RANGE = (0, 1)
 PAUSE_SECONDS_RANGE = (0.01, 10)
 SHARE_TARGET_VALUES = ("catbox", "litterbox")
 CONVERT_FORMAT_VALUES = ("mp3", "m4a", "wav", "flac", "source")
-QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
+QUICK_KEY_VALUES = ("speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "compare_after_recording", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms")
 HISTORY_DIRECTION_VALUES = ("undo", "redo")
 STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "copy-file", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "loudness", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest")
 BATCH_OPERATION_VALUES = ("graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "loudness", "preset")
 EXPORT_MODE_VALUES = ("zip", "combined_mp3")
+KEY_COMMAND_VALUES = ("compare-recording", "copy-recording", "stop")
+RECORDINGS_AFTER_NOTE_VALUES = ("ask", "trash", "keep")
 
 if TYPE_CHECKING:
     from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
@@ -367,7 +369,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | RemoveTakeCommand | SettingsCommand'
+    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | StopCommand | RemoveTakeCommand | SettingsCommand'
 
 
     MeantFile: TypeAlias = 'str'
@@ -396,6 +398,14 @@ if TYPE_CHECKING:
         """Stop the field's running recording and analyze the take (F-TB-21)."""
 
         cmd: Literal["record-stop"]
+        note: str
+        ord: int
+
+
+    class StopCommand(TypedDict):
+        """Stop the field's running edit, or the graph the user waits for; the note stays as it is (SPEC C32)."""
+
+        cmd: Literal["stop"]
         note: str
         ord: int
 
@@ -532,6 +542,7 @@ if TYPE_CHECKING:
         file: int
         name: NotRequired[MeantFile]
         to: int
+        take: NotRequired[str]
 
 
     class RemoveCopyCommand(TypedDict):
@@ -638,7 +649,7 @@ if TYPE_CHECKING:
         value: NotRequired[float]
 
 
-    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
+    QuickKey: TypeAlias = 'Literal["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "compare_after_recording", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"]'
 
 
     class DefaultsCommand(TypedDict):
@@ -822,6 +833,7 @@ if TYPE_CHECKING:
         chorusing_auto_advance_repeats: int
         playback_speed_percent: int
         voice_recording_countdown_seconds: int
+        compare_after_recording: bool
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
@@ -916,6 +928,12 @@ if TYPE_CHECKING:
         parameters: dict[str, Any]
 
 
+    KeyCommand: TypeAlias = 'Literal["compare-recording", "copy-recording", "stop"]'
+
+
+    RecordingsAfterNote: TypeAlias = 'Literal["ask", "trash", "keep"]'
+
+
     Shortcuts: TypeAlias = 'dict[str, Any]'
 
 
@@ -947,6 +965,7 @@ if TYPE_CHECKING:
         chorusing_auto_advance_repeats: int
         playback_speed_percent: int
         voice_recording_countdown_seconds: int
+        compare_after_recording: bool
         graph_voice_range: GraphVoiceRange
         graph_recording_condition: GraphRecordingCondition
         graph_smoothness: GraphSmoothness
@@ -965,6 +984,7 @@ if TYPE_CHECKING:
         editor_history_size: int
         language: Literal["", "en", "de", "ja", "ru", "vi", "zh_CN", "zh_TW"]
         interface_size_percent: Literal[100, 110, 125, 150, 175, 200]
+        recordings_after_note: RecordingsAfterNote
         batch_files_at_once: Literal[0, 1, 2, 4, 8]
         enable_reviewer_editor: bool
         debug_logging: bool

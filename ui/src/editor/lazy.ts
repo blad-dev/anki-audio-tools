@@ -17,6 +17,7 @@ import type {
   SizeReductionMode,
   SourceInfoEvent,
   TakeEvent,
+  KeyCommand,
   ToolbarCommand,
 } from "../shared/contracts";
 import {
@@ -187,6 +188,8 @@ const NUMBERS: Readonly<Record<NumberKind, NumberSpec>> = {
 };
 const COUNTDOWN = "voice_recording_countdown_seconds";
 const numberKey = (kind: QuickKind | "record-voice") => (kind === "record-voice" ? COUNTDOWN : QUICK_KEY[kind]);
+const COMPARE = "compare_after_recording";
+const STOPPABLE_MS = 800; // what ends sooner needs no Stop
 const ADVANCE = "chorusing_auto_advance_by_default";
 const AFTER = "chorusing_auto_advance_repeats";
 const PACE = "playback_speed_percent";
@@ -239,7 +242,7 @@ interface SourceInfo {
 }
 
 /** The menus that are lists of actions; the others are small windows. */
-const LISTS: readonly MenuKind[] = ["file", "undo", "redo", "copy-file", "copy-selection", "region"];
+const LISTS: readonly MenuKind[] = ["file", "undo", "redo", "copy-file", "copy-selection", "copy-recording", "region"];
 const pageConfig = (): Partial<MountData> => (window as { __snappyC?: Partial<MountData> }).__snappyC ?? {};
 
 class SplitMenus implements Menus {
@@ -252,6 +255,8 @@ class SplitMenus implements Menus {
   // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
   private graphs = new Map<FieldControls, FieldGraph>();
   private readonly voices: Voices;
+  private patience = 0; // until a running command gets its Stop
+  private stoppable = false; // it has it
   private prepared: { field: FieldControls; graph: FieldGraph } | null = null;
   private resized =
     typeof ResizeObserver === "undefined"
@@ -294,7 +299,7 @@ class SplitMenus implements Menus {
     const command = node.dataset.saeCommand;
     if (node.closest(".sae-selection-toolbar") && command === "play") title = field?.state === "playing" ? TEXT.pausePart : TEXT.playPart;
     else if (command === "play" && field && this.host.partial(field)) title = TEXT.playSelection;
-    const keys = pageConfig().keys?.[command ?? ""] as string | undefined;
+    const keys = pageConfig().keys?.[command ?? node.dataset.saeKey ?? ""] as string | undefined;
     if (keys) title += ` (${keyText(keys)})`;
     if (!(node as HTMLButtonElement).disabled) return [title, ""];
     const why = this.voices.reason(command);
@@ -451,9 +456,10 @@ class SplitMenus implements Menus {
       host.playPause(field);
     } else if (button.dataset.saeTo !== undefined) {
       const to = Number(button.dataset.saeTo);
-      const part = menu.kind === "copy-selection";
+      const { kind } = menu;
       this.close(false);
-      if (part) this.commands.cut(field, "copy-selection", to);
+      if (kind === "copy-selection") this.commands.cut(field, kind, to);
+      else if (kind === "copy-recording") this.commands.copyFile(field, to, this.voices.file(field));
       else this.commands.copyFile(field, to);
     } else if (button.dataset.saeRegion !== undefined) {
       const wanted = button.dataset.saeRegion;
@@ -616,6 +622,7 @@ class SplitMenus implements Menus {
         this.head(NUMBERS[kind].label, `sae-split-${field.ord}-${kind}-save-default`, number),
         this.description(t`Choose how many seconds to count down before recording starts.`, VIDEOS.recordVoice),
         ...scale,
+        this.compareSwitch(menu),
       );
       this.syncNumber(menu);
     } else if (kind === "preset") {
@@ -627,7 +634,7 @@ class SplitMenus implements Menus {
         return button({ class: "sae-menu-item", role: "menuitemradio", "aria-checked": picked, "data-sae-file": String(index) }, `${index + 1} ${name}`);
       });
       menu.node.replaceChildren(...files);
-    } else if (kind === "copy-file" || kind === "copy-selection") {
+    } else if (kind === "copy-file" || kind === "copy-selection" || kind === "copy-recording") {
       this.fillFields(menu);
     } else if (kind === "region") {
       this.fillRegion(menu);
@@ -639,11 +646,19 @@ class SplitMenus implements Menus {
     }
   }
 
-  key(command: ToolbarCommand): void {
+  key(command: ToolbarCommand | KeyCommand): void {
+    if (command === "stop") {
+      this.stopWork();
+      return;
+    }
     const active = document.activeElement;
     const fields = Array.from(document.querySelectorAll(".sae-controls"), (root) => this.host.fieldFor(root)).filter((field) => field?.filename);
     const field = fields.find((each) => each!.root.contains(active) || each!.root.previousElementSibling?.contains(active)) ?? fields[0];
     if (!field) return;
+    if (command === "compare-recording" || command === "copy-recording" || command === "record-voice") {
+      this.voices.key(field, command);
+      return;
+    }
     const shown = field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
     if (shown) {
       shown.click(); // nothing happens while it is disabled
@@ -666,10 +681,48 @@ class SplitMenus implements Menus {
     hidden.remove();
   }
 
-  // Where a copy can go (SPEC C18): the note's other fields.
+  working(field: FieldControls, busy: boolean): void {
+    if (!busy) {
+      clearTimeout(this.patience);
+      this.patience = 0;
+      this.stoppable = false;
+      this.commands.sharing = false;
+    } else if (this.stoppable) {
+      this.offerStop(field); // the status has a new text
+    } else if (!this.patience) {
+      this.patience = window.setTimeout(() => {
+        this.patience = 0;
+        this.stoppable = this.host.busy === field && !this.voices.active(field) && !this.commands.sharing;
+        if (this.stoppable) this.offerStop(field);
+      }, STOPPABLE_MS);
+    }
+  }
+
+  // SPEC C32: beside the words that say what runs.
+  private offerStop(field: FieldControls): void {
+    const action = button({ "data-sae-key": "stop", "data-testid": `sae-stop-${field.ord}`, title: t`Stop this. The note stays as it is.` }, t`Stop`);
+    action.addEventListener("click", () => this.stopWork());
+    field.status.append(action);
+  }
+
+  private stopWork(): void {
+    const field = this.host.busy;
+    if (!field || this.commands.sharing) return;
+    if (this.voices.active(field)) this.voices.press(field, "record-voice"); // Stop of the recording
+    else this.host.send({ cmd: "stop", note: this.host.note, ord: field.ord });
+  }
+
+  // SPEC C34, under the countdown.
+  private compareSwitch(menu: OpenMenu): HTMLElement {
+    const input = h("input", { type: "checkbox", "data-sae-compare-after": "", "data-testid": `sae-split-${menu.field.ord}-record-voice-compare` });
+    input.checked = this.host.quickValue(menu.field.ord, COMPARE);
+    return h("label", { class: "sae-pop-check", title: t`Plays the speaker and then you as soon as you stop recording.` }, input, t`Compare after recording`);
+  }
+
+  // Where a copy can go (SPEC C18): the note's other fields; a recording's also this one (SPEC C33).
   private fillFields(menu: OpenMenu): void {
     const items = (pageConfig().names ?? []).flatMap((name, ord) =>
-      ord === menu.field.ord ? [] : [button({ class: "sae-menu-item", role: "menuitem", "data-sae-to": String(ord) }, name)],
+      ord === menu.field.ord && menu.kind !== "copy-recording" ? [] : [button({ class: "sae-menu-item", role: "menuitem", "data-sae-to": String(ord) }, name)],
     );
     const title = h("p", { class: "sae-pop-desc" }, items.length ? t`Copy into:` : t`This note has no other field.`);
     menu.node.replaceChildren(title, ...items);
@@ -1063,7 +1116,7 @@ class SplitMenus implements Menus {
       return { repeat_playback_by_default: field.repeat, repeat_pause_seconds: field.pause, [ADVANCE]: advance, [AFTER]: this.host.quickValue(field.ord, AFTER), [PACE]: this.host.quickValue(field.ord, PACE) };
     }
     const keys: readonly QuickKey[] =
-      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "remove-pauses" ? ["pause_aggressiveness", "pause_detection_algorithm", ...PAUSE_KEYS[this.host.quickValue(field.ord, "pause_detection_algorithm")]] : [isChoice(kind) ? CHOICES[kind].key : numberKey(kind as QuickKind)];
+      kind === "reduce-size" ? COMPRESS_KEYS : kind === "graph" ? GRAPH_KEYS : kind === "denoise" ? ["denoise_algorithm", LIMIT] : kind === "record-voice" ? [COUNTDOWN, COMPARE] : kind === "remove-pauses" ? ["pause_aggressiveness", "pause_detection_algorithm", ...PAUSE_KEYS[this.host.quickValue(field.ord, "pause_detection_algorithm")]] : [isChoice(kind) ? CHOICES[kind].key : numberKey(kind as QuickKind)];
     return Object.fromEntries(keys.map((key) => [key, this.host.quickValue(field.ord, key)]));
   }
 
@@ -1193,6 +1246,8 @@ class SplitMenus implements Menus {
     } else if (control.dataset.saeAdvance !== undefined) {
       this.host.setLocal(menu.field.ord, ADVANCE, (control as HTMLInputElement).checked);
       this.syncAdvance(menu);
+    } else if (control.dataset.saeCompareAfter !== undefined) {
+      this.host.setLocal(menu.field.ord, COMPARE, (control as HTMLInputElement).checked);
     } else if (control.dataset.saeAfter !== undefined) this.setAfter(menu, control as HTMLInputElement, false);
   }
 

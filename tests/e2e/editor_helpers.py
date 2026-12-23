@@ -129,6 +129,16 @@ def activate(editor) -> None:
     wait_for_js_condition(editor.web, "document.hasFocus()", bool)
 
 
+def press_shortcut(editor, key: str) -> None:
+    """Press Ctrl+Shift with the letter or ``Space``, wherever the focus is."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
+
+    held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    QTest.keyClick(QApplication.focusWidget(), getattr(Qt.Key, f"Key_{key}"), held)
+
+
 def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) -> None:
     """Replace the field's content by typing, as a user does: a real click into it, Ctrl+A, then the keys.
 

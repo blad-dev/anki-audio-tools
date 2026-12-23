@@ -7,9 +7,11 @@ Ported from the original's e2e/test_editor_deep_filter_workflow.py; its `aqe-spl
 from __future__ import annotations
 
 import shutil
+import subprocess
+import time
 from pathlib import Path
 
-from tests.e2e.conftest import ffmpeg_tool
+from tests.e2e.conftest import ffmpeg_tool, import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import (
     basic_audio_note,
@@ -234,5 +236,34 @@ def test_spleeter_from_the_menu_makes_the_vocals_and_is_undoable(anki_mw) -> Non
         assert abs(after.duration_s - before.duration_s) < 0.1
         undo_to(editor, note, source.name)
     finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_stop_ends_a_long_edit_and_the_next_one_works(anki_mw) -> None:
+    """SPEC C32: the engine really stops, the note stays, and no file is left behind."""
+    media_dir = Path(anki_mw.col.media.dir())
+    source = media_dir / "editor_stop_source.wav"
+    subprocess.run(
+        [ffmpeg_tool("ffmpeg"), "-v", "error", "-y", "-stream_loop", "80", "-i", str(SAMPLE), str(source)], check=True
+    )
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, denoise_algorithm="dpdfnet")
+    runtime = import_runtime_addon_module(".runtime")
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        click_selector(editor.web, button_selector("denoise"), timeout=10.0)
+        click_selector(editor.web, '[data-testid="sae-stop-0"]', timeout=5.0)
+        stopped = time.monotonic()
+        wait_for_status(editor, "Stopped. The note is as it was.")
+        assert sound_filename(note["Front"]) == source.name
+        # The engine is free at once: a short edit of the same file would otherwise wait for the long one.
+        click_selector(editor.web, button_selector("faster"), timeout=5.0)
+        made = wait_for_generated_file(note, media_dir, source.name)
+        assert time.monotonic() - stopped < 8.0
+        assert [path.name for path in media_dir.glob("editor_stop_source__*")] == [made]
+        assert list(runtime._output_dir.iterdir()) == []
+    finally:
+        configure(anki_mw, denoise_algorithm="standard")
         editor.set_note(None)
         parent.close()

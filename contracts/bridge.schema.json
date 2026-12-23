@@ -37,6 +37,7 @@
         { "$ref": "#/$defs/PresetCommand" },
         { "$ref": "#/$defs/RecordCommand" },
         { "$ref": "#/$defs/RecordStopCommand" },
+        { "$ref": "#/$defs/StopCommand" },
         { "$ref": "#/$defs/RemoveTakeCommand" },
         { "$ref": "#/$defs/SettingsCommand" }
       ]
@@ -77,6 +78,17 @@
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "record-stop" },
+        "note": { "type": "string" },
+        "ord": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "StopCommand": {
+      "type": "object",
+      "description": "Stop the field's running edit, or the graph the user waits for; the note stays as it is (SPEC C32).",
+      "required": ["cmd", "note", "ord"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "stop" },
         "note": { "type": "string" },
         "ord": { "type": "integer", "minimum": 0 }
       }
@@ -240,7 +252,8 @@
         "ord": { "type": "integer", "minimum": 0 },
         "file": { "type": "integer", "minimum": 0, "description": "The file in the field: its position among the field's supported audio files (SPEC C8)." },
         "name": { "$ref": "#/$defs/MeantFile" },
-        "to": { "type": "integer", "minimum": 0, "description": "The field that gets it." }
+        "to": { "type": "integer", "minimum": 0, "description": "The field that gets it." },
+        "take": { "type": "string", "description": "One of the field's recordings instead of its file; that one can go into the field itself, too (SPEC C33)." }
       }
     },
     "RemoveCopyCommand": {
@@ -383,7 +396,7 @@
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
         "pause_silero_preprocess_denoise", "pitch_hum_mode",
-        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds",
+        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "compare_after_recording",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ]
@@ -618,7 +631,7 @@
         "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise",
         "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds",
         "pause_silero_preprocess_denoise", "pitch_hum_mode",
-        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds",
+        "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "compare_after_recording",
         "graph_voice_range",
         "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"
       ],
@@ -649,6 +662,7 @@
         "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
         "playback_speed_percent": { "type": "integer", "minimum": 50, "maximum": 100, "description": "How fast Play plays, at the same pitch; no file is made (SPEC C19)." },
         "voice_recording_countdown_seconds": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Counted down before a recording starts (F-TB-21)." },
+        "compare_after_recording": { "type": "boolean", "description": "Compare plays by itself once a recording is there (SPEC C34)." },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -776,15 +790,24 @@
         "parameters": { "type": "object" }
       }
     },
+    "KeyCommand": {
+      "type": "string",
+      "description": "What a shortcut can run besides the toolbar's buttons (SPEC C20, C31).",
+      "enum": ["compare-recording", "copy-recording", "stop"]
+    },
+    "RecordingsAfterNote": {
+      "type": "string",
+      "enum": ["ask", "trash", "keep"]
+    },
     "Shortcuts": {
       "type": "object",
-      "description": "Key combinations by ToolbarCommand.",
+      "description": "Key combinations by ToolbarCommand or KeyCommand.",
       "additionalProperties": { "type": "string" }
     },
     "SettingsConfig": {
       "type": "object",
       "description": "Every setting the Settings window edits (F-SET-02..05), by its key in the config.",
-      "required": ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms", "deep_filter_post_filter", "min_speed", "max_speed", "min_volume_db", "max_volume_db", "repeat_playback_by_default", "repeat_pause_seconds", "show_graph_by_default", "selection_marker_shift_buttons_enabled", "chorusing_marker_interval_ms", "editor_history_size", "language", "interface_size_percent", "batch_files_at_once", "enable_reviewer_editor", "debug_logging", "show_ffmpeg_commands", "visible_editor_buttons", "editor_button_modes", "keyboard_shortcuts", "audio_processing_presets", "audio_trigger_rules"],
+      "required": ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "compare_after_recording", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms", "deep_filter_post_filter", "min_speed", "max_speed", "min_volume_db", "max_volume_db", "repeat_playback_by_default", "repeat_pause_seconds", "show_graph_by_default", "selection_marker_shift_buttons_enabled", "chorusing_marker_interval_ms", "editor_history_size", "language", "interface_size_percent", "recordings_after_note", "batch_files_at_once", "enable_reviewer_editor", "debug_logging", "show_ffmpeg_commands", "visible_editor_buttons", "editor_button_modes", "keyboard_shortcuts", "audio_processing_presets", "audio_trigger_rules"],
       "additionalProperties": false,
       "properties": {
         "speed_step": { "type": "number", "minimum": 1.01, "maximum": 5 },
@@ -812,6 +835,7 @@
         "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
         "playback_speed_percent": { "type": "integer", "minimum": 50, "maximum": 100, "description": "How fast Play plays, at the same pitch; no file is made (SPEC C19)." },
         "voice_recording_countdown_seconds": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Counted down before a recording starts (F-TB-21)." },
+        "compare_after_recording": { "type": "boolean", "description": "Compare plays by itself once a recording is there (SPEC C34)." },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
         "graph_recording_condition": { "$ref": "common.schema.json#/$defs/GraphRecordingCondition" },
         "graph_smoothness": { "$ref": "common.schema.json#/$defs/GraphSmoothness" },
@@ -830,6 +854,7 @@
         "editor_history_size": { "type": "integer", "minimum": 1, "maximum": 100 },
         "language": { "type": "string", "enum": ["", "en", "de", "ja", "ru", "vi", "zh_CN", "zh_TW"], "description": "The add-on's language, read when Anki starts; empty: Anki's (SPEC C15)." },
         "interface_size_percent": { "type": "integer", "enum": [100, 110, 125, 150, 175, 200], "description": "The size of the toolbar, its menus and the windows (SPEC C21)." },
+        "recordings_after_note": { "$ref": "#/$defs/RecordingsAfterNote", "description": "What becomes of the user's recordings on a note they have left (SPEC C30)." },
         "batch_files_at_once": { "type": "integer", "enum": [0, 1, 2, 4, 8], "description": "Files that Batch and Export work on at once; 0: half the cores, at most 4." },
         "enable_reviewer_editor": { "type": "boolean" },
         "debug_logging": { "type": "boolean" },

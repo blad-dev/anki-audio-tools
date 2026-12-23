@@ -1,8 +1,8 @@
 // Settings, Shortcuts (SPEC C20): a key combination for each toolbar button, or none.
-import type { SettingsConfig, ToolbarCommand } from "../shared/contracts";
+import type { KeyCommand, SettingsConfig, ToolbarCommand } from "../shared/contracts";
 import { TOOLBAR_COMMAND_VALUES } from "../shared/contracts";
 import { BUTTONS } from "../editor/buttons";
-import { icon } from "../editor/icons";
+import { icon, svgIcon } from "../editor/icons";
 import { button, h } from "../editor/popover";
 import { REGION_BUTTONS } from "../editor/region-buttons";
 import { isMac, keyText, pressedKeys } from "../shared/keys";
@@ -18,14 +18,24 @@ const TAKEN = new Set(
   ).split(" "),
 );
 
-const named = (command: ToolbarCommand): readonly [string, string] => {
+type Command = ToolbarCommand | KeyCommand;
+// Those without a button in the toolbar stand where they belong (SPEC C31).
+const COMMANDS: readonly Command[] = [...TOOLBAR_COMMAND_VALUES.flatMap((command): Command[] => (command === "show-recording-file" ? [command, "compare-recording", "copy-recording"] : [command])), "stop"];
+const OTHERS: Readonly<Record<KeyCommand, readonly [string, string]>> = {
+  "compare-recording": [t`Compare`, icon("play")],
+  "copy-recording": [t`Copy yours to field`, icon("copy")],
+  stop: [t`Stop what runs`, svgIcon("square", '<rect width="18" height="18" x="3" y="3" rx="2" fill="currentColor"/>')],
+};
+
+const named = (command: Command): readonly [string, string] => {
+  if (command === "compare-recording" || command === "copy-recording" || command === "stop") return OTHERS[command];
   if (command === "copy-selection" || command === "delete-selection" || command === "delete-rest") return [REGION_BUTTONS[command][0], REGION_BUTTONS[command][2]];
   return [BUTTONS[command][0], icon(BUTTONS[command][1])];
 };
 
 export class ShortcutsTab {
   readonly node: HTMLElement;
-  private readonly fields = new Map<ToolbarCommand, HTMLInputElement>();
+  private readonly fields = new Map<Command, HTMLInputElement>();
 
   constructor(
     private readonly config: SettingsConfig,
@@ -36,15 +46,15 @@ export class ShortcutsTab {
       { class: "sae-stack" },
       h("h2", {}, t`Shortcuts`),
       h("p", { class: "sae-intro" }, t`Click a field and press the keys. A shortcut works on the field you are typing in, or else on the first one with audio, and also when its button is hidden.`),
-      h("div", { class: "sae-shortcuts", "data-testid": "shortcuts" }, ...TOOLBAR_COMMAND_VALUES.map((command) => this.row(command))),
+      h("div", { class: "sae-shortcuts", "data-testid": "shortcuts" }, ...COMMANDS.map((command) => this.row(command))),
     );
   }
 
-  private keysOf(command: ToolbarCommand): string {
+  private keysOf(command: Command): string {
     return (this.config.keyboard_shortcuts[command] as string | undefined) ?? this.defaults[command] ?? "";
   }
 
-  private row(command: ToolbarCommand): HTMLElement {
+  private row(command: Command): HTMLElement {
     const [label, drawing] = named(command);
     const id = `shortcut-${command}`;
     const input = h("input", { type: "text", readonly: "", id, "data-testid": id, "aria-describedby": `${id}-note`, placeholder: t`None`, spellcheck: "false" });
@@ -90,13 +100,13 @@ export class ShortcutsTab {
     );
   }
 
-  private show(command: ToolbarCommand): void {
+  private show(command: Command): void {
     this.fields.get(command)!.value = keyText(this.keysOf(command));
   }
 
   /** Gives ``command`` the combination, unless another one or Anki has it: ``note`` says so. */
-  private take(command: ToolbarCommand, keys: string, note: HTMLElement): boolean {
-    const other = keys && TOOLBAR_COMMAND_VALUES.find((each) => each !== command && this.keysOf(each) === keys);
+  private take(command: Command, keys: string, note: HTMLElement): boolean {
+    const other = keys && COMMANDS.find((each) => each !== command && this.keysOf(each) === keys);
     const mac = isMac() && ["Ctrl+Shift+Z", "Ctrl+Q", "Ctrl+Shift+Q"].includes(keys);
     note.textContent = "";
     if (other) {

@@ -2,6 +2,7 @@
 // take's pitch line, playback and buttons (F-REC-01, F-REC-03, F-TB-21..24). Python holds the microphone.
 import type { RecordingEvent, TakeEvent } from "../shared/contracts";
 import { alignedStart } from "./align";
+import { closeness } from "./closeness";
 import type { Commands } from "./commands";
 import { type FieldGraph, pitchRuns } from "./graph";
 import { TRASH } from "./help";
@@ -24,6 +25,8 @@ const TEXT = {
   attempts: t`Your attempts`,
   compare: [t`Compare`, t`Play the speaker, then your attempt`],
   comparing: [t`Stop`, t`Stop comparing`],
+  copy: t`Copy this attempt into a field`,
+  first: t`Record your voice first`,
   remove: t`Remove this attempt: its file goes to the trash of Anki's media`,
   active: t`Stop the current recording before using this control.`,
 } as const;
@@ -43,7 +46,7 @@ export const RECORDING_STYLE =
   '.sae-controls .sae-button[data-sae-command="record-voice"]:enabled{background:var(--sae-record)!important;border-color:var(--sae-record);color:#fff}' +
   '.sae-controls .sae-button[data-sae-command="record-voice"]:enabled:is(:hover,:focus-visible){background:var(--sae-record-hover)!important;border-color:var(--sae-record-hover)}' +
   ".sae-attempts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-weight:700;color:var(--fg-subtle,GrayText)}.sae-attempts>span{margin-right:4px}" +
-  ".sae-controls .sae-attempts .sae-button{display:grid;place-items:center;min-width:27px;padding:0 6px;color:var(--fg,CanvasText)}.sae-attempts svg{width:14px;height:14px}" +
+  ".sae-controls .sae-attempts .sae-button{display:inline-flex;align-items:center;justify-content:center;min-width:27px;padding:0 6px;color:var(--fg,CanvasText)}.sae-attempts svg{width:14px;height:14px}.sae-attempts small{margin-left:4px;font-size:.82em;font-weight:400;opacity:.8}" +
   ".sae-controls .sae-attempts [aria-pressed=true]{border-color:var(--sae-voice);box-shadow:inset 0 0 0 1px var(--sae-voice)}" +
   '.sae-controls .sae-button[data-sae-command="play-recording"]:enabled{border-color:var(--sae-record);color:var(--sae-record)}';
 
@@ -60,6 +63,8 @@ interface Voice {
   audio: HTMLAudioElement | null;
   playback: PlayState;
   untilMs: number; // of the take: only a part is played beside a selected part of the clip
+  partEndMs: number; // where the part of the clip ends that was selected when it was recorded
+  rated: { track: FieldControls["track"]; startMs: number; score: number | null } | null; // the last closeness, and of what
 }
 
 function show(button: HTMLButtonElement | null, [label, title]: readonly [string, string], picture: string, disabled: boolean): void {
@@ -78,6 +83,7 @@ const SAME_LENGTH_MS = 120;
 // A level of 0 is -60 dB or less, 1 as loud as it gets; a quiet room is below the first one.
 const HEARD = 0.25;
 const SILENT_MS = 2000;
+const COMPARE = "compare_after_recording";
 const KEPT = 10; // attempts on one graph: more lines are no comparison, and the numbers must fit under it
 
 function free(voice: Voice): void {
@@ -123,7 +129,7 @@ export class Voices {
     host.showLock();
     const startMs = Math.min(field.track!.duration_ms, host.mark(field).cursorMs);
     const clipMs = field.track!.duration_ms;
-    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped", untilMs: Infinity };
+    const voice: Voice = { phase: "counting", attempt, startMs, clipMs, loudest: 0, since: 0, timer: 0, frame: 0, take: null, audio: null, playback: "stopped", untilMs: Infinity, partEndMs: host.partial(field)?.endMs ?? Infinity, rated: null };
     this.voices.set(field, voice);
     const tick = (left: number): void => {
       const text = t`Recording starts in ${left}s`;
@@ -199,6 +205,27 @@ export class Voices {
     if (kept.length > KEPT) free(kept.shift()!);
     this.attempts.set(field, kept);
     this.choose(field, voice);
+    if (this.host.quickValue(field.ord, COMPARE)) this.compare(field); // SPEC C34
+  }
+
+  // SPEC C35: how close the attempt's melody is to the clip's, where it is placed now.
+  private rate(field: FieldControls, voice: Voice): number | null {
+    const { track } = field;
+    if (!track || !voice.take) return null;
+    if (voice.rated?.track !== track || voice.rated.startMs !== voice.startMs) {
+      const score = closeness(pitchRuns(track), pitchRuns(voice.take), voice.startMs, voice.partEndMs);
+      voice.rated = { track, startMs: voice.startMs, score };
+    }
+    return voice.rated.score;
+  }
+
+  private showRating(field: FieldControls, voice: Voice, node: HTMLElement | null): void {
+    if (!node) return;
+    const score = this.rate(field, voice);
+    const title = score === null ? t`Attempt ${voice.attempt}` : t`Attempt ${voice.attempt}: its melody is ${score} % like the speaker's. Only the ups and downs count, not how high or how fast you speak.`;
+    node.title = title;
+    node.setAttribute("aria-label", title);
+    node.replaceChildren(String(voice.attempt), ...(score === null ? [] : [h("small", {}, `${score} %`)]));
   }
 
   private kept(field: FieldControls): readonly Voice[] {
@@ -220,6 +247,7 @@ export class Voices {
       const moved = (startMs: number): void => {
         this.stopTake(field);
         each.startMs = startMs;
+        this.showRating(field, each, field.root.querySelector(`[data-sae-attempt="${each.attempt}"]`));
       };
       return { startMs: each.startMs, endMs: each.startMs + take.duration_ms, runs: pitchRuns(take), lowHz: take.pitch_min_hz, highHz: take.pitch_max_hz, moved };
     };
@@ -232,8 +260,8 @@ export class Voices {
   // The attempts' numbers, under the graph.
   private numbers(field: FieldControls, kept: readonly Voice[], chosen: Voice | null): HTMLElement {
     const nodes = kept.map((each) => {
-      const title = t`Attempt ${each.attempt}`;
-      const node = button({ class: "sae-button", title, "aria-label": title, "aria-pressed": String(each === chosen), "data-testid": `sae-attempt-${field.ord}-${each.attempt}` }, String(each.attempt));
+      const node = button({ class: "sae-button", "aria-pressed": String(each === chosen), "data-sae-attempt": String(each.attempt), "data-testid": `sae-attempt-${field.ord}-${each.attempt}` });
+      this.showRating(field, each, node);
       node.addEventListener("click", () => {
         const playing = this.voices.get(field)?.playback === "playing";
         const waiting = this.comparing === field && !playing; // the speaker's turn: this one comes next
@@ -244,13 +272,35 @@ export class Voices {
       });
       return node;
     });
-    const compare = button({ class: "sae-button sae-compare", title: TEXT.compare[1], "data-testid": `sae-compare-${field.ord}` }, TEXT.compare[0]);
+    const compare = button({ class: "sae-button sae-compare", title: TEXT.compare[1], "data-sae-key": "compare-recording", "data-testid": `sae-compare-${field.ord}` }, TEXT.compare[0]);
     compare.disabled = chosen === null;
     compare.addEventListener("click", () => this.compare(field));
+    const copy = button({ class: "sae-button", title: TEXT.copy, "aria-label": TEXT.copy, "aria-haspopup": "menu", "aria-expanded": "false", "data-sae-menu": "copy-recording", "data-sae-key": "copy-recording", "data-testid": `sae-attempt-copy-${field.ord}` });
+    copy.innerHTML = icon("copy");
+    copy.disabled = chosen === null;
     const remove = button({ class: "sae-button", title: TEXT.remove, "aria-label": TEXT.remove, "data-testid": `sae-attempt-remove-${field.ord}` });
     remove.innerHTML = TRASH;
     remove.addEventListener("click", () => this.remove(field));
-    return h("span", { class: "sae-attempts", role: "group", "aria-label": TEXT.attempts }, h("span", {}, TEXT.attempts), ...nodes, compare, remove);
+    return h("span", { class: "sae-attempts", role: "group", "aria-label": TEXT.attempts }, h("span", {}, TEXT.attempts), ...nodes, compare, copy, remove);
+  }
+
+  /** The file of the field's chosen attempt. */
+  file(field: FieldControls): string | undefined {
+    return this.voices.get(field)?.take?.filename;
+  }
+
+  /** A shortcut for one of the buttons beside the attempts (SPEC C31), or why it does nothing. */
+  key(field: FieldControls, command: "compare-recording" | "copy-recording" | "record-voice"): void {
+    if (this.host.busy && !(command === "record-voice" && this.active(this.host.busy))) return;
+    if (command === "record-voice") {
+      const at = this.host.busy ?? field; // the second press ends the recording, wherever the caret is by now
+      if (this.host.busy || this.drawn(at)) this.press(at, command);
+      else this.host.setStatus(field, "info", REASONS[command]);
+      return;
+    }
+    const node = field.root.querySelector<HTMLButtonElement>(command === "compare-recording" ? ".sae-compare" : '[data-sae-menu="copy-recording"]');
+    if (node?.disabled === false) node.click();
+    else this.host.setStatus(field, "info", TEXT.first);
   }
 
   // The numbers are made anew: the keyboard stays on the chosen one.
@@ -358,6 +408,7 @@ export class Voices {
   redrawn(field: FieldControls): void {
     const voice = this.voices.get(field);
     if (voice?.phase === "ready" && Math.abs((field.track?.duration_ms ?? Infinity) - voice.clipMs) > SAME_LENGTH_MS) this.drop(field);
+    for (const each of this.kept(field)) this.showRating(field, each, field.root.querySelector(`[data-sae-attempt="${each.attempt}"]`));
     this.sync(field); // also when this file arrived after the analysis
   }
 
@@ -422,6 +473,7 @@ export class Voices {
       pitchPaths: take ? pitchRuns(take).length : 0,
       playback,
       comparing: this.comparing === field,
+      closeness: take && this.rate(field, voice),
       src: audio?.getAttribute("src") ?? null,
     };
   }

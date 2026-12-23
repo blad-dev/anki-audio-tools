@@ -5,7 +5,14 @@ from __future__ import annotations
 import pytest
 from snappy_audio_editor.shortcuts import chosen_shortcuts, default_shortcuts, shortcuts
 
-DEFAULTS = {"play": "Ctrl+Shift+Space", "graph": "Ctrl+Shift+G", "undo": "Ctrl+Shift+Z", "redo": "Ctrl+Shift+Y"}
+DEFAULTS = {
+    "play": "Ctrl+Shift+Space",
+    "graph": "Ctrl+Shift+G",
+    "record-voice": "Ctrl+Shift+S",
+    "compare-recording": "Ctrl+Shift+L",
+    "undo": "Ctrl+Shift+Z",
+    "redo": "Ctrl+Shift+Y",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -13,7 +20,7 @@ def _linux(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.platform", "linux")
 
 
-def test_four_buttons_have_a_key_and_a_mac_other_ones_for_undo_and_redo(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_most_used_have_a_key_and_a_mac_other_ones_for_undo_and_redo(monkeypatch: pytest.MonkeyPatch) -> None:
     assert shortcuts({}) == default_shortcuts() == DEFAULTS
     monkeypatch.setattr("sys.platform", "darwin")
     assert shortcuts({}) == {**DEFAULTS, "undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K"}
@@ -24,6 +31,8 @@ def test_the_users_own_keys_go_before_the_defaults() -> None:
     assert shortcuts(config) == {
         "faster": "F6",
         "slower": "Ctrl+Shift+G",  # and no longer Graph's
+        "record-voice": "Ctrl+Shift+S",
+        "compare-recording": "Ctrl+Shift+L",
         "undo": "Ctrl+Shift+Z",
         "redo": "Ctrl+Shift+Y",
     }
@@ -35,6 +44,12 @@ def test_the_users_own_keys_go_before_the_defaults() -> None:
 def test_a_broken_setting_leaves_the_defaults(broken: object) -> None:
     assert shortcuts({"keyboard_shortcuts": broken}) == DEFAULTS
     assert chosen_shortcuts(broken) is None
+
+
+def test_commands_without_a_toolbar_button_can_have_a_key() -> None:
+    """SPEC C31: Compare, the copy of a recording, and Stop."""
+    chosen = {"compare-recording": "F6", "copy-recording": "F7", "stop": "Ctrl+Shift+W"}
+    assert chosen_shortcuts(chosen) == chosen
 
 
 def test_only_what_differs_from_the_defaults_is_kept() -> None:

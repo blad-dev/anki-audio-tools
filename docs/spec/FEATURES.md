@@ -405,6 +405,8 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `chorusing_marker_interval_ms` | 500 | 50–10000 |
 | `share_target` | litterbox | catbox, litterbox |
 | `voice_recording_countdown_seconds` | 0 | 0–10 |
+| `compare_after_recording` | false | v2's own, see C34 |
+| `recordings_after_note` | ask | ask, trash, keep; v2's own, see C30 |
 | `show_graph_by_default` | false | |
 | `selection_marker_shift_buttons_enabled` | false | |
 | `editor_history_size` | 100 | 1–100 |

@@ -1,4 +1,5 @@
-"""The keyboard shortcuts of the toolbar's buttons (SPEC C20): which key runs which, and Qt's part in it.
+"""The keyboard shortcuts of the toolbar's buttons and a few more commands (SPEC C20, C31): which key runs which, and
+Qt's part in it.
 
 A combination is written as Qt writes it in portable text: "Ctrl+Shift+Z", where Ctrl is a Mac's Command key."""
 
@@ -10,13 +11,21 @@ import sys
 import weakref
 from typing import TYPE_CHECKING, Any
 
-from .contracts import TOOLBAR_COMMAND_VALUES
+from .contracts import KEY_COMMAND_VALUES, TOOLBAR_COMMAND_VALUES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 KEY = "keyboard_shortcuts"
-_DEFAULTS = {"play": "Ctrl+Shift+Space", "graph": "Ctrl+Shift+G", "undo": "Ctrl+Shift+Z", "redo": "Ctrl+Shift+Y"}
+_COMMANDS = frozenset((*TOOLBAR_COMMAND_VALUES, *KEY_COMMAND_VALUES))
+_DEFAULTS = {
+    "play": "Ctrl+Shift+Space",
+    "graph": "Ctrl+Shift+G",
+    "record-voice": "Ctrl+Shift+S",  # speak
+    "compare-recording": "Ctrl+Shift+L",  # listen
+    "undo": "Ctrl+Shift+Z",
+    "redo": "Ctrl+Shift+Y",
+}
 # Command+Shift+Z is Redo in every program there.
 _ON_A_MAC = {"undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K"}
 # With Ctrl, Alt or Meta, or a function key: any other key is typed text.
@@ -36,7 +45,7 @@ def chosen_shortcuts(value: object) -> dict[str, str] | None:
     if not isinstance(value, dict):
         return None
     for command, keys in value.items():
-        if command not in TOOLBAR_COMMAND_VALUES or not isinstance(keys, str):
+        if command not in _COMMANDS or not isinstance(keys, str):
             return None
         if keys and not _COMBINATION.fullmatch(keys):
             return None

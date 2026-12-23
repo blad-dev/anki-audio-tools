@@ -18,6 +18,7 @@ import type {
   SizeReductionMode,
   SourceInfoEvent,
   ToolbarButton,
+  KeyCommand,
   ToolbarCommand,
 } from "../shared/contracts";
 
@@ -28,7 +29,7 @@ import { t } from "../shared/t";
 export type { Range };
 export type QuickKind = "speed" | "volume";
 export type ChoiceKind = "convert" | "share" | "reduce-size" | "denoise" | "remove-pauses" | "pitch-hum";
-export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | "preset" | "copy-file" | "copy-selection" | "region" | QuickKind | ChoiceKind;
+export type MenuKind = HistoryDirection | "play" | "file" | "graph" | "record-voice" | "preset" | "copy-file" | "copy-selection" | "copy-recording" | "region" | QuickKind | ChoiceKind;
 export type TakeCommand = Extract<ToolbarCommand, "record-voice" | "play-recording" | "share-recording" | "show-recording-file">;
 export type PlayState = "stopped" | "playing" | "paused";
 
@@ -172,7 +173,9 @@ export interface Menus {
   /** Opens or closes the field's Help panel under ``toggle`` (F-STA-03). */
   help(field: FieldControls, toggle: HTMLElement): void;
   /** A shortcut (SPEC C20): runs ``command`` in the field being typed in, else in the first one with audio. */
-  key(command: ToolbarCommand): void;
+  key(command: ToolbarCommand | KeyCommand): void;
+  /** ``field``'s status says that something runs, or no longer: a long one can be stopped (SPEC C32). */
+  working(field: FieldControls, busy: boolean): void;
   /** After a copy its status offers to remove it again (SPEC C18). */
   offerRemoval(field: FieldControls, copied: Copied): void;
   /** A click anywhere: closes the menu when outside it; true when the click belonged to the menu. */
@@ -221,6 +224,7 @@ export interface TakeState {
   pitchPaths: number;
   playback: PlayState;
   comparing: boolean;
+  closeness: number | null; // of the melody, 0 to 100 (SPEC C35)
   src: string | null;
 }
 

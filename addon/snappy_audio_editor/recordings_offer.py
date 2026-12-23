@@ -1,5 +1,6 @@
 """The user's own recordings stay in the media folder, and Anki would sync them. After the user has left a note with new
-ones, a line in Anki's window offers to move those files to the trash of Anki's media (SPEC C27).
+ones, a line in Anki's window offers to move those files to the trash of Anki's media (SPEC C27), or the setting says
+what happens without asking (SPEC C30).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from aqt.qt import QFrame, QHBoxLayout, QLabel, QPushButton, QTimer, QWidget, qc
 
 from . import runtime
 from .l10n import tr
+from .toolbar import AFTER_NOTE, after_note
 
 SHOWN_MS = 15_000
 MARGIN = 24
@@ -31,14 +33,18 @@ class Offer(QFrame):
         colors = self.palette()
         self.setStyleSheet(STYLE.format(colors.window().color().name(), colors.highlight().color().name()))
         self.setAutoFillBackground(True)
-        self.trash, self.keep = QPushButton(tr("Move to trash")), QPushButton(tr("Keep"))
+        self.trash, self.always, self.keep = (
+            QPushButton(text) for text in (tr("Move to trash"), tr("Always"), tr("Keep"))
+        )
         self.trash.setToolTip(tr("{0} brings them back.", _check_media()))
+        self.always.setToolTip(tr("Move these and all later ones without asking. You can change this in Settings."))
         qconnect(self.trash.clicked, self._trash)
+        qconnect(self.always.clicked, self._always)
         qconnect(self.keep.clicked, self.leave)
         layout = QHBoxLayout(self)
         layout.addWidget(QLabel(tr("Your recordings on the last note: {0}. Move them to Anki's trash?", len(names))))
-        layout.addWidget(self.trash)
-        layout.addWidget(self.keep)
+        for button in (self.trash, self.always, self.keep):
+            layout.addWidget(button)
         self.adjustSize()
         self.move(max(0, (window.width() - self.width()) // 2), max(0, window.height() - self.height() - MARGIN))
         self._timer = QTimer(self)
@@ -60,6 +66,11 @@ class Offer(QFrame):
         self.leave()
         trash(self.names, self.over)
 
+    def _always(self) -> None:
+        if mw is not None:
+            mw.addonManager.writeConfig(__name__, {**runtime.config(), AFTER_NOTE: "trash"})
+        self._trash()
+
 
 def _check_media() -> str:
     """Where Anki brings files back from its trash, as its menu says it."""
@@ -69,10 +80,21 @@ def _check_media() -> str:
 
 
 def offer(names: set[str], window: Any) -> None:
-    """Ask about ``names`` once the note is gone. ``window``: where the note was; Anki's own if it closes too."""
+    """Ask about ``names`` once the note is gone, or do as the setting says. ``window``: where the note was; Anki's own
+    if it closes too."""
     if mw is None or mw.col is None:  # Anki closes
         return
-    mw.progress.single_shot(0, runtime.main_thread_work("recordings_offer")(lambda: _show(names, window)), False)
+    wanted = after_note(runtime.config().get(AFTER_NOTE))
+    if wanted == "keep":
+        return
+
+    def work() -> None:
+        if wanted == "ask":
+            _show(names, window)
+        elif mw is not None and mw.col is not None:
+            trash(names, mw, quietly=True)
+
+    mw.progress.single_shot(0, runtime.main_thread_work("recordings_offer")(work), False)
 
 
 def _show(names: set[str], window: Any) -> None:
@@ -89,7 +111,7 @@ def _show(names: set[str], window: Any) -> None:
     _shown = Offer(window, names)
 
 
-def trash(names: set[str], window: QWidget) -> None:
+def trash(names: set[str], window: QWidget, *, quietly: bool = False) -> None:
     """Move the files to the trash of Anki's media, but none that a note uses."""
     from aqt.operations import QueryOp
     from aqt.utils import tooltip
@@ -102,6 +124,8 @@ def trash(names: set[str], window: QWidget) -> None:
 
     def done(count: int) -> None:
         logger.debug("%s of %s recordings moved to the trash", count, len(names))
+        if quietly:
+            return
         text = tr("Moved to Anki's trash: {0}. {1} brings them back.", count, _check_media())
         tooltip(text, parent=window)
 

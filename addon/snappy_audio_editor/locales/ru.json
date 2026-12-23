@@ -1,6 +1,7 @@
 {
  "Aggressive": "Агрессивный",
  "Already in {0} format.": "Уже в формате {0}.",
+ "Always": "Всегда",
  "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "Установлено дополнение Anki Audio Quick Editor. Импортировать его настройки, пресеты, триггеры и историю отмены?",
  "Audio export canceled after {0}/{1} audio files.": "Экспорт аудио отменен после {0}/{1} аудиофайлов.",
  "Audio export completed.": "Экспорт аудио завершен.",
@@ -58,6 +59,7 @@
  "Log file opened: {0}": "Файл логов открыт: {0}",
  "Made for another version of the add-on": "Предназначено для другой версии дополнения",
  "Measuring loudness": "Измерение громкости",
+ "Move these and all later ones without asking. You can change this in Settings.": "Перемещать эти и все будущие записи без вопроса. Это можно изменить в настройках.",
  "Move to trash": "В корзину",
  "Moved to Anki's trash: {0}. {1} brings them back.": "Перемещено в корзину Anki: {0}. Вернуть их можно через {1}.",
  "No [sound:...] reference found in the current field.": "В текущем поле не найдена ссылка [sound:...].",
@@ -112,6 +114,7 @@
  "Still processing. Please wait.": "Обработка еще идет. Пожалуйста, подождите.",
  "Stopped": "Остановлено",
  "Stopped repeatedly": "Неоднократно останавливалось",
+ "Stopped. The note is as it was.": "Остановлено. Заметка не изменилась.",
  "Support report revealed: {0}": "Файл отчета поддержки показан: {0}",
  "That history item is no longer available.": "Этот элемент истории больше недоступен.",
  "The copy is no longer in the field.": "Копии в поле уже нет.",

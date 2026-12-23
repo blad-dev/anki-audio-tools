@@ -110,6 +110,7 @@ PERSISTENT_UNDO_UNAVAILABLE = tr(
 EMPTY_UNDO_LABEL = tr("Previous edit")
 NO_AUDIO = tr("No [sound:...] reference found in the current field.")
 SPLIT_DEFAULTS_SAVED = tr("Saved quick settings as defaults.")
+STOPPED = tr("Stopped. The note is as it was.")
 OPENED, CLOSED = tr("Opened settings."), tr("Closed settings.")
 SPLIT_DEFAULTS_INVALID = tr("Could not save those quick settings.")
 GRAPH_STALE = tr("The selected graph no longer matches the current audio.")
@@ -148,6 +149,7 @@ COMMANDS = frozenset(
         "warm",
         "record",
         "record-stop",
+        "stop",
         "remove-take",
         "settings",
     }
@@ -543,11 +545,15 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     if command["cmd"] == "record-stop":
         _stop_recording(editor, session, ord_)
         return
+    if command["cmd"] == "stop":
+        _stop(editor, session, ord_)
+        return
     if command["cmd"] == "remove-take":
         path = session.takes.get(ord_, {}).pop(str(command.get("take")), None)
         if path is not None:
             session.recorded.discard(path.name)
-            _trash(path.name)
+            if not _in_note(editor, path.name):  # else it was copied into a field (SPEC C33)
+                _trash(path.name)
         return
     if command["cmd"] == "remove-copy" and not session.busy:
         copied = command.get("copied")
@@ -587,8 +593,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     elif command["cmd"] == "loudness":
         _same_loudness(editor, session, fs)
     elif command["cmd"] == "copy-file":
-        to = command.get("to")
-        _once_saved(editor, lambda: _session(editor) is session and _copy_file(editor, session, fs, to))
+        to, take = command.get("to"), command.get("take")
+        _once_saved(editor, lambda: _session(editor) is session and _copy_file(editor, session, fs, to, take))
     elif command["cmd"] == "region":
         _delete_region(editor, session, fs, command)
     elif command["cmd"] == "denoise":
@@ -605,6 +611,25 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         _analyze(editor, session, fs, command.get("settings"))
     elif command["cmd"] == "record":
         _record(editor, session, fs, command.get("settings"))
+
+
+def _stop(editor: Any, session: EditorSession, ord_: int) -> None:
+    """End what the user waits for in the field (SPEC C32): its edit, whose result would be stale from now on, or its
+    graph. Nothing, when it ended on its own meanwhile."""
+    running = [fs for fs in session.fields[ord_] if fs.busy]
+    graph = f"graph:{ord_}"
+    if not running and (session.busy or graph not in session.requests):
+        return
+    for key in [fs.key for fs in running] or [graph]:
+        if key in session.requests:
+            runtime.client().cancel(session.requests.pop(key))
+    for fs in running:
+        fs.cancel()
+    _send_status(editor, session.token, ord_, "info", STOPPED)
+
+
+def _in_note(editor: Any, name: str) -> bool:
+    return any(name == ref.filename for html in editor.note.fields for ref in supported_sound_references(html))
 
 
 def _picked(files: list[FieldSession], index: int, name: object, *, changed: bool = False) -> FieldSession | None:
@@ -1555,13 +1580,22 @@ def _say_copied(
     )
 
 
-def _copy_file(editor: Any, session: EditorSession, fs: FieldSession, to: object) -> None:
-    """Add the current file to the field ``to`` as well (SPEC C18)."""
+def _copy_file(editor: Any, session: EditorSession, fs: FieldSession, to: object, take: object) -> None:
+    """Add the current file to the field ``to`` as well (SPEC C18), or the recording ``take``, also to its own (C33)."""
     names = list(editor.note.keys())
-    if not _is_index(to) or to == fs.ord or to >= len(names):  # type: ignore[operator]
+    if not _is_index(to) or (to == fs.ord and take is None) or to >= len(names):  # type: ignore[operator]
         return
     assert isinstance(to, int)
-    _add_to(editor, fs, to, fs.current_filename, tr("Copied {0} into {1}.", fs.current_filename, names[to]), made=False)
+    name = fs.current_filename
+    if take is not None:
+        path = session.takes.get(fs.ord, {}).get(str(take))
+        if path is None or not path.is_file():
+            text = REFERENCED_AUDIO_MISSING
+            _send_error(editor, session.token, fs.ord, text, AQE_MEDIA_REFERENCED_AUDIO_MISSING)
+            return
+        name = path.name
+        session.recorded.discard(name)  # the note uses it: no question about it when the user leaves
+    _add_to(editor, fs, to, name, tr("Copied {0} into {1}.", name, names[to]), made=False)
 
 
 def _add_to(editor: Any, fs: FieldSession, to: int, name: str, summary: str, *, made: bool) -> None:
@@ -1597,8 +1631,11 @@ def _remove_copy(editor: Any, session: EditorSession, ord_: int, copied: object)
     _write_field(editor, to, new_html)
     if to in session.fields:
         _follow(editor, session, to, shown=new_html)
-    if made and all(name != ref.filename for html in editor.note.fields for ref in supported_sound_references(html)):
-        _trash(name)
+    if not _in_note(editor, name):
+        if made:
+            _trash(name)
+        elif any(name in takes for takes in session.takes.values()):
+            session.recorded.add(name)
     _send_status(editor, session.token, ord_, "info", tr("Removed the copy again."))
 
 

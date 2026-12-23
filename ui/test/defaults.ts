@@ -27,6 +27,7 @@ export const DEFAULT_QUICK: QuickSettings = {
   chorusing_auto_advance_repeats: 3,
   playback_speed_percent: 100,
   voice_recording_countdown_seconds: 0,
+  compare_after_recording: false,
   graph_voice_range: "general",
   graph_recording_condition: "auto",
   graph_smoothness: "very_smooth",

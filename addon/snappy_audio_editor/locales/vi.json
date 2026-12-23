@@ -1,6 +1,7 @@
 {
  "Aggressive": "Mạnh",
  "Already in {0} format.": "Đã ở định dạng {0}.",
+ "Always": "Luôn luôn",
  "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "Anki Audio Quick Editor đã được cài đặt. Nhập các cài đặt, mẫu đặt sẵn, quy tắc kích hoạt và lịch sử hoàn tác của tiện ích này?",
  "Audio export canceled after {0}/{1} audio files.": "Đã hủy xuất âm thanh sau {0}/{1} tệp.",
  "Audio export completed.": "Đã xuất âm thanh xong.",
@@ -58,6 +59,7 @@
  "Log file opened: {0}": "Đã mở tệp nhật ký: {0}",
  "Made for another version of the add-on": "Dành cho phiên bản khác của tiện ích",
  "Measuring loudness": "Đang đo độ lớn",
+ "Move these and all later ones without asking. You can change this in Settings.": "Chuyển các bản này và mọi bản sau mà không hỏi. Bạn có thể đổi trong Cài đặt.",
  "Move to trash": "Chuyển vào thùng rác",
  "Moved to Anki's trash: {0}. {1} brings them back.": "Đã chuyển vào thùng rác của Anki: {0}. Dùng {1} để khôi phục.",
  "No [sound:...] reference found in the current field.": "Không tìm thấy tham chiếu [sound:...] trong trường hiện tại.",
@@ -112,6 +114,7 @@
  "Still processing. Please wait.": "Vẫn đang xử lý. Vui lòng chờ.",
  "Stopped": "Đã dừng",
  "Stopped repeatedly": "Đã dừng nhiều lần",
+ "Stopped. The note is as it was.": "Đã dừng. Ghi chú vẫn như cũ.",
  "Support report revealed: {0}": "Đã hiện tệp báo cáo hỗ trợ: {0}",
  "That history item is no longer available.": "Mục lịch sử đó không còn khả dụng.",
  "The copy is no longer in the field.": "Bản sao không còn trong trường.",

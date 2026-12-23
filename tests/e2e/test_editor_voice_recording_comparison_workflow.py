@@ -13,10 +13,17 @@ import pytest
 
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, open_real_graph_editor, shift_drag, wait_for_graph
-from tests.e2e.editor_helpers import activate, basic_audio_note, button_selector, open_editor
+from tests.e2e.editor_helpers import (
+    activate,
+    basic_audio_note,
+    button_selector,
+    open_editor,
+    press_shortcut,
+    type_into_field,
+)
 from tests.e2e.graph_helpers import click_graph_and_wait
-from tests.e2e.helpers import run_js, wait_for_condition, wait_for_js_condition
-from tests.e2e.playback_helpers import set_repeat, trusted_click
+from tests.e2e.helpers import run_js, trusted_pointer_to_selector, wait_for_condition, wait_for_js_condition
+from tests.e2e.playback_helpers import configure, set_repeat, trusted_click
 
 RECORDING = ("record-voice", "play-recording", "share-recording", "show-recording-file")
 PANEL = ["aqe:play", "aqe:analyze", "aqe:slower", "aqe:share", "aqe:record-voice", "aqe:play-recording"]
@@ -70,6 +77,20 @@ def dismiss_offer() -> None:
     offers = import_runtime_addon_module(".recordings_offer")
     if offers._shown is not None:
         offers._shown.leave()
+
+
+def offered(stem: str) -> set[str]:
+    """The recordings of the clip ``stem`` that are offered now. Those of another test may be there as well: its page
+    can go, and tell so, as late as Python and Qt like."""
+    shown = import_runtime_addon_module(".recordings_offer")._shown
+    return set() if shown is None else {name for name in shown.names if name.startswith(f"{stem}__aqe_voice_")}
+
+
+def settle() -> None:
+    """Time for something to happen that should not."""
+    from PyQt6.QtTest import QTest
+
+    QTest.qWait(400)
 
 
 def open_target(anki_mw, name: str, seconds: float = 1.0, **config: object):
@@ -389,26 +410,27 @@ def test_leaving_the_note_offers_to_trash_its_recordings(anki_mw, microphone) ->
             paths.append(microphone.path)
         return paths
 
-    editor, parent = open_target(anki_mw, "editor_voice_recording_left.wav")
+    stem = "editor_voice_recording_left"
+    editor, parent = open_target(anki_mw, f"{stem}.wav")
     try:
         activate(editor)
         first, second = record(editor, 2)
         editor.set_note(editor.note)  # the same note again
-        wait_for_condition(lambda: True, timeout=1.0, message="")
-        assert shown() is None
+        settle()
+        assert not offered(stem)
 
-        other = basic_audio_note(anki_mw, "editor_voice_recording_left.wav")
+        other = basic_audio_note(anki_mw, f"{stem}.wav")
         other["Back"] = f"[sound:{second.name}]"
         anki_mw.col.update_note(other)
         editor.set_note(other)
-        wait_for_condition(lambda: shown() is not None, timeout=5.0, message="nothing was offered")
+        wait_for_condition(lambda: offered(stem), timeout=5.0, message="nothing was offered")
         assert shown().isVisible() and shown().window() is parent.window()
-        assert shown().names == {first.name, second.name}
+        assert offered(stem) == {first.name, second.name}
         assert first.exists() and second.exists()
         shown().trash.click()
         wait_for_condition(lambda: not first.exists(), timeout=5.0, message="the recording is still there")
         assert second.exists(), "a note uses this one"
-        assert shown() is None
+        assert not offered(stem)
         assert (Path(media.dir()).parent / "media.trash" / first.name).exists()
         media.restore_trash()
         assert first.exists()
@@ -418,7 +440,105 @@ def test_leaving_the_note_offers_to_trash_its_recordings(anki_mw, microphone) ->
     finally:
         editor.set_note(None)
         parent.close()
-    wait_for_condition(lambda: shown() is not None, timeout=5.0, message="the closed window offered nothing")
-    assert shown().window() is anki_mw and shown().names == {third.name}
+    wait_for_condition(lambda: offered(stem), timeout=5.0, message="the closed window offered nothing")
+    assert shown().window() is anki_mw and offered(stem) == {third.name}
     shown().keep.click()
-    assert shown() is None and third.exists()
+    assert not offered(stem) and third.exists()
+
+
+def test_always_moves_recordings_to_the_trash_without_asking_again(anki_mw, microphone) -> None:
+    """SPEC C30."""
+    from aqt.utils import closeTooltip
+
+    offers = import_runtime_addon_module(".recordings_offer")
+    config = import_runtime_addon_module(".runtime").config
+
+    stem = "editor_voice_recording_always"
+
+    def recorded() -> Path:
+        editor, parent = open_target(anki_mw, f"{stem}.wav")
+        activate(editor)
+        record_from(editor, 0)
+        finish(editor)
+        editor.set_note(None)
+        parent.close()
+        assert microphone.path is not None
+        return microphone.path
+
+    try:
+        first = recorded()
+        wait_for_condition(lambda: offered(stem), timeout=5.0, message="nothing was offered")
+        offers._shown.always.click()
+        wait_for_condition(lambda: not first.exists(), timeout=5.0, message="the recording is still there")
+        assert config()["recordings_after_note"] == "trash"
+        second = recorded()
+        wait_for_condition(lambda: not second.exists(), timeout=5.0, message="the second one is still there")
+        assert not offered(stem)
+        configure(anki_mw, recordings_after_note="keep")
+        third = recorded()
+        settle()
+        assert third.exists() and not offered(stem)
+    finally:
+        closeTooltip()  # Anki's own, with what was moved
+        settle()
+        configure(anki_mw, recordings_after_note="ask")
+
+
+def test_practice_with_the_keyboard_alone(anki_mw, microphone) -> None:
+    """SPEC C31, C34, C35: the shortcut starts and ends a recording, then both voices play by themselves."""
+    editor, parent = open_target(anki_mw, "editor_voice_recording_keys.wav", 2.0, compare_after_recording=True)
+    try:
+        type_into_field(editor, "mine", 1)
+        press_shortcut(editor, "S")
+        wait_for_graph(editor, lambda state: (state["take"] or {}).get("phase") == "recording")
+        press_shortcut(editor, "S")
+        take = wait_for_graph(editor, lambda s: (s["take"] or {}).get("playback") == "playing", timeout=15.0)["take"]
+        assert take["comparing"]
+        assert take["closeness"] > 90  # the stand-in's microphone hears the speaker
+        wait_for_graph(editor, lambda s: not s["take"]["comparing"] and s["take"]["playback"] == "stopped")
+        press_shortcut(editor, "L")
+        wait_for_graph(editor, lambda state: state["take"]["comparing"])
+        press_shortcut(editor, "L")
+        wait_for_graph(editor, lambda state: not state["take"]["comparing"])
+        trusted_pointer_to_selector(editor.web, '[data-testid="sae-compare-0"]', click=False)
+        tip = "document.querySelector('.sae-tooltip:not([hidden])')?.textContent || ''"
+        wait_for_js_condition(editor.web, tip, lambda text: "(Ctrl+Shift+L)" in text)
+    finally:
+        configure(anki_mw, compare_after_recording=False)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_recording_copied_into_a_field_belongs_to_the_note(anki_mw, microphone) -> None:
+    """SPEC C33: it stays when the attempt is removed and the note left; Remove again takes it back out."""
+    editor, parent = open_target(anki_mw, "editor_voice_recording_kept.wav")
+    note = editor.note
+    copy = '[data-testid="sae-attempt-copy-0"]'
+
+    def copied_to(index: int) -> None:
+        trusted_click(editor, copy)
+        trusted_click(editor, f'.sae-menu [data-sae-to="{index}"]')
+
+    try:
+        activate(editor)
+        record_from(editor, 0)
+        finish(editor)
+        take = microphone.path
+        assert take is not None
+        copied_to(1)
+        wait_for_condition(lambda: f"[sound:{take.name}]" in note["Back"], timeout=5.0, message="not copied")
+        trusted_click(editor, '[data-testid="sae-remove-copy-0"]')
+        wait_for_condition(lambda: take.name not in note["Back"], timeout=5.0, message="not taken out again")
+        assert take.exists()
+        wait_for_graph(editor, lambda state: (state["take"] or {}).get("phase") == "ready")
+        copied_to(0)
+        wait_for_condition(lambda: f"[sound:{take.name}]" in note["Front"], timeout=5.0, message="not beside its own")
+        trusted_click(editor, '[data-testid="sae-attempt-remove-0"]')
+        wait_for_graph(editor, lambda state: state["take"] is None)
+        settle()
+        assert take.exists(), "the note uses it"
+    finally:
+        editor.set_note(None)
+        parent.close()
+    settle()
+    assert not offered("editor_voice_recording_kept") and take.exists()

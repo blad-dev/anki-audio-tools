@@ -17,7 +17,15 @@ from .shortcuts import KEY as SHORTCUTS
 from .shortcuts import chosen_shortcuts
 from .text_size import KEY as SIZE
 from .text_size import size_percent
-from .toolbar import DEFAULT_EDITOR_BUTTON_MODES, DEFAULT_VISIBLE_EDITOR_BUTTONS, config_id, quick_settings, quick_value
+from .toolbar import (
+    AFTER_NOTE,
+    DEFAULT_EDITOR_BUTTON_MODES,
+    DEFAULT_VISIBLE_EDITOR_BUTTONS,
+    after_note,
+    config_id,
+    quick_settings,
+    quick_value,
+)
 from .triggers import KEY as RULES
 from .triggers import check_rules
 
@@ -60,6 +68,7 @@ def settings_config(config: dict[str, Any]) -> SettingsConfig:
     shown[FILES_AT_ONCE] = files_at_once(config.get(FILES_AT_ONCE)) or 0
     shown[LANGUAGE] = chosen_language(config) or ""
     shown[SIZE] = size_percent(config)
+    shown[AFTER_NOTE] = after_note(config.get(AFTER_NOTE))
     shown[SHORTCUTS] = chosen_shortcuts(config.get(SHORTCUTS)) or {}
     buttons = _value(BUTTONS, config.get(BUTTONS))
     shown[BUTTONS] = _value(BUTTONS, list(DEFAULT_VISIBLE_EDITOR_BUTTONS)) if buttons is None else buttons
@@ -100,6 +109,8 @@ def _value(key: str, value: object) -> Any:
         return files_at_once(value)
     if key == SIZE:
         return value if size_percent({SIZE: value}) == value else None
+    if key == AFTER_NOTE:
+        return value if after_note(value) == value else None
     if key == SHORTCUTS:
         return chosen_shortcuts(value)
     if key == LANGUAGE:

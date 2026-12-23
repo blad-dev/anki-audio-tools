@@ -234,6 +234,7 @@ describe("Recording (F-REC-01)", () => {
     const numbers = () => Array.from(root().querySelectorAll<HTMLButtonElement>(".sae-attempts [aria-pressed]"));
     const chosen = () => numbers().filter((node) => node.getAttribute("aria-pressed") === "true").map((node) => node.textContent);
     const attempt = (number: number) => numbers().find((node) => node.textContent === String(number))!;
+    const named = () => void ((window as { __snappyC?: object }).__snappyC = { names: ["Front", "Back"] });
     const again = (number: number, extra: Record<string, unknown> = {}) => {
       button("record-voice").click();
       receive({ type: "recording", state: "recording" });
@@ -297,6 +298,90 @@ describe("Recording (F-REC-01)", () => {
       drawn();
       expect(graph().take).toBeNull();
       expect(numbers()).toEqual([]);
+    });
+
+    it("goes into any field of the note, and is then the note's own (SPEC C33)", () => {
+      named();
+      again(1);
+      again(2);
+      attempt(1).click();
+      root().querySelector<HTMLButtonElement>('[data-testid="sae-attempt-copy-0"]')!.click();
+      const items = Array.from(root().querySelectorAll<HTMLElement>(".sae-menu [role=menuitem]"));
+      expect(items.map((node) => node.textContent)).toEqual(["Front", "Back"]); // also the field it was recorded for
+      items[1].click();
+      expect(commands("copy-file")).toMatchObject([{ ord: 0, to: 1, take: "take1.wav" }]);
+      expect(root().dataset.busy).toBe("true");
+    });
+
+    describe("Closeness (SPEC C35)", () => {
+      const melody = (hz: (step: number) => number, from = 0) => ({ times_ms: Array.from({ length: 50 }, (_, step) => from + step * 10), pitch_hz: Array.from({ length: 50 }, (_, step) => hz(step)) });
+      const wave = (step: number) => 150 + 40 * Math.sin(step / 8);
+      const drawnMelody = () => {
+        root().querySelector<HTMLButtonElement>('[data-sae-command="graph"]')!.click();
+        receive({ type: "graph", file: 0, filename: "a.wav", duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300, intensity: Array(50).fill(0), decoder: "praat", ...melody(wave, 300) });
+        page().setCursor(0, 0);
+      };
+
+      it("stands beside each attempt's number, and follows the line when it is dragged", () => {
+        drawnMelody();
+        again(1, { duration_ms: 500, ...melody(() => 150) });
+        again(2, { duration_ms: 500, ...melody((step) => 2 * wave(step)) }); // an octave higher
+        const [flat, same] = numbers();
+        expect(same.textContent).toBe("2100 %");
+        expect(same.title).toContain("its melody is 100 % like the speaker's");
+        expect(Number(flat.querySelector("small")!.textContent!.replace(" %", ""))).toBeLessThan(50);
+        expect(graph().take).toMatchObject({ startMs: 300, closeness: 100 });
+        const plot = root().querySelector<HTMLElement>('[data-testid="sae-graph-plot-0"]')!;
+        for (let press = 0; press < 45; press++) plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+        expect(graph().take).toMatchObject({ startMs: 750 });
+        expect((graph().take as unknown as { closeness: number }).closeness).toBeLessThan(90);
+        expect(numbers()[1].querySelector("small")!.textContent).toBe(`${(graph().take as unknown as { closeness: number }).closeness} %`);
+      });
+    });
+
+    describe("Shortcuts (SPEC C31)", () => {
+      const key = (command: string) => (runtime as unknown as { key(command: string): void }).key(command);
+
+      it("record, stop, compare and copy without the mouse", () => {
+        named();
+        key("compare-recording");
+        expect(graph().status).toBe("Record your voice first");
+        key("record-voice");
+        expect(commands("record")).toHaveLength(1);
+        receive({ type: "recording", state: "recording" });
+        key("compare-recording"); // not now
+        key("record-voice");
+        expect(commands("record-stop")).toHaveLength(1);
+        take({ filename: "take1.wav" });
+        key("compare-recording");
+        expect(graph().take).toMatchObject({ comparing: true });
+        key("compare-recording");
+        expect(graph().take).toMatchObject({ comparing: false });
+        key("copy-recording");
+        expect(root().querySelector(".sae-menu")!.textContent).toBe("Copy into:FrontBack");
+      });
+
+      it("Stop ends a recording too", () => {
+        key("stop"); // nothing runs
+        key("record-voice");
+        receive({ type: "recording", state: "recording" });
+        key("stop");
+        expect(commands("record-stop")).toHaveLength(1);
+        expect(commands("stop")).toEqual([]);
+      });
+    });
+
+    it("Compare plays by itself after a recording when that is wanted (SPEC C34)", () => {
+      const played = () => vi.mocked(window.HTMLMediaElement.prototype.play).mock.contexts.map((audio) => (audio as HTMLAudioElement).getAttribute("src"));
+      again(1);
+      expect(played()).toEqual([]);
+      root().querySelector<HTMLButtonElement>('[data-sae-menu="record-voice"]')!.click();
+      root().querySelector<HTMLInputElement>('[data-testid="sae-split-0-record-voice-compare"]')!.click();
+      again(2);
+      expect(graph().take).toMatchObject({ attempt: 2, comparing: true });
+      expect(played()).toEqual(["a.wav"]);
+      button("record-voice").click(); // at once again
+      expect(graph().take).toMatchObject({ comparing: false, phase: "counting" });
     });
 
     describe("Compare (SPEC C26)", () => {
@@ -448,7 +533,7 @@ describe("The countdown before a recording (F-TB-21)", () => {
     expect(menu.querySelector(".sae-pop-run")).toBeNull();
     menu.querySelector<HTMLButtonElement>('[data-sae-preset="3"]')!.click();
     menu.querySelector<HTMLButtonElement>("[data-sae-save]")!.click();
-    expect(commands("defaults")[0].values).toEqual({ voice_recording_countdown_seconds: 3 });
+    expect(commands("defaults")[0].values).toEqual({ voice_recording_countdown_seconds: 3, compare_after_recording: false });
     button("record-voice").click(); // closes the menu
     const number = () => root().querySelector<HTMLElement>(".sae-graph-countdown");
     for (const left of [3, 2, 1]) {

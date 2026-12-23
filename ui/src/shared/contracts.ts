@@ -331,7 +331,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | RemoveTakeCommand | SettingsCommand;
+export type BridgeCommand = PageErrorCommand | EditCommand | LoudnessCommand | CopyFileCommand | RemoveCopyCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | StopCommand | RemoveTakeCommand | SettingsCommand;
 
 export type MeantFile = string;
 
@@ -355,6 +355,13 @@ export interface RecordCommand {
 /** Stop the field's running recording and analyze the take (F-TB-21). */
 export interface RecordStopCommand {
   cmd: "record-stop";
+  note: string;
+  ord: number;
+}
+
+/** Stop the field's running edit, or the graph the user waits for; the note stays as it is (SPEC C32). */
+export interface StopCommand {
+  cmd: "stop";
   note: string;
   ord: number;
 }
@@ -483,6 +490,7 @@ export interface CopyFileCommand {
   file: number;
   name?: MeantFile;
   to: number;
+  take?: string;
 }
 
 /** Remove again (SPEC C18): takes what the last copy from this field added back out. */
@@ -583,9 +591,9 @@ export interface EditCommand {
   value?: number;
 }
 
-export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "playback_speed_percent" | "voice_recording_countdown_seconds" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
+export type QuickKey = "speed_step" | "volume_step_db" | "output_format" | "share_target" | "size_reduction_mode" | "size_reduction_bitrate_kbps" | "size_reduction_sample_rate_hz" | "size_reduction_channels" | "denoise_algorithm" | "dpdfnet_attn_limit_db" | "pause_aggressiveness" | "pause_detection_algorithm" | "pause_silencedetect_threshold_db" | "pause_silencedetect_min_silence_seconds" | "pause_silencedetect_min_speech_seconds" | "pause_silencedetect_preprocess_denoise" | "pause_silero_threshold" | "pause_silero_min_silence_seconds" | "pause_silero_min_speech_seconds" | "pause_silero_preprocess_denoise" | "pitch_hum_mode" | "chorusing_auto_advance_by_default" | "chorusing_auto_advance_repeats" | "playback_speed_percent" | "voice_recording_countdown_seconds" | "compare_after_recording" | "graph_voice_range" | "graph_recording_condition" | "graph_smoothness" | "graph_voice_lock" | "graph_connect_short_dropouts_ms";
 
-export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
+export const QUICK_KEY_VALUES = ["speed_step", "volume_step_db", "output_format", "share_target", "size_reduction_mode", "size_reduction_bitrate_kbps", "size_reduction_sample_rate_hz", "size_reduction_channels", "denoise_algorithm", "dpdfnet_attn_limit_db", "pause_aggressiveness", "pause_detection_algorithm", "pause_silencedetect_threshold_db", "pause_silencedetect_min_silence_seconds", "pause_silencedetect_min_speech_seconds", "pause_silencedetect_preprocess_denoise", "pause_silero_threshold", "pause_silero_min_silence_seconds", "pause_silero_min_speech_seconds", "pause_silero_preprocess_denoise", "pitch_hum_mode", "chorusing_auto_advance_by_default", "chorusing_auto_advance_repeats", "playback_speed_percent", "voice_recording_countdown_seconds", "compare_after_recording", "graph_voice_range", "graph_recording_condition", "graph_smoothness", "graph_voice_lock", "graph_connect_short_dropouts_ms"] as const;
 
 /** Promote a field's quick settings to the defaults, all of a popover's at once (F-SPL-04). Python validates, clamps and saves them. */
 export interface DefaultsCommand {
@@ -757,6 +765,7 @@ export interface QuickSettings {
   chorusing_auto_advance_repeats: number;
   playback_speed_percent: number;
   voice_recording_countdown_seconds: number;
+  compare_after_recording: boolean;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
   graph_smoothness: GraphSmoothness;
@@ -849,6 +858,14 @@ export interface TriggerConfig {
   parameters: Record<string, unknown>;
 }
 
+export type KeyCommand = "compare-recording" | "copy-recording" | "stop";
+
+export const KEY_COMMAND_VALUES = ["compare-recording", "copy-recording", "stop"] as const;
+
+export type RecordingsAfterNote = "ask" | "trash" | "keep";
+
+export const RECORDINGS_AFTER_NOTE_VALUES = ["ask", "trash", "keep"] as const;
+
 export type Shortcuts = Record<string, unknown>;
 
 /** Every setting the Settings window edits (F-SET-02..05), by its key in the config. */
@@ -878,6 +895,7 @@ export interface SettingsConfig {
   chorusing_auto_advance_repeats: number;
   playback_speed_percent: number;
   voice_recording_countdown_seconds: number;
+  compare_after_recording: boolean;
   graph_voice_range: GraphVoiceRange;
   graph_recording_condition: GraphRecordingCondition;
   graph_smoothness: GraphSmoothness;
@@ -896,6 +914,7 @@ export interface SettingsConfig {
   editor_history_size: number;
   language: "" | "en" | "de" | "ja" | "ru" | "vi" | "zh_CN" | "zh_TW";
   interface_size_percent: 100 | 110 | 125 | 150 | 175 | 200;
+  recordings_after_note: RecordingsAfterNote;
   batch_files_at_once: 0 | 1 | 2 | 4 | 8;
   enable_reviewer_editor: boolean;
   debug_logging: boolean;

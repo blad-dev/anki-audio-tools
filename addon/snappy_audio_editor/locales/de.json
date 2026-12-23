@@ -1,6 +1,7 @@
 {
  "Aggressive": "Aggressiv",
  "Already in {0} format.": "Bereits im Format {0}.",
+ "Always": "Immer",
  "Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?": "Anki Audio Quick Editor ist installiert. Sollen seine Einstellungen, Voreinstellungen, Auslöser und der Rückgängig-Verlauf übernommen werden?",
  "Audio export canceled after {0}/{1} audio files.": "Audioexport nach {0}/{1} Audiodateien abgebrochen.",
  "Audio export completed.": "Audioexport abgeschlossen.",
@@ -58,6 +59,7 @@
  "Log file opened: {0}": "Protokolldatei geöffnet: {0}",
  "Made for another version of the add-on": "Gehört zu einer anderen Version des Add-ons",
  "Measuring loudness": "Lautstärke wird gemessen",
+ "Move these and all later ones without asking. You can change this in Settings.": "Diese und alle späteren ohne Nachfrage verschieben. Du kannst das in den Einstellungen ändern.",
  "Move to trash": "In den Papierkorb",
  "Moved to Anki's trash: {0}. {1} brings them back.": "In den Papierkorb von Anki verschoben: {0}. {1} holt sie zurück.",
  "No [sound:...] reference found in the current field.": "Im aktuellen Feld wurde keine [sound:...]-Referenz gefunden.",
@@ -112,6 +114,7 @@
  "Still processing. Please wait.": "Verarbeitung läuft noch. Bitte warten.",
  "Stopped": "Angehalten",
  "Stopped repeatedly": "Wiederholt abgestürzt",
+ "Stopped. The note is as it was.": "Gestoppt. Die Notiz ist unverändert.",
  "Support report revealed: {0}": "Supportbericht-Datei angezeigt: {0}",
  "That history item is no longer available.": "Dieser Verlaufseintrag ist nicht mehr verfügbar.",
  "The copy is no longer in the field.": "Die Kopie ist nicht mehr im Feld.",

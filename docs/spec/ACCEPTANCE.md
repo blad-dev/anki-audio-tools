@@ -243,6 +243,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_standard_denoise_menu_undo_with_user_meta_settings`
   - [x] `test_standard_denoise_menu_undo_with_user_meta_settings_on_local_sample`
   - [x] `test_standard_denoise_menu_undo_with_user_meta_settings_and_multiple_audio_fields`
+  - [x] `test_stop_ends_a_long_edit_and_the_next_one_works` (v2): C32, with the real engine: it is free at once, and no file is left behind.
 
 ## M4
 
@@ -265,6 +266,9 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_attempts_are_kept_heard_and_removed` (v2): C24; three recordings stay, a number chooses the one that is played and shown in its folder, and the bin puts one into the trash.
   - [x] `test_compare_plays_the_selected_part_of_the_speaker_and_then_of_the_attempt` (v2): C26, with real sound in both turns.
   - [x] `test_leaving_the_note_offers_to_trash_its_recordings` (v2): C27; the same note again asks nothing, a file that a note uses stays, and Anki's trash brings the others back.
+  - [x] `test_always_moves_recordings_to_the_trash_without_asking_again` (v2): C30; with Always no line comes any more, with Keep the file stays.
+  - [x] `test_practice_with_the_keyboard_alone` (v2): C31, C34, C35; two key presses record, then both voices play by themselves, and the closeness is high for the speaker's own voice.
+  - [x] `test_a_recording_copied_into_a_field_belongs_to_the_note` (v2): C33; also beside its own clip, and Remove again takes it out.
   - [x] `test_closing_over_unsaved_changes_asks_first` (v2): C25; Cancel, Discard and Save, and no question when nothing changed.
   - [x] `test_a_preset_step_is_dragged_to_another_place` (v2): C29, with the mouse.
 

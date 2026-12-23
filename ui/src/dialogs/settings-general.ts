@@ -96,7 +96,7 @@ const CARDS: readonly Card[] = [
 ];
 
 type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "min_volume_db" | "max_volume_db" | "editor_history_size" | "repeat_pause_seconds" | "playback_speed_percent" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "graph_connect_short_dropouts_ms";
-type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
+type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "compare_after_recording" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
 
 // The cards that fill the window at its first frame (P10): the others, far below its edge, follow right after it.
 const FIRST = 1;
@@ -265,7 +265,9 @@ class General {
       case "record-voice": {
         const field = this.number("voice_recording_countdown_seconds", t`Voice recording countdown (s)`, { range: [0, 10], step: 1, unit: "s" });
         field.append(h("span", { class: "sae-note" }, t`Shows a countdown after you click the Record button.`));
-        return [field];
+        const after = choices(t`Recordings when you leave a note`, "recordings-after-note", AFTER_NOTE, config.recordings_after_note, (value) => (config.recordings_after_note = value));
+        after.append(h("span", { class: "sae-note" }, t`The trash is Anki's: Tools, Check Media brings files back. A recording that a note uses always stays.`));
+        return [field, this.toggle("compare_after_recording", t`Play the speaker and then you after each recording`), after];
       }
       case "share":
         return [
@@ -378,6 +380,13 @@ function sizeField(config: SettingsConfig): HTMLElement {
   field.append(h("span", { class: "sae-note" }, t`Of the toolbar, its menus and these windows. For all of Anki: its Preferences, Appearance, User interface size.`));
   return field;
 }
+
+// SPEC C30: what becomes of the user's recordings on a note they have left.
+const AFTER_NOTE = [
+  ["ask", t`Ask`, ""],
+  ["trash", t`Move to trash`, ""],
+  ["keep", t`Keep`, ""],
+] as const;
 
 // Batch and Export have no toolbar button; the original had no such setting (owner, 2026-12-23).
 const FILES_AT_ONCE = [
