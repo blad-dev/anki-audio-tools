@@ -342,6 +342,11 @@ def test_state_json_is_written_as_the_original_does() -> None:
         '{"left_trim_ms":0,"remove_internal_pauses_enabled":false,"right_trim_ms":0,"source_file":"s.wav",'
         '"speed":1.5,"volume_db":15.0}'
     )
+    pauses = (("min_silence_seconds", 0.3), ("algorithm", "silencedetect"))
+    assert state_to_json("s.wav", EditState(1.0, 0.0, pauses)) == (
+        '{"left_trim_ms":0,"pauses":{"algorithm":"silencedetect","min_silence_seconds":0.3},'
+        '"remove_internal_pauses_enabled":true,"right_trim_ms":0,"source_file":"s.wav","speed":1.0,"volume_db":0.0}'
+    )
 
 
 def test_state_json_round_trips() -> None:
