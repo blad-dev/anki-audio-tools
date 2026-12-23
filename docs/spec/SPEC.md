@@ -537,7 +537,7 @@ contracts/             JSON Schemas and code generators
 tests/                 unit/, e2e/ (real Anki), perf/, corpus/, diff/, upgrade/
 scripts/dev.py         the one task runner: setup, build, check, test-e2e, perf, diff, fuzz, acceptance-status, pack-engine, pack-addon
 docs/spec/             this specification
-.github/workflows/     ci.yml (push), nightly.yml, release.yml
+.github/workflows/     ci.yml (push), nightly.yml, weekly.yml, release.yml
 ```
 
 - **Local Anki for e2e:** `.venv-tests/venv`, with Anki 26.11 and Qt 6.11. CI installs each Anki version with pip.
