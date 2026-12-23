@@ -42,8 +42,9 @@
       "required": ["control"],
       "additionalProperties": false,
       "properties": {
-        "control": { "type": "string", "enum": ["cancel", "release", "shutdown"], "description": "release frees the loaded models; the next use loads them again." },
-        "id": { "type": "integer", "minimum": 1, "description": "The request to cancel." }
+        "control": { "type": "string", "enum": ["cancel", "release", "shutdown", "workers"], "description": "release frees the loaded models; the next use loads them again. workers sets how many background jobs run at once; running ones go on." },
+        "id": { "type": "integer", "minimum": 1, "description": "The request to cancel." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 16, "description": "With workers: how many." }
       }
     },
     "ReadyEvent": {

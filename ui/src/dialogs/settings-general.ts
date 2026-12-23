@@ -116,6 +116,7 @@ class General {
       requestAnimationFrame(() => {
         if (!cards.isConnected) return; // closed, or another tab opened, before that frame
         cards.append(...CARDS.slice(FIRST).map((card) => this.card(card)));
+        cards.after(batchCard(config));
         shown();
       }),
     );
@@ -302,6 +303,22 @@ class General {
     twins.push(input);
     return labelled(name, control);
   }
+}
+
+// Batch and Export have no toolbar button; the original had no such setting (owner, 2026-12-23).
+const FILES_AT_ONCE = [
+  [0, t`Auto`, ""],
+  [1, "1", ""],
+  [2, "2", ""],
+  [4, "4", ""],
+  [8, "8", ""],
+] as const;
+
+function batchCard(config: SettingsConfig): HTMLElement {
+  const field = choices(t`Files at the same time`, "batch-files-at-once", FILES_AT_ONCE, config.batch_files_at_once, (value) => (config.batch_files_at_once = value));
+  field.append(h("span", { class: "sae-note" }, t`Auto uses half of the processor cores, at most 4. More files at the same time can be faster, but need more memory and can slow down the computer.`));
+  const title = h("div", { class: "sae-card-title" }, h("div", {}, h("h4", {}, t`Batch and Export`), h("p", {}, t`How many files Batch and Export work on at the same time.`)));
+  return h("section", { class: "sae-card", "data-testid": "batch-settings" }, h("header", {}, title), h("div", { class: "sae-card-body" }, field));
 }
 
 const drawn = (markup: string): HTMLElement => {

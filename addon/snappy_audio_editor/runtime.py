@@ -251,9 +251,13 @@ def artifact_root() -> Path:
 
 
 def background_workers() -> int:
-    """How many files Batch, Export and the engine's background lane work on at once: half the cores, at most 4
-    (owner, 2026-12-22, after measuring 1, 4 and 8)."""
-    return min(4, max(1, (os.cpu_count() or 1) // 2))
+    """How many files Batch, Export and the engine's background lane work on at once, as Settings has it."""
+    from .engine_client import workers_for  # not at Anki's start (P8)
+
+    workers = workers_for(config(), os.cpu_count() or 1)
+    if _client is not None:
+        _client.set_background_workers(workers)
+    return workers
 
 
 def batch_tools(config: dict[str, Any]) -> Tools:

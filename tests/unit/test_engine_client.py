@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from snappy_audio_editor import engine_client
-from snappy_audio_editor.engine_client import EngineClient
+from snappy_audio_editor.engine_client import EngineClient, workers_for
 from snappy_audio_editor.errors import AQE_RUNTIME_ENGINE_STOPPED
 
 FAKE = [sys.executable, "-I", str(Path(__file__).with_name("fake_engine.py"))]
@@ -167,6 +167,45 @@ def test_requests_sent_before_ready_are_delivered(main_thread) -> None:
         assert replies[0]["ok"]["lane"] == "background"
     finally:
         engine.stop()
+
+
+@pytest.mark.parametrize(
+    ("chosen", "cores", "workers"),
+    [
+        (0, 16, 4),
+        (0, 6, 3),
+        (0, 1, 1),
+        (1, 16, 1),
+        (8, 16, 8),
+        (8, 4, 4),
+        (2, 1, 1),
+        (3, 16, 4),
+        ("8", 16, 4),
+        (None, 2, 1),
+    ],
+)
+def test_the_files_at_once_are_the_users_choice_or_half_the_cores(chosen: object, cores: int, workers: int) -> None:
+    assert workers_for({"batch_files_at_once": chosen}, cores) == workers
+
+
+def test_a_new_number_of_workers_reaches_the_engine_that_runs_and_the_next_one(main_thread) -> None:
+    client = EngineClient([*FAKE, "echo"], run_on_main=main_thread, background_workers=4)
+    client.set_background_workers(4)  # nothing new, and none runs yet
+    client.set_background_workers(2)
+    client.start()
+    try:
+        first = client.call("probe", {})["ok"]
+        client.set_background_workers(8)
+        client.set_background_workers(8)
+        second = client.call("probe", {})["ok"]
+        client.halt()
+        client.start()
+        third = client.call("probe", {})["ok"]
+    finally:
+        client.stop()
+    assert (first["workers"], first["controls"]) == ("2", [])
+    assert (second["workers"], second["controls"]) == ("2", [{"control": "workers", "count": 8}])
+    assert (third["workers"], third["controls"]) == ("8", [])
 
 
 def test_cancel_sends_the_control_and_drops_the_reply(main_thread) -> None:

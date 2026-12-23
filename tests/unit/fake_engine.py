@@ -10,6 +10,7 @@ Behaviour is chosen by argv[1]:
 """
 
 import json
+import os
 import sys
 import time
 
@@ -26,11 +27,13 @@ print(
     ),
     flush=True,
 )
+controls = []
 for line in sys.stdin:
     message = json.loads(line)
     if "control" in message:
         if message["control"] == "shutdown":
             break
+        controls.append(message)
         continue
     if mode == "crash":
         print("boom", file=sys.stderr, flush=True)
@@ -51,7 +54,13 @@ for line in sys.stdin:
         json.dumps(
             {
                 "id": message["id"],
-                "ok": {"params": message["params"], "key": message.get("key"), "lane": message["lane"]},
+                "ok": {
+                    "params": message["params"],
+                    "key": message.get("key"),
+                    "lane": message["lane"],
+                    "controls": controls,
+                    "workers": os.environ["SNAPPY_BACKGROUND_WORKERS"],
+                },
             }
         ),
         flush=True,

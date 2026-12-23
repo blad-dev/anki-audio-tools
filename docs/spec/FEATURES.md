@@ -407,6 +407,7 @@ The default comes first. Source: `main:addon/anki_audio_quick_editor/config.json
 | `show_graph_by_default` | false | |
 | `selection_marker_shift_buttons_enabled` | false | |
 | `editor_history_size` | 100 | 1–100 |
+| `batch_files_at_once` | 0 | 0 (auto), 1, 2, 4, 8; v2's own, see C12 |
 | `visible_editor_buttons` | 17 commands (F-TB-01) | enum of 25 commands |
 | `editor_button_modes` | per command | text, icon |
 | `graph_voice_range` | general | bass, low, general, high, child |

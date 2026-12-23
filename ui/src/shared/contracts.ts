@@ -130,8 +130,9 @@ export interface Request {
 }
 
 export interface Control {
-  control: "cancel" | "release" | "shutdown";
+  control: "cancel" | "release" | "shutdown" | "workers";
   id?: number;
+  count?: number;
 }
 
 export interface ReadyEvent {
@@ -837,6 +838,7 @@ export interface SettingsConfig {
   selection_marker_shift_buttons_enabled: boolean;
   chorusing_marker_interval_ms: number;
   editor_history_size: number;
+  batch_files_at_once: 0 | 1 | 2 | 4 | 8;
   enable_reviewer_editor: boolean;
   debug_logging: boolean;
   show_ffmpeg_commands: boolean;

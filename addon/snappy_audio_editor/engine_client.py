@@ -74,6 +74,21 @@ def _why_blocked(error: OSError, program: str) -> str:
     )
 
 
+FILES_AT_ONCE = "batch_files_at_once"
+
+
+def files_at_once(value: object) -> int | None:
+    """``value`` as that setting, where 0 leaves the number to the add-on; None when it is none of its numbers."""
+    return value if type(value) is int and value in (0, 1, 2, 4, 8) else None
+
+
+def workers_for(config: dict[str, Any], cores: int) -> int:
+    """How many files to work on at once: what the user chose, but no more than the cores; else half of them, at most 4
+    (owner, 2026-12-22, after measuring 1, 4 and 8)."""
+    chosen = files_at_once(config.get(FILES_AT_ONCE))
+    return max(1, min(chosen, cores) if chosen else min(4, cores // 2))
+
+
 class EngineClient:
     """Talks to one snappy-engine process. All public methods are thread-safe."""
 
@@ -205,6 +220,15 @@ class EngineClient:
         with self._lock:
             if self.state == "ready":
                 self._send_locked(json.dumps({"control": "release"}))
+
+    def set_background_workers(self, count: int) -> None:
+        """How many background jobs run at once from now on, also after the engine is started again."""
+        with self._lock:
+            if self._env["SNAPPY_BACKGROUND_WORKERS"] == str(count):
+                return
+            self._env = {**self._env, "SNAPPY_BACKGROUND_WORKERS": str(count)}
+            if self.state in ("starting", "ready"):  # one that is starting may have the old number
+                self._send_locked(json.dumps({"control": "workers", "count": count}))
 
     def stop(self) -> None:
         """Stop the engine and the reader thread; pending requests are dropped."""

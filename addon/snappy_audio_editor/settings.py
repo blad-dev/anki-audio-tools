@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .contracts import TOOLBAR_COMMAND_VALUES
 from .editor_mount import PLAY_KEYS, marker_interval, play_settings, play_value
+from .engine_client import FILES_AT_ONCE, files_at_once
 from .field_session import normalize_history_size
 from .presets import KEY as PRESETS
 from .presets import read_presets
@@ -50,6 +51,7 @@ def settings_config(config: dict[str, Any]) -> SettingsConfig:
         shown[key] = default if number is None else number
     shown["chorusing_marker_interval_ms"] = marker_interval(config)
     shown["editor_history_size"] = normalize_history_size(config.get("editor_history_size"))
+    shown[FILES_AT_ONCE] = files_at_once(config.get(FILES_AT_ONCE)) or 0
     buttons = _value(BUTTONS, config.get(BUTTONS))
     shown[BUTTONS] = _value(BUTTONS, list(DEFAULT_VISIBLE_EDITOR_BUTTONS)) if buttons is None else buttons
     modes = config.get(MODES)
@@ -85,6 +87,8 @@ def _value(key: str, value: object) -> Any:
         return play_value(key, value)
     if key in _SWITCHES:
         return value if isinstance(value, bool) else None
+    if key == FILES_AT_ONCE:
+        return files_at_once(value)
     if key == BUTTONS:
         return [button for button in _BUTTON_IDS if button in value] if isinstance(value, list) else None
     if key == MODES:

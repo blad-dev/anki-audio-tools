@@ -110,6 +110,7 @@ fn python_messages_in_the_schema_parse_and_round_trip() {
         json!({"id": 2, "method": "render", "params": {}, "lane": "background", "key": "1:0"}),
         json!({"id": 4, "method": "warm", "params": {"model": "standard", "post_filter": true}, "lane": "interactive"}),
         json!({"control": "release"}),
+        json!({"control": "workers", "count": 8}),
         json!({"id": 3, "method": "analyze", "params": {}, "lane": "interactive", "key": "graph:1:0:0"}),
         json!({"control": "cancel", "id": 2}),
         json!({"control": "shutdown"}),

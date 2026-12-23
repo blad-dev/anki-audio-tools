@@ -1,10 +1,9 @@
 //! Lanes, cancellation and the methods.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime};
 
 use serde_json::{json, Value};
@@ -82,35 +81,91 @@ pub(crate) struct Shared {
 
 pub struct Scheduler {
     state: Arc<Mutex<State>>,
-    background: Sender<(Request, Cancel)>,
+    background: Arc<Queue<(Request, Cancel)>>,
     shared: Arc<Shared>,
 }
 
-impl Scheduler {
-    pub fn new() -> Self {
-        let state = Arc::new(Mutex::new(State::default()));
-        let shared = Arc::new(Shared::default());
-        let (background, queue) = mpsc::channel::<(Request, Cancel)>();
-        let queue = Arc::new(Mutex::new(queue));
-        for _ in 0..background_workers(std::env::var("SNAPPY_BACKGROUND_WORKERS").ok()) {
-            let (state, shared, queue) = (state.clone(), shared.clone(), queue.clone());
+/// The most background jobs at once, whatever the add-on asks for.
+const MOST_WORKERS: usize = 16;
+
+/// What waits for the background lane, of which at most ``wanted`` run at once. That can change at any time.
+struct Queue<T> {
+    lane: Mutex<BackgroundLane<T>>,
+    changed: Condvar,
+}
+
+struct BackgroundLane<T> {
+    waiting: VecDeque<T>,
+    running: usize,
+    wanted: usize,
+    threads: usize,
+}
+
+impl<T: Send + 'static> Queue<T> {
+    fn new() -> Self {
+        Self {
+            lane: Mutex::new(BackgroundLane {
+                waiting: VecDeque::new(),
+                running: 0,
+                wanted: 0,
+                threads: 0,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn push(&self, job: T) {
+        self.lane.lock().unwrap().waiting.push_back(job);
+        self.changed.notify_one();
+    }
+
+    /// From now on at most ``wanted`` jobs start side by side. A thread that is too many only waits.
+    fn work(self: &Arc<Self>, wanted: usize, job: impl Fn(T) + Clone + Send + 'static) {
+        let mut lane = self.lane.lock().unwrap();
+        lane.wanted = wanted.clamp(1, MOST_WORKERS);
+        while lane.threads < lane.wanted {
+            lane.threads += 1;
+            let (queue, job) = (self.clone(), job.clone());
             std::thread::Builder::new()
                 .name("background".into())
                 .spawn(move || {
                     yield_to_others();
                     loop {
-                        let next = queue.lock().unwrap().recv();
-                        let Ok((request, cancel)) = next else { break };
-                        run(&state, &shared, request, cancel);
+                        job(queue.next());
+                        queue.lane.lock().unwrap().running -= 1;
+                        queue.changed.notify_one();
                     }
                 })
                 .expect("background thread");
         }
-        Self {
-            state,
-            background,
-            shared,
-        }
+        drop(lane);
+        self.changed.notify_all();
+    }
+
+    fn next(&self) -> T {
+        let lane = self.lane.lock().unwrap();
+        let blocked = |lane: &mut BackgroundLane<T>| lane.waiting.is_empty() || lane.running >= lane.wanted;
+        let mut lane = self.changed.wait_while(lane, blocked).unwrap();
+        lane.running += 1;
+        lane.waiting.pop_front().expect("one waits")
+    }
+}
+
+impl Scheduler {
+    pub fn new() -> Self {
+        let scheduler = Self {
+            state: Arc::new(Mutex::new(State::default())),
+            background: Arc::new(Queue::new()),
+            shared: Arc::new(Shared::default()),
+        };
+        scheduler.set_workers(background_workers(std::env::var("SNAPPY_BACKGROUND_WORKERS").ok()));
+        scheduler
+    }
+
+    fn set_workers(&self, wanted: usize) {
+        let (state, shared) = (self.state.clone(), self.shared.clone());
+        let job = move |(request, cancel)| run(&state, &shared, request, cancel);
+        self.background.work(wanted, job);
     }
 
     pub fn submit(&self, request: Request) {
@@ -130,7 +185,7 @@ impl Scheduler {
         }
         match request.lane {
             Lane::Background => {
-                let _ = self.background.send((request, cancel));
+                self.background.push((request, cancel));
             }
             Lane::Interactive => {
                 let (state, shared) = (self.state.clone(), self.shared.clone());
@@ -149,6 +204,12 @@ impl Scheduler {
             ControlKind::Release => {
                 self.shared.models.release();
                 give_back_memory();
+                true
+            }
+            ControlKind::Workers => {
+                if let Some(count) = control.count {
+                    self.set_workers(count);
+                }
                 true
             }
             ControlKind::Cancel => {
@@ -627,6 +688,9 @@ fn rss_bytes() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -634,5 +698,44 @@ mod tests {
         for (asked, workers) in [(None, 1), (Some("4"), 4), (Some("0"), 1), (Some("many"), 1)] {
             assert_eq!(background_workers(asked.map(str::to_owned)), workers, "{asked:?}");
         }
+    }
+
+    #[test]
+    fn as_many_jobs_run_at_once_as_are_wanted_now() {
+        const SOON: Duration = Duration::from_secs(10);
+        const QUIET: Duration = Duration::from_millis(100);
+        let queue = Arc::new(Queue::new());
+        let (started, starts) = mpsc::channel();
+        let (finish, finished) = mpsc::channel::<()>();
+        let finished = Arc::new(Mutex::new(finished));
+        let job = move |n: u32| {
+            started.send(n).unwrap();
+            finished.lock().unwrap().recv().unwrap();
+        };
+        queue.work(1, job.clone());
+        (1..=8).for_each(|n| queue.push(n));
+        assert_eq!(starts.recv_timeout(SOON), Ok(1));
+        assert!(starts.recv_timeout(QUIET).is_err(), "two at once");
+
+        queue.work(3, job.clone()); // while one runs
+        let mut two = [starts.recv_timeout(SOON).unwrap(), starts.recv_timeout(SOON).unwrap()];
+        two.sort_unstable();
+        assert_eq!(two, [2, 3]);
+        assert!(starts.recv_timeout(QUIET).is_err(), "four at once");
+
+        queue.work(1, job.clone()); // two of the three must end before the next one starts
+        finish.send(()).unwrap();
+        finish.send(()).unwrap();
+        assert!(starts.recv_timeout(QUIET).is_err(), "two at once");
+        finish.send(()).unwrap();
+        assert_eq!(starts.recv_timeout(SOON), Ok(4));
+        assert!(starts.recv_timeout(QUIET).is_err(), "two at once");
+
+        queue.work(0, job.clone()); // never none
+        finish.send(()).unwrap();
+        assert_eq!(starts.recv_timeout(SOON), Ok(5));
+        queue.work(1000, job);
+        assert_eq!(queue.lane.lock().unwrap().threads, MOST_WORKERS);
+        (0..4).for_each(|_| finish.send(()).unwrap());
     }
 }

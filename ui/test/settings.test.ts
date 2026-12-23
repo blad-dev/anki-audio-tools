@@ -215,6 +215,14 @@ describe("General: each button's own settings (F-SET-02)", () => {
     }
   });
 
+  it("sets how many files Batch and Export work on at once", async () => {
+    await show();
+    expect(find("batch-files-at-once-0").ariaChecked).toBe("true");
+    find("batch-files-at-once-8").click();
+    expect(find("batch-files-at-once-0").ariaChecked).toBe("false");
+    expect(saved()).toEqual({ batch_files_at_once: 8 });
+  });
+
   it("takes a level's own numbers, for the detector in use", async () => {
     await show();
     find("size-reduction-mode-aggressive").click();

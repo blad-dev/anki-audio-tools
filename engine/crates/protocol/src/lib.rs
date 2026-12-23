@@ -55,6 +55,7 @@ pub enum ControlKind {
     Cancel,
     Release,
     Shutdown,
+    Workers,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -63,6 +64,8 @@ pub struct Control {
     pub control: ControlKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

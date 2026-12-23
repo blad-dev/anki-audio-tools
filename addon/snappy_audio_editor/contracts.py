@@ -156,8 +156,9 @@ if TYPE_CHECKING:
 
 
     class Control(TypedDict):
-        control: Literal["cancel", "release", "shutdown"]
+        control: Literal["cancel", "release", "shutdown", "workers"]
         id: NotRequired[int]
+        count: NotRequired[int]
 
 
     class ReadyEvent(TypedDict):
@@ -899,6 +900,7 @@ if TYPE_CHECKING:
         selection_marker_shift_buttons_enabled: bool
         chorusing_marker_interval_ms: int
         editor_history_size: int
+        batch_files_at_once: Literal[0, 1, 2, 4, 8]
         enable_reviewer_editor: bool
         debug_logging: bool
         show_ffmpeg_commands: bool

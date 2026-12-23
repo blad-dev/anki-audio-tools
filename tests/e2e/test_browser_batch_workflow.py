@@ -157,6 +157,25 @@ def test_browser_batch_cancel_stops_before_the_next_selected_note(anki_mw, held)
     assert lines[-1] == "Canceled: 1/2 notes processed, 1 written, 0 skipped, 0 failures."
 
 
+def test_batch_works_on_as_many_files_at_once_as_settings_says(anki_mw, monkeypatch) -> None:
+    batch, client = import_runtime_addon_module(".batch_dialog"), import_runtime_addon_module(".runtime").client()
+    run, workers = batch.run, []
+
+    def noted_run(*args, **options):
+        workers.append((options["workers"], client._env["SNAPPY_BACKGROUND_WORKERS"]))
+        return run(*args, **options)
+
+    monkeypatch.setattr(batch, "run", noted_run)
+    notes = [basic_audio_note(anki_mw, real_clip(anki_mw, name=f"browser_batch_many_{i}.ogg").name) for i in range(3)]
+    for chosen in (2, 1):
+        configure(anki_mw, batch_files_at_once=chosen)
+        with browser_dialog(anki_mw, *notes) as dialog:
+            choose(dialog, "batch-operation", "faster")
+            press(dialog, "batch-start")
+            assert finish(dialog)[-1].startswith("Completed: 3/3 notes processed, 3 written")
+    assert workers == [(2, "2"), (1, "1")]
+
+
 def test_closing_the_window_stops_the_run_and_the_next_one_starts_afresh(anki_mw, held) -> None:
     notes = [basic_audio_note(anki_mw, real_clip(anki_mw, name=f"browser_batch_close_{i}.ogg").name) for i in range(2)]
     with browser_dialog(anki_mw, *notes) as dialog:
