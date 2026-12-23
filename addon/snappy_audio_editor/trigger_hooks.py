@@ -45,7 +45,7 @@ def _run(event: str, note: Any) -> None:
     triggers = _triggers
     jobs = jobs_for(event, note, config, lambda: runtime.batch_tools(config))
     if jobs:
-        from .editor import model_keeper
+        from .editor_session import model_keeper
 
         model_keeper().used()
         triggers.add([job._replace(tools=job.tools._replace(call=_call(triggers, job))) for job in jobs])

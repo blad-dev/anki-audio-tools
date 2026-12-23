@@ -372,7 +372,7 @@ The packs are published on GitHub Releases as `engine-v<ver>`.
 1. After Anki goes idle, a background thread downloads the pack: system proxy honored, resumable with HTTP Range, retries with backoff.
 2. It checks the sha256 of the zip and of every file.
 3. It extracts into a temporary folder and renames that to `user_files/engine/<ver>-<target>/`.
-4. It sets the executable bit and removes the macOS quarantine attribute.
+4. It sets the executable bit. macOS's quarantine attribute needs no removing: only browsers and the like set it, Python does not.
 5. It runs `health`.
 
 While the engine is missing:

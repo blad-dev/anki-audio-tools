@@ -131,7 +131,7 @@ def test_visualizer_failure_is_non_mutating_and_edit_buttons_still_work(anki_mw,
     note = basic_audio_note(anki_mw, source.name)
     unreadable = tmp_path / "unreadable.wav"
     unreadable.write_bytes(b"RIFF\x00\x00\x00\x00WAVEnot audio at all")
-    monkeypatch.setattr(import_runtime_addon_module(".editor"), "analysis_source", lambda _fs: unreadable)
+    monkeypatch.setattr(import_runtime_addon_module(".editor_graph"), "analysis_source", lambda _fs: unreadable)
 
     editor, parent = open_editor(anki_mw, note)
     try:

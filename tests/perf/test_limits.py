@@ -394,7 +394,7 @@ def test_p4_denoise_takes_the_models_own_time_and_little_more(
 ) -> None:
     """Click → field holds the new file, without the model's own compute time as the engine reports it."""
     del load_probe
-    module = _addon(".editor")
+    module = _addon(".editor_edits")
     add_to_media, model_ms = module._add_to_media, []
 
     def add(reply, *args):
@@ -448,7 +448,7 @@ def test_p4_shorten_pauses_takes_the_models_own_time_and_little_more(
     """Click → field holds the new file. With the pauses looked for in a clip DPDFNet cleaned, or by Silero VAD, that is
     a neural edit (P4); without either, a simple one (P3)."""
     del load_probe
-    module = _addon(".editor")
+    module = _addon(".editor_edits")
     add_to_media, model_ms = module._add_to_media, []
 
     def add(reply, *args):

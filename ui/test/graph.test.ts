@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GraphEvent, MountData, QuickSettings, ToolbarButton } from "../src/shared/contracts";
 import { defaultMarkers, shiftEdge, toggleMarker } from "../src/editor/markers";
-import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt, pitchAxisLabels } from "../src/editor/graph";
+import { axisLabels, columnPeaks, formatTime, graphModel, pitchAt, pitchAxisLabels } from "../src/editor/graph-model";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
 type GraphApi = {

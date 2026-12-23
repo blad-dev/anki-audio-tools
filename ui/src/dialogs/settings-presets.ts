@@ -1,6 +1,6 @@
 // Settings, Presets tab: chains of operations with settings of their own, and a graph of the result (F-SET-03).
 import type { BatchOperation, PauseAggressiveness, PauseDetector, PresetConfig, SettingsConfig } from "../shared/contracts";
-import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph";
+import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph-options";
 import { DETECTORS, FORMATS, LIMIT, LIMITS, METHODS, PAUSE_LENGTHS, PAUSE_LEVELS, PREPROCESS, SUPPRESSORS, THRESHOLDS, pauseNumber, pausePreset } from "../editor/options";
 import { svgIcon } from "../editor/icons";
 import { button, h } from "../editor/popover";

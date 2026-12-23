@@ -2,7 +2,7 @@
 // and the texts are the original's (settings_ui/src/settings).
 import { type SettingsConfig, TOOLBAR_COMMAND_VALUES, type ToolbarCommand } from "../shared/contracts";
 import { BUTTONS } from "../editor/buttons";
-import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph";
+import { DROPOUTS, GRAPH_CHOICES, GRAPH_TEXT, clampDropouts } from "../editor/graph-options";
 import { icon } from "../editor/icons";
 import { FORMATS, HUM_MODES, SHARE_TARGETS } from "../editor/options";
 import { button, h } from "../editor/popover";

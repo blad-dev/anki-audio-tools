@@ -275,12 +275,12 @@ like = '⟦type\.id !== null → true⟧'
 why = "Only the type made from the rule itself can lack an id, and then the rule lacks it too."
 
 [[ui]]
-where = "editor/graph.ts"
+where = "editor/graph-model.ts"
 like = 'times\.length ⟦- → \+⟧ 1'
 why = "The search ends at the same frame: a comparison beyond the last one is false."
 
 [[ui]]
-where = "editor/graph.ts"
+where = "editor/graph-options.ts"
 like = '⟦typeof raw === "number" → true⟧'
 why = "Number.isFinite is false for everything else; the type does not say so."
 

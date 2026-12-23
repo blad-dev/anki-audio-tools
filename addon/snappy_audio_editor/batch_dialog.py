@@ -11,7 +11,7 @@ from aqt import mw
 
 from . import runtime
 from .batch import Report, read_request, run
-from .editor import model_keeper
+from .editor_session import model_keeper
 from .l10n import tr
 from .presets import read_presets
 from .run_dialog import RunController
