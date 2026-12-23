@@ -18,6 +18,7 @@ describe("A recording's place", () => {
 
   it("does not take a click for the voice", () => {
     expect(alignedStart([run(400, 700)], [run(20, 40), run(300, 500)], 0)).toBe(100);
+    expect(alignedStart([run(400, 700)], [run(20, 80), run(300, 500)], 0)).toBe(380); // just long enough
   });
 
   it("stays at the cursor when one of them has no voice", () => {
@@ -31,6 +32,7 @@ describe("A recording's place", () => {
     expect(clampedStart(-5000, take, 1000)).toBe(-440);
     expect(clampedStart(5000, take, 1000)).toBe(840);
     expect(clampedStart(123.4, take, 1000)).toBe(123);
+    expect(clampedStart(123.4, [], 1000)).toBe(123.4);
   });
 });
 
@@ -42,5 +44,12 @@ describe("The pointer's distance from the line", () => {
     expect(distanceTo([[[0, 0], [100, 0]]], at, 103, 4)).toBe(5);
     expect(distanceTo([[[0, 0], [100, 0]]], at, 300, 0)).toBe(Infinity); // far away: not measured
     expect(distanceTo([], at, 0, 0)).toBe(Infinity);
+  });
+
+  it("is measured at right angles, and up to 20 to either side", () => {
+    const line = [[[10, 20], [40, 60], [90, 60]]] as const;
+    expect(distanceTo(line, at, 33, 34)).toBeCloseTo(10); // 10 beside the middle of the first piece
+    expect(distanceTo(line, at, 70, 53)).toBeCloseTo(7);
+    expect([-11, -10, 110, 111].map((x) => distanceTo(line, at, x, x < 0 ? 20 : 60))).toEqual([Infinity, 20, 20, Infinity]);
   });
 });
