@@ -49,6 +49,27 @@ describe("The closeness of two melodies", () => {
     expect(closeness(clip, creak, 200)).toBeGreaterThan(85);
   });
 
+  // The scores as they were tuned with real recordings (SPEC C35): a change of the calculation shows here.
+  const words: Runs = [run(100, 300, rises), run(450, 250, falls), run(720, 200, bends), run(1100, 400, falls), run(1700, 600, bends)];
+  it.each<[string, number, Runs, Runs, number, number?]>([
+    ["a slower voice", 95, clip, shifted(clip, -260, 0, 1.3), 200],
+    ["a faster, higher one", 93, clip, shifted(clip, -140, 3, 0.7), 200],
+    ["one placed too late", 100, clip, shifted(clip, -200), 320],
+    ["one placed too early", 100, clip, shifted(clip, -200), 60],
+    ["half the melody", 70, clip, [run(0, 400, (share) => 3 - 3 * share), run(500, 500, (share) => bends(share) / 2)], 200],
+    ["none at all", 40, clip, [run(0, 400, () => 3), run(500, 500, () => 0)], 200],
+    ["the opposite one", 39, clip, [run(0, 400, rises), run(500, 500, (share) => -bends(share))], 200],
+    ["no pause between the words", 64, clip, [run(0, 1000, falls)], 200],
+    ["the first two words", 76, words, [run(0, 320, rises), run(360, 260, falls)], 100],
+    ["three words", 83, words, [run(0, 280, rises), run(330, 270, bends), run(700, 180, falls)], 100],
+    ["the last two words", 97, words, [run(0, 420, falls), run(640, 580, bends)], 1100],
+    ["another word than the selected one", 6, words, [run(0, 380, rises)], 1100, 1500],
+    ["a whole word for half a selected one", 74, words, [run(0, 200, falls)], 1100, 1300],
+    ["a long recording", 88, [run(0, 14000, (share) => 5 * Math.sin(share * 40))], [run(0, 15000, (share) => 4 * Math.sin(share * 41))], 0],
+  ])("%s: %i %%", (_name, score, speaker, take, startMs, untilMs) => {
+    expect(closeness(speaker, take, startMs, untilMs)).toBe(score);
+  });
+
   it("is none without enough voice in both", () => {
     expect(closeness(clip, [], 0)).toBeNull();
     expect(closeness(clip, [run(0, 50, falls)], 200)).toBeNull();
