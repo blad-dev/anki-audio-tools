@@ -8,6 +8,7 @@ from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from html import escape
+from os.path import isfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -141,7 +142,7 @@ def process_note(
     if request.operation == "graph" and request.target_field not in fields:
         return Result(note_id, "skipped", f"missing target field {request.target_field!r}", audio)
     source = tools.media_dir / audio
-    if not source.is_file():
+    if not isfile(source):  # Path.is_file() raises for a name that is too long
         missing = coded(AQE_MEDIA_REFERENCED_AUDIO_MISSING, f"media file not found: {audio}")
         return Result(note_id, "failed", missing, audio)
     if request.preset is not None:

@@ -247,3 +247,8 @@ def test_a_file_older_than_zip_knows_is_exported_all_the_same(world: World) -> N
     world.run([note(1, Front=front)])
     with zipfile.ZipFile(world.output) as archive:
         assert len(archive.namelist()) == 1
+
+
+def test_a_name_no_file_system_takes_is_a_missing_file(world: World) -> None:
+    report = world.run([note(10, Front=f"[sound:{'ä' * 150}.mp3]" + world.clips("a.mp3"))])
+    assert "Exported: 1. Skipped: 0. Failures: 1." in report.summary

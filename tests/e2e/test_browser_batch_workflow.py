@@ -266,3 +266,30 @@ def test_the_window_blocks_the_others_and_offers_every_note_types_fields(anki_mw
         wait_for_condition(
             lambda: QApplication.clipboard().text() == "\n".join(lines), timeout=5.0, message="the log was not copied"
         )
+
+
+@pytest.mark.allow_error_log("the run did not start")
+def test_a_run_that_cannot_start_says_so_and_can_be_tried_again(anki_mw, monkeypatch) -> None:
+    """Without room for its files, for example. It stayed at "Starting...", and only the title bar closed the window."""
+    generate_tone(Path(anki_mw.col.media.dir()) / "batch_no_room.wav", 0.4)
+    runtime = import_runtime_addon_module(".runtime")
+    folder = runtime.output_dir()
+    folder.rmdir()  # the system cleans its temporary folder up
+    assert runtime.output_dir().is_dir()
+
+    def full(_config: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    with browser_dialog(anki_mw, basic_audio_note(anki_mw, "batch_no_room.wav")) as dialog:
+        choose(dialog, "batch-operation", "faster")
+        choose(dialog, "batch-source-field", "Front")
+        monkeypatch.setattr(runtime, "batch_tools", full)
+        press(dialog, "batch-start")
+        wait_for_js_condition(
+            dialog,
+            "document.querySelector('[data-testid=run-status]').textContent",
+            lambda text: "No space left" in text,
+        )
+        wait_for_js_condition(
+            dialog, "document.querySelector('[data-testid=batch-start]').disabled", lambda off: not off
+        )

@@ -177,8 +177,11 @@ export class PresetsTab extends ListTab<PresetConfig> {
       case "slower":
       case "faster":
         return [amount("speed_step", t`Speed factor`, SPEED[operation]!, [1.01, 5], 0.01)];
-      default:
+      case "volume_down":
+      case "volume_up":
         return [amount("volume_step_db", t`Volume step (dB)`, t`Choose how many decibels each volume step should add or remove.`, [1, 40], 0.5)];
+      default:
+        return []; // Same Loudness
     }
   }
 

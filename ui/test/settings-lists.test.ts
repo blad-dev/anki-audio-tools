@@ -124,6 +124,14 @@ describe("The Presets tab (F-SET-03)", () => {
     expect(told()).toEqual([true, false, true]);
   });
 
+  it("a step without settings of its own shows none", () => {
+    show("presets", { audio_processing_presets: [FASTER] });
+    pick("preset-add-step-operation", "loudness");
+    click("preset-add-step");
+    expect(document.querySelector('[data-testid="preset-step-0-speed-step"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="preset-step-1-volume-step-db"]')).toBeNull();
+  });
+
   it("adds, moves and removes steps", () => {
     show("presets", { audio_processing_presets: [FASTER] });
     expect(options("preset-add-step-operation")).toEqual(["Denoise", "Shorten Pauses", "Convert", "Slower", "Faster", "Volume -", "Volume +", "Same Loudness"]);

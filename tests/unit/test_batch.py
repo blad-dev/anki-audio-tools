@@ -136,6 +136,8 @@ def test_what_the_engine_cannot_do_fails_the_note_with_a_code(world: World) -> N
     result = world.process(FASTER, Front="[sound:gone.mp3]")
     assert result.status == "failed" and result.message.startswith("AQE-MEDIA-002: media file not found: gone.mp3")
     assert result.audio == "gone.mp3"
+    # No file system takes such a name, and asking for it is an error of its own there.
+    assert world.process(FASTER, Front=f"[sound:{'ä' * 150}.mp3]").status == "failed"
     # A file Compress cannot make smaller is not a failure.
     world.failures["a.mp3"] |= {"message": "Already compact.", "detail": {"unchanged": True}}
     result = world.process(Request("reduce_size", "Front"), Front=front)

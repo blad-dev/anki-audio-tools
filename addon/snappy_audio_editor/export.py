@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import tempfile
 import zipfile
+from os.path import isfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -136,7 +137,7 @@ def plan(notes: Iterable[Note], request: Request, media_dir: Path, report: Repor
             for index, reference in enumerate(references, start=1):
                 name = safe_media_basename(reference.filename)
                 path = media_dir / name
-                if not name or not path.is_file():
+                if not name or not isfile(path):  # is_file() raises for a name that is too long
                     missing.append(f"Failed {about} media file not found: {name}")
                 elif path.resolve() not in seen:
                     seen.add(path.resolve())

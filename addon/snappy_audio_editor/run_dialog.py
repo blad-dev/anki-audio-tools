@@ -84,6 +84,10 @@ class RunController:
         except ValueError as error:
             self._stop(str(error), again=True)
             return
+        except Exception as error:  # else the page waits for ever: the folder for new files cannot be made, perhaps
+            logger.exception("the run did not start")
+            self._stop(self.failed.format(error), again=True)
+            return
         self.running = True
         assert mw is not None
         mw.taskman.run_in_background(work, runtime.main_thread_work("run_done")(self._done))

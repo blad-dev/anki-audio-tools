@@ -52,6 +52,14 @@ describe("The Export form", () => {
     expect(tip(startButton())).toBe("Export\n\nChoose at least one field to export.");
   });
 
+  it("asks for a destination again when the kind of file changes: an MP3 was called .zip", () => {
+    show({ type: "destination", path: "/tmp/a.zip" });
+    find("audio-export-mode-zip").click();
+    expect(find("audio-export-destination").value).toBe("/tmp/a.zip");
+    find("audio-export-mode-combined_mp3").click();
+    expect(find("audio-export-destination").value).toBe("");
+  });
+
   it("asks for the silence only for a combined MP3, and sends everything", () => {
     const silence = find("audio-export-silence");
     const row = silence.closest("label")!;

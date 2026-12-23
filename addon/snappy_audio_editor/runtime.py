@@ -227,7 +227,7 @@ def page_error(page: str, command: dict[str, Any]) -> None:
 def output_dir() -> Path:
     """Where the engine renders; Python then adds the files through Anki's media API."""
     global _output_dir
-    if _output_dir is None:
+    if _output_dir is None or not _output_dir.is_dir():  # the system may clean up while Anki stays open for days
         _output_dir = Path(tempfile.mkdtemp(prefix="snappy-render-"))
     return _output_dir
 

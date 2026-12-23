@@ -44,6 +44,7 @@ export class ExportForm implements RunForm {
       const radio = check("radio", mode === this.mode, `audio-export-mode-${mode}`);
       radio.name = "sae-export-mode";
       radio.addEventListener("change", () => {
+        if (mode !== this.mode) this.path.value = ""; // it was chosen for the other kind of file
         this.mode = mode;
         pause.hidden = mode !== "combined_mp3";
       });
