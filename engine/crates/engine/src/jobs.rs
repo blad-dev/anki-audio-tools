@@ -92,7 +92,7 @@ impl Scheduler {
         let shared = Arc::new(Shared::default());
         let (background, queue) = mpsc::channel::<(Request, Cancel)>();
         let queue = Arc::new(Mutex::new(queue));
-        for _ in 0..background_workers() {
+        for _ in 0..background_workers(std::env::var("SNAPPY_BACKGROUND_WORKERS").ok()) {
             let (state, shared, queue) = (state.clone(), shared.clone(), queue.clone());
             std::thread::Builder::new()
                 .name("background".into())
@@ -183,8 +183,7 @@ fn yield_to_others() {
 }
 
 /// How many background jobs run at once (SPEC §5.1): the add-on says it.
-fn background_workers() -> usize {
-    let asked = std::env::var("SNAPPY_BACKGROUND_WORKERS").ok();
+fn background_workers(asked: Option<String>) -> usize {
     asked.and_then(|n| n.parse().ok()).unwrap_or(1).max(1)
 }
 
@@ -613,4 +612,16 @@ fn rss_bytes() -> u64 {
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
     // ru_maxrss is bytes on macOS (peak, the closest portable figure).
     usage.ru_maxrss as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_many_background_workers_as_the_add_on_says_and_at_least_one() {
+        for (asked, workers) in [(None, 1), (Some("4"), 4), (Some("0"), 1), (Some("many"), 1)] {
+            assert_eq!(background_workers(asked.map(str::to_owned)), workers, "{asked:?}");
+        }
+    }
 }

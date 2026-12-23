@@ -298,7 +298,12 @@ impl Cut {
         let last = self.given.len().saturating_sub(1);
         let begins_so = |(index, given): (usize, &std::ops::Range<usize>)| {
             let kept = &keep[index];
-            kept.start == given.start && (kept.end == given.end || index == last && kept.end > given.end)
+            let ends_so = if index == last {
+                kept.end >= given.end
+            } else {
+                kept.end == given.end
+            };
+            kept.start == given.start && ends_so
         };
         if !self.given.iter().enumerate().all(begins_so) {
             return false;
@@ -373,5 +378,29 @@ mod tests {
             assert!(!cut.give(&parts(other)), "{other:?}");
         }
         assert!(!Cut::new(b"no WAV".to_vec(), mpsc::channel().0).give(&parts(&[(0, 10)])));
+        let formless = [&b"RIFF    WAVEdata\x04\0\0\0"[..], &[1; 4]].concat();
+        assert!(!Cut::new(formless, mpsc::channel().0).give(&parts(&[(0, 10)])));
+    }
+
+    #[test]
+    fn a_plan_with_nothing_new_gives_the_encoder_nothing() {
+        let (mut cut, given) = cut();
+        for _ in 0..2 {
+            assert!(cut.give(&parts(&[(0, 10), (50, 60)])));
+        }
+        assert_eq!(given.try_iter().count(), 3); // the header and the two parts, once
+    }
+
+    #[test]
+    fn what_is_kept_is_what_the_pauses_leave() {
+        let lengths = Lengths {
+            clip: 3_000,
+            min_silence: 500,
+            min_speech: 100,
+        };
+        let silences = parts(&[(1_000, 2_000)]);
+        let keep = lengths.keep(&silences);
+        assert_eq!(keep, cut_pauses(&silences, 3_000, 500, 100).keep);
+        assert_eq!((keep.len(), keep[0].start_ms, keep[1].end_ms), (2, 0, 3_000));
     }
 }

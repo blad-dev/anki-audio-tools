@@ -586,3 +586,19 @@ pub(crate) fn wav_header(sample_rate: u32, channels: u16, data_bytes: Option<u32
     bytes.extend(data_bytes.unwrap_or(u32::MAX).to_le_bytes());
     bytes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prepared_wav_has_the_bits_it_was_asked_for() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/e2e/fixtures/audio/forvo_Vertrag.ogg");
+        for (bits, want) in [(None, 16), (Some(24), 24)] {
+            let file = Prepared(std::env::temp_dir().join(format!("snappy-bits-{}-{want}.wav", std::process::id())));
+            assert!(write_wav(&source, &file.0, (48_000, 1, bits), "anull", &AtomicI32::new(0)).is_ok());
+            let wav = std::fs::read(&file.0).unwrap();
+            assert_eq!((&wav[12..16], wav[34]), (&b"fmt "[..], want));
+        }
+    }
+}
