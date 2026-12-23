@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -160,3 +161,34 @@ def test_add_trigger_converts_the_added_notes_audio_and_can_be_undone(anki_mw) -
     assert not state_entry(anki_mw, note_id, "e2e-edit-convert")
     anki_mw.col.undo()
     assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == source.name
+
+
+@pytest.mark.allow_native_playback("stop")
+def test_anki_does_not_wait_for_a_triggers_engine(anki_mw, monkeypatch) -> None:
+    """While it works, the user goes on adding, saving and answering: all of that needs the collection."""
+    source = "trigger_does_not_block.wav"
+    generate_tone(Path(anki_mw.col.media.dir()) / source, 0.5)
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "add")])
+    hooks = import_runtime_addon_module(".trigger_hooks")
+    working, go_on, real = threading.Event(), threading.Event(), hooks._call
+
+    def slow(triggers: Any, job: Any) -> Any:
+        call = real(triggers, job)
+
+        def wait(method: str, params: dict[str, Any]) -> Any:
+            working.set()
+            go_on.wait(20)
+            return call(method, params)
+
+        return wait
+
+    monkeypatch.setattr(hooks, "_call", slow)
+    try:
+        note_id = add_note_in_add_window(anki_mw, source)
+        wait_for_condition(working.is_set, message="the trigger")
+        counted = anki_mw.taskman.run_in_background(anki_mw.col.note_count)
+        wait_for_condition(counted.done, timeout=5.0, message="the collection")
+        assert source in anki_mw.col.get_note(note_id).fields[0]
+    finally:
+        go_on.set()
+    wait_for_condition(lambda: ".mp3" in anki_mw.col.get_note(note_id).fields[0], message="the trigger's file")

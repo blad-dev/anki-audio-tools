@@ -359,7 +359,7 @@ if TYPE_CHECKING:
     EditOp: TypeAlias = 'Literal["slower", "faster", "volume-down", "volume-up"]'
 
 
-    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
+    BridgeCommand: TypeAlias = 'PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand'
 
 
     class SettingsCommand(TypedDict):
@@ -456,6 +456,13 @@ if TYPE_CHECKING:
         min_silence_seconds: PauseSeconds
         min_speech_seconds: PauseSeconds
         preprocess_denoise: bool
+
+
+    class TypingCommand(TypedDict):
+        """The user is typing in one of the note's fields, which Anki's page saves only 600 ms after the last key: sent at most every 500 ms."""
+
+        cmd: Literal["typing"]
+        note: str
 
 
     class WarmCommand(TypedDict):

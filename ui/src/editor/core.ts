@@ -25,6 +25,7 @@ import type {
   StatusKind,
   ToolbarButton,
 } from "../shared/contracts";
+import { showSounds } from "./caret";
 import { icon } from "./icons";
 import { errorPage } from "./links";
 import { playbackWindow, type Range } from "./region";
@@ -93,6 +94,7 @@ const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), "d
 const SHOW_ANALYZING_MS = 20;
 // Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
 const DRAW_BY_ITSELF_MS = 50;
+const TYPING_EVERY_MS = 500;
 
 const DEFAULT_QUICK: QuickSettings = {
   speed_step: 1.5,
@@ -305,6 +307,7 @@ class Runtime implements MenuHost {
   // History that arrived before its field mounted (Python reads it on a worker while the page loads), by
   // "ord:file".
   private early = new Map<string, HistoryEvent>();
+  private typedAt = -Infinity; // when Python last heard that the user types
   readonly timings: MountTiming[] = [];
   loadMs = 0;
 
@@ -314,14 +317,25 @@ class Runtime implements MenuHost {
     document.addEventListener("mousedown", (event) => {
       if (event.target instanceof Element && event.target.closest(".sae-controls :is([data-sae-command],[data-sae-recover])")) event.preventDefault();
     });
+    document.addEventListener("input", (event) => this.onTyping(event.target), true);
     document.addEventListener("pointerover", (event) => this.prepareFrom(event.target));
     document.addEventListener("focusin", (event) => this.prepareFrom(event.target));
     addStyle(STYLE);
   }
 
+  // Python lets Anki save what is being typed before an edit writes the fields anew.
+  private onTyping(target: EventTarget | null): void {
+    const now = performance.now();
+    if (!this.fields.size || now - this.typedAt < TYPING_EVERY_MS) return;
+    if (!(target instanceof Element) || !target.closest(".field-container")) return;
+    this.typedAt = now;
+    this.send({ cmd: "typing", note: this.note });
+  }
+
   mount(data: MountData): void {
     const started = performance.now();
     this.dispose();
+    this.typedAt = -Infinity;
     this.note = data.note;
     this.play = data.play ?? { repeat: true, pause: 0 };
     this.quick = { ...DEFAULT_QUICK, ...data.quick };
@@ -514,6 +528,8 @@ class Runtime implements MenuHost {
         afterEdit: false,
         exhausted: false,
         moved: false,
+        due: false,
+        held: false,
         copy: null,
         graph: false,
         track: null,
@@ -672,6 +688,7 @@ class Runtime implements MenuHost {
       audio.preload = "auto";
       audio.hidden = true;
       audio.addEventListener("ended", () => this.onEnded(field, audio));
+      audio.addEventListener("pause", () => this.onPaused(field, audio));
       audio.addEventListener("timeupdate", () => this.atWindowEnd(field, audio)); // frames stop in a hidden window
       audio.addEventListener("error", () => {
         // Also before Play: the pointer has reached the toolbar, or a graph was drawn.
@@ -918,6 +935,9 @@ class Runtime implements MenuHost {
   suspend(field: FieldControls): boolean {
     this.menus?.stopTake(field);
     if (field.state !== "playing") return false;
+    field.due = field.wait !== null || field.ready !== null; // the next pass, or the first one's file, was on its way
+    this.clearWait(field);
+    field.held = true;
     field.audio?.pause();
     return true;
   }
@@ -929,7 +949,10 @@ class Runtime implements MenuHost {
     if (patch.selection !== undefined) {
       mark.selection = patch.selection;
       mark.stepped = patch.stepped;
-      if (!patch.selection) field.passStart = 0; // a cleared selection leaves the whole clip to repeat
+      if (!patch.selection) {
+        field.passStart = 0; // a cleared selection leaves the whole clip to repeat
+        field.passes = null; // and no marker to advance to
+      }
     }
     const audio = field.audio;
     if (!audio) return;
@@ -949,7 +972,9 @@ class Runtime implements MenuHost {
 
   resume(field: FieldControls): void {
     if (field.state !== "playing" || !field.audio) return;
-    this.playAudio(field, field.audio);
+    field.held = false;
+    if (field.due) this.playPass(field, field.audio);
+    else this.playAudio(field, field.audio);
     this.tick(field);
   }
 
@@ -1250,6 +1275,7 @@ class Runtime implements MenuHost {
   }
 
   private pausePlayback(field: FieldControls): void {
+    if (field.wait !== null) field.moved = true; // the pass is over: the next Play starts one
     this.clearWait(field);
     field.audio?.pause();
     this.setPlayState(field, "paused");
@@ -1268,6 +1294,7 @@ class Runtime implements MenuHost {
 
   // Every start, pause and stop of a field's playback comes through here, so its recording falls silent here too.
   private clearWait(field: FieldControls): void {
+    field.held = false;
     this.menus?.stopTake(field);
     if (field.wait !== null) {
       clearTimeout(field.wait);
@@ -1276,6 +1303,12 @@ class Runtime implements MenuHost {
     field.wait = null;
     field.ready?.();
     field.ready = null;
+  }
+
+  // The browser may pause by itself (another program takes the sound, a media key): the button says so, and plays on.
+  private onPaused(field: FieldControls, audio: HTMLAudioElement): void {
+    const ours = field.held || field.wait !== null || field.ready !== null || audio.ended;
+    if (field.audio === audio && field.state === "playing" && audio.paused && !ours) this.setPlayState(field, "paused");
   }
 
   private onEnded(field: FieldControls, audio: HTMLAudioElement): void {
@@ -1287,7 +1320,7 @@ class Runtime implements MenuHost {
   // A pass reached its end, the clip's or the selection's. Without repeat playback stops, with the cursor back at the
   // selection's start; with it the pass starts again there, or without one where Play began, after the field's pause (F-PLY-02).
   private passEnded(field: FieldControls, audio: HTMLAudioElement): void {
-    if (field.state !== "playing") return;
+    if (field.state !== "playing" || field.wait !== null) return; // or its end was seen already
     audio.pause();
     let repeats = field.repeat;
     const { passes } = field;
@@ -1305,11 +1338,16 @@ class Runtime implements MenuHost {
     field.wait = setTimeout(() => {
       this.clearWait(field);
       if (field.state !== "playing") return;
-      const again = this.partial(field);
-      field.windowEnd = again ? again.endMs : Infinity;
-      this.playFrom(field, audio, again?.startMs ?? (this.mark(field).fromStart ? 0 : field.passStart), false);
+      this.playPass(field, audio);
       this.tick(field);
     }, field.pause * 1000);
+  }
+
+  // Another pass: of the selection, or from where Play began.
+  private playPass(field: FieldControls, audio: HTMLAudioElement): void {
+    const part = this.partial(field);
+    field.windowEnd = part && part.endMs < (field.track?.duration_ms ?? 0) ? part.endMs : Infinity;
+    this.playFrom(field, audio, part?.startMs ?? (this.mark(field).fromStart ? 0 : field.passStart), false);
   }
 
   // Why the clip does not play takes asking Anki's media server.
@@ -1370,6 +1408,8 @@ class Runtime implements MenuHost {
       field.files[event.file] = event.filename;
       this.select(field, event.file);
     }
+    const container = field.root.previousElementSibling;
+    if (container && event.html !== undefined) showSounds(container, event.html);
     this.setStatus(field, "info", event.text ?? "");
     this.unlock(field);
     this.startPlayback(field, true, true); // play after an edit, undo or redo (F-PLY-03, F-HIS-01)

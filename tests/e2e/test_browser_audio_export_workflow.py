@@ -15,7 +15,7 @@ import pytest
 from PyQt6.QtWidgets import QFileDialog
 
 from tests.e2e.browser_helpers import EXPORT, browser_dialog, finish, press, test_id
-from tests.e2e.conftest import ffmpeg_tool
+from tests.e2e.conftest import ffmpeg_tool, import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import basic_audio_note
 from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
@@ -134,3 +134,24 @@ def test_closing_the_window_stops_the_export_and_leaves_no_file(anki_mw, monkeyp
         wait_for_condition(lambda: controller.finished, timeout=5.0, message="the export did not stop")
     assert controller.lines[-1].startswith("Audio export canceled after ")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_extension_is_added_without_overwriting_another_export(monkeypatch, tmp_path: Path) -> None:
+    ask = import_runtime_addon_module(".export_dialog").ask_destination
+    taken = tmp_path / "Deck 1.2.zip"
+    taken.write_bytes(b"another export")
+    typed, offered = [str(tmp_path / "Deck 1.2"), str(taken)], []
+
+    def save_dialog(_parent, _title, name, _filter):
+        offered.append(name)
+        return typed[len(offered) - 1], ""
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save_dialog)
+    # Asked once more, with the whole name: that window asks whether to overwrite the file.
+    assert ask(None, "zip") == str(taken)
+    assert offered[1:] == [str(taken)]
+    offered.clear()
+    typed[0] = str(tmp_path / "Deck 1.3")
+    assert ask(None, "zip") == str(tmp_path / "Deck 1.3.zip")
+    typed[0], offered[:] = str(tmp_path / "other.mp3"), []
+    assert ask(None, "zip") == str(tmp_path / "other.zip")

@@ -80,6 +80,7 @@ PACKAGE = __name__.split(".")[0]
 
 F = TypeVar("F", bound=Callable[..., Any])
 
+_closed = False  # a profile was closed since Anki started
 _client: EngineClient | None = None
 _engine_setup: EngineSetup | None = None
 _output_dir: Path | None = None
@@ -396,8 +397,15 @@ def release_files() -> None:
         _diagnostics.release_files()
 
 
+def on_profile_did_open() -> None:
+    """Another profile: a download that closing the last one ended goes on. The first profile's start does its own."""
+    if _closed and mw is not None:
+        mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
+
+
 def shutdown() -> None:
-    global _client, _engine_setup, _persistent_undo
+    global _client, _closed, _engine_setup, _persistent_undo
+    _closed = True
     if _engine_setup is not None:
         _engine_setup.close()
         _engine_setup = None

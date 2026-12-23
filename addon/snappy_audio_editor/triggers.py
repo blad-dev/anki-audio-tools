@@ -191,8 +191,16 @@ class State:
 class Triggers:
     """The jobs of one collection, worked through one after another, off the main thread."""
 
-    def __init__(self, col: Any, folder: Path, start: Callable[[Callable[[], None]], None]) -> None:
-        """``start`` runs a function in a thread of Anki's."""
+    def __init__(
+        self,
+        col: Any,
+        folder: Path,
+        start: Callable[[Callable[[], None]], None],
+        alone: Callable[[Callable[[], Any]], Any] = lambda work: work(),
+    ) -> None:
+        """``start`` runs a function in a thread, where it may take its time; ``alone`` does it while nothing else uses
+        the collection, and returns its result."""
+        self._alone = alone
         self.col = col
         self._folder = folder
         self._start = start
@@ -249,15 +257,24 @@ class Triggers:
             return
         changes = None
         if result.status == "written":
-            note = self.col.get_note(job.note_id)
-            if audio_of(dict(note.items()).get(job.rule.request.source_field, "")) != job.audio:
+            written = self._alone(lambda: self._store(job, result))
+            if written is None:
                 return  # the note has other audio now: this result is not about it
-            result, changes = self._write(note, result)
+            result, changes = written
         handled = self._handled(job, result)
         self._state.done(job, handled, None if handled is not None else result.message)
         logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
         if changes is not None:
             self.on_changes(changes)
+
+    def _store(self, job: Job, result: Result) -> tuple[Result, Any] | None:
+        """The user may have saved the note meanwhile, so it is read and written in one go."""
+        if self.obsolete(job):
+            return None
+        note = self.col.get_note(job.note_id)
+        if audio_of(dict(note.items()).get(job.rule.request.source_field, "")) != job.audio:
+            return None
+        return self._write(note, result)
 
     def _write(self, note: Any, result: Result) -> tuple[Result, Any]:
         """Put the new content into the note, unless one of its fields has changed since (F-TRG-03)."""

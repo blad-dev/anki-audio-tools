@@ -227,6 +227,32 @@ def test_undone_rows_leave_the_chain(service: Service, media: Path, tmp_path: Pa
     assert undone[0] is None and all(abs(at - time.time() * 1000) < 60_000 for at in undone[1:])
 
 
+def test_older_history_goes_on_behind_edits_undone_in_the_editor(service: Service, media: Path) -> None:
+    _three_edits(service, media)  # the last one is undone, then made again
+    everything = service.chain(Target(media, 7, 0, _html("c.mp3"))) or []
+    assert len(everything) == 3
+    field = Target(media, 7, 0, _html("c.mp3"))
+    service.undo.mark_edits(field, [("b.mp3", "c.mp3")], undone=True)
+    assert service.chain(Target(media, 7, 0, _html("b.mp3"))) == everything[1:]
+    service.undo.mark_edits(Target(media, 8, 0, ""), [("b.mp3", "c.mp3")], undone=False)  # another note
+    service.undo.mark_edits(Target(media, 7, 1, ""), [("b.mp3", "c.mp3")], undone=False)  # another field
+    assert service.chain(field) != everything
+    service.undo.mark_edits(field, [("b.mp3", "c.mp3")], undone=False)
+    assert service.chain(field) == everything
+
+
+def test_a_failing_database_still_answers(service: Service, media: Path, monkeypatch, caplog) -> None:
+    def broken(*_args: object, **_kwargs: object) -> list:
+        raise OSError("the disk is gone")
+
+    monkeypatch.setattr(service.undo._journal, "recent_undoable", broken)
+    answers: list[object] = []
+    service.undo.chain(Target(media, 7, 0, _html("a.mp3")), 5, answers.append)
+    service.run()
+    assert answers == [None]
+    assert "persistent undo failed" in caplog.text
+
+
 def test_restored_field_html_prefers_the_recorded_html_and_else_swaps_the_reference(
     service: Service, media: Path
 ) -> None:

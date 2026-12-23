@@ -422,3 +422,25 @@ def test_a_preset_that_only_draws_leaves_the_audio_alone() -> None:
     changes = {"action_type": "preset", "operation": None, "preset_id": "p", "target_field": "Back"}
     request = read_rules({**config, "audio_trigger_rules": [rule(**changes)]})[0].request
     assert (request.operation, request.audio_target_field, request.graph_target_field) == ("preset", None, "Back")
+
+
+def test_only_the_reading_and_writing_of_the_note_has_the_collection_to_itself(world: World) -> None:
+    """Anki waits for whoever has it: never for an engine, and nobody saves the note between the two."""
+    events: list[str] = []
+
+    def alone(work: Callable[[], Any]) -> Any:
+        events.append("alone")
+        result = work()
+        events.append("done")
+        return result
+
+    col = world.triggers.col
+    get, update = col.get_note, col.update_note
+    col.get_note = lambda note_id: (events.append("read"), get(note_id))[1]
+    col.update_note = lambda note: (events.append("write"), update(note))[1]
+    world.triggers = Triggers(col, world.artifacts, world.threads.append, alone)
+    world.during = lambda: events.append("engine")
+    world.config["audio_trigger_rules"] = [rule()]
+    assert world.save() == 1
+    world.work()
+    assert events == ["read", "engine", "alone", "read", "write", "done"]

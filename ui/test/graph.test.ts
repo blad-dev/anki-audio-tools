@@ -1,5 +1,6 @@
 // The inline graph as the page sees it: the Graph/Redraw button, the analyze command, the drawn series, the
 // graph area's own controls and the Graph popover (F-TB-07, F-GRA-01, F-GRA-03, F-GRA-11).
+import type { FieldControls, Mark } from "../src/editor/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GraphEvent, MountData, QuickSettings, ToolbarButton } from "../src/shared/contracts";
@@ -611,6 +612,19 @@ describe("the graph's zoom", () => {
     it("starts as the whole clip, with a handle at each end", async () => {
       await drawn();
       expect(state().selection).toEqual({ startMs: 0, endMs: 4000 });
+    });
+
+    it("a selection drawn on the longer file before is cut to the new one", async () => {
+      const runtime = await drawn();
+      const marks = runtime as unknown as { fields: Map<number, FieldControls>; mark(field: FieldControls): Mark };
+      const edited = (filename: string, selection: { startMs: number; endMs: number }) => {
+        runtime.receive({ type: "field", note: "n1", ord: 0, file: 0, filename, html: "", text: "" });
+        marks.mark(marks.fields.get(0)!).selection = selection; // the graph of the file before is still there
+        runtime.receive(track(filename, { duration_ms: 3000 }));
+        return state().selection;
+      };
+      expect(edited("a2.wav", { startMs: 2000, endMs: 3900 })).toEqual({ startMs: 2000, endMs: 3000 });
+      expect(edited("a3.wav", { startMs: 3200, endMs: 3900 })).toBeNull();
     });
 
     it("a Shift-drag shows a draft, then selects it and moves the cursor to its start", async () => {

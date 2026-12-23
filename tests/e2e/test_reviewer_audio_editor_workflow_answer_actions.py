@@ -167,3 +167,20 @@ def test_a_note_edited_elsewhere_shows_its_new_audio(anki_mw) -> None:
         reviewer.web, "document.querySelector('.sae-controls')?.dataset.saeSource", lambda name: name == other.name
     )
     leave_review(anki_mw)
+
+
+def test_an_edit_keeps_what_was_changed_in_the_note_since_the_card_came(anki_mw) -> None:
+    """Edit Current or the Browser may have changed the note, which the reviewer reads again only later."""
+    configure(anki_mw, enable_reviewer_editor=True)
+    reviewer, note, clip, ord_ = prepare_reviewer(anki_mw, "reviewer_changed_elsewhere.mp3")
+    show_answer(reviewer)
+    wait_for_controls(reviewer.web)
+    elsewhere = anki_mw.col.get_note(note.id)
+    elsewhere.fields[ord_] += " changed elsewhere"
+    anki_mw.col.update_note(elsewhere)
+
+    name = _faster(reviewer, anki_mw, note, clip, ord_)
+
+    text = anki_mw.col.get_note(note.id).fields[ord_]
+    assert "changed elsewhere" in text and name in text
+    leave_review(anki_mw)

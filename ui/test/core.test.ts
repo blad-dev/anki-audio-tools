@@ -1,5 +1,6 @@
 // The editor runtime as the page sees it: mount, toolbar, Play, edits and status (SPEC §5.3).
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FieldControls, MenuHost } from "../src/editor/shared";
 
 import type { MountData, ToolbarButton } from "../src/shared/contracts";
 
@@ -757,6 +758,78 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("with 1.5 s between the passes", () => {
+    let runtime: MenuHost, field: FieldControls, calls: string[];
+    const ended = () => audio(0).dispatchEvent(new Event("ended"));
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      ({ calls } = fakeAudio());
+      const mount = (await mounted(true, 1.5)) as unknown as MenuHost & { fields: Map<number, FieldControls> };
+      runtime = mount;
+      field = mount.fields.get(0)!;
+      button(0, "play").click();
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it("an end seen twice is one pass", () => {
+      field.passes = { done: 0, of: 5 };
+      ended();
+      vi.advanceTimersByTime(1000);
+      ended();
+      expect(field.passes.done).toBe(1);
+      vi.advanceTimersByTime(500);
+      expect(calls).toHaveLength(3); // the first Play, then load and play
+      vi.advanceTimersByTime(5000);
+      expect(calls).toHaveLength(3);
+    });
+
+    it("a gesture on the graph holds back the next pass, which comes when it is given up", () => {
+      ended();
+      expect(runtime.suspend(field)).toBe(true);
+      vi.advanceTimersByTime(5000);
+      expect(calls).toHaveLength(1);
+      runtime.resume(field);
+      expect(calls).toEqual(["play a.mp3 at 0", "load a.mp3", "play a.mp3 at 0"]);
+      vi.advanceTimersByTime(5000);
+      expect(calls).toHaveLength(3);
+    });
+
+    it("Pause between two passes, then Play, starts where Play began", () => {
+      field.track = { filename: "a.mp3", duration_ms: 2000 } as NonNullable<FieldControls["track"]>;
+      runtime.mark(field).cursorMs = 800;
+      ended();
+      button(0, "play").click();
+      expect(api().playback(0).state).toBe("paused");
+      button(0, "play").click();
+      audio(0).dispatchEvent(new Event("loadedmetadata"));
+      expect(calls[calls.length - 1]).toBe("play a.mp3 at 0.8");
+    });
+
+    it("a cleared selection has no passes to count any more", () => {
+      field.passes = { done: 1, of: 2 };
+      runtime.moved(field, { selection: null }, false);
+      expect(field.passes).toBeNull();
+    });
+
+    it("the button shows a pause the browser made itself, and none that belongs to the playback", () => {
+      const pausedNow = () => {
+        audio(0).pause();
+        audio(0).dispatchEvent(new Event("pause"));
+        return api().playback(0).state;
+      };
+      runtime.suspend(field);
+      expect(pausedNow()).toBe("playing");
+      runtime.resume(field);
+      ended();
+      expect(pausedNow()).toBe("playing"); // the next pass comes
+      vi.advanceTimersByTime(1500);
+      expect(pausedNow()).toBe("paused");
+      button(0, "play").click();
+      expect(api().playback(0)).toMatchObject({ state: "playing", label: "Pause" });
+    });
   });
 
   it("Repeat switched off during the pause between repeats ends playback", async () => {

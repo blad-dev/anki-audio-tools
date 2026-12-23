@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import http.server
+import importlib
 import json
 import threading
 import zipfile
@@ -128,3 +129,18 @@ def test_diagnostics_installs_the_users_file_and_repairs(anki_mw, no_engine) -> 
         wait_for_text(dialog, "runtime-status", "Ready")
     finally:
         dialog.close()
+
+
+def test_the_next_profile_goes_on_with_the_download(anki_mw, monkeypatch) -> None:
+    """Closing a profile ends the engine's download; opening one is all that happens until Anki starts again."""
+    runtime = import_runtime_addon_module(".runtime")
+    started: list[bool] = []
+    monkeypatch.setattr(runtime, "_start_engine", lambda: started.append(True))
+    monkeypatch.setattr(runtime, "_closed", False)
+    gui_hooks = importlib.import_module("aqt.gui_hooks")
+    assert any(callback.__name__ == "_on_profile_did_open" for callback in gui_hooks.profile_did_open._hooks)
+    runtime.on_profile_did_open()  # the first one: Anki's start does it
+    monkeypatch.setattr(runtime, "_closed", True)
+    runtime.on_profile_did_open()
+    wait_for_condition(lambda: bool(started), message="the engine")
+    assert started == [True]

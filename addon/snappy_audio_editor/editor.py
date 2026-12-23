@@ -6,6 +6,7 @@ import itertools
 import json
 import logging
 import threading
+import time
 import weakref
 from collections.abc import Callable
 from concurrent.futures import Future
@@ -110,6 +111,7 @@ PRESET_NO_CHANGES = tr("Preset made no changes.")
 NO_RECORDING = tr("No voice recording is active.")
 CANCELLED = "AQE-ENGINE-CANCELLED"
 PROCESSING_LABEL = tr("Processing with ffmpeg")
+TYPING_S = 1.5  # the page says so every 0.5 s at most, and Anki saves 0.6 s after the last key
 COMMANDS = frozenset(
     {
         "edit",
@@ -155,7 +157,7 @@ class Take(NamedTuple):
 class EditorSession:
     """What the editor currently shows: one note load, identified by its token."""
 
-    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "take", "takes", "token", "unseen")
+    __slots__ = ("fields", "lost", "requests", "restoring", "sharing", "take", "takes", "token", "typed_at", "unseen")
 
     def __init__(self, token: str, fields: dict[int, list[FieldSession]]) -> None:
         self.token = token
@@ -168,6 +170,7 @@ class EditorSession:
         self.takes: dict[int, Path] = {}  # each field's latest finished one
         # Each field's changes the page has not made yet: the files it had before, and the HTML it gets.
         self.unseen: dict[int, list[tuple[list[str], str]]] = {}
+        self.typed_at = float("-inf")  # when the page last said that the user types
 
     @property
     def busy(self) -> bool:
@@ -410,10 +413,34 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         return (True, None)
     if session is None or not isinstance(command, dict) or command.get("note") != session.token:
         return (True, None)
+    if command.get("cmd") == "typing":
+        session.typed_at = time.monotonic()
+        return (True, None)
     log.debug("command: %s", message)
+    _once_saved(context, lambda: _on_command(context, command))
+    return (True, None)
+
+
+def _once_saved(editor: Any, work: Callable[[], None]) -> None:
+    """Do ``work`` once the page has saved what the user has just typed: an edit writes every field anew, and would
+    take the text away. Nobody waits for the page unless somebody types."""
+    session = _session(editor)
+    if isinstance(editor, reviewer.ReviewerEditor):
+        editor.refresh()
+        work()
+    elif session is not None and time.monotonic() - session.typed_at < TYPING_S:
+        editor.call_after_note_saved(work, keepFocus=True)
+    else:
+        work()
+
+
+def _on_command(context: Any, command: dict[str, Any]) -> None:
+    session = _session(context)
+    if session is None or command.get("note") != session.token:
+        return  # another note by now
     ord_ = command.get("ord")
     if not _is_index(ord_) or ord_ not in session.fields or command.get("cmd") not in COMMANDS:
-        return (True, None)
+        return
     assert isinstance(ord_, int)
     try:
         _run_command(context, session, ord_, command)
@@ -421,7 +448,6 @@ def on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tupl
         log.exception("command %s failed", command["cmd"])
         text = tr("Audio processing failed. The note was not changed. ({0})", error)
         _send_error(context, session.token, ord_, text, AQE_AUDIO_PROCESSING_FAILED)
-    return (True, None)
 
 
 def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[str, Any]) -> None:
@@ -561,6 +587,8 @@ def _follow(editor: Any, session: EditorSession, ord_: int) -> str | None:
 
 def _check_disk(editor: Any, session: EditorSession, fs: FieldSession) -> None:
     """Before a command: the same file changed on disk resets its history (F-HIS-01)."""
+    if fs.base_filename != fs.current_filename and _mtime_ns(fs.base_filename) is None:
+        fs.rebase()  # the file its edits started from was deleted since, by Check Media for example
     if fs.sync(fs.current_filename, _mtime_ns(fs.current_filename)):
         _send(editor, _history_event(session.token, fs))
         if fs.note_id > 0:
@@ -598,12 +626,21 @@ def _history(
     if direction == "undo" and not fs.undo:
         _restore_persistent(editor, session, fs, old_html, steps)
         return
-    _drop_prefetch(editor, fs)
-    text = fs.jump(str(direction), steps)
-    if text is None:
+    names = fs.names(str(direction), steps)
+    if not names:
         reason = NOTHING_TO[str(direction)] if steps == 1 else HISTORY_ITEM_UNAVAILABLE
         _send_status(editor, token, fs.ord, "info", reason)
         return
+    if _mtime_ns(names[-1]) is None:  # deleted since, by Check Media for example
+        _send_error(editor, token, fs.ord, PERSISTENT_UNDO_UNAVAILABLE, AQE_PERSISTENT_UNDO_UNAVAILABLE)
+        return
+    _drop_prefetch(editor, fs)
+    text = fs.jump(str(direction), steps)
+    assert text is not None
+    undone = direction == "undo"
+    edits = [(new, old) if undone else (old, new) for old, new in itertools.pairwise(names)]
+    target = Target(_media_dir(), fs.note_id, fs.ord, old_html, fs.index)
+    runtime.persistent_undo().mark_edits(target, edits, undone=undone)
     _show_file(editor, fs, token, replace_sound_reference(old_html, reference, fs.current_filename), text)
     if not fs.undo:
         _load_persistent(editor, token, fs)  # back at the start of this session: older history may continue
@@ -660,6 +697,9 @@ def _restore_persistent(editor: Any, session: EditorSession, fs: FieldSession, h
     session.restoring = True
 
     def done(rows: list[Row] | None) -> None:
+        _once_saved(editor_ref(), lambda: restore(rows))
+
+    def restore(rows: list[Row] | None) -> None:
         session.restoring = False
         editor = _field_for(editor_ref, token, fs, generation, html)
         if editor is None:
@@ -1288,7 +1328,14 @@ def _on_render_done(
             text = f"{text} {SUPPORT_REPORT_HINT}"
         _send_error(editor, token, fs.ord, text, str(error.get("code", AQE_AUDIO_PROCESSING_FAILED)))
         return
-    _apply_output(editor, fs, generation, reply["media"], token, summary)
+
+    def apply() -> None:
+        if _is_current(editor_ref, token, fs, generation):
+            _apply_output(editor, fs, generation, reply["media"], token, summary)
+        else:
+            _trash(reply["media"])
+
+    _once_saved(editor, apply)
 
 
 def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, token: str, summary: str) -> None:

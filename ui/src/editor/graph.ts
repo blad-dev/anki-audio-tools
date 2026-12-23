@@ -858,6 +858,8 @@ export class FieldGraph {
     this.model = graphModel(track);
     const mark = this.host.mark(this.field);
     if (mark.selection === undefined) mark.selection = { startMs: 0, endMs: track.duration_ms };
+    // Drawn on the picture of the file before, which stays until this one is here.
+    if (mark.selection && mark.selection.endMs > track.duration_ms) mark.selection = normalizeRange(mark.selection.startMs, mark.selection.endMs, track.duration_ms);
     this.markers?.show(track.filename, track.duration_ms);
     this.cursorMs = this.anchorMs = Math.min(track.duration_ms, mark.cursorMs);
     this.draft = null;

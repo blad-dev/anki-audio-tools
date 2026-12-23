@@ -324,7 +324,7 @@ export type EditOp = "slower" | "faster" | "volume-down" | "volume-up";
 
 export const EDIT_OP_VALUES = ["slower", "faster", "volume-down", "volume-up"] as const;
 
-export type BridgeCommand = PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
+export type BridgeCommand = PageErrorCommand | EditCommand | HistoryCommand | DefaultsCommand | ConvertCommand | RevealCommand | ShareCommand | CompressCommand | SourceInfoCommand | AnalyzeCommand | RegionCommand | DenoiseCommand | WarmCommand | TypingCommand | RemovePausesCommand | PitchHumCommand | PresetCommand | RecordCommand | RecordStopCommand | SettingsCommand;
 
 /** Open the Settings window (F-TB-20). */
 export interface SettingsCommand {
@@ -415,6 +415,12 @@ export interface RemovePausesCommand {
   min_silence_seconds: PauseSeconds;
   min_speech_seconds: PauseSeconds;
   preprocess_denoise: boolean;
+}
+
+/** The user is typing in one of the note's fields, which Anki's page saves only 600 ms after the last key: sent at most every 500 ms. */
+export interface TypingCommand {
+  cmd: "typing";
+  note: string;
 }
 
 /** The Denoise or Shorten Pauses popover shows a choice that needs this model: the engine loads it meanwhile (P4). */

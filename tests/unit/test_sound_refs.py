@@ -185,3 +185,11 @@ def test_a_reference_ends_at_its_own_bracket(field_html: str, expected: list[str
     references = find_sound_references(field_html)
     assert [ref.filename for ref in references] == expected
     assert [field_html[ref.start : ref.end] for ref in references] == [f"[sound:{name}]" for name in expected]
+
+
+def test_a_name_goes_into_the_field_escaped_as_anki_does() -> None:
+    """Written as it is, the browser and Anki would read "&not" in it as another character."""
+    html = "x [sound:made.mp3] y"
+    written = replace_sound_reference(html, find_sound_references(html)[0], "why&not 'it' <1>.mp3")
+    assert written == "x [sound:why&amp;not 'it' &lt;1&gt;.mp3] y"
+    assert find_sound_references(written)[0].filename == "why&not 'it' <1>.mp3"

@@ -241,6 +241,18 @@ class Journal:
                 "update persistent_undo_operations set undone_at_ms = ? where id = ?", [(at_ms, i) for i in ids]
             )
 
+    def mark_edits(
+        self, collection: str, place: tuple[int, int], edits: list[tuple[str, str]], at_ms: int | None
+    ) -> None:
+        """Mark the edits of a note's field, by their old and new files, as undone at ``at_ms``, or as made again."""
+        connection = self._connect()
+        with connection:
+            connection.executemany(
+                "update persistent_undo_operations set undone_at_ms = ? where collection_id = ? and note_id = ?"
+                " and field_index = ? and old_filename = ? and new_filename = ?",
+                [(at_ms, collection, *place, *edit) for edit in edits],
+            )
+
     def copy_from(self, other: Path) -> None:
         """Take over every row of ``other``, a journal of the original's (D14), as older than those here."""
         connection = self._connect()
@@ -358,14 +370,23 @@ class PersistentUndo:
         """The undoable rows from ``target``'s field, newest first, or None without SQLite; ``done`` gets them."""
 
         def run() -> None:
-            rows = self._chain(target, limit)
-            self._post(lambda: done(rows))
+            rows: list[Row] | None = None
+            try:
+                rows = self._chain(target, limit)
+            finally:  # the editor waits for an answer, also when the database fails
+                self._post(lambda: done(rows))
 
         self._submit(run)
 
     def mark_undone(self, ids: list[int]) -> None:
         at_ms = int(time.time() * 1000)
         self._submit(lambda: self._journal.mark_undone(ids, at_ms))
+
+    def mark_edits(self, target: Target, edits: list[tuple[str, str]], *, undone: bool) -> None:
+        """The editor's own Undo or Redo went over ``edits`` (old file, new file): older history goes on behind them."""
+        at_ms = int(time.time() * 1000) if undone else None
+        place = (target.note_id, target.ord)
+        self._submit(lambda: self._journal.mark_edits(collection_id(target.media_dir), place, edits, at_ms))
 
     def copy_from(self, other: Path) -> None:
         self._submit(lambda: self._journal.copy_from(other))

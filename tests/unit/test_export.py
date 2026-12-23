@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import threading
@@ -232,3 +233,12 @@ def test_names_without_a_letter_the_zip_can_hold_are_called_field(world: World) 
     world.run([Note(10, "Basic", fields)], fields=tuple(fields))
     with zipfile.ZipFile(world.output) as archive:
         assert archive.namelist() == ["0001__note-10__field__001__field.mp3", "0002__note-10__Front__001__X.mp3"]
+
+
+def test_a_file_older_than_zip_knows_is_exported_all_the_same(world: World) -> None:
+    """Some restored or unpacked files are dated 1970."""
+    front = world.clips("old.mp3")
+    os.utime(world.media / "old.mp3", (0, 0))
+    world.run([note(1, Front=front)])
+    with zipfile.ZipFile(world.output) as archive:
+        assert len(archive.namelist()) == 1

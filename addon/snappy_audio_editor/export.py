@@ -220,7 +220,7 @@ class _Run:
         def done(item: Item) -> str:
             return f"{'Normalized and exported' if normalize else 'Exported'} {item.path.name} as {name(item)}."
 
-        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
             names = {item.path: name(item) for item in items}
             for path in self.files(items, make, done):
                 archive.write(path, arcname=names.get(path, path.name))

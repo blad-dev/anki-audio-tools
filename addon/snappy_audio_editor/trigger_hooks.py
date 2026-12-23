@@ -36,7 +36,7 @@ def _run(event: str, note: Any) -> None:
     if mw.col is None or not config.get(KEY):
         return
     if _triggers is None or _triggers.col is not mw.col:
-        _triggers = Triggers(mw.col, runtime.artifact_root(), _start)
+        _triggers = Triggers(mw.col, runtime.artifact_root(), _start, _alone)
         _triggers.on_changes = lambda changes: runtime.run_on_main(lambda: _publish(changes))
     triggers = _triggers
     jobs = jobs_for(event, note, config, lambda: runtime.batch_tools(config))
@@ -54,8 +54,14 @@ def _call(triggers: Triggers, job: Any) -> Callable[[str, dict[str, Any]], Any]:
 
 
 def _start(work: Callable[[], None]) -> None:
+    """Not in the thread Anki uses the collection in: it would wait for every render, and the user for it."""
     assert mw is not None
-    mw.taskman.run_in_background(work)
+    mw.taskman.run_in_background(work, uses_collection=False)
+
+
+def _alone(work: Callable[[], Any]) -> Any:
+    assert mw is not None
+    return mw.taskman.run_in_background(work).result()
 
 
 @runtime.main_thread_work("trigger_done")

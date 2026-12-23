@@ -74,8 +74,11 @@ def ask_destination(parent: Any, mode: str) -> str:
 
     extension = EXTENSIONS[mode]
     name = f"anki-audio-export-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}{extension}"
-    chosen, _filter = QFileDialog.getSaveFileName(parent, TITLE, name, FILTERS[mode])
-    if not chosen:
-        return ""
-    path = Path(chosen)
-    return str(path if path.suffix.lower() == extension else path.with_suffix(extension))
+    while True:
+        chosen, _filter = QFileDialog.getSaveFileName(parent, TITLE, name, FILTERS[mode])
+        if not chosen or Path(chosen).suffix.lower() == extension:
+            return chosen
+        path = Path(chosen)  # "Deck 1.2" keeps its ".2"
+        name = str(path.with_suffix(extension) if path.suffix.lower() in EXTENSIONS.values() else chosen + extension)
+        if not Path(name).exists():
+            return name  # else once more with the whole name: the window then asks whether to overwrite the file

@@ -28,6 +28,7 @@
         { "$ref": "#/$defs/RegionCommand" },
         { "$ref": "#/$defs/DenoiseCommand" },
         { "$ref": "#/$defs/WarmCommand" },
+        { "$ref": "#/$defs/TypingCommand" },
         { "$ref": "#/$defs/RemovePausesCommand" },
         { "$ref": "#/$defs/PitchHumCommand" },
         { "$ref": "#/$defs/PresetCommand" },
@@ -149,6 +150,16 @@
         "min_silence_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "min_speech_seconds": { "$ref": "#/$defs/PauseSeconds" },
         "preprocess_denoise": { "type": "boolean" }
+      }
+    },
+    "TypingCommand": {
+      "type": "object",
+      "description": "The user is typing in one of the note's fields, which Anki's page saves only 600 ms after the last key: sent at most every 500 ms.",
+      "required": ["cmd", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "const": "typing" },
+        "note": { "type": "string" }
       }
     },
     "WarmCommand": {

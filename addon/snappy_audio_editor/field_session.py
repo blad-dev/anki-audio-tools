@@ -148,6 +148,18 @@ class FieldSession:
             self._show(entry.filename, entry.base_filename, entry.state, entry.summary)
         return _STATUS[direction].format(self.summary)
 
+    def names(self, direction: str, steps: int) -> list[str]:
+        """The files ``jump`` passes, from the one shown now to the one shown then; none if it would do nothing."""
+        source = {"undo": self.undo, "redo": self.redo}.get(direction, [])
+        if steps < 1 or len(source) < steps:
+            return []
+        return [self.current_filename, *(entry.filename for entry in reversed(source[-steps:]))]
+
+    def rebase(self) -> None:
+        """The next edits start from the file as it is now."""
+        self.base_filename = self.current_filename
+        self.state = EditState()
+
     def restore(self, filename: str, base_filename: str, state: EditState, summary: str) -> str:
         """Show a file from the persistent history (its chain is read again afterwards); the status text."""
         self._show(filename, base_filename, state, summary)

@@ -34,6 +34,11 @@ class ReviewerEditor:
         """The card's note while its answer shows. Results that come later than that find none and are dropped."""
         return self.reviewer.card.note() if _shows_answer(self.reviewer) else None
 
+    def refresh(self) -> None:
+        """Read the note again: it may have been changed in Edit Current or the Browser since the card came."""
+        if self.note is not None:
+            self.reviewer.card.note(reload=True)
+
     def save(self) -> None:
         """Store the note, then have the card play the new file.
 

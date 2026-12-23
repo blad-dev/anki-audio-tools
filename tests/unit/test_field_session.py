@@ -234,3 +234,19 @@ def test_a_state_without_a_summary_is_named_in_the_menu_and_the_status() -> None
     fs.jump("undo", 1)
     assert fs.menus() == ([], ["Restored edit"])
     assert fs.restore("b.mp3", "source.wav", EditState(speed=1.5), "") == "Undid: b.mp3"
+
+
+def test_the_files_a_jump_passes_and_a_base_that_was_deleted() -> None:
+    fs = FieldSession(7, 0, "a.wav")
+    for name in ("b.mp3", "c.mp3"):
+        _edit(fs, 1.5, name, "Faster.")
+    assert fs.names("undo", 2) == ["c.mp3", "b.mp3", "a.wav"]
+    assert fs.names("undo", 1) == ["c.mp3", "b.mp3"]
+    assert fs.names("undo", 3) == fs.names("undo", 0) == fs.names("redo", 1) == fs.names("sideways", 1) == []
+    fs.jump("undo", 2)
+    assert fs.names("redo", 2) == ["a.wav", "b.mp3", "c.mp3"]
+    fs.jump("redo", 1)
+
+    fs.rebase()
+    assert (fs.base_filename, fs.current_filename, fs.state) == ("b.mp3", "b.mp3", EditState())
+    assert fs.names("undo", 1) == ["b.mp3", "a.wav"]

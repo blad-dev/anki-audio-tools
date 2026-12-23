@@ -143,6 +143,12 @@ def _on_main_window_did_init() -> None:
     runtime.on_main_window_did_init()
 
 
+def _on_profile_did_open() -> None:
+    from . import runtime
+
+    runtime.on_profile_did_open()
+
+
 def _on_profile_will_close() -> None:
     from . import runtime
 
@@ -235,6 +241,7 @@ def _register() -> None:
         hook.append(_timed(name, _guarded(fn, fallback)))
     anki_hooks.field_filter.append(_guarded(_on_field_filter, lambda text, *_: text))  # also off the main thread
     gui_hooks.main_window_did_init.append(_timed("main_window_did_init", _on_main_window_did_init))
+    gui_hooks.profile_did_open.append(_on_profile_did_open)
     gui_hooks.profile_will_close.append(_on_profile_will_close)
 
 

@@ -71,6 +71,8 @@ export interface FieldControls {
   ready: (() => void) | null; // cancels the wait for an edited file's metadata
   afterEdit: boolean;
   exhausted: boolean;
+  due: boolean; // a gesture held it back while the next pass, or the first one's file, was on its way
+  held: boolean; // a gesture holds the playback: it is paused, and goes on afterwards
   moved: boolean; // the cursor or selection moved while the audio was paused: the next Play starts from there
   copy: AudioCopy | null;
   // The graph (F-TB-07, F-GRA-01): asked for on this note, the analysis drawn, and how many were drawn.

@@ -137,5 +137,6 @@ def replace_sound_reference(
     reference: SoundReference,
     new_filename: str,
 ) -> str:
-    """Replace exactly ``reference`` with a new Anki sound tag."""
-    return f"{field_html[: reference.start]}[sound:{new_filename}]{field_html[reference.end :]}"
+    """Replace exactly ``reference`` with a new Anki sound tag, its name escaped as Anki does."""
+    name = html.escape(new_filename, quote=False)
+    return f"{field_html[: reference.start]}[sound:{name}]{field_html[reference.end :]}"
