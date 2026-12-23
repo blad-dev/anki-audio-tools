@@ -9,6 +9,8 @@ testpaths = ["tests/unit"]
 # A test that hangs says where, and ends the run.
 faulthandler_timeout = 600
 faulthandler_exit_on_timeout = true
+# A run in Anki leaves 250 MB, and /tmp may be memory: only a failed run keeps its files.
+tmp_path_retention_policy = "failed"
 markers = [
   "isolation_sentinel(title): the item may leave exactly these windows open",
   "preserve_e2e_config: skip the canonical config reset",
