@@ -262,6 +262,9 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled:
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
+    # A scroll, by this or by the click before, is told to the page with its next frame, and closes its tooltips: the
+    # pointer comes after that.
+    asked = time.monotonic_ns() // 1000
     point = wait_for_js_condition(
         target,
         f"""
@@ -274,8 +277,18 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled:
           }};
           // Scrolled out of the window, or under Anki's Tags area at its bottom, a click would hit something else.
           const reached = ({{ x, y }}) => node.contains(document.elementFromPoint(x, y));
-          if (!reached(middle())) node.scrollIntoView({{ block: "center" }});
-          return reached(middle()) ? middle() : null;
+          const drawn = window.__saeDrawn ??= {{}};
+          if (drawn.asked !== {asked}) {{
+            drawn.asked = {asked};
+            const over = () => {{ drawn.for = {asked}; }};
+            requestAnimationFrame(over);
+            setTimeout(over, 300); // a window that draws nothing
+          }}
+          if (drawn.for !== {asked}) return null;
+          if (reached(middle())) return middle();
+          node.scrollIntoView({{ block: "center" }});
+          drawn.asked = drawn.for = null;
+          return null;
         }})()
         """,
         lambda value: isinstance(value, dict),

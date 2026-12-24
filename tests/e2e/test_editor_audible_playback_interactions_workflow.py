@@ -20,7 +20,7 @@ from tests.e2e.audible_scenarios import (
 )
 from tests.e2e.cursor_helpers import shift_drag
 from tests.e2e.editor_helpers import button_selector, wait_for_generated_file
-from tests.e2e.helpers import click_selector
+from tests.e2e.helpers import click_selector, run_js
 from tests.e2e.playback_helpers import set_repeat, stop_audio, trusted_click
 
 pytestmark = [pytest.mark.shared_desktop]
@@ -44,6 +44,17 @@ def test_audible_replacing_selection_during_repeat_cancels_the_old_region(anki_m
             durationToleranceMs=190,
             maxTransitionMs=250,
             sourcePositionToleranceMs=80,
+        )
+
+
+def test_audible_selection_ends_where_it_should_in_a_hidden_window(anki_mw) -> None:
+    """No frames are drawn there, and the page hears of the clip's position only every 250 ms."""
+    with audible_editor(anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=3000, selection=(0.2, 0.26)) as (editor, _note):
+        run_js(editor.web, "window.requestAnimationFrame = () => 1")
+        trusted_click(editor, SELECTION_PLAY)
+        wait_for_audio(editor, lambda value: value["playCalls"] == 1 and value["state"]["state"] == "stopped")
+        expect_heard(
+            finish_audible_capture(editor), [segment(2000, 2600, 80, 80)], durationToleranceMs=80, maxTransitionMs=250
         )
 
 

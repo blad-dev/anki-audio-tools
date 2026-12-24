@@ -536,7 +536,7 @@ class Runtime extends Playback implements MenuHost {
       audio.hidden = true;
       audio.addEventListener("ended", () => this.onEnded(field, audio));
       audio.addEventListener("pause", () => this.onPaused(field, audio));
-      audio.addEventListener("timeupdate", () => this.atWindowEnd(field, audio)); // frames stop in a hidden window
+      audio.addEventListener("timeupdate", () => this.untilWindowEnd(field, audio)); // frames stop in a hidden window
       audio.addEventListener("error", () => {
         // Also before Play: the pointer has reached the toolbar, or a graph was drawn.
         if (field.state === "playing" || (!this.busy && this.fields.get(field.ord) === field)) this.explainError(field, audio);

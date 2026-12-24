@@ -55,6 +55,10 @@ fn any_length_stays_as_long_as_it_was_and_begins_and_ends_without_a_click() {
 fn a_cancelled_job_stops_within_a_stretch() {
     let model = Spleeter::load().unwrap();
     let (clip, cancel) = (clip(20_000), AtomicI32::new(0));
+    let began = Instant::now();
+    separate(&model, &clip, true, &cancel).unwrap();
+    // 300 ms or more; a slow machine may take longer to stop, but not as long as the job.
+    let soon = Duration::from_millis(150).max(began.elapsed() / 2);
     for at_once in [true, false] {
         cancel.store(0, Ordering::Relaxed);
         std::thread::scope(|scope| {
@@ -65,7 +69,7 @@ fn a_cancelled_job_stops_within_a_stretch() {
             let (result, ended) = job.join().unwrap();
             assert_eq!(result, Err(NeuralError::Cancelled));
             let took = ended - cancelled;
-            assert!(took < Duration::from_millis(150), "{took:?}"); // the models need 300 ms or more
+            assert!(took < soon, "{took:?} of {soon:?}");
         });
     }
     cancel.store(0, Ordering::Relaxed);

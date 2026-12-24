@@ -123,6 +123,13 @@ export abstract class Playback {
     return true;
   }
 
+  // Without frames only the clip's own event says how far it is, every 250 ms: a timer sees an end before the next one.
+  protected untilWindowEnd(field: FieldControls, audio: HTMLAudioElement): void {
+    if (this.atWindowEnd(field, audio) || field.state !== "playing" || audio.paused) return;
+    const left = (field.windowEnd - audio.currentTime * 1000) / audio.playbackRate;
+    if (left < 400) setTimeout(() => this.untilWindowEnd(field, audio), left);
+  }
+
   // The toolbar's Play and the graph area's (F-GRA-03).
   private setPlayState(field: FieldControls, state: PlayState): void {
     if (field.state === state) return;
