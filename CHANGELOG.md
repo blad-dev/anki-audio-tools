@@ -21,7 +21,8 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 
 - The record buttons are shown from the start, and Record draws the graph by itself.
 - Your recording starts where the speaker's voice does, and can be dragged.
-- Your last ten attempts stay in the graph, to choose, hear, copy and remove.
+- Your last ten attempts stay in the graph, to choose, hear, copy and remove. Redraw asks before it takes them away.
+- The countdown before a recording can be called off, with Record or Esc.
 - Compare plays the speaker and then you. Closeness says how close your melody is.
 - The graph shows the microphone's volume while you speak.
 - When you leave a note, its recordings can go to Anki's trash.

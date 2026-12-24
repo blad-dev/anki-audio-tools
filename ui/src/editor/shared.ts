@@ -179,6 +179,8 @@ export interface Menus {
   working(field: FieldControls, busy: boolean): void;
   /** No tooltip until the pointer or the focus reaches something again. */
   untip(): void;
+  /** Whether Redraw waits for an answer first, as there are attempts on the graph (SPEC C45). */
+  asks(field: FieldControls): boolean;
   /** After a copy its status offers to remove it again (SPEC C18). */
   offerRemoval(field: FieldControls, copied: Copied): void;
   /** A click anywhere: closes the menu when outside it; true when the click belonged to the menu. */

@@ -671,7 +671,7 @@ class Runtime extends Playback implements MenuHost {
     } else if (isTake(command)) {
       this.withMenus(field, (menus) => menus.record(field, command));
     } else if (command === "graph") {
-      this.analyze(field, true);
+      if (!this.menus?.asks(field)) this.analyze(field, true);
     } else if (command === "settings") {
       this.send({ cmd: "settings", note: this.note, ord: field.ord });
     } else if (isRegion(command)) {

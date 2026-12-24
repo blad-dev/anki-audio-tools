@@ -127,6 +127,8 @@
  "The file is deleted there after about 3 days.": "Tệp sẽ bị xóa ở đó sau khoảng 3 ngày.",
  "The file stays there: you cannot delete it.": "Tệp sẽ ở lại đó: bạn không thể xóa.",
  "The microphone stopped by itself. What it recorded until then is kept.": "Micrô tự dừng. Phần đã ghi đến lúc đó vẫn được giữ lại.",
+ "The minimum speed must not be above the maximum speed.": "Tốc độ tối thiểu không được lớn hơn tốc độ tối đa.",
+ "The minimum volume must not be above the maximum volume.": "Âm lượng tối thiểu không được lớn hơn âm lượng tối đa.",
  "The note was loaded again, and that ended the recording.": "Ghi chú đã được tải lại nên việc ghi âm đã kết thúc.",
  "The recording stopped by itself after {0} min.": "Bản ghi âm đã tự dừng sau {0} phút.",
  "The settings could not be saved: {0}": "Không thể lưu cài đặt: {0}",

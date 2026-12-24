@@ -31,6 +31,7 @@ function pass(ms: number): void {
 
 function drawn(filename = "a.wav", ord = 0): void {
   root(ord).querySelector<HTMLButtonElement>('[data-sae-command="graph"]')!.click();
+  root(ord).querySelector<HTMLButtonElement>(`[data-testid="sae-redraw-go-${ord}"]`)?.click(); // yes, without the attempts
   receive({
     type: "graph", ord, file: 0, filename, duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300,
     times_ms: [0, 10, 20, 30], pitch_hz: [100, 150, 200, 300], intensity: [0, 0.5, 1, 0.5], decoder: "praat",
@@ -587,6 +588,77 @@ describe("New buttons on the graph, from Settings", () => {
   });
 });
 
+describe("A countdown that is called off (SPEC C44)", () => {
+  const status = () => root().querySelector(".sae-status")!.textContent;
+  beforeEach(() => {
+    drawn();
+    recorded();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    sent = [];
+    runtime.receive({ type: "defaults", note: "n1", ord: 0, quick: { voice_recording_countdown_seconds: 3 }, play: { repeat: false, pause: 0 } });
+    button("record-voice").click();
+    vi.advanceTimersByTime(1000);
+  });
+
+  const calledOff = () => {
+    vi.advanceTimersByTime(9000);
+    expect([commands("record"), status(), button("slower").disabled]).toEqual([[], "Recording canceled.", false]);
+    expect([button("record-voice").title, button("record-voice").disabled]).toEqual(["Record your voice for this graph", false]);
+    expect(graph().take!.phase).toBe("ready"); // the attempt before it is there again
+  };
+
+  it("by a second press on Record", () => {
+    expect([button("record-voice").title, button("record-voice").disabled]).toEqual(["Cancel the countdown", false]);
+    button("record-voice").click();
+    calledOff();
+  });
+
+  it("by Esc, which then does nothing else", () => {
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    calledOff();
+  });
+
+  it("but Esc is Anki's when nothing counts, and once Python records", () => {
+    vi.advanceTimersByTime(2000);
+    expect([commands("record").length, button("record-voice").disabled]).toEqual([1, true]);
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe("Redraw with attempts on the graph (SPEC C45)", () => {
+  const status = () => root().querySelector(".sae-status")!;
+  const choose = (name: string) => status().querySelector<HTMLButtonElement>(`[data-testid="sae-redraw-${name}-0"]`)!.click();
+  beforeEach(() => {
+    drawn();
+    recorded();
+    sent = [];
+    button("graph").click();
+  });
+
+  it("asks first, and keeps them", () => {
+    expect([commands("analyze"), graph().take!.phase]).toEqual([[], "ready"]);
+    expect(status().textContent).toContain("Redraw removes your attempts from the graph (1).");
+    choose("keep");
+    expect([commands("analyze"), graph().take!.phase, status().textContent]).toEqual([[], "ready", ""]);
+  });
+
+  it("removes them when told so, and says nothing about a line that is gone", () => {
+    choose("go");
+    expect([commands("analyze").length, graph().take]).toEqual([1, null]);
+    receive({
+      type: "graph", file: 0, filename: "a.wav", duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300,
+      times_ms: [0, 10], pitch_hz: [100, 150], intensity: [0, 0.5], decoder: "praat",
+    });
+    expect(status().textContent).toBe("");
+    button("graph").click(); // no attempts any more: at once
+    expect(commands("analyze").length).toBe(2);
+  });
+});
+
 describe("The countdown before a recording (F-TB-21)", () => {
   it("counts down over the graph and in the status line, then records", () => {
     drawn();
@@ -607,7 +679,7 @@ describe("The countdown before a recording (F-TB-21)", () => {
       expect([number()!.textContent, number()!.getAttribute("aria-label")]).toEqual([String(left), `Recording starts in ${left}s`]);
       expect(graph().status).toBe(`Recording starts in ${left}s`);
       expect(commands("record")).toEqual([]);
-      expect(button("record-voice").disabled).toBe(true);
+      expect([button("record-voice").title, button("play").disabled]).toEqual(["Cancel the countdown", true]);
       vi.advanceTimersByTime(1000);
     }
     expect(number()).toBeNull();

@@ -127,6 +127,8 @@
  "The file is deleted there after about 3 days.": "檔案約 3 天後會在那裡被刪除。",
  "The file stays there: you cannot delete it.": "檔案會一直保留在那裡，您無法刪除。",
  "The microphone stopped by itself. What it recorded until then is kept.": "麥克風自行停止了。先前錄下的內容已保留。",
+ "The minimum speed must not be above the maximum speed.": "最小速度不能大於最大速度。",
+ "The minimum volume must not be above the maximum volume.": "最小音量不能大於最大音量。",
  "The note was loaded again, and that ended the recording.": "筆記已重新載入，錄音因此結束。",
  "The recording stopped by itself after {0} min.": "錄音已在 {0} 分鐘後自動停止。",
  "The settings could not be saved: {0}": "無法儲存設定：{0}",

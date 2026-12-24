@@ -245,7 +245,7 @@ class SplitMenus implements Menus {
       this.graphs.get(field)?.settings?.sync();
     } else if (button.dataset.saeGraphDraw !== undefined) {
       this.close(false);
-      host.analyze(field, true);
+      if (!this.asks(field)) host.analyze(field, true);
     } else if (button.dataset.saeChoice !== undefined && isChoice(menu.kind)) {
       const choice = button.dataset.saeChoice;
       if (menu.kind === "reduce-size") {
@@ -656,6 +656,26 @@ class SplitMenus implements Menus {
       this.host.send({ cmd: "remove-copy", note: this.host.note, ord: field.ord, copied });
     });
     field.status.append(action);
+  }
+
+  /** Whether Redraw waits for an answer, as it takes the attempts away (SPEC C45). */
+  asks(field: FieldControls): boolean {
+    const count = this.voices.count(field);
+    if (!count) return false;
+    const answer = (name: string, text: string, then: () => void): HTMLButtonElement => {
+      const node = button({ "data-testid": `sae-redraw-${name}-${field.ord}` }, text);
+      node.addEventListener("click", () => {
+        if (this.host.busy) return;
+        this.host.setStatus(field, "info", "");
+        then();
+      });
+      return node;
+    };
+    const keep = answer("keep", t`Keep them`, () => {});
+    this.host.setStatus(field, "info", t`Redraw removes your attempts from the graph (${count}).`);
+    field.status.append(keep, answer("go", t`Redraw`, () => this.host.analyze(field, true)));
+    if (field.root.contains(document.activeElement)) keep.focus();
+    return true;
   }
 
   // A popover's title row, with what belongs beside the title and the button that makes its values the defaults (F-SPL-04).
@@ -1137,7 +1157,12 @@ class SplitMenus implements Menus {
 
   private onKeyDown(event: KeyboardEvent): void {
     const menu = this.menu;
-    if (!menu) return;
+    if (!menu) {
+      if (event.key !== "Escape" || !this.voices.callOff()) return;
+      event.preventDefault(); // Anki's Add window would close
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();

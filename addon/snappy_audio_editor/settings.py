@@ -10,7 +10,7 @@ from .editor_mount import PLAY_KEYS, marker_interval, play_settings, play_value
 from .engine_client import FILES_AT_ONCE, files_at_once
 from .field_session import normalize_history_size
 from .l10n import SETTING as LANGUAGE
-from .l10n import chosen_language
+from .l10n import chosen_language, tr
 from .presets import KEY as PRESETS
 from .presets import read_presets
 from .recording import PATIENCE, REMIND
@@ -92,6 +92,10 @@ def checked(raw: object) -> dict[str, Any]:
     for key, value in config.items():
         if value is None or (key in (PRESETS, RULES) and not isinstance(value, list)):
             raise ValueError(f"{INVALID}: {key}")
+    if config["min_speed"] > config["max_speed"]:
+        raise ValueError(tr("The minimum speed must not be above the maximum speed."))
+    if config["min_volume_db"] > config["max_volume_db"]:
+        raise ValueError(tr("The minimum volume must not be above the maximum volume."))
     read_presets(config)
     check_rules(config)
     return config

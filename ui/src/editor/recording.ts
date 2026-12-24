@@ -13,6 +13,7 @@ import { JUST_STARTED_MS, type FieldControls, type MenuHost, type PlayState, typ
 import { t } from "../shared/t";
 
 const TEXT = {
+  cancel: [t`Cancel`, t`Cancel the countdown`],
   record: [t`Record`, t`Record your voice for this graph`],
   stop: [t`Stop`, t`Stop recording your voice`],
   play: [t`Play yours`, t`Play your latest recording`],
@@ -20,6 +21,7 @@ const TEXT = {
   recording: t`Recording...`,
   silence: t`Recording... The microphone hears nothing yet.`,
   drag: t`Drag your line sideways if it does not start with the voice.`,
+  canceled: t`Recording canceled.`,
   unheard: t`No voice was heard. Check the microphone.`,
   stopping: t`Stopping recording...`,
   analyzing: t`Analyzing...`,
@@ -115,6 +117,7 @@ export class Voices {
     const voice = this.voices.get(field);
     if (host.busy) {
       if (command === "record-voice" && voice?.phase === "recording") this.stop(field, voice);
+      else if (command === "record-voice") this.callOff();
     } else if (command === "record-voice") {
       if (this.drawn(field)) this.begin(field);
       else this.drawFirst(field);
@@ -158,10 +161,26 @@ export class Voices {
         voice.timer = window.setTimeout(() => tick(left - 1), 1000);
       } else {
         voice.timer = 0;
+        this.sync(field);
         host.send({ cmd: "record", note: host.note, ord: field.ord, file: field.file, settings: host.graphSettings(field.ord) });
       }
     };
     tick(host.quickValue(field.ord, "voice_recording_countdown_seconds"));
+    if (voice.timer) this.sync(field);
+  }
+
+  /** End a countdown (SPEC C44); false when none runs. */
+  callOff(): boolean {
+    const field = this.host.busy;
+    if (!field || !this.voices.get(field)?.timer) return false;
+    this.abandon(field);
+    this.host.setStatus(field, "info", TEXT.canceled);
+    return true;
+  }
+
+  /** How many attempts the field's graph shows. */
+  count(field: FieldControls): number {
+    return this.kept(field).length;
   }
 
   private stop(field: FieldControls, voice: Voice): void {
@@ -491,9 +510,10 @@ export class Voices {
     const busy = field.root.dataset.busy === "true";
     const locked = busy || !this.drawn(field);
     const recording = voice?.phase === "recording";
+    const counting = busy && !!voice?.timer;
     const playing = voice?.playback === "playing";
     const silent = locked || voice?.phase !== "ready";
-    show(find("record-voice"), recording ? TEXT.stop : TEXT.record, recording ? SQUARE : icon("circle"), (busy && !recording) || this.host.engine !== "");
+    show(find("record-voice"), recording ? TEXT.stop : counting ? TEXT.cancel : TEXT.record, recording || counting ? SQUARE : icon("circle"), (busy && !recording && !counting) || this.host.engine !== "");
     show(find("play-recording"), playing ? TEXT.pause : TEXT.play, icon(playing ? "pause" : "play"), silent);
     const compare = field.root.querySelector<HTMLButtonElement>(".sae-compare");
     const [name, title] = this.comparing === field ? TEXT.comparing : TEXT.compare;

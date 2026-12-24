@@ -127,6 +127,8 @@
  "The file is deleted there after about 3 days.": "Die Datei wird dort nach etwa 3 Tagen gelöscht.",
  "The file stays there: you cannot delete it.": "Die Datei bleibt dort: Du kannst sie nicht löschen.",
  "The microphone stopped by itself. What it recorded until then is kept.": "Das Mikrofon hat von selbst aufgehört. Was bis dahin aufgenommen wurde, bleibt erhalten.",
+ "The minimum speed must not be above the maximum speed.": "Die minimale Geschwindigkeit darf nicht über der maximalen liegen.",
+ "The minimum volume must not be above the maximum volume.": "Die minimale Lautstärke darf nicht über der maximalen liegen.",
  "The note was loaded again, and that ended the recording.": "Die Notiz wurde neu geladen, und das hat die Aufnahme beendet.",
  "The recording stopped by itself after {0} min.": "Die Aufnahme wurde nach {0} min von selbst beendet.",
  "The settings could not be saved: {0}": "Die Einstellungen konnten nicht gespeichert werden: {0}",
