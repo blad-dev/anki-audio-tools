@@ -134,6 +134,16 @@ def wait_for_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOU
     raise TimeoutError(f"Timed out waiting for selector: {selector}\nDOM excerpt: {body}")
 
 
+# The box in the page's pixels: up to Chromium 127 (Anki 25.09) an enlarged element's comes in its own.
+PAGE_BOX = """((node) => {
+  const { left, top, width, height } = node.getBoundingClientRect();
+  let size = 1;
+  if (!("currentCSSZoom" in Element.prototype))
+    for (let at = node; at; at = at.parentElement) size *= Number(getComputedStyle(at).zoom) || 1;
+  return new DOMRect(left * size, top * size, width * size, height * size);
+})"""
+
+
 def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) -> None:
     deadline = time.time() + timeout
     result: list[str | None] = [None]
@@ -157,10 +167,10 @@ def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) 
                 style.pointerEvents === "none" ||
                 Number(style.opacity) === 0
               ) return `style:${{style.display}}:${{style.visibility}}:${{style.pointerEvents}}:${{style.opacity}}`;
-              let rect = node.getBoundingClientRect();
+              let rect = {PAGE_BOX}(node);
               if (rect.bottom <= 0 || rect.top >= window.innerHeight) {{
                 node.scrollIntoView({{ block: "center", inline: "nearest" }});
-                rect = node.getBoundingClientRect();
+                rect = {PAGE_BOX}(node);
               }}
               if (rect.width <= 0 || rect.height <= 0) return `geometry:${{rect.width}}x${{rect.height}}`;
               const left = Math.max(0, rect.left);
@@ -259,7 +269,7 @@ def trusted_pointer_to_selector(target, selector: str, *, click: bool, disabled:
           const node = document.querySelector({json.dumps(selector)});
           if (!node || (node.disabled || node.getAttribute('aria-disabled') === 'true') !== {json.dumps(disabled)}) return null;
           const middle = () => {{
-            const rect = node.getBoundingClientRect();
+            const rect = {PAGE_BOX}(node);
             return {{ x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }};
           }};
           // Scrolled out of the window, or under Anki's Tags area at its bottom, a click would hit something else.

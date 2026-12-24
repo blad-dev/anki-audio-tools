@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import pytest
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, import_runtime_addon_module
 from tests.e2e.dialog_helpers import open_settings_dialog, settings_dialog
-from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
+from tests.e2e.helpers import click_selector, run_js, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 
 # Also of the quieter text (SPEC C38), for which Anki's own colour (--fg-subtle) has less.
@@ -53,6 +56,40 @@ def test_the_config_button_of_anki_opens_settings(anki_mw) -> None:
     assert action() is not False  # False: Anki opens its JSON editor
     wait_for_condition(lambda: settings_dialog() is not None, timeout=5, message="Settings did not open")
     settings_dialog().close()
+
+
+@pytest.mark.parametrize("already_open", [False, True], ids=["closed before", "open before"])
+def test_settings_can_be_used_over_ankis_list_of_add_ons(anki_mw, already_open: bool) -> None:
+    """That list blocks all of Anki's windows while it is open, and Settings stood there frozen (owner, 2026-12-24)."""
+    from aqt.addons import AddonsDialog
+
+    before = open_settings_dialog(anki_mw) if already_open else None
+    listed = AddonsDialog(anki_mw.addonManager)
+    try:
+        row = next(row for row, addon in enumerate(listed.addons) if addon.dir_name == ADDON_NUMERIC_ID)
+        listed.form.addonList.setCurrentRow(row)
+        listed.form.config.click()
+        wait_for_condition(lambda: settings_dialog() is not None, message="Settings did not open")
+        dialog = settings_dialog()
+        assert before is None or dialog is before
+        box = "document.querySelector('[data-testid=\"compare-after-recording\"]')"
+        wait_for_js_condition(dialog, f"!!{box}", bool)
+        run_js(dialog, f"{box}.scrollIntoView({{ block: 'center' }})")
+        middle = f"(({{ x, y, width, height }}) => [x + width / 2, y + height / 2])({box}.getBoundingClientRect())"
+        x, y = wait_for_js_condition(dialog, middle, lambda at: 0 < at[1] < dialog.height())
+        # Through the window, as a user's click comes: Qt drops it there when another window blocks this one.
+        QTest.mouseClick(
+            dialog.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(round(x), round(y))
+        )
+        wait_for_js_condition(dialog, f"{box}.checked", bool, timeout=3.0)
+        dialog.may_close = None  # what was changed is not saved here
+        dialog.close()
+        assert QApplication.activeModalWidget() is listed, "the list is in use again"
+    finally:
+        if settings_dialog() is not None:
+            settings_dialog().may_close = None
+            settings_dialog().close()
+        listed.close()
 
 
 def test_settings_dialog_uses_anki_dark_theme_classes_and_readable_colors(anki_mw) -> None:

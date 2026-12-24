@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from aqt import mw
-from aqt.qt import QDialog, QOpenGLContext, Qt, QUrl, QVBoxLayout
+from aqt.qt import QApplication, QDialog, QOpenGLContext, Qt, QUrl, QVBoxLayout
 from aqt.webview import AnkiWebView
 
 from . import runtime
@@ -237,7 +237,8 @@ class DialogHost:
         over: Any = None,
         size: tuple[int, int] | None = None,
     ) -> HostDialog:
-        """Show the window. ``over``: the window it stands over and blocks, with all the others, until it is closed.
+        """Show the window. ``over``: the window it stands over and blocks, with all the others, until it is closed. Not
+        given, it is the one that blocks all others now, such as Anki's list of add-ons: this one would freeze under it.
         ``size``: the least it may have, for a view that needs more than the others."""
         dialog = self._kept
         if dialog is None or dialog.in_use:
@@ -253,15 +254,28 @@ class DialogHost:
         dialog.setWindowTitle(title)
         dialog.setMinimumSize(*(size or MINIMUM))
         dialog.enlarge(size_percent(runtime.config()), size or SIZE)
-        dialog.setWindowModality(Qt.WindowModality.NonModal if over is None else Qt.WindowModality.ApplicationModal)
         if view is not None and controller is not None:
             dialog.show_view(view, controller)
+        self._show(dialog, over or QApplication.activeModalWidget())
+        return dialog
+
+    def to_front(self, dialog: HostDialog) -> None:
+        """An open window, which another one may block by now."""
+        blocking = QApplication.activeModalWidget()
+        if blocking is not None and blocking is not dialog:
+            dialog.hide()  # Qt takes a new modality only at the next show
+            self._show(dialog, blocking)
+        dialog.raise_()
+        dialog.activateWindow()
+
+    @staticmethod
+    def _show(dialog: HostDialog, over: Any) -> None:
+        dialog.setWindowModality(Qt.WindowModality.NonModal if over is None else Qt.WindowModality.ApplicationModal)
         handle, below = dialog.windowHandle(), (over or mw).windowHandle()
         if handle is not None and below is not None:
             handle.setTransientParent(below)
         dialog.show()
         dialog.raise_()
-        return dialog
 
     def closed(self, dialog: HostDialog) -> None:
         """Keep the session's window (hidden, its page clears its view); destroy any other."""

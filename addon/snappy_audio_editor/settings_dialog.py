@@ -60,8 +60,7 @@ def open_settings(on_closed: Closed | None = None) -> HostDialog:
     dialog, controller = _open
     if on_closed is not None:
         controller.waiting.append(on_closed)
-    dialog.raise_()
-    dialog.activateWindow()
+    host().to_front(dialog)
     return dialog
 
 
