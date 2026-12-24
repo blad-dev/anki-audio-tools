@@ -13,6 +13,7 @@ from tests.e2e.audible_capture import AUDIBLE_SOURCE_NAME, finish_audible_captur
 from tests.e2e.audible_scenarios import (
     SELECTION_PLAY,
     audible_editor,
+    audio_probe_js,
     expect_heard,
     segment,
     silence,
@@ -33,14 +34,23 @@ def test_audible_replacing_selection_during_repeat_cancels_the_old_region(anki_m
     ) as (editor, _note):
         trusted_click(editor, SELECTION_PLAY)
         wait_for_audio(editor, lambda value: value["currentTimeMs"] >= 2500)
+        # A slow computer's page gets the drag late: the old sound has to end where it was let go, not where we asked.
+        run_js(
+            editor.web,
+            f"addEventListener('pointerup', () => {{ window.__dropped = {audio_probe_js()} }},"
+            " { capture: true, once: true })",
+        )
         shift_drag(editor, 0.6, 0.7)
         wait_for_audio(editor, lambda value: value["playCalls"] == 2 and value["currentTimeMs"] >= 6400)
+        dropped = round(wait_for_js(editor.web, "__dropped")["currentTimeMs"])
+        print(f"the drag ended at {dropped} ms")
+        assert 2500 <= dropped < 2950  # still in the old selection
         set_repeat(editor, False)
         wait_for_audio(editor, lambda value: value["playCalls"] == 2 and value["state"]["state"] == "stopped")
         expect_heard(
             finish_audible_capture(editor),
             # The old pass is stopped before the new one starts: a slow machine can hear a gap between them.
-            [segment(2000, 2500, 80, 180), silence(0, 40), segment(6000, 7000, 90, 130)],
+            [segment(2000, dropped, 80, 130), silence(0, 40), segment(6000, 7000, 90, 130)],
             durationToleranceMs=190,
             maxTransitionMs=250,
             sourcePositionToleranceMs=80,

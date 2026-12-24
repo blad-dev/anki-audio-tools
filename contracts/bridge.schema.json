@@ -73,13 +73,14 @@
     },
     "RecordStopCommand": {
       "type": "object",
-      "description": "Stop the field's running recording and analyze the take (F-TB-21).",
+      "description": "Stop the field's running recording and analyze the take (F-TB-21); with drop, keep nothing of it: the page knows of none.",
       "required": ["cmd", "note", "ord"],
       "additionalProperties": false,
       "properties": {
         "cmd": { "const": "record-stop" },
         "note": { "type": "string" },
-        "ord": { "type": "integer", "minimum": 0 }
+        "ord": { "type": "integer", "minimum": 0 },
+        "drop": { "type": "boolean" }
       }
     },
     "StopCommand": {

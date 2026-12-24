@@ -352,11 +352,12 @@ export interface RecordCommand {
   settings: GraphSettings;
 }
 
-/** Stop the field's running recording and analyze the take (F-TB-21). */
+/** Stop the field's running recording and analyze the take (F-TB-21); with drop, keep nothing of it: the page knows of none. */
 export interface RecordStopCommand {
   cmd: "record-stop";
   note: string;
   ord: number;
+  drop?: boolean;
 }
 
 /** Stop the field's running edit, or the graph the user waits for; the note stays as it is (SPEC C32). */

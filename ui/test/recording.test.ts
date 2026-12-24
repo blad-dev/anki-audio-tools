@@ -135,6 +135,31 @@ describe("The Record / Play yours panel", () => {
   });
 });
 
+describe("Stop just before the recording", () => {
+  const key = (command: string) => (runtime as unknown as { key(command: string): void }).key(command);
+  const analyzed = { type: "graph", ord: 1, file: 0, filename: "b.wav", duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300, times_ms: [0, 10], pitch_hz: [100, 300], intensity: [0, 1], decoder: "praat" };
+
+  it("while the graph for it is drawn: it does not begin when the graph comes all the same", async () => {
+    button("record-voice", 1).click();
+    key("stop");
+    expect(commands("stop")).toHaveLength(1);
+    receive(analyzed);
+    await new Promise((done) => setTimeout(done, 5));
+    receive({ type: "status", ord: 1, kind: "info", text: "Stopped." });
+    expect(commands("record")).toEqual([]);
+    expect(root(1).dataset.busy).toBeUndefined();
+  });
+
+  it("whose word comes late, when it has begun: Python ends what has no Stop here any more", () => {
+    drawn("b.wav", 1);
+    button("record-voice", 1).click();
+    receive({ type: "status", ord: 1, kind: "info", text: "Stopped." });
+    receive({ type: "recording", ord: 1, state: "recording" });
+    receive({ type: "recording", ord: 1, state: "recording", level: 0.5 });
+    expect(commands("record-stop")).toEqual([{ cmd: "record-stop", note: "n1", ord: 1, drop: true }]);
+  });
+});
+
 describe("Record without a graph (SPEC C42)", () => {
   const analyzed = (event: Record<string, unknown> = {}) =>
     receive({

@@ -395,11 +395,12 @@ if TYPE_CHECKING:
 
 
     class RecordStopCommand(TypedDict):
-        """Stop the field's running recording and analyze the take (F-TB-21)."""
+        """Stop the field's running recording and analyze the take (F-TB-21); with drop, keep nothing of it: the page knows of none."""
 
         cmd: Literal["record-stop"]
         note: str
         ord: int
+        drop: NotRequired[bool]
 
 
     class StopCommand(TypedDict):

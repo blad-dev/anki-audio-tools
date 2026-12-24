@@ -28,6 +28,7 @@ export class NotePage {
   private load = 0;
   private writes = 0;
   private unsaved = false; // the user has typed since Anki's page last stored something for us
+  private touched = false; // the user has typed into this note
   private last: Promise<void> = Promise.resolve();
 
   constructor(
@@ -50,9 +51,12 @@ export class NotePage {
     if (!other && answers === undefined && same) return;
     this.shown = now;
     this.said = [...now.fields];
-    if (other) this.load += 1;
+    if (other) {
+      this.load += 1;
+      this.touched = false;
+    }
     const { load, writes } = this;
-    this.send({ cmd: "note", load, writes, id: now.id, mid: now.mid, fields: this.said, ...(answers === undefined ? {} : { answers }) });
+    this.send({ cmd: "note", load, writes, id: now.id, mid: now.mid, fields: this.said, ...(this.touched ? { typed: true } : {}), ...(answers === undefined ? {} : { answers }) });
   }
 
   /** Python's ``answers``th question what the fields have now; ``typed``: with what the user has just typed. */
@@ -64,7 +68,7 @@ export class NotePage {
   }
 
   typed(): void {
-    this.unsaved = true;
+    this.unsaved = this.touched = true;
   }
 
   /** Our ``writes``th change, made for the note that was Python's ``load``th: ``changes`` by the fields' positions. */

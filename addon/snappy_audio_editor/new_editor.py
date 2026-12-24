@@ -28,7 +28,7 @@ class NewEditorNote(StandIn):
         self.newest = _newest_note()  # of the collection, for the Add window
         self.added = 0  # a note that is new there, perhaps from this Add window
         self._known: list[str] = []  # the fields as the page has them
-        self._due: list[str] = []  # what the page should have had for this note when it named it, but did not
+        self._due: list[str] = []  # what Anki has stored for this note, until we change it
         self._load = 0  # which of the page's notes ``note`` is
         self._writes = 0
         self._asked = 0
@@ -64,6 +64,7 @@ class NewEditorNote(StandIn):
     def write(self) -> None:
         assert mw is not None and mw.col is not None and self.note is not None
         self._writes += 1
+        self._due = []
         changes = {
             ord_: mw.col.media.escape_media_filenames(value)
             for ord_, (value, known) in enumerate(zip(self.note.fields, self._known, strict=True))
@@ -78,13 +79,15 @@ class NewEditorNote(StandIn):
         from . import editor as editor_glue
 
         fields = [str(text) for text in said["fields"]]
-        # Anki's page can name a note before it has its fields: it was told with those of the note before.
-        if said["load"] != self._load or self.note is None or (self._due and fields == self._due):
+        # Anki's page can have the text of the note before in this one, and correct it a moment later: the note begins
+        # anew then. What the user has typed or taken out is no such correction.
+        corrected = self.note is not None and fields == self._due != self.note.fields and not said.get("typed")
+        if said["load"] != self._load or self.note is None or corrected:
             if self.added and self.note is not None and self.note.mid == int(said["mid"]):
                 _on_added(self.added)  # the page starts the next note once it has added one
             self._load, self._known = said["load"], fields
             self.note, stored = _note(int(said["id"]), int(said["mid"]), fields)
-            self._due = stored if stored != fields and not self.adding else []
+            self._due = [] if self.adding else stored
             if self.note is None:
                 editor_glue.close(self)
             else:
@@ -94,7 +97,6 @@ class NewEditorNote(StandIn):
             editor_glue.close(self)
         elif said["writes"] == self._writes and fields != self.note.fields:
             self.note.fields[:] = self._known = fields
-            self._due = []
             self.unsaved = True
             editor_glue.on_field_changed_by_user(self.note)
             editor_glue.show_new_audio(self)

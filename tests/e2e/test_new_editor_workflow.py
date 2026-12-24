@@ -70,14 +70,17 @@ def stored(anki_mw, note: Any) -> list[str]:
 def show(editor: Any, note: Any) -> None:
     """Anki 26's page sometimes drops the load of a note on a slow machine, and stays at the one before: once more.
 
-    And while it is still busy with the note before, it can write that one's text into the next note, without us too
-    (seen 2026-12-24, Anki 26.11 and 26.12b1, 19 of 24 times on a busy processor): not before it has nothing to do."""
-    idle = "requestIdleCallback(() => setTimeout(() => requestIdleCallback(() => { window.__idle = true }), 100))"
-    run_js(editor.web, f"window.__idle = false; {idle}")
-    wait_for_js_condition(editor.web, "window.__idle", bool, timeout=20.0)
+    600 ms after it has loaded a note it stores the text of each field, in the note it shows by then: with a slow
+    answer to the load of the next one that gets the text of the note before (Anki 26.11 and 26.12b1, without us too).
+    So the page has asked for nothing more for a while first, and then it saves, as when Anki's browser goes on."""
+    run_js(editor.web, "performance.clearResourceTimings(); window.__from = performance.now()")
+    asked = "performance.getEntriesByType('resource').map((each) => each.responseEnd)"
+    wait_for_js_condition(
+        editor.web, f"performance.now() - Math.max(window.__from, ...{asked}) > 400", bool, timeout=20.0
+    )
     page = "getNoteInfo().id"
     for _ in range(3):
-        editor.set_note(note)
+        editor.call_after_note_saved(lambda: editor.set_note(note))
         with suppress(TimeoutError):
             wait_for_js_condition(editor.web, page, lambda shown: shown == str(note.id), timeout=3.0)
             return
@@ -203,6 +206,16 @@ def test_a_note_told_with_the_text_of_the_one_before_has_no_toolbar_left_over(an
     wait_for_single_controls(new_editor, "new_editor_before.wav")
     ours.told({**said, "fields": list(silent.fields)})
     wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+    # Or a moment after it has them, for as long as Anki's page needs to correct itself.
+    said["load"] += 1
+    for typed in (False, True):
+        ours.told({**said, "fields": list(silent.fields)})
+        wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+        ours.told({**said, "fields": list(before.fields), "typed": typed})
+        wait_for_single_controls(new_editor, "new_editor_before.wav")
+        ours.told({**said, "fields": list(silent.fields), "typed": typed})
+        left = [None] if typed else []  # what the user takes out keeps its toolbar, with Undo
+        wait_for_js_condition(new_editor.web, SOURCES, lambda names, left=left: names == left, timeout=5.0)
 
 
 def test_a_field_of_the_note_before_that_comes_late_ends_the_toolbar_until_it_is_gone(anki_mw, new_editor) -> None:

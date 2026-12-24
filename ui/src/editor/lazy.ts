@@ -593,7 +593,10 @@ class SplitMenus implements Menus {
     const field = this.host.busy;
     if (!field || this.commands.sharing) return;
     if (this.voices.active(field)) this.voices.press(field, "record-voice"); // Stop of the recording
-    else this.host.send({ cmd: "stop", note: this.host.note, ord: field.ord });
+    else {
+      this.voices.stopWaiting();
+      this.host.send({ cmd: "stop", note: this.host.note, ord: field.ord });
+    }
   }
 
   // SPEC C34, under the countdown.

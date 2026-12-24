@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     )
 from .editor_edits import CANCELLED
 from .editor_session import (
+    STOPPED,
     EditorSession,
     Take,
     analysis_source,
@@ -197,6 +198,15 @@ def stop_recording(editor: Any, session: EditorSession, ord_: int, why: str = ""
             _analyze_take(editor, session, take, why)
 
     take.recording.stop(done)
+
+
+def drop_recording(editor: Any, session: EditorSession, ord_: int) -> None:
+    """End a recording that the page knows nothing of, so that nobody could stop it."""
+    take = session.take
+    if take is not None and take.ord == ord_:
+        session.take = None
+        take.recording.cancel()
+        send_status(editor, session.token, ord_, "info", STOPPED)
 
 
 def _drop_take(editor: Any, session: EditorSession, take: Take, error: str) -> None:

@@ -135,6 +135,11 @@ export class Voices {
     if (this.host.busy !== field) this.waiting = null;
   }
 
+  /** The user stops what runs: no recording begins after it either. */
+  stopWaiting(): void {
+    this.waiting = null;
+  }
+
   private drawnFirst(field: FieldControls): void {
     this.waiting = null;
     window.setTimeout(() => {
@@ -196,7 +201,12 @@ export class Voices {
   receive(field: FieldControls, event: RecordingEvent | TakeEvent): void {
     const { host } = this;
     const voice = this.voices.get(field);
-    if (!voice || voice.phase === "ready") return;
+    if (!voice || voice.phase === "ready") {
+      // A Stop from before it, whose word came late, has ended it here. It must not run on without one.
+      if (event.type === "recording" && event.state === "recording" && event.level === undefined)
+        host.send({ cmd: "record-stop", note: host.note, ord: field.ord, drop: true });
+      return;
+    }
     if (event.type === "take") {
       this.finish(field, voice, event);
     } else if (event.level !== undefined) {

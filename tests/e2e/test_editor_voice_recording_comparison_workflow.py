@@ -248,6 +248,22 @@ def test_a_recording_that_fails_says_why_and_the_editor_goes_on(anki_mw, microph
         parent.close()
 
 
+def test_a_recording_the_page_knows_nothing_of_ends(anki_mw, microphone) -> None:
+    """On a slow computer a Stop pressed before could end it on the page alone. It ran on, and nothing could stop it."""
+    editor, parent = open_target(anki_mw, "editor_voice_recording_unknown.wav")
+    try:
+        name = "document.querySelector('.sae-controls').dataset.saeSource"
+        command = f"{{ cmd: 'record', note: __snappy.note, ord: 0, file: 0, settings: {{}}, name: {name} }}"
+        run_js(editor.web, f"pycmd('snappy:' + JSON.stringify({command}))")
+        wait_for_condition(lambda: microphone.calls == ["start", "cancel"], timeout=5.0, message="it runs on")
+        assert import_runtime_addon_module(".recording").active() is None
+        record_from(editor, 0)
+        assert microphone.calls == ["start", "cancel", "start"]
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 def test_leaving_the_note_or_closing_the_editor_ends_the_recording(anki_mw, microphone) -> None:
     recording = import_runtime_addon_module(".recording")
     editor, parent = open_target(anki_mw, "editor_voice_recording_left.wav")

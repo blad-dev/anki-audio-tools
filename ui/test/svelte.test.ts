@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOOK_MS, NotePage, RELOAD_MS, type NoteInfo, start } from "../src/editor/svelte";
 
-type Said = { load: number; writes: number; id: string; fields: string[]; answers?: number };
+type Said = { load: number; typed?: boolean; writes: number; id: string; fields: string[]; answers?: number };
 
 /** Anki's page: like it, it stores a change 600 ms later, or on saveNow. */
 class Page {
@@ -53,6 +53,18 @@ describe("what Python is told", () => {
     notes.look();
     notes.look();
     expect(said).toEqual([{ cmd: "note", load: 1, writes: 0, id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] }]);
+  });
+
+  it("whether the user typed into this note: Anki's page changes fields by itself, too", () => {
+    notes.look();
+    page.note!.fields = ["", "back"];
+    notes.look();
+    notes.typed();
+    page.note!.fields = ["a", "back"];
+    notes.look();
+    page.note = { id: "8", mid: "2", fields: ["", ""] };
+    notes.look();
+    expect(said.map(({ typed }) => typed)).toEqual([undefined, undefined, true, undefined]);
   });
 
   it("a changed field belongs to the same note, also when Anki has read it anew", () => {

@@ -55,6 +55,7 @@ from .editor_session import (
     PREFETCHES,
     SESSIONS,
     STILL_PROCESSING,
+    STOPPED,
     EditorSession,
     current_config,
     events_script,
@@ -76,7 +77,6 @@ from .editor_session import (
 
 _tokens = itertools.count(1)
 SPLIT_DEFAULTS_SAVED = tr("Saved quick settings as defaults.")
-STOPPED = tr("Stopped. The note is as it was.")
 OPENED, CLOSED = tr("Opened settings."), tr("Closed settings.")
 SPLIT_DEFAULTS_INVALID = tr("Could not save those quick settings.")
 GRAPH_STALE = tr("The selected graph no longer matches the current audio.")
@@ -414,7 +414,8 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
         warm(command.get("model"))
         return
     if command["cmd"] == "record-stop":
-        editor_graph.stop_recording(editor, session, ord_)
+        end = editor_graph.drop_recording if command.get("drop") else editor_graph.stop_recording
+        end(editor, session, ord_)
         return
     if command["cmd"] == "stop":
         _stop(editor, session, ord_)
