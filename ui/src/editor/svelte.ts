@@ -79,7 +79,7 @@ export class NotePage {
       for (let tries = 0; tries < TRIES; tries += 1) {
         this.anki.setFields(names, changed(this.anki.getNoteInfo().fields));
         await this.anki.saveNow();
-        this.said = changed(known);
+        this.said = []; // tell it anyway: what the user typed just before our change, Python took for old
         this.look(); // Anki may store it a little differently, and the user may have typed elsewhere
         await new Promise((done) => setTimeout(done, RELOAD_MS));
         this.look();

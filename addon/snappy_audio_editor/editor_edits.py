@@ -344,6 +344,8 @@ def _render(
         if "next" in reply:
             if _is_current(editor_ref, token, fs, generation):
                 request(reply["next"])
+            elif steps is not None:
+                steps.close()  # it deletes the file of the step before
             return
         _on_render_done(editor_ref, token, fs, key, generation, reply, summary, denoises=denoises, draw=draw, to=to)
 

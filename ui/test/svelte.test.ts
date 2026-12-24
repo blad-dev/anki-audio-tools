@@ -106,7 +106,7 @@ describe("our change", () => {
     await settled();
     notes.look();
     expect(page.note?.fields).toEqual(["[sound:b.mp3]", "back"]);
-    expect(said).toHaveLength(1);
+    expect(said.slice(1)).toEqual([{ cmd: "note", load: 1, writes: 1, id: "7", mid: "1", fields: ["[sound:b.mp3]", "back"] }]);
   });
 
   it("is put in again when Anki's page was just reading the note as it was before", async () => {
@@ -144,6 +144,27 @@ describe("our change", () => {
     await settled();
     expect(page.note?.fields).toEqual(["[sound:b.mp3]", "typed"]);
     expect(said[said.length - 1]).toMatchObject({ writes: 1, fields: ["[sound:b.mp3]", "typed"] });
+  });
+
+  it("reaches Python with what was typed just before, whose own message Python took for an old one", async () => {
+    notes.look();
+    page.note!.fields[1] = "typed";
+    notes.look(); // on its way while Python sends its first change: it says 0 changes, and Python has made 1
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect(said.filter(({ writes }) => writes === 1).pop()?.fields).toEqual(["[sound:b.mp3]", "typed"]);
+  });
+
+  it("is not taken back by a look at the page while Anki still stores it", async () => {
+    const store = page.saveNow.bind(page);
+    page.saveNow = () => {
+      notes.look();
+      return store();
+    };
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect(new Set(said.slice(1).map(({ fields }) => fields[0]))).toEqual(new Set(["[sound:b.mp3]"]));
   });
 
   it("that fails does not keep the next one from the page", async () => {

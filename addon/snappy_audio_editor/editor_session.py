@@ -152,7 +152,7 @@ def _make_prefetch(editor: Any) -> GraphPrefetch:
         editor, prefetch = editor_ref(), prefetch_ref()
         if prefetch is None:
             return
-        if editor is None or editor.note is None:
+        if session_of(editor) is None:
             prefetch.clear()  # the editor closed meanwhile
         else:
             prefetch.fire()

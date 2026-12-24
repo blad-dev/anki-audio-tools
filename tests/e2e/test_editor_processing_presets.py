@@ -6,6 +6,7 @@ Ported from the original's e2e/test_processing_presets.py; the tests after the f
 from __future__ import annotations
 
 import copy
+import gc
 import json
 from itertools import pairwise
 from pathlib import Path
@@ -181,6 +182,37 @@ def test_leaving_the_note_drops_the_rest_of_a_preset(anki_mw, monkeypatch) -> No
         assert sound_filename(note.fields[0]) == source.name and generated_files(source.parent) == before
     finally:
         held.allow_completion()
+        editor.set_note(None)
+        parent.close()
+
+
+def test_leaving_the_note_between_two_steps_drops_the_file_of_the_first(anki_mw, monkeypatch) -> None:
+    """The engine has answered, and the note goes before the next step is asked for."""
+    source = real_clip(anki_mw)
+    note = basic_audio_note(anki_mw, source.name)
+    configure(anki_mw, audio_processing_presets=[preset("Three", *[("faster", {"speed_step": 1.1})] * 3)])
+    client = import_runtime_addon_module(".runtime").client()
+    deliver, waiting = client._deliver, []
+
+    def held(callback, reply) -> None:
+        if "next" in reply:
+            waiting.append((callback, reply))
+        else:
+            deliver(callback, reply)
+
+    monkeypatch.setattr(client, "_deliver", held)
+    editor, parent = open_editor(anki_mw, note)
+    gc.disable()  # it would delete the file too, some time
+    try:
+        wait_for_selector(editor.web, button_selector("preset"), timeout=10.0)
+        click_selector(editor.web, button_selector("preset"), timeout=5.0)
+        wait_for_condition(lambda: bool(waiting), timeout=10.0, message="the first step did not end")
+        assert len(left_over()) == 1
+        editor.set_note(basic_audio_note(anki_mw, source.name), focusTo=0)
+        deliver(*waiting.pop())
+        wait_for_condition(lambda: left_over() == [], timeout=5.0, message="a file was left over")
+    finally:
+        gc.enable()
         editor.set_note(None)
         parent.close()
 

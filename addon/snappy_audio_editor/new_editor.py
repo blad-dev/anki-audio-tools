@@ -86,7 +86,10 @@ class NewEditorNote(StandIn):
                 editor_glue.close(self)
             else:
                 self.web.eval(editor_glue.on_will_load_note("", self.note, self))
-        elif self.note is not None and said["writes"] == self._writes and fields != self.note.fields:
+        elif len(fields) != len(self.note.fields):  # one of the note before came late: Anki cannot store it now
+            self.note = None
+            editor_glue.close(self)
+        elif said["writes"] == self._writes and fields != self.note.fields:
             self.note.fields[:] = self._known = fields
             self.unsaved = True
             editor_glue.on_field_changed_by_user(self.note)

@@ -68,7 +68,13 @@ def stored(anki_mw, note: Any) -> list[str]:
 
 
 def show(editor: Any, note: Any) -> None:
-    """Anki 26's page sometimes drops the load of a note on a slow machine, and stays at the one before: once more."""
+    """Anki 26's page sometimes drops the load of a note on a slow machine, and stays at the one before: once more.
+
+    And while it is still busy with the note before, it can write that one's text into the next note, without us too
+    (seen 2026-12-24, Anki 26.11 and 26.12b1, 19 of 24 times on a busy processor): not before it has nothing to do."""
+    idle = "requestIdleCallback(() => setTimeout(() => requestIdleCallback(() => { window.__idle = true }), 100))"
+    run_js(editor.web, f"window.__idle = false; {idle}")
+    wait_for_js_condition(editor.web, "window.__idle", bool, timeout=20.0)
     page = "getNoteInfo().id"
     for _ in range(3):
         editor.set_note(note)
@@ -180,6 +186,39 @@ def test_a_note_told_with_a_field_of_the_one_before_gets_its_toolbar_once_that_i
     ours.told({**said, "fields": list(note.fields)})
     assert ours.note is not None and ours.note.id == note.id
     wait_for_single_controls(new_editor, "new_editor_left_over.wav", timeout=15.0)
+
+
+def test_a_field_of_the_note_before_that_comes_late_ends_the_toolbar_until_it_is_gone(anki_mw, new_editor) -> None:
+    """Anki's page can give the note a field too many also after it was shown. Anki cannot store it then, nor can we."""
+    note = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_late_field.wav"))
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, "new_editor_late_field.wav", timeout=15.0)
+    ours = import_runtime_addon_module(".new_editor").of(new_editor)
+    said = {"load": ours._load, "writes": ours._writes, "id": str(note.id), "mid": str(note.mid)}
+    ours.told({**said, "fields": [*note.fields, "left over"]})
+    assert ours.note is None
+    ours.told({**said, "fields": list(note.fields)})
+    assert ours.note is not None and ours.note.fields == note.fields
+    wait_for_single_controls(new_editor, "new_editor_late_field.wav", timeout=15.0)
+
+
+def test_nothing_is_analyzed_for_a_window_that_has_closed(anki_mw, new_editor, monkeypatch) -> None:
+    note = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_closed.wav"))
+    asked: list[str] = []
+    monkeypatch.setattr(
+        import_runtime_addon_module(".graph_prefetch").GraphPrefetch, "fire", lambda _self: asked.append("fire")
+    )
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, "new_editor_closed.wav", timeout=15.0)
+    asked.clear()
+    session = import_runtime_addon_module(".editor_session")
+    ours = import_runtime_addon_module(".new_editor").of(new_editor)
+    session.prefetch(
+        ours, session.current_config(), [fs for files in session.SESSIONS[ours].fields.values() for fs in files]
+    )
+    new_editor.parentWindow.close()
+    a_moment(1.0)
+    assert asked == []
 
 
 def test_anki_undo_takes_the_edit_back_in_the_toolbar_too(anki_mw, new_editor) -> None:
