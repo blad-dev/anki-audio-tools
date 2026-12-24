@@ -35,7 +35,7 @@ afterAll(async () => {
   );
 });
 
-describe("acoustic playback oracle", { timeout: 15_000 }, () => {
+describe("acoustic playback oracle", () => {
   it("identifies a cropped source interval after capture delay and gain change", () => {
     const delayMs = 100;
     const capture = concatenate(silence(delayMs), scaledSlice(reference, 300, 900, 0.35));
