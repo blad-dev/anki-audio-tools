@@ -42,13 +42,15 @@ FIRST, _, LAST = os.environ.get("SNAPPY_RANDOM_SEEDS", "1-2").partition("-")
 # These leave the editor: another program, another window, the network.
 LEFT_OUT = ("aqe:share", "aqe:settings")
 KEPT = (*LEFT_OUT, "aqe:analyze", "aqe:record-voice", "aqe:play")  # shown whatever the settings are
-NOT = ("share", "reveal", "show-file", "settings")
+NOT = ("share", "reveal", "show-file", "show-recording-file", "settings")
 BUTTONS = f"""Array.from(document.querySelectorAll(
     '.sae-controls button, .sae-menu button, .sae-popover button, .sae-popover input, .sae-graph button'))
   .filter((each) => !each.disabled && each.offsetParent !== null
     && !{json.dumps(NOT)}.some((name) => (each.dataset.saeCommand ?? each.dataset.saeMenu ?? '').includes(name)))"""
 SHOWN = """Array.from(document.querySelectorAll('.sae-controls')).map((each) =>
-  ({ord: Number(each.dataset.saeOrd), source: each.dataset.saeSource ?? "", busy: each.dataset.busy ?? ''}))"""
+  ({ord: Number(each.dataset.saeOrd), source: each.dataset.saeSource ?? "", busy: each.dataset.busy ?? '',
+    said: each.querySelector('.sae-status')?.textContent ?? '',
+    take: window.__snappyTest?.graph(Number(each.dataset.saeOrd))?.take?.phase ?? ''}))"""
 
 
 class User:

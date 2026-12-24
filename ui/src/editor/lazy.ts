@@ -449,7 +449,7 @@ class SplitMenus implements Menus {
   }
 
   dropTake(field: FieldControls): void {
-    this.voices.drop(field);
+    this.voices.forget(field);
   }
 
   stopTake(field: FieldControls): void {

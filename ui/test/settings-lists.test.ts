@@ -55,6 +55,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  document.getElementById("sae-dialog")!.replaceChildren(); // every window has a page of its own
   sent = [];
 });
 

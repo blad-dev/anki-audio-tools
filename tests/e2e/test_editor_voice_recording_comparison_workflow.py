@@ -6,6 +6,7 @@ The microphone is a stand-in that hands over a prepared clip; the tests after th
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -280,6 +281,7 @@ def test_a_take_starts_with_the_words_voice_and_can_be_dragged(anki_mw, micropho
     """The voice is the clip's own from 400 ms on: recorded at the clip's start, it belongs 400 ms later (SPEC C23)."""
     from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
 
     editor, parent = open_target(anki_mw, "editor_voice_recording_aligned.wav", 2.0)
     try:
@@ -311,19 +313,25 @@ def test_a_take_starts_with_the_words_voice_and_can_be_dragged(anki_mw, micropho
           return found.length ? [box.left + x / ratio, box.top + y / ratio, found.length] : null;
         })()
         """
-        x, y, _count = wait_for_js_condition(editor.web, find, lambda value: value is not None)
-        start = QPoint(round(x), round(y))
-        widget = editor.web.childAt(start) or editor.web
-        here = widget.mapFrom(editor.web, start)
         plot = "document.querySelector('[data-testid=\"sae-graph-plot-0\"]')"
 
-        def on_the_line() -> bool:  # a move that comes before the page has shown the line is lost
+        def at_the_line() -> tuple[QWidget, QPoint]:
+            x, y, _count = wait_for_js_condition(editor.web, find, lambda value: value is not None)
+            start = QPoint(round(x), round(y))
+            widget = editor.web.childAt(start) or editor.web
+            return widget, widget.mapFrom(editor.web, start)
+
+        def on_the_line() -> (
+            bool
+        ):  # a move that comes before the page has shown the line is lost, and the page can shift
+            widget, here = at_the_line()
             QTest.mouseMove(widget, here + QPoint(0, 40))
             QTest.mouseMove(widget, here)
             QTest.qWait(50)
             return wait_for_js(editor.web, f"getComputedStyle({plot}).cursor") == "ew-resize"
 
         wait_for_condition(on_the_line, message="no ew-resize cursor on the line")
+        widget, here = at_the_line()
         before = wait_for_graph(editor, lambda s: True)
         QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, here)
         QTest.mouseMove(widget, here + QPoint(30, 5))
@@ -454,6 +462,29 @@ def test_a_forgotten_recording_asks_and_then_ends_by_itself(anki_mw, microphone,
         record_from(editor, 0)
         settle(2000)
         assert shown() is None and microphone.calls[-1] == "start"
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_recording_keeps_its_stop_when_the_sound_is_told_again_as_it_starts(anki_mw, microphone) -> None:
+    """While somebody types, Anki's page may say the field once more just then: the microphone ran on without a Stop."""
+    editor, parent = open_target(anki_mw, "editor_voice_recording_told_again.wav")
+    try:
+        activate(editor)
+        record = json.dumps(button_selector("record-voice"))
+        run_js(
+            editor.web,
+            f"(() => {{ document.querySelector({record}).click(); const {{ note }} = __snappy;"
+            " const files = [document.querySelector('.sae-controls').dataset.saeSource];"
+            " __snappy.receive({ type: 'source', note, ord: 0, files }); })()",
+        )
+        wait_for_condition(lambda: microphone.calls == ["start"], timeout=5.0)
+        wait_for_graph(editor, lambda state: (state["take"] or {}).get("phase") == "recording", timeout=5.0)
+        settle(300)
+        run_js(editor.web, f"document.querySelector({record}).click()")
+        wait_for_graph(editor, lambda state: (state["take"] or {}).get("phase") == "ready", timeout=10.0)
+        assert microphone.calls == ["start", "stop"]
     finally:
         editor.set_note(None)
         parent.close()

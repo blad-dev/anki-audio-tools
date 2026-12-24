@@ -64,6 +64,17 @@ describe("The Settings window (F-SET-01)", () => {
     expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Shortcuts");
   });
 
+  it("keeps a change of the user's when it is sent new values just then", async () => {
+    await show();
+    type(box("volume-step-db"), "7");
+    receive({ view: "settings", config: { ...CONFIG, speed_step: 1.3 }, about: ABOUT, shortcuts: {} } as never);
+    await allCards();
+    expect(box("volume-step-db").value).toBe("7");
+    expect((find("settings-apply") as HTMLButtonElement).disabled).toBe(false);
+    expect(sent).toContainEqual({ cmd: "settings-changed", unsaved: true });
+    expect(saved()).toEqual({ volume_step_db: 7, speed_step: 1.3 });
+  });
+
   it("Apply saves and stays open, and only works when something changed", async () => {
     await show();
     const apply = find("settings-apply") as HTMLButtonElement;

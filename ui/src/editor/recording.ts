@@ -444,6 +444,16 @@ export class Voices {
     this.sync(field); // also when this file arrived after the analysis
   }
 
+  /**
+   * The field has another sound. A recording that Python was already asked for goes on, with its Stop: Python refuses it
+   * if the sound it was meant for is gone, and the lock's end then ends it here.
+   */
+  forget(field: FieldControls): void {
+    if (!this.active(field) || this.voices.get(field)!.timer) return this.drop(field);
+    this.kept(field).forEach(free);
+    this.attempts.delete(field);
+  }
+
   /** The field has no take any more, nor a recording. */
   drop(field: FieldControls): void {
     this.kept(field).forEach(free);

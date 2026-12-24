@@ -38,9 +38,10 @@ export class SettingsDialog {
     root: HTMLElement,
     view: SettingsView,
     private send: (command: DialogCommand) => void,
+    changes: Partial<SettingsConfig> = {},
   ) {
-    this.config = view.config;
     this.before = JSON.stringify(view.config);
+    this.config = { ...view.config, ...changes };
     this.about = view.about;
     this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
@@ -78,6 +79,14 @@ export class SettingsDialog {
     root.replaceChildren(page);
     const tab = reading && this.tabs.querySelector<HTMLElement>(`[data-testid="${reading}"]`);
     (tab || (this.tabs.firstElementChild as HTMLElement)).click();
+    this.compare();
+  }
+
+  /** What the user changed here and has not saved: a window that is sent new values keeps it. */
+  changes(): Partial<SettingsConfig> {
+    const before = JSON.parse(this.before) as SettingsConfig;
+    const changed = Object.entries(this.config).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof SettingsConfig]));
+    return Object.fromEntries(changed);
   }
 
   reason(): string {

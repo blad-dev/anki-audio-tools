@@ -42,7 +42,10 @@ host.__snappyDialog = (message) => {
   const root = document.getElementById("sae-dialog")!;
   if (message.view === "batch") dialog = new RunDialog(root, BATCH_TEXTS, new BatchForm(message), send);
   else if (message.view === "export") dialog = new RunDialog(root, EXPORT_TEXTS, new ExportForm(message, send), send);
-  else dialog = new SettingsDialog(root, message, send);
+  else {
+    const open = dialog instanceof SettingsDialog && root.querySelector(".sae-settings") ? dialog : null;
+    dialog = new SettingsDialog(root, message, send, open?.changes());
+  }
   void root.offsetHeight; // lays the view out now, while the window is still on its way to the screen (P10)
 };
 

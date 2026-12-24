@@ -158,7 +158,33 @@ def _offscreen_env(desktop: bool) -> dict[str, str]:
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(
             filter(None, [env.get("QTWEBENGINE_CHROMIUM_FLAGS"), "--disable-gpu"])
         )
-    return env
+    return _unheard(env)
+
+
+SILENT = "snappy_tests"
+
+
+def _unheard(env: dict[str, str]) -> dict[str, str]:
+    """The tests really play their sounds, but on an output of their own that nobody hears: who works at the computer
+    meanwhile is not disturbed. Only where PulseAudio or PipeWire runs; their own default output stays as it is."""
+    pactl = shutil.which("pactl")
+    if pactl is None or "PULSE_SINK" in env:
+        return env
+
+    def ask(*args: str) -> str | None:
+        found = subprocess.run([pactl, *args], capture_output=True, text=True, check=False)
+        return found.stdout.strip() if found.returncode == 0 else None
+
+    sinks, usual = ask("list", "short", "sinks"), ask("get-default-sink")
+    if sinks is None:
+        return env  # no sound server, as on GitHub's machines
+    if SILENT not in sinks:
+        name = "sink_properties=device.description=Snappy-tests-silent"
+        if ask("load-module", "module-null-sink", f"sink_name={SILENT}", name) is None:
+            return env
+        if usual and ask("get-default-sink") != usual:
+            ask("set-default-sink", usual)
+    return {**env, "PULSE_SINK": SILENT}
 
 
 def test_e2e(args: argparse.Namespace) -> None:
