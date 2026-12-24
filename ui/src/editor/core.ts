@@ -181,17 +181,7 @@ class Runtime extends Playback implements MenuHost {
     this.dispose();
     this.typedAt = -Infinity;
     this.note = data.note;
-    this.play = data.play ?? { repeat: true, pause: 0 };
-    setSize(data.size ?? 1);
-    this.quick = { ...this.quick, ...data.quick };
-    this.presets = data.presets ?? [];
-    const toolbar = data.toolbar ?? ALL_TEXT;
-    this.template = this.templateFor(toolbar.filter(isRowButton));
-    this.regionButtons = toolbar.filter(isRegionButton);
-    this.markerIntervalMs = data.markers ?? 500;
-    this.markerShift = data.shift === true;
-    this.markerStrip = this.markerShift || toolbar.filter((item) => isStep(item.command)).length === 2;
-    this.drawsGraphs = data.graph === true;
+    this.configure(data);
     this.early.clear();
     if (data.test && !this.test) {
       this.test = true;
@@ -213,6 +203,50 @@ class Runtime extends Playback implements MenuHost {
       this.observer.observe(document.body, { childList: true, subtree: true });
     }
     timing.mountMs = performance.now() - started;
+  }
+
+  private configure(data: Partial<MountData>): void {
+    this.play = data.play ?? { repeat: true, pause: 0 };
+    setSize(data.size ?? 1);
+    this.quick = { ...this.quick, ...data.quick };
+    this.presets = data.presets ?? [];
+    const toolbar = data.toolbar ?? ALL_TEXT;
+    this.template = this.templateFor(toolbar.filter(isRowButton));
+    this.regionButtons = toolbar.filter(isRegionButton);
+    this.markerIntervalMs = data.markers ?? 500;
+    this.markerShift = data.shift === true;
+    this.markerStrip = this.markerShift || toolbar.filter((item) => isStep(item.command)).length === 2;
+    this.drawsGraphs = data.graph === true;
+  }
+
+  // Settings were saved: the toolbars get their new buttons; what is drawn, recorded, chosen and heard stays (F-TB-20).
+  adopt(data: Partial<MountData>): void {
+    const { quick, play, template, drawsGraphs } = this;
+    this.configure(data);
+    const next = this.quick;
+    this.quick = quick;
+    this.applyDefaults(next, this.play);
+    if (this.template !== template) this.closeMenus();
+    for (const field of this.fields.values()) {
+      if (field.repeat === play.repeat) field.repeat = this.play.repeat;
+      if (this.template !== template) this.newButtons(field);
+      this.menus?.rebuild(field);
+      if (this.drawsGraphs && !drawsGraphs) this.undrawn.push(field);
+    }
+    this.drawNext();
+  }
+
+  private newButtons(field: FieldControls): void {
+    const { root } = field;
+    const row = ":scope>:not(.sae-help,.sae-help~*)";
+    root.querySelectorAll(row).forEach((node) => node.remove());
+    root.prepend(...((this.template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement).querySelectorAll(row));
+    this.closeHelp(root);
+    this.syncPicker(field);
+    this.setGraphButton(field);
+    this.showPlayState(field);
+    this.setLocked(field, this.busy !== null);
+    this.menus?.syncTitles(field);
   }
 
   receive(event: BridgeEvent): void {
@@ -436,17 +470,19 @@ class Runtime extends Playback implements MenuHost {
     });
   }
 
+  private closeHelp(root: HTMLElement): void {
+    const help = root.querySelector(".sae-help-body");
+    help?.previousElementSibling?.setAttribute("aria-expanded", "false");
+    help?.remove();
+  }
+
   // A kept toolbar back to its template state; playback and menus were already stopped and closed by dispose.
   private reset(field: FieldControls): void {
     const active = document.activeElement;
     if (active instanceof HTMLElement && field.root.contains(active)) active.blur();
     this.setLocked(field, false);
     field.root.querySelector(".sae-graph")?.remove();
-    const help = field.root.querySelector(".sae-help-body");
-    if (help) {
-      help.previousElementSibling?.setAttribute("aria-expanded", "false");
-      help.remove();
-    }
+    this.closeHelp(field.root);
     this.setGraphButton(field);
     delete field.status.dataset.kind;
     if (field.status.classList.contains("sae-spin")) field.status.classList.remove("sae-spin");

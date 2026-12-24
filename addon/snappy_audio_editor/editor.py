@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from aqt import mw
 
 from . import new_editor, reviewer, runtime, shortcuts
-from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value
+from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value, settings_js
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
@@ -24,7 +24,6 @@ from .operations import (
     EDIT_OPS,
 )
 from .presets import preset_options
-from .review_targets import renumbered
 from .text_size import size_percent
 from .toolbar import quick_settings, quick_value, toolbar_buttons
 
@@ -50,7 +49,6 @@ from .editor_session import (
     EditorSession,
     current_config,
     events_script,
-    history_event,
     in_note,
     is_index,
     later,
@@ -63,7 +61,6 @@ from .editor_session import (
     send_error,
     send_status,
     session_of,
-    source_event,
     trash,
     warm,
 )
@@ -145,16 +142,43 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     return f"{js}\n{mount}"
 
 
-def open_note(
-    editor: Any, note: Any, found: list[MountField], kept: dict[int, list[FieldSession]] | None = None
-) -> tuple[str, str]:
-    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page.
-    ``kept``: the files' sessions so far, to go on with."""
+def _new_page_config(editor: Any, note: Any, config: dict[str, Any]) -> dict[str, Any] | None:
+    """What ``editor``'s page needs of the settings for ``note``; None when it has it."""
+    presets = preset_options(config)
+    toolbar = [item for item in toolbar_buttons(config) if item["command"] != "preset" or presets]  # F-TB-04
+    page_config: dict[str, Any] = {
+        "play": play_settings(config),
+        "toolbar": toolbar,
+        "quick": quick_settings(config),
+        **marker_settings(config),
+        "names": list(note.keys()),
+        "keys": shortcuts.shortcuts(config),
+        "size": size_percent(config) / 100,
+    }
+    if presets:
+        page_config["presets"] = presets
+    if bool(config.get("show_graph_by_default", False)):
+        page_config["graph"] = True
+    if runtime.TEST_MODE:
+        page_config["test"] = True
+    key = json.dumps(page_config, sort_keys=True)
+    known = PAGE_CONFIG.get(editor) == key
+    if not known:
+        _watch_page(editor)
+        PAGE_CONFIG[editor] = key
+        shortcuts.remove(editor)
+    if not shortcuts.installed(editor):
+        shortcuts.install(editor, config)
+    return None if known else page_config
+
+
+def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str]:
+    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page."""
     _let_go(editor)
     previous = SESSIONS.get(editor)
     note_id = int(getattr(note, "id", 0) or 0)
     token = str(next(_tokens))
-    fields = kept or {
+    fields = {
         item["ord"]: [FieldSession(note_id, item["ord"], name, index) for index, name in enumerate(item["files"])]
         for item in found
     }
@@ -173,32 +197,7 @@ def open_note(
                 load_persistent(editor, token, fs)
     page_config: dict[str, Any] | None = None
     if found:
-        presets = preset_options(config)
-        toolbar = [item for item in toolbar_buttons(config) if item["command"] != "preset" or presets]  # F-TB-04
-        page_config = {
-            "play": play_settings(config),
-            "toolbar": toolbar,
-            "quick": quick_settings(config),
-            **marker_settings(config),
-            "names": list(note.keys()),
-            "keys": shortcuts.shortcuts(config),
-            "size": size_percent(config) / 100,
-        }
-        if presets:
-            page_config["presets"] = presets
-        if bool(config.get("show_graph_by_default", False)):
-            page_config["graph"] = True
-        if runtime.TEST_MODE:
-            page_config["test"] = True
-        key = json.dumps(page_config, sort_keys=True)
-        if PAGE_CONFIG.get(editor) == key:
-            page_config = None
-        else:
-            _watch_page(editor)
-            PAGE_CONFIG[editor] = key
-            shortcuts.remove(editor)
-        if not shortcuts.installed(editor):
-            shortcuts.install(editor, config)
+        page_config = _new_page_config(editor, note, config)
         prefetch(editor, config, [fs for files in fields.values() for fs in files])
     data = {"note": token, "fields": found}
     mount = bootstrap_js(data, runtime.web_url("editor-core.js"), page_config)
@@ -211,7 +210,7 @@ def open_note(
 
 
 def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
-    """Open Settings (F-TB-20); once they are saved, this editor shows its note with them."""
+    """Open Settings (F-TB-20)."""
     from .settings_dialog import open_settings
 
     editor_ref = weakref.ref(editor)
@@ -221,32 +220,40 @@ def _open_settings(editor: Any, session: EditorSession, ord_: int) -> None:
         session = session_of(editor)
         if editor is None or session is None or not session.fields:
             return  # another note by now, without audio
-        if saved and session.busy:  # with the new settings once that is done; nothing is taken from under it
+        if saved and session.busy:  # the new settings come once that is done, and so does the word of them
             later(RETRY_MS, lambda: closed(saved))
-            return
-        if saved:
-            session = _show_settings(editor, session)
-        send_aside(editor, session.token, ord_ if ord_ in session.fields else min(session.fields), CLOSED)
+        else:
+            send_aside(editor, session.token, ord_ if ord_ in session.fields else min(session.fields), CLOSED)
 
     open_settings(closed)
     send_aside(editor, session.token, ord_, OPENED)
 
 
-def _show_settings(editor: Any, session: EditorSession) -> EditorSession:
-    """Show the same note with the settings just saved; every file keeps its history."""
-    for ord_ in list(session.fields):
-        follow(editor, session, ord_)
-    found: list[MountField] = [
-        {"ord": ord_, "files": [fs.current_filename for fs in files]} for ord_, files in session.fields.items()
-    ]
-    token, script = open_note(editor, editor.note, found, session.fields)
-    editor.web.eval(f"{renumbered(session.token, token)}\n{script}")
-    send(editor, *(history_event(token, fs) for files in session.fields.values() for fs in files))
-    # A field whose audio the user removed stays without: its toolbar waits for the next clip.
-    lost, session = session.lost, SESSIONS[editor]
-    session.lost = lost
-    send(editor, *(source_event(token, ord_, []) for ord_ in sorted(lost)))
-    return session
+def on_settings_saved() -> None:
+    """Every open editor goes on with the settings just saved, wherever that was (F-TB-20)."""
+    for editor in list(SESSIONS):
+        _follow_settings(weakref.ref(editor), 0)
+
+
+def _follow_settings(editor_ref: weakref.ref[Any], wait_ms: int) -> None:
+    def follow_them() -> None:
+        editor = editor_ref()
+        session = session_of(editor)
+        if editor is None or session is None or not session.fields:
+            return  # its next note comes with them
+        if session.busy:  # nothing is taken from under it
+            _follow_settings(editor_ref, RETRY_MS)
+            return
+        config = current_config()
+        files = [fs for each in session.fields.values() for fs in each]
+        for fs in files:
+            fs.history_size = normalize_history_size(config.get("editor_history_size"))
+        page_config = _new_page_config(editor, session.note, config)
+        if page_config is not None:
+            editor.web.eval(settings_js(page_config))
+            prefetch(editor, config, files)
+
+    later(wait_ms, follow_them)
 
 
 def _watch_page(editor: Any) -> None:
@@ -480,9 +487,7 @@ def _save_defaults(editor: Any, session: EditorSession, ord_: int, values: objec
         send_aside(editor, session.token, ord_, SPLIT_DEFAULTS_INVALID, AQE_SETTINGS_INVALID_PAYLOAD)
         return
     config = {**current_config(), **checked}
-    mw.addonManager.writeConfig(__name__, config)
-    if any(key.startswith("graph_") for key in checked):
-        prefetch(editor, config, [fs for files in session.fields.values() for fs in files])
+    runtime.save_config(config)
     send(
         editor,
         {

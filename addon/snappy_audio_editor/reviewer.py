@@ -128,9 +128,33 @@ def toggle() -> None:
     """Show or hide the editor for the rest of this Anki session (F-REV-04)."""
     global _shown_by_hand, _visible
     _visible = not (_requested() and _reviewing_answer())
-    _shown_by_hand = _visible and not runtime.config().get("enable_reviewer_editor", False)
+    _shown_by_hand = _visible and not _setting()
     if _reviewing_answer():
         _show_again()
+
+
+def on_setting_changed() -> None:
+    """Settings, "Show editor controls while reviewing": for the answer on screen too, whatever the menu said before."""
+    global _shown_by_hand, _visible
+    before = _requested(not _setting())
+    _shown_by_hand, _visible = False, True
+    if _requested() != before:
+        _show_again_when_free(0)
+
+
+def _show_again_when_free(wait_ms: int) -> None:
+    """Once the window that saved is done and nothing runs in the answer's editor: an edit or a recording ends first."""
+    from .editor import RETRY_MS
+    from .editor_session import later, session_of
+
+    def show() -> None:
+        session = session_of(_editor)
+        if session is not None and session.busy:
+            _show_again_when_free(RETRY_MS)
+        elif _reviewing_answer():
+            _show_again()
+
+    later(wait_ms, show)
 
 
 def _show_again() -> None:
@@ -144,8 +168,12 @@ def _show_again() -> None:
         del card.autoplay
 
 
-def _requested() -> bool:
-    return _visible and (_shown_by_hand or bool(runtime.config().get("enable_reviewer_editor", False)))
+def _setting() -> bool:
+    return bool(runtime.config().get("enable_reviewer_editor", False))
+
+
+def _requested(setting: bool | None = None) -> bool:
+    return _visible and (_shown_by_hand or (_setting() if setting is None else setting))
 
 
 def _reviewing_answer() -> bool:

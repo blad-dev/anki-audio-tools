@@ -69,8 +69,11 @@ export class SettingsDialog {
     );
     // After whatever control it was has written its value.
     for (const type of ["input", "change", "click", "keydown", "pointerup"]) page.addEventListener(type, () => this.compare());
+    // Sent again after a default was saved in an editor: the user stays on the tab they are reading.
+    const reading = root.querySelector<HTMLElement>('.sae-tab[aria-selected="true"]')?.dataset.testid;
     root.replaceChildren(page);
-    (this.tabs.firstElementChild as HTMLElement).click();
+    const tab = reading && this.tabs.querySelector<HTMLElement>(`[data-testid="${reading}"]`);
+    (tab || (this.tabs.firstElementChild as HTMLElement)).click();
   }
 
   reason(): string {

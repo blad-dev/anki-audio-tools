@@ -167,10 +167,24 @@ def config() -> dict[str, Any]:
     return mw.addonManager.getConfig(__name__) or {}
 
 
-def save_config(config: dict[str, Any]) -> None:
+def save_config(new: dict[str, Any]) -> None:
+    """Store the settings; what is open goes on with them."""
     assert mw is not None
-    mw.addonManager.writeConfig(__name__, config)
-    diagnostics().set_debug(bool(config.get("debug_logging")))
+    before = _review_setting()
+    mw.addonManager.writeConfig(__name__, new)
+    diagnostics().set_debug(bool(new.get("debug_logging")))
+    if _client is not None:
+        background_workers()
+    from . import editor, reviewer, settings_dialog  # not at Anki's start (P8)
+
+    editor.on_settings_saved()
+    settings_dialog.on_settings_saved()
+    if _review_setting() != before:
+        reviewer.on_setting_changed()
+
+
+def _review_setting() -> bool:
+    return bool(config().get("enable_reviewer_editor"))
 
 
 def web_url(name: str) -> str:

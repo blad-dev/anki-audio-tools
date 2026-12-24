@@ -89,6 +89,8 @@ class SplitMenus implements Menus {
   private info = new WeakMap<FieldControls, SourceInfo>();
   // Each shown graph area; a resize paints it again from its kept series (F-GRA-01).
   private graphs = new Map<FieldControls, FieldGraph>();
+  // What each graph was last built and drawn with: its own buttons' settings, and the graph's.
+  private made = new WeakMap<FieldControls, [string, string]>();
   private readonly voices: Voices;
   private patience = 0; // until a running command gets its Stop, and whose it is
   private patient: FieldControls | null = null;
@@ -330,7 +332,14 @@ class SplitMenus implements Menus {
     if (menu && isNumberKind(menu.kind)) this.syncNumber(menu);
     else if (menu && isChoice(menu.kind)) this.syncChoice(menu);
     else if (menu?.kind === "graph") this.syncGraph(menu);
-    for (const graph of this.graphs.values()) graph.settings?.sync();
+    for (const [field, graph] of this.graphs) {
+      graph.settings?.sync();
+      const drawn = this.made.get(field);
+      const now = JSON.stringify(this.host.graphSettings(field.ord));
+      if (!drawn || drawn[1] === now || !field.track) continue;
+      drawn[1] = now;
+      this.host.analyze(field, false);
+    }
   }
 
   prepareGraph(field: FieldControls): void {
@@ -348,19 +357,35 @@ class SplitMenus implements Menus {
       this.resized?.observe(graph.node);
     }
     this.voices.redrawn(field);
+    this.made.set(field, [this.look(), JSON.stringify(this.host.graphSettings(field.ord))]);
     if (field.track) graph.show(field.track);
     else graph.clear();
   }
 
   dropGraph(field: FieldControls): void {
     this.voices.drop(field);
+    this.takeGraph(field);
+  }
+
+  rebuild(field: FieldControls): void {
+    if (this.made.get(field)?.[0] !== this.look() && this.takeGraph(field)) this.graph(field);
+  }
+
+  // What a graph's own buttons come from.
+  private look(): string {
+    const { regionButtons, markerIntervalMs, markerShift, markerStrip } = this.host;
+    return JSON.stringify([regionButtons, markerIntervalMs, markerShift, markerStrip]);
+  }
+
+  private takeGraph(field: FieldControls): boolean {
     if (this.prepared?.field === field) this.prepared = null;
     const graph = this.graphs.get(field);
-    if (!graph) return;
+    if (!graph) return false;
     this.graphs.delete(field);
     this.resized?.unobserve(graph.node);
     graph.node.remove();
     graph.dispose();
+    return true;
   }
 
   graphState(field: FieldControls): GraphState | null {

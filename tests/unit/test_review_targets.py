@@ -7,7 +7,7 @@ import re
 import pytest
 from snappy_audio_editor import sound_refs
 from snappy_audio_editor.editor_mount import audio_fields
-from snappy_audio_editor.review_targets import fields_on_side, fields_with_button, filter_html, placed_text, renumbered
+from snappy_audio_editor.review_targets import fields_on_side, fields_with_button, filter_html, placed_text
 
 NAMES = ["Front", "Back"]
 
@@ -71,12 +71,3 @@ def test_a_file_of_the_first_field_is_not_given_again_after_other_fields() -> No
 
 def test_each_field_without_a_button_gets_a_place_at_the_end() -> None:
     assert placed_text("x", "7", {2, 0}) == 'x<div id="sae-7-0"></div><div id="sae-7-2"></div>'
-
-
-def test_the_places_on_screen_go_to_the_session_that_follows() -> None:
-    """Its effect is in the e2e test of Settings on a card; here is what the page gets."""
-    assert renumbered("7", "12") == (
-        "for(const name of ['id','data-sae-open','data-sae-place']){const old=(name==='id'?'sae-':'')+'7-';"
-        'for(const node of document.querySelectorAll(`[${name}^="${old}"]`))'
-        "node.setAttribute(name,node.getAttribute(name).replace('7-','12-'))}"
-    )

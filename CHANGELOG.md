@@ -28,6 +28,7 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 
 **New to set up**
 
+- Saved settings show at once in everything that is open, also during a review.
 - Shortcuts for every button, of your own choice.
 - Larger text and buttons, a preview of your toolbar, and the language.
 - The toolbar also works in the new editor that Anki 26 offers to try.

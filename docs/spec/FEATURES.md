@@ -85,7 +85,7 @@ The English locale `original-1.9:addon/anki_audio_quick_editor/locales/en.json` 
 - **F-TB-18: Delete Region / Delete the rest.** Plain buttons, also shown in the selection toolbar. Both need a graph selection. v2 has a third, Copy Region: the selection as a further file (SPEC C14), with an arrow beside it for another field (SPEC C18).
 - **v2's own buttons.** Same Loudness (SPEC C17) and Copy to field (SPEC C18).
 - **F-TB-19: Undo / Redo.** History split buttons. The primary segment moves one step. The menu lists up to `editor_history_size` (max 100) operation summaries, and clicking one jumps several steps. The jump is validated in Python.
-- **F-TB-20: Settings.** Opens the Settings dialog. The editor controls refresh after Save.
+- **F-TB-20: Settings.** Opens the Settings dialog. The editor controls refresh after Save (v2: in everything that is open, see C41).
 - **F-TB-21: Record / Stop.** A split button with the countdown seconds. It needs a drawn graph.
 - **F-TB-22: Play yours / Pause yours.** Plays the learner's take. Disabled until a take exists.
 - **F-TB-23: Share yours.** Uploads the learner's take to the field's share target.

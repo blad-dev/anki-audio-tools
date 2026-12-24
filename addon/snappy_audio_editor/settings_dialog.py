@@ -21,7 +21,7 @@ from .shortcuts import default_shortcuts
 if TYPE_CHECKING:
     from concurrent.futures import Future
 
-    from .contracts import DiagnosticsEvent, NoteTypeFields, SettingsAbout, SettingsConfig
+    from .contracts import DiagnosticsEvent, DialogView, NoteTypeFields, SettingsAbout, SettingsConfig
     from .dialog_host import HostDialog
 
 TITLE = tr("Snappy Audio Editor - Settings")
@@ -49,12 +49,7 @@ def open_settings(on_closed: Closed | None = None) -> HostDialog:
     global _open
     if _open is None:
         controller = SettingsController(settings_config(runtime.config()))
-        dialog = host().open(
-            TITLE,
-            {"view": "settings", "config": controller.shown, "about": about(), "shortcuts": default_shortcuts()},
-            controller,
-            size=SIZE,
-        )
+        dialog = host().open(TITLE, controller.view(), controller, size=SIZE)
         dialog.may_close = lambda: controller.may_close(dialog)
         _open = dialog, controller
     dialog, controller = _open
@@ -72,7 +67,10 @@ class SettingsController:
         self.waiting: list[Closed] = []
         self._running: set[str] = set()
 
-    def _note_types(self, dialog: HostDialog) -> None:
+    def view(self) -> DialogView:
+        return {"view": "settings", "config": self.shown, "about": about(), "shortcuts": default_shortcuts()}
+
+    def note_types(self, dialog: HostDialog) -> None:
         from aqt.operations import QueryOp
 
         def tell(found: list[NoteTypeFields]) -> None:
@@ -87,7 +85,7 @@ class SettingsController:
         if name == "settings-save":
             self._save(dialog, command.get("config"))
         elif name == "note-types":
-            self._note_types(dialog)
+            self.note_types(dialog)
         elif name in ("health-check", "repair-engine", "support-report", "show-log"):
             self._run(dialog, name)
         elif name == "settings-changed":
@@ -198,8 +196,8 @@ class SettingsController:
         dialog.accept()
 
     def _write(self, config: dict[str, Any]) -> None:
-        runtime.save_config(config)
         self.saved = True
+        runtime.save_config(config)
 
 
 def note_types(col: Any) -> list[NoteTypeFields]:
@@ -207,6 +205,23 @@ def note_types(col: Any) -> list[NoteTypeFields]:
         {"id": int(model["id"]), "name": model["name"], "fields": [field["name"] for field in model["flds"]]}
         for model in col.models.all()
     ]
+
+
+def on_settings_saved() -> None:
+    """By an editor's "Save as default": the open window shows that, unless changes of its own are not saved yet. Those
+    stay, and what it saves then is only what was changed in it."""
+    if _open is None:
+        return
+    dialog, controller = _open
+    now = settings_config(runtime.config())
+    if now != controller.shown and not controller.unsaved and not controller.saved:
+        controller.shown = now
+        dialog.send(controller.view())
+
+
+def on_note_types_changed() -> None:
+    if _open is not None:
+        _open[1].note_types(_open[0])
 
 
 def on_engine_status(text: str) -> None:

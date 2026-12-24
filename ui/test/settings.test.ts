@@ -46,6 +46,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   sent = [];
+  document.getElementById("sae-dialog")!.replaceChildren(); // every window has a page of its own
 });
 
 describe("The Settings window (F-SET-01)", () => {
@@ -54,6 +55,13 @@ describe("The Settings window (F-SET-01)", () => {
     expect(document.querySelector("h1")!.textContent).toBe("Snappy Audio Editor Settings");
     expect(document.querySelector(".sae-version")!.textContent).toBe("v2.0.0");
     expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("General");
+  });
+
+  it("stays on its tab when it is sent new values", async () => {
+    await show();
+    find("settings-tab-shortcuts").click();
+    receive({ view: "settings", config: { ...CONFIG, speed_step: 1.3 }, about: ABOUT, shortcuts: {} } as never);
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Shortcuts");
   });
 
   it("a number field shows what it saves", async () => {

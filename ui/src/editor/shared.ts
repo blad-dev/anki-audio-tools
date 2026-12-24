@@ -192,6 +192,8 @@ export interface Menus {
   /** Shows the field's graph area and draws ``field.track``. */
   graph(field: FieldControls): void;
   dropGraph(field: FieldControls): void;
+  /** After new settings: a graph whose own buttons they change is built anew, and its attempts stay. */
+  rebuild(field: FieldControls): void;
   graphState(field: FieldControls): GraphState | null;
   setCursor(field: FieldControls, ms: number): void;
   /** The cursor line moves with the audio (``ms``), and goes back to the placed cursor on ``null``. */

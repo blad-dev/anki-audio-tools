@@ -74,6 +74,14 @@ _WATCH = (
 )
 
 
+def settings_js(config: dict[str, Any]) -> str:
+    """Give the page new settings for the note it shows, or for the one that waits for editor-core.js."""
+    return (
+        f"window.__snappyC={_json(config)};window.__snappy?__snappy.adopt(__snappyC):"
+        "window.__snappyQ=(window.__snappyQ||[]).map(d=>Object.assign({},__snappyC,{note:d.note,fields:d.fields}));"
+    )
+
+
 def bootstrap_js(data: dict[str, Any], script_url: str, config: dict[str, Any] | None = None) -> str:
     """Mount ``data`` now, or queue it and load editor-core.js once per page.
 

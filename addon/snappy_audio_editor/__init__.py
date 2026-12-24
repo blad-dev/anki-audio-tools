@@ -145,6 +145,10 @@ def _on_note_added(note: Any) -> None:
 
 
 def _on_operation(changes: Any, initiator: Any) -> None:
+    if changes.notetype:
+        from . import settings_dialog
+
+        settings_dialog.on_note_types_changed()
     if initiator is not None and changes.note_text:
         from . import new_editor, trigger_hooks
 

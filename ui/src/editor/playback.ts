@@ -139,6 +139,11 @@ export abstract class Playback {
       field.frame = 0;
     }
     if (state === "stopped") this.menus?.progress(field, null); // the line goes back to the placed cursor
+    this.showPlayState(field);
+  }
+
+  protected showPlayState(field: FieldControls): void {
+    const { state } = field;
     const label = state === "playing" ? TEXT.pause : TEXT.play;
     field.root.querySelectorAll<HTMLButtonElement>('[data-sae-command="play"]').forEach((button) => {
       if (button.hasAttribute("aria-label")) {

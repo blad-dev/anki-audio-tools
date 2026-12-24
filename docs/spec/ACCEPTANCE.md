@@ -352,6 +352,17 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view`: the engine's state reaches a window that is still being built.
 - **`editor_share_workflow`** (v2): C36
   - [x] `test_the_first_share_with_a_service_asks_first`: Cancel uploads nothing and frees the toolbar; after Share the question never comes again for that service.
+- **`settings_follow_workflow`** (v2): C41
+  - [x] `test_every_open_editor_shows_a_button_as_soon_as_it_is_switched_on`
+  - [x] `test_the_graph_the_attempts_and_the_sound_stay`
+  - [x] `test_a_running_recording_goes_on_and_the_new_button_comes_after_it`
+  - [x] `test_a_drawn_graph_follows_its_new_defaults`
+  - [x] `test_the_buttons_beside_the_graph_follow_too`
+  - [x] `test_a_default_saved_in_one_editor_reaches_the_others_and_the_settings_window`
+  - [x] `test_the_settings_window_stays_on_its_tab_when_an_editor_saves_a_default`
+  - [x] `test_the_review_screen_follows_its_setting_at_once`
+  - [x] `test_the_engine_takes_the_new_number_of_files_at_once`
+  - [x] `test_triggers_offer_a_note_type_made_while_settings_are_open`
 - **`new_editor_workflow`** (v2): C39; skipped where Anki has only the classic editor
   - [x] `test_edits_are_stored_and_undone`: also Undo and Redo, and the other field's HTML stays as it is.
   - [x] `test_what_was_just_typed_stays`
