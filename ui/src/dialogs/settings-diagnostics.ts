@@ -117,7 +117,7 @@ export class DiagnosticsTab {
   }
 }
 
-const said = (testId: string): HTMLElement => h("p", { class: "sae-help", "data-testid": testId });
+const said = (testId: string): HTMLElement => h("p", { class: "sae-help", role: "status", "data-testid": testId });
 
 /** Where to go with a problem or an idea, and who made this; it stands beside the title (D13). */
 export function resources(): HTMLElement {

@@ -29,6 +29,7 @@ TURN_OFF = (
     + tr("This takes effect when Anki is started again. You can turn it on again in Tools → Add-ons.")
 )
 logger = logging.getLogger(__name__)
+_asking = False
 
 
 def look_for_original() -> None:
@@ -43,16 +44,27 @@ def look_for_original() -> None:
 
 
 def _asked() -> Path:
-    return runtime.ADDON_DIR / "user_files" / ASKED
+    return runtime.USER_FILES / ASKED
 
 
 def _found(future: Future[Path | None]) -> None:
+    global _asking
     original = future.result()
-    if original is None:
+    if original is None or _asking:
         return
-    _asked().parent.mkdir(exist_ok=True)
-    _asked().touch()
-    _ask(IMPORT, lambda yes: _import(original) if yes else _offer_to_turn_off(original))
+    _asking = True
+
+    def answered(yes: bool) -> None:
+        global _asking
+        _asking = False
+        _asked().parent.mkdir(exist_ok=True)
+        _asked().touch()  # not before: Anki may be closed over the question
+        if yes:
+            _import(original)
+        else:
+            _offer_to_turn_off(original)
+
+    _ask(IMPORT, answered)
 
 
 def _import(original: Path) -> None:
@@ -72,7 +84,7 @@ def _import(original: Path) -> None:
         _offer_to_turn_off(original)
 
     mw.taskman.run_in_background(
-        lambda: original_import.import_trigger_state(original, runtime.artifact_root(), config),
+        lambda: original_import.import_trigger_state(original, runtime.USER_FILES, config),
         done,
         uses_collection=False,
     )

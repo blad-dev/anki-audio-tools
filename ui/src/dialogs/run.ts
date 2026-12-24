@@ -34,7 +34,7 @@ const LINKS = [PAGES, [t`See video`, VIDEOS.batch, PAGES[2]] as const, ...ASK];
 
 export class RunDialog {
   private state: "ready" | "running" | "finished" = "ready";
-  private status = h("p", { "data-testid": "run-status" });
+  private status = h("p", { role: "status", "data-testid": "run-status" });
   private count = h("span");
   private meta = h("span", { class: "sae-meta-text", "data-testid": "batch-progress-status" });
   private cancel = button({ class: "sae-button sae-cancel", "data-testid": "batch-cancel" }, t`Cancel`);

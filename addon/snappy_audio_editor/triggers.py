@@ -24,11 +24,12 @@ from .sound_refs import select_first_sound_reference
 from .toolbar import GRAPH_DEFAULTS, quick_value
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from .batch import Result, Tools
 
 KEY = "audio_trigger_rules"
+FILES_KNOWN = 20  # of one field, for each rule
 FOLDER = "trigger_state"
 OPERATIONS = frozenset(BATCH_OPERATION_VALUES) - {"preset"}
 logger = logging.getLogger(__name__)
@@ -151,6 +152,14 @@ def jobs_for(event: str, note: Any, config: dict[str, Any], tools: Callable[[], 
     return jobs
 
 
+def _files(entry: dict[str, Any]) -> list[Any]:
+    """The files that the entry's rule need not work on: what it was given, and what became of that."""
+    if entry.get("status") != "succeeded":
+        return []
+    files = entry.get("files")
+    return [*(files if isinstance(files, list) else []), entry.get("last_handled_field_filename")]
+
+
 class State:
     """What the rules last did to the notes of one collection.
 
@@ -189,14 +198,11 @@ class State:
 
     def handled(self, job: Job) -> bool:
         entry = self.entries.get(job.key, {})
-        return (
-            entry.get("status") == "succeeded"
-            and entry.get("action_fingerprint") == job.rule.fingerprint
-            and entry.get("last_handled_field_filename") == job.audio
-        )
+        return entry.get("action_fingerprint") == job.rule.fingerprint and job.audio in _files(entry)
 
-    def done(self, job: Job, handled: str | None, error: str | None) -> None:
-        """``handled``: the file now in the field, which the rule need not work on; None after a failure."""
+    def done(self, job: Job, handled: str | None, error: str | None, beside: Iterable[str] = ()) -> None:
+        """``handled``: the file now in the field, which the rule need not work on; None after a failure.
+        ``beside``: the keys of all rules for the same field."""
         self.entries[job.key] = {
             "status": "failed" if handled is None else "succeeded",
             "last_handled_field_filename": handled,
@@ -204,10 +210,19 @@ class State:
             "last_error": error,
             "updated_at": datetime.now(UTC).isoformat(),
         }
+        changed = [job.key]
+        if handled is not None:
+            # The field can get each of these files again: another rule goes on with it, or the user undoes a rule.
+            others = [key for key in beside if key != job.key and job.audio in _files(self.entries.get(key, {}))]
+            changed += others
+            known = [name for key in others for name in _files(self.entries[key])]
+            files = list(dict.fromkeys([*known, job.audio, handled]))[-FILES_KNOWN:]
+            for key in changed:
+                self.entries[key] = {**self.entries[key], "files": files}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.added.open("a", encoding="utf-8") as added:
-                added.write(json.dumps([job.key, self.entries[job.key]]) + "\n")
+                added.writelines(json.dumps([key, self.entries[key]]) + "\n" for key in changed)
         except OSError as problem:  # the note has its change; until Anki closes, it is known here
             logger.warning("what a trigger did is not recorded: %s", problem)
 
@@ -286,7 +301,10 @@ class Triggers:
                 return  # the note has other audio now: this result is not about it
             result, changes = written
         handled = self._handled(job, result)
-        self._state.done(job, handled, None if handled is not None else result.message)
+        field = job.rule.request.source_field
+        rules = [rule for rule in read_rules(job.tools.config) if rule.request.source_field == field]
+        beside = [job._replace(rule=rule).key for rule in rules]
+        self._state.done(job, handled, None if handled is not None else result.message, beside)
         logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
         if changes is not None:
             self.on_changes(changes)

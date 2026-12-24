@@ -126,6 +126,7 @@ class EngineClient:
         self._heard = 0.0  # when the engine last said something, or was first asked
         self._thread: threading.Thread | None = None
         self._restarts: deque[float] = deque()
+        self._gave_up = 0.0
         self.process: subprocess.Popen[bytes] | None = None
         self.state = "idle"
         self._missing = ""  # why the installed engine may not start
@@ -138,13 +139,16 @@ class EngineClient:
     def start(self) -> None:
         """Start the engine in the background; returns at once. Also after it was missing, halted or gave up."""
         with self._lock:
-            if self._thread is not None:
-                return
-            self._halting = False
-            self._restarts.clear()
-            self._set_state("starting")
-            self._thread = threading.Thread(target=self._run, name="snappy-engine-reader", daemon=True)
-            self._thread.start()
+            self._begin_locked()
+
+    def _begin_locked(self) -> None:
+        if self._thread is not None:
+            return
+        self._halting = False
+        self._restarts.clear()
+        self._set_state("starting")
+        self._thread = threading.Thread(target=self._run, name="snappy-engine-reader", daemon=True)
+        self._thread.start()
 
     def request(
         self,
@@ -166,6 +170,8 @@ class EngineClient:
         with self._lock:
             request_id = self._next_id
             self._next_id += 1
+            if self.state == "failed" and time.monotonic() - self._gave_up > self._restart_window:
+                self._begin_locked()
             failure = self._failure_for_state()
             if failure is not None:
                 self._deliver(callback, failure)
@@ -270,7 +276,7 @@ class EngineClient:
 
     def _failure_for_state(self) -> Reply | None:
         if self.state == "failed":
-            return _error(AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly."))
+            return _error(AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly. Try again in a minute."))
         if self.state == "mismatch":
             return _error(AQE_RUNTIME_ENGINE_MISMATCH, tr("The audio engine does not match this add-on version."))
         if self.state == "missing":
@@ -358,9 +364,12 @@ class EngineClient:
                 self._restarts.popleft()
             with self._lock:
                 if len(self._restarts) >= self._max_restarts:
+                    self._gave_up = now
                     self._set_state("failed")
                     self._fail_pending_locked(
-                        _error(AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly."))
+                        _error(
+                            AQE_RUNTIME_ENGINE_FAILED, tr("The audio engine stopped repeatedly. Try again in a minute.")
+                        )
                     )
                     self._thread = None
                     return

@@ -6,6 +6,7 @@ import json
 import re
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -291,6 +292,7 @@ class Collection:
         self.notes = {index: {"Front": html} for index, html in enumerate(fronts.values(), 1)}
         self.steps: list[int] = []
         self.entries: list[str] = []
+        self.names: dict[int, str] = {}
         self.next = 0
 
     def get_note(self, note_id: int) -> Note:
@@ -305,17 +307,30 @@ class Collection:
         self.steps = [*self.steps, self.next][-30:]
         return self.next
 
+    @property
+    def left(self) -> list[str]:
+        """What can still be undone by itself."""
+        return [self.names.get(step, "") for step in self.steps]
+
+    def undo_status(self) -> SimpleNamespace:
+        return SimpleNamespace(last_step=self.steps[-1] if self.steps else 0)
+
     def add_custom_undo_entry(self, label: str) -> int:
         self.entries.append(label)
-        return self._step()
+        step = self._step()
+        self.names[step] = label
+        return step
 
-    def update_note(self, note: Note) -> None:
+    def update_note(self, note: Note) -> str:
         self.notes[note.id] = dict(note)
         self._step()
+        return "changes"
 
     def merge_undo_entries(self, target: int) -> str:
-        assert target in self.steps, "target undo op not found"
+        if target not in self.steps:
+            raise RuntimeError("target undo op not found")
         self.steps = self.steps[: self.steps.index(target) + 1]
+        self.next = target  # Anki gives the next step the next number again
         return "changes"
 
 
@@ -444,3 +459,43 @@ def test_the_log_starts_with_what_runs(world: World, request_: Request, shown: s
     lines: list[str] = []
     run(Collection(), [], request_, world.tools, lambda: False, lambda line, _: lines.append(line))
     assert lines == [f"Starting batch: 0 notes, operation={shown}."]
+
+
+@pytest.mark.parametrize("while_working", [True, False])
+def test_what_others_add_during_a_run_is_not_undone_with_it(world: World, while_working: bool) -> None:
+    """An add-on such as AnkiConnect can add notes behind the dialog. Merged into the run, one Undo deleted them."""
+    col, call = many(world, 3), world.call
+
+    def other() -> None:
+        col.add_custom_undo_entry("Add Note")
+
+    def working(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if while_working and params["source"].endswith("2.mp3"):
+            other()
+        return call(method, params)
+
+    if not while_working:  # between our look and our write
+        update = col.update_note
+
+        def interrupted(note: Note) -> Any:
+            if note.id == 2:
+                other()
+            return update(note)
+
+        col.update_note = interrupted  # type: ignore[method-assign]
+    report = run(col, [1, 2, 3], FASTER, world.tools._replace(call=working), lambda: False, lambda *_: None)
+    assert (report.written, report.failures) == (3, 0)
+    assert "Add Note" in col.left and report.changes is not None
+
+
+def test_a_run_goes_on_when_the_undo_history_is_cleared(world: World) -> None:
+    """Any direct change of the collection's database by another add-on does that."""
+    col, call = many(world, 3), world.call
+
+    def working(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if params["source"].endswith("2.mp3"):
+            col.steps.clear()
+        return call(method, params)
+
+    report = run(col, [1, 2, 3], FASTER, world.tools._replace(call=working), lambda: False, lambda *_: None)
+    assert (report.written, report.failures, report.changes) == (3, 0, "changes")

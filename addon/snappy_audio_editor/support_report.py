@@ -25,7 +25,9 @@ FAILURES = {
 }
 
 
-def report_text(diagnostics: Diagnostics, *, about: Mapping[str, str], engine: Any, crash_log: Path) -> str:
+def report_text(
+    diagnostics: Diagnostics, *, about: Mapping[str, str], engine: Any, crash_log: Path, profile: str = ""
+) -> str:
     """``about`` says what is installed and ``engine`` how its health is; ``crash_log`` is Anki's."""
     lines = ["Snappy Audio Editor Support Report", f"Generated: {datetime.now(UTC).isoformat(timespec='seconds')}"]
     lines += [f"{name}: {value or 'n/a'}" for name, value in about.items()]
@@ -40,18 +42,23 @@ def report_text(diagnostics: Diagnostics, *, about: Mapping[str, str], engine: A
     ]
     for title, content in sections:
         lines += ["", title, *content]
-    return without_user_name("\n".join(lines) + "\n", Path.home())
+    return without_user_name("\n".join(lines) + "\n", Path.home(), profile)
 
 
-def without_user_name(text: str, home: PurePath) -> str:
-    """The home folder as ``~``, and the user's name in other paths as ``<user>`` (SPEC C37): people post reports."""
+def without_user_name(text: str, home: PurePath, profile: str = "") -> str:
+    """The home folder as ``~``, the user's name in other paths as ``<user>`` and the folder of Anki's ``profile``,
+    which many call by their name, as ``<profile>`` (SPEC C37): people post reports."""
     if len(home.parts) < 2:  # a system's service: "/"
         return text
     slash = r"(?:\\\\|\\|/)"  # JSON doubles a backslash
     parts = [re.escape(part.strip("\\/")) for part in home.parts if part.strip("\\/")]
     end = r"(?![\w.-])"
     start = "" if home.drive else slash
+    if profile:
+        text = re.sub(f"({slash}){re.escape(profile)}(?={slash})", r"\1<profile>", text, flags=re.IGNORECASE)
     text = re.sub(start + slash.join(parts) + end, "~", text, flags=re.IGNORECASE)
+    short = re.escape(re.sub(r"[ .]", "", home.parts[-1])[:6])  # C:\\Users\\JOHANN~1, which Windows makes of long names
+    text = re.sub(rf"({slash}){short}~\d+{end}", r"\1<user>", text, flags=re.IGNORECASE)
     return re.sub(f"({slash}){parts[-1]}{end}", r"\1<user>", text, flags=re.IGNORECASE)
 
 

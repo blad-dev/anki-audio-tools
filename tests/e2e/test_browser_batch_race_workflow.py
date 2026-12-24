@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from tests.e2e.browser_helpers import browser_dialog, choose, press, test_id
 from tests.e2e.conftest import import_runtime_addon_module
+from tests.e2e.cursor_helpers import real_clip
 from tests.e2e.editor_helpers import basic_audio_note
 from tests.e2e.helpers import trusted_pointer_to_selector, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
@@ -73,3 +78,39 @@ def _draws_on() -> object:
     at = sip.unwrapinstance(context.surface())
     # A QWindow is a QObject and then a QSurface, which is some bytes further on.
     return next((w for w in QGuiApplication.allWindows() if 0 <= at - sip.unwrapinstance(w) <= 32), "off the screen")
+
+
+@pytest.mark.parametrize("other", ["a note", "the database"])
+def test_a_change_by_another_add_on_during_a_run_stays_when_the_run_is_undone(anki_mw, other: str) -> None:
+    """AnkiConnect and others work behind the dialog. One Undo of the run deleted the notes they had added, and after a
+    direct change of the database the run stopped."""
+    configure(anki_mw)
+    batch, runtime = import_runtime_addon_module(".batch"), import_runtime_addon_module(".runtime")
+    col = anki_mw.col
+    notes = [basic_audio_note(anki_mw, real_clip(anki_mw, name=f"run{n}.ogg").name) for n in range(3)]
+    before = [col.get_note(note.id)["Front"] for note in notes]
+    added = []
+
+    def between(_line: str, report: Any) -> None:
+        if report.processed != 2 or added:
+            return
+        if other == "a note":
+            added.append(basic_audio_note(anki_mw, "other.mp3").id)
+        else:
+            col.db.execute("update notes set flags = 0")
+            added.append(notes[0].id)
+
+    command = {"operation": "volume_up", "source_field": "Front", "parameters": {"volume_step_db": 3.0}}
+    request = batch.read_request(command, runtime.config())
+    tools = runtime.batch_tools(runtime.config())
+    report = batch.run(col, [note.id for note in notes], request, tools, lambda: False, between)
+    assert (report.written, report.failures) == (3, 0) and report.changes.note
+    assert col.undo_status().undo == batch.UNDO_LABEL
+    col.undo()
+    assert col.get_note(notes[2].id)["Front"] == before[2] and col.get_note(notes[0].id)["Front"] != before[0]
+    assert col.get_note(added[0])
+    if other == "a note":
+        assert col.undo_status().undo != batch.UNDO_LABEL  # the note is a step of its own
+        col.undo()
+        col.undo()
+        assert [col.get_note(note.id)["Front"] for note in notes] == before

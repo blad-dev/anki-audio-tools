@@ -18,7 +18,7 @@ const LISTS = [
 const BUTTONS: ReadonlyArray<readonly [IconName, string, string, string?]> = [
   ["play", t`Play`, t`Start or pause audio.`, VIDEOS.play],
   ["chart-line", t`Graph`, t`Show pitch and loudness.`, VIDEOS.graph],
-  ["folder-open", t`Folder`, t`Open the current audio file.`],
+  ["folder-open", t`Folder`, t`Show the current audio file in its folder.`],
   ["share", t`Share`, t`Share this file online. The link will be copied to the clipboard.`, VIDEOS.share],
   ["copy", t`Copy to field`, t`Adds the current audio file to another field of this note.`],
   ["file-audio", t`Convert`, t`Creates a new file in a different format.`, VIDEOS.convert],

@@ -142,7 +142,7 @@
  "The audio engine is installed.": "Bộ xử lý âm thanh đã được cài đặt.",
  "The audio engine is not installed.": "Bộ xử lý âm thanh chưa được cài đặt.",
  "The audio engine is stopped.": "Bộ xử lý âm thanh đã dừng.",
- "The audio engine stopped repeatedly.": "Bộ xử lý âm thanh đã dừng nhiều lần.",
+ "The audio engine stopped repeatedly. Try again in a minute.": "Bộ xử lý âm thanh đã dừng nhiều lần. Hãy thử lại sau một phút.",
  "The audio engine stopped unexpectedly.": "Bộ xử lý âm thanh đã dừng đột ngột.",
  "The downloaded audio engine is damaged.": "Bộ xử lý âm thanh đã tải bị hỏng.",
  "The referenced audio file was not found in Anki's media folder.": "Không tìm thấy tệp âm thanh được tham chiếu trong thư mục media của Anki.",

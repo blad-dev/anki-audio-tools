@@ -4,6 +4,7 @@ them. No window here, and nothing for the main thread: everything waits for the 
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
     PutImage = Callable[[str, str], str]  # a field's content and an image file: its content with the image
 
+logger = logging.getLogger(__name__)
 UNDO_LABEL = "Snappy Audio Editor batch operation"
 CANCELED = tr("Canceled before starting the next note.")
 
@@ -312,17 +314,11 @@ def run(
     The run is one undo entry."""
     report = Report(len(note_ids))
     on_log(_start_line(len(note_ids), request), report)
-    undo: list[int] = []
-
-    def writing() -> None:
-        if not undo:
-            undo.append(col.add_custom_undo_entry(UNDO_LABEL))
-
+    undo = _UndoEntry(col)
     for _, result in in_order(note_ids, lambda note_id: _process(col, note_id, request, tools), workers, canceled):
         if result.status == "written":
-            result = _write(col, result, writing)
-            if undo:  # after every note: Anki keeps 30 undo steps, and the entry must still be one of them
-                report.changes = col.merge_undo_entries(undo[0])
+            result, changes = _write(col, result, undo)
+            report.changes = changes or report.changes
         report.processed += 1
         report.written += result.status == "written"
         report.skipped += result.status == "skipped"
@@ -343,21 +339,44 @@ def _process(col: Any, note_id: int, request: Request, tools: Tools) -> Result:
     return process_note(note_id, fields, request, tools)
 
 
-def _write(col: Any, result: Result, writing: Callable[[], None]) -> Result:
+class _UndoEntry:
+    """The run as one step for Undo, as long as nobody else changes the collection meanwhile, such as another add-on:
+    what came after the entry would be merged into it, and undone with the run. Then the run goes on with a new one."""
+
+    def __init__(self, col: Any) -> None:
+        self._col = col
+        self._step = 0
+
+    def begin(self) -> None:
+        if not self._step or self._col.undo_status().last_step != self._step:
+            self._step = self._col.add_custom_undo_entry(UNDO_LABEL)
+
+    def end(self) -> Any | None:
+        """After every note: Anki keeps 30 steps, and the entry must still be one of them."""
+        if self._col.undo_status().last_step == self._step + 1:
+            try:
+                return self._col.merge_undo_entries(self._step)
+            except Exception as error:  # a change of the database outside Anki's own ways clears all steps
+                logger.info("the note is a step of its own for Undo: %s", error)
+        self._step = 0
+        return None
+
+
+def _write(col: Any, result: Result, undo: _UndoEntry) -> tuple[Result, Any | None]:
     """Put the new content into the note, unless one of its fields has changed since (F-BAT-05)."""
     try:
         note = col.get_note(result.note_id)
         for name, (old, _new) in result.fields.items():
             if note[name] != old:
                 raise ValueError(f"target field {name!r} changed during batch processing")
-        writing()
+        undo.begin()
         for name, (_old, new) in result.fields.items():
             note[name] = new
-        col.update_note(note)
+        changes = col.update_note(note)
     except Exception as error:
         message = str(error) or f"failed to update target field {next(iter(result.fields))!r}"
-        return result._replace(status="failed", message=coded(AQE_BATCH_INVALID_REQUEST, message))
-    return result
+        return result._replace(status="failed", message=coded(AQE_BATCH_INVALID_REQUEST, message)), None
+    return result, undo.end() or changes
 
 
 def _result_line(result: Result) -> str:

@@ -91,6 +91,20 @@ def test_without_the_import_the_original_can_still_be_turned_off(anki_mw, origin
     assert anki_mw.addonManager.isEnabled(FOLDER)
 
 
+def test_the_question_comes_again_when_anki_is_closed_over_it(anki_mw, original: Path) -> None:
+    del anki_mw, original
+    first_start = import_runtime_addon_module(".first_start")
+    first_start.look_for_original()
+    wait_for_condition(lambda: len(boxes()) == 1, timeout=10.0, message="no question")
+    assert not first_start._asked().exists()
+    first_start.look_for_original()  # another profile is opened meanwhile
+    wait_a_little()
+    assert len(boxes()) == 1
+    answer("Import its settings", QMessageBox.StandardButton.No)
+    answer("Turn Anki Audio Quick Editor off?", QMessageBox.StandardButton.No)
+    assert first_start._asked().exists()
+
+
 def test_without_the_original_nothing_is_asked(anki_mw) -> None:
     del anki_mw
     first_start = import_runtime_addon_module(".first_start")

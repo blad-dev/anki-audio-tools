@@ -198,8 +198,20 @@ class Journal:
     def _connect(self) -> Any:
         if self._connection is None:
             sqlite = _import_sqlite()
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            connection = sqlite.connect(self._path)
+            try:
+                self._connection = self._open(sqlite)
+            except sqlite.OperationalError:  # held by another program, or the disk is full
+                raise
+            except sqlite.DatabaseError:
+                log.exception("the history of edits is damaged: a new one begins")
+                self._path.replace(self._path.with_suffix(".damaged"))
+                self._connection = self._open(sqlite)
+        return self._connection
+
+    def _open(self, sqlite: Any) -> Any:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite.connect(self._path)
+        try:
             with connection:
                 for statement in _SCHEMA:
                     connection.execute(statement)
@@ -208,8 +220,10 @@ class Journal:
                     " on conflict(key) do update set value = excluded.value",
                     (str(SCHEMA_VERSION),),
                 )
-            self._connection = connection
-        return self._connection
+        except sqlite.Error:
+            connection.close()  # Windows would not let it be moved
+            raise
+        return connection
 
     def append(self, values: dict[str, Any]) -> int:
         connection = self._connect()

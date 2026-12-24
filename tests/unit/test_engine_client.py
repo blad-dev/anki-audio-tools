@@ -276,6 +276,11 @@ def test_restarts_back_off_and_give_up_after_five_in_a_minute(main_thread, tmp_p
         main_thread.run_until(lambda: replies)
         assert replies[0]["error"]["code"] == "AQE-RUNTIME-005"
         assert "failed" in states
+        engine._gave_up -= 60  # what the user does a minute later tries again: only another profile did before
+        engine.request("probe", {}, callback=replies.append)
+        assert engine.state != "failed"
+        wait_for(lambda: engine.state == "failed", timeout=10)
+        assert len(log.read_text().splitlines()) == 12
     finally:
         engine.stop()
 

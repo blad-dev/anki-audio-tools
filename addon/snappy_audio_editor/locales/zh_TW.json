@@ -142,7 +142,7 @@
  "The audio engine is installed.": "音訊引擎已安裝。",
  "The audio engine is not installed.": "音訊引擎未安裝。",
  "The audio engine is stopped.": "音訊引擎已停止。",
- "The audio engine stopped repeatedly.": "音訊引擎多次停止。",
+ "The audio engine stopped repeatedly. Try again in a minute.": "音訊引擎多次停止。請在一分鐘後重試。",
  "The audio engine stopped unexpectedly.": "音訊引擎意外停止。",
  "The downloaded audio engine is damaged.": "下載的音訊引擎已損毀。",
  "The referenced audio file was not found in Anki's media folder.": "在 Anki 媒體資料夾中找不到參照的音訊檔。",

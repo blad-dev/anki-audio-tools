@@ -449,7 +449,7 @@ def test_only_the_reading_and_writing_of_the_note_has_the_collection_to_itself(w
 
 def test_the_record_of_a_big_collection_is_not_written_anew_for_each_job(tmp_path: Path) -> None:
     """20 ms and 3 MB a job at 10,000 notes, as it was: a line is added, and the next start puts them in place."""
-    job = SimpleNamespace(rule=SimpleNamespace(fingerprint="f"))
+    job = SimpleNamespace(audio="a.mp3", rule=SimpleNamespace(fingerprint="f"))
     state = State(tmp_path, "/c.anki2")
     for number in range(300):
         job.key = f'[{number},"r","Front"]'
@@ -465,14 +465,14 @@ def test_the_record_of_a_big_collection_is_not_written_anew_for_each_job(tmp_pat
 
 
 def test_a_line_cut_off_by_a_crash_costs_only_itself(tmp_path: Path) -> None:
-    job = SimpleNamespace(rule=SimpleNamespace(fingerprint="f"), key='[1,"r","Front"]')
+    job = SimpleNamespace(audio="a.mp3", rule=SimpleNamespace(fingerprint="f"), key='[1,"r","Front"]')
     state = State(tmp_path, "/c.anki2")
     state.done(job, "1.mp3", None)  # type: ignore[arg-type]
     with state.added.open("a", encoding="utf-8") as added:
         added.write('["[2,\\"r\\",\\"Front\\"]", {"status": "succ\n')
     with state.added.open("ab") as added_bytes:
         added_bytes.write(b"\xff\n")
-    third = SimpleNamespace(rule=job.rule, key='[3,"r","Front"]')
+    third = SimpleNamespace(audio="a.mp3", rule=job.rule, key='[3,"r","Front"]')
     state.done(third, "3.mp3", None)  # type: ignore[arg-type]
     again = State(tmp_path, "/c.anki2")
     assert again.entries == state.entries
@@ -505,3 +505,38 @@ def test_a_locked_record_stops_no_rule(world: World, monkeypatch: pytest.MonkeyP
     assert len(world.published) == 2, "the editor hears of the change"
     monkeypatch.undo()
     assert State(world.artifacts, "/c.anki2").entries
+
+
+def two_rules(world: World) -> None:
+    faster = rule("one", operation="faster", parameters={"speed_step": 1.5})
+    louder = rule("two", operation="volume_up", parameters={"volume_step_db": 3})
+    world.config["audio_trigger_rules"] = [faster, louder]
+    world.save()
+    world.work()
+    assert len(world.calls) == 2
+
+
+def test_two_rules_on_a_field_leave_each_others_result_alone(world: World) -> None:
+    """Every later edit of the note's text made the clip faster and louder once more."""
+    two_rules(world)
+    made = world.saved["Front"]
+    for restarted in (False, True):
+        if restarted:
+            world.restart()
+        world.saved["Back"] = f"text {restarted}"
+        world.save()
+        world.work()
+        assert (world.saved["Front"], len(world.calls)) == (made, 2)
+
+
+def test_what_the_user_undid_stays_undone(world: World) -> None:
+    before = world.saved["Front"]
+    two_rules(world)
+    world.saved["Front"], world.saved["Back"] = before, "new text"
+    world.save()
+    world.work()
+    assert (world.saved["Front"], len(world.calls)) == (before, 2)
+    world.saved["Front"] = world.clip("other.wav")  # a file they do not know
+    world.save()
+    world.work()
+    assert len(world.calls) == 4

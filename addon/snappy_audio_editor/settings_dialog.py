@@ -351,10 +351,14 @@ def support_report(tell: Tell) -> Path:
     engine = engine_health(lambda done, text: tell(50 + done // 4, text))
     tell(75, tr("Reading recent logs"))
     text = report_text(
-        diagnostics, about=described, engine=engine, crash_log=Path(os.path.join(mw.pm.base, "crash.log"))
+        diagnostics,
+        about=described,
+        engine=engine,
+        crash_log=Path(os.path.join(mw.pm.base, "crash.log")),
+        profile=mw.pm.name or "",
     )
     tell(90, tr("Writing support report"))
-    return write_report(runtime.ADDON_DIR / "user_files", text)
+    return write_report(runtime.USER_FILES, text)
 
 
 def show(job: DiagnosticsJob, path: Path) -> str:

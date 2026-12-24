@@ -94,7 +94,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C34 | **Compare by itself (owner, 2026-12-23).** A switch in Record's menu and in Settings (`compare_after_recording`, off) plays C26's Compare as soon as a recording is there. | F-TB-21 |
 | C35 | **Closeness (owner, 2026-12-23).** Beside each attempt's number stands how close its melody is to the speaker's, 0 to 100 %. Only the ups and downs count: the two lines are laid over each other at their own height, one stretched along the other, and what still differs is measured against how much both voices move. A recording of only the start is compared with the start, up to the end of a word; with a part selected, with that part. Without enough voice there is no number. It is a measure for the user's own attempts: another native speaker's same word reaches about 45 to 75 %. | F-REC-03, F-GRA-02 |
 | C36 | **Share asks once (owner, 2026-12-23).** Before the first upload to Litterbox and before the first to Catbox a question says where the file goes, that everyone with the link can hear it, and how long it stays there. After Share it does not come again for that service (`share_agreed`); after Cancel nothing is sent. | F-TB-09 |
-| C37 | **A support report without the user's name (owner, 2026-12-23).** The home folder stands as `~`, and the user's name in other paths as `<user>`. Names of audio files stay: they are often the problem. | F-RUN-03 |
+| C37 | **A support report without the user's name (owner, 2026-12-23).** The home folder stands as `~`, the user's name in other paths as `<user>`, and the folder of the Anki profile as `<profile>`. Names of audio files stay: they are often the problem. | F-RUN-03 |
 | C38 | **Readable grey, drawn symbols, credit (owner, 2026-12-23).** Secondary text is Anki's `--fg-subtle` with a quarter of `--fg`, so that it has a contrast of at least 4.5:1 in both themes. The two buttons beside each shortcut have drawn icons. About has the credit in the words that the original's license asks for, in every language. | F-SET-05 |
 | C39 | **Anki's new editor (owner, 2026-12-23).** The toolbar also works in `aqt.editor.NewEditor`, the Svelte editor that Anki 26 opens with an experiment or with Shift, in Add, Browse and Edit Current. There the page has the note, and Python only its id: our `editor-svelte.js` looks every 250 ms and tells `new_editor.py` which note it shows and what changed, and puts edits in. Anki stores them. A toolbar also comes when audio is added to a field that had none. Triggers run as with the classic editor. | F-FLD-05 |
 | C40 | **A forgotten recording ends by itself (owner, 2026-12-24).** After 5 minutes a line in the window of the recording asks whether it is still used. Without an answer it ends after another 5 minutes, as with Stop: the take is drawn and stays, and the status says why. After "I am still using it" the question comes again 10 minutes later. "Stop recording" ends it at once. Settings → General, Record holds the three times (1 to 120 minutes) and a switch for the whole. | F-REC-01, F-SET-02 |
@@ -104,6 +104,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C44 | **A countdown can be called off (owner, 2026-12-24).** While the numbers count down, Record is Cancel; it, its key, the Stop key and Esc end the countdown, and nothing is recorded. | F-TB-21 |
 | C45 | **Redraw asks before it takes attempts away (owner, 2026-12-24).** With attempts on the graph, Redraw first says in the status line how many it removes, with "Keep them" and "Redraw" (C24). | F-TB-07 |
 | C46 | **No minimum above its maximum (owner, 2026-12-24).** Settings do not save a minimum speed or volume above the maximum, and say so. The original saved it. | F-SET-01 |
+| C47 | **What others did is left alone (audit, 2026-12-24).** A change by another add-on during a batch run is not merged into the run's undo entry; the run goes on with a new entry. Several rules on one field know each other's results, and a rule does not repeat what the user undid. | F-BAT-05, F-TRG-03 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
@@ -356,7 +357,7 @@ No engine call and no disk I/O happen at this point. Probing and analysis start 
     The import keeps all of v2's defaults where the original has no value.
   - Then it offers to turn the original off through Anki's add-on manager.
   - Nothing is deleted.
-- **Storage under `<addon>/user_files/`**, which Anki keeps across updates: the persistent undo database, the engine, and the support reports. Logs, trigger state and pause artifacts stay where the original put them. Artifacts are cleaned up per C3.
+- **Storage under `<addon>/user_files/`**, which Anki keeps across updates: the persistent undo database, the engine, the support reports, and the record of what the triggers have done (the original lost it with every update, and its rules then worked on all files again). Logs and pause artifacts stay where the original put them. Artifacts are cleaned up per C3.
 
 ## 7. Distribution and engine install
 

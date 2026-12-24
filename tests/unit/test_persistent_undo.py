@@ -520,3 +520,13 @@ def test_a_closed_journal_opens_again(tmp_path: Path) -> None:
     for _ in range(2):
         assert journal.recent_undoable("c", 1, 0, limit=1) == []
         journal.close()
+
+
+def test_a_damaged_journal_is_put_aside_for_a_new_one(service: Service, media: Path, tmp_path: Path) -> None:
+    """It was never replaced: no edit could be undone after a restart any more, for good."""
+    path = tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"this is no database" * 100)
+    _three_edits(service, media)
+    assert service.chain(Target(media, 7, 0, _html("c.mp3")))
+    assert path.with_suffix(".damaged").read_bytes().startswith(b"this is no database")

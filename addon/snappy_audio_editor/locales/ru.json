@@ -142,7 +142,7 @@
  "The audio engine is installed.": "Аудиодвижок установлен.",
  "The audio engine is not installed.": "Аудиодвижок не установлен.",
  "The audio engine is stopped.": "Аудиодвижок остановлен.",
- "The audio engine stopped repeatedly.": "Аудиодвижок неоднократно останавливался.",
+ "The audio engine stopped repeatedly. Try again in a minute.": "Аудиодвижок неоднократно останавливался. Повторите попытку через минуту.",
  "The audio engine stopped unexpectedly.": "Аудиодвижок неожиданно остановился.",
  "The downloaded audio engine is damaged.": "Загруженный аудиодвижок поврежден.",
  "The referenced audio file was not found in Anki's media folder.": "Указанный аудиофайл не найден в папке медиа Anki.",

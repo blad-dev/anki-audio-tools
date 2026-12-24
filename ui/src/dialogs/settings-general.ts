@@ -208,7 +208,7 @@ export class General {
     const cuts = shown.flatMap((command) => {
       if (!(command in REGION_BUTTONS)) return [];
       const [label, , drawing] = REGION_BUTTONS[command as RegionOp];
-      const node = button({ class: "sae-button" }, asIcon(command) ? "" : label);
+      const node = button({ class: "sae-button", "aria-label": label }, asIcon(command) ? "" : label);
       if (asIcon(command)) node.innerHTML = drawing;
       return [node];
     });
@@ -246,18 +246,18 @@ export class General {
       this.setShown(commands, shown);
       fillRows();
       if (card.command === "settings") fill();
-    });
+    }, card.label);
     const fillRows = (): void => {
       if (!rows) return;
       rows.replaceChildren(
         ...items.map((one) => {
           const own = `button-settings-${slug(one.command)}`;
-          const controls = h("span", { class: "sae-card-controls" }, this.mode(one.command, own));
+          const controls = h("span", { class: "sae-card-controls" }, this.mode(one.command, own, one.label));
           if (!card.group!.together) {
             const each = check(t`Show`, `${own}-visibility-show`, this.shows(one.command), SHOW, (shown) => {
               this.setShown([one.command], shown);
               show.querySelector("input")!.checked = showing();
-            });
+            }, one.label);
             controls.prepend(each);
           }
           const name = h("span", { class: "sae-row-name" }, drawn(one.icon), h("span", {}, one.label));
@@ -267,16 +267,16 @@ export class General {
     };
     fillRows();
     fill();
-    node.append(h("header", {}, title, h("span", { class: "sae-card-controls" }, show, rows ? null : this.mode(card.command, id))), ...(rows ? [rows] : []), body);
+    node.append(h("header", {}, title, h("span", { class: "sae-card-controls" }, show, rows ? null : this.mode(card.command, id, card.label))), ...(rows ? [rows] : []), body);
     return node;
   }
 
-  private mode(command: ToolbarCommand, id: string): HTMLElement {
+  private mode(command: ToolbarCommand, id: string, name: string): HTMLElement {
     const key = configId(command);
     return check(t`Icon`, `${id}-mode-icon`, this.config.editor_button_modes[key] === "icon", ICON, (icons) => {
       this.config.editor_button_modes = { ...this.config.editor_button_modes, [key]: icons ? "icon" : "text" };
       this.preview();
-    });
+    }, name);
   }
 
   private fields(command: ToolbarCommand): HTMLElement[] {

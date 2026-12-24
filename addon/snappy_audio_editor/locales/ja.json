@@ -142,7 +142,7 @@
  "The audio engine is installed.": "音声エンジンがインストールされました。",
  "The audio engine is not installed.": "音声エンジンがインストールされていません。",
  "The audio engine is stopped.": "音声エンジンは停止しています。",
- "The audio engine stopped repeatedly.": "音声エンジンが繰り返し停止しました。",
+ "The audio engine stopped repeatedly. Try again in a minute.": "音声エンジンが繰り返し停止しました。1 分後にもう一度お試しください。",
  "The audio engine stopped unexpectedly.": "音声エンジンが予期せず停止しました。",
  "The downloaded audio engine is damaged.": "ダウンロードした音声エンジンが破損しています。",
  "The referenced audio file was not found in Anki's media folder.": "参照された音声ファイルが Anki のメディアフォルダに見つかりません。",

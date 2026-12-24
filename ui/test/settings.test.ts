@@ -176,6 +176,17 @@ describe("The Settings window (F-SET-01)", () => {
 });
 
 describe("General: which buttons the toolbar shows (F-SET-02)", () => {
+  it("tells a screen reader which button each switch and each drawing means", async () => {
+    await show();
+    const names = Array.from(document.querySelectorAll<HTMLInputElement>('.sae-card input[data-testid*="-visibility-show"],.sae-card input[data-testid$="-mode-icon"]'), (node) => node.getAttribute("aria-label"));
+    expect(names).toContain("Convert: Show");
+    expect(names).toContain("Convert: Icon");
+    expect(names.every(Boolean)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+    const unnamed = Array.from(document.querySelectorAll(".sae-preview-bar button")).filter((node) => !node.textContent!.trim() && !node.getAttribute("aria-label"));
+    expect(unnamed).toEqual([]);
+  });
+
   it("has a card for every button, the grouped ones in one", async () => {
     await show();
     const cards = [...find("toolbar-visibility-buttons").children];

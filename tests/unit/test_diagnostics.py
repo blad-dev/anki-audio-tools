@@ -374,3 +374,15 @@ def test_the_whole_report_is_without_the_users_name(tmp_path, monkeypatch) -> No
     text = report_text(diagnostics, about=about, engine={"path": str(home / "engine")}, crash_log=home / "crash.log")
     assert "maria" not in text
     assert f"Add-on folder: ~{os.sep}addons21" in text
+
+
+def test_the_short_form_of_the_users_name_and_the_profile_are_hidden_too() -> None:
+    text = (
+        r"C:\Users\JOHANN~1\AppData\Local\Temp\x.wav"
+        r" C:\\Users\\Johanna\\AppData\\Anki2\\Johanna Muster\\collection.media"
+        r" C:\Users\Johanna\Anki2\addons21\a.py"
+    )
+    said = without_user_name(text, PureWindowsPath(r"C:\Users\Johanna"), "Johanna Muster")
+    assert said == (
+        r"C:\Users\<user>\AppData\Local\Temp\x.wav ~\\AppData\\Anki2\\<profile>\\collection.media ~\Anki2\addons21\a.py"
+    )

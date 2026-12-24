@@ -31,8 +31,8 @@ export function decorated(node: HTMLElement, drawing: string, note = ""): HTMLEl
   return node;
 }
 
-export function check(name: string, testId: string, checked: boolean, tip: string, set: (value: boolean) => void): HTMLElement {
-  const box = h("input", { type: "checkbox", "data-testid": testId });
+export function check(name: string, testId: string, checked: boolean, tip: string, set: (value: boolean) => void, of = ""): HTMLElement {
+  const box = h("input", { type: "checkbox", "data-testid": testId, ...(of && { "aria-label": `${of}: ${name}` }) }); // of: what the short name is about
   box.checked = checked;
   box.addEventListener("change", () => set(box.checked));
   return h("label", { class: "sae-toggle", ...(tip && { title: tip }) }, box, h("span", {}, name));

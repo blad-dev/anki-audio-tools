@@ -48,8 +48,9 @@ def convert(anki_mw, event: str) -> dict[str, Any]:
 
 
 def state_entry(_anki_mw, note_id: int, rule_id: str) -> dict[str, Any]:
-    """Read from the lines that the jobs add. Not with State: it clears them away, under the job that writes one."""
-    folder = import_runtime_addon_module(".runtime").artifact_root() / import_runtime_addon_module(".triggers").FOLDER
+    """Read from the lines that the jobs add. Not with State: it clears them away, under the job that writes one.
+    In user_files: Anki deletes everything else when it updates the add-on, and the rules began anew."""
+    folder = import_runtime_addon_module(".runtime").USER_FILES / import_runtime_addon_module(".triggers").FOLDER
     entries: dict[str, Any] = {}
     for path in folder.glob("*.jsonl"):
         for line in path.read_text(encoding="utf-8").splitlines(keepends=True):

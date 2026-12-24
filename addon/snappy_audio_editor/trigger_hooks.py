@@ -58,7 +58,7 @@ def _run(event: str, note: Any) -> None:
     if mw.col is None or not config.get(KEY):
         return
     if _triggers is None or _triggers.col is not mw.col:
-        _triggers = Triggers(mw.col, runtime.artifact_root(), _start, _alone)
+        _triggers = Triggers(mw.col, runtime.USER_FILES, _start, _alone)
         _triggers.on_changes = lambda changes: runtime.run_on_main(lambda: _publish(changes))
     triggers = _triggers
     jobs = jobs_for(event, note, config, lambda: runtime.batch_tools(config))

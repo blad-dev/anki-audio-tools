@@ -79,7 +79,7 @@ def undo_history(original: Path) -> Path | None:
     return path if path.is_file() else None
 
 
-def import_trigger_state(original: Path, artifacts: Path, config: dict[str, Any]) -> None:
+def import_trigger_state(original: Path, folder: Path, config: dict[str, Any]) -> None:
     """What its rules have done is not done again: the entries are the same but for the fingerprint, which says what
     the rule does. ``config`` has the imported rules; one that is off may be turned on later."""
     rules = [{**rule, "enabled": True} for rule in config.get(RULES) or [] if isinstance(rule, dict)]
@@ -97,7 +97,7 @@ def import_trigger_state(original: Path, artifacts: Path, config: dict[str, Any]
                     "updated_at": entry.get("updated_at"),
                 }
         if found:
-            target = artifacts / TRIGGER_STATE / source.name
+            target = folder / TRIGGER_STATE / source.name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps({**found, **_read(target)}, indent=2, sort_keys=True), encoding="utf-8")
 

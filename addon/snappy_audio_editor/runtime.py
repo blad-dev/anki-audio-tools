@@ -11,6 +11,7 @@ import os
 import platform
 import shutil
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -84,6 +85,7 @@ DIALOG_HOST_DELAY_MS = 3000
 ORIGINAL_DELAY_MS = 1000
 CLEAN_UP_DELAY_MS = 10_000
 ADDON_DIR = Path(__file__).resolve().parent
+USER_FILES = ADDON_DIR / "user_files"  # what Anki keeps when the add-on is updated; the rest is gone then
 PACKAGE = __name__.split(".")[0]
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -119,7 +121,8 @@ def main_thread_work(name: str) -> Callable[[F], F]:
 
 
 def target() -> str:
-    machine = platform.machine().lower()
+    # On Windows the kind of this process, not of the processor: an ARM computer runs Anki for x86-64, and our engine.
+    machine = sysconfig.get_platform().removeprefix("win-") if sys.platform == "win32" else platform.machine().lower()
     machine = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
     return f"{machine}-{sys.platform}"
 
@@ -129,7 +132,7 @@ def engine_path() -> Path:
     if override:
         return Path(override)
     name = "snappy-engine.exe" if sys.platform == "win32" else "snappy-engine"
-    return ADDON_DIR / "user_files" / "engine" / f"{ENGINE_VERSION}-{target()}" / name
+    return USER_FILES / "engine" / f"{ENGINE_VERSION}-{target()}" / name
 
 
 def engine_setup() -> EngineSetup:
@@ -276,7 +279,7 @@ def persistent_undo() -> PersistentUndo:
             assert mw is not None
             mw.taskman.run_on_main(main_thread_work("persistent-undo-callback")(fn))
 
-        _persistent_undo = PersistentUndo(ADDON_DIR / "user_files" / DB_FILENAME, post)
+        _persistent_undo = PersistentUndo(USER_FILES / DB_FILENAME, post)
     return _persistent_undo
 
 

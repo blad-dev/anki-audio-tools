@@ -102,17 +102,13 @@ def _sound_reference_filename_end(
     filename_start: int,
     search_limit: int,
 ) -> int | None:
-    first_close = field_html.find("]", filename_start, search_limit)
-    if first_close < 0:
-        return None
-    best_supported_close: int | None = None
-    close = first_close
+    """The first bracket that makes the name one of a sound, as a name can have brackets; else the first of all."""
+    first_close = close = field_html.find("]", filename_start, search_limit)
     while close >= 0:
-        filename = html.unescape(field_html[filename_start:close])
-        if is_supported_audio_filename(filename):
-            best_supported_close = close
+        if is_supported_audio_filename(html.unescape(field_html[filename_start:close])):
+            return close
         close = field_html.find("]", close + 1, search_limit)
-    return best_supported_close if best_supported_close is not None else first_close
+    return first_close if first_close >= 0 else None
 
 
 def _audio_extension_for_support(filename: str) -> str:
