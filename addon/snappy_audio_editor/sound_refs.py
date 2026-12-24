@@ -97,15 +97,19 @@ def is_supported_audio_filename(filename: str) -> bool:
     return _audio_extension_for_support(filename) in SUPPORTED_AUDIO_EXTENSIONS
 
 
+_EXTENSION = re.compile(r"\.[a-z][a-z0-9]{1,4}$", re.IGNORECASE)
+
+
 def _sound_reference_filename_end(
     field_html: str,
     filename_start: int,
     search_limit: int,
 ) -> int | None:
-    """The first bracket that makes the name one of a sound, as a name can have brackets; else the first of all."""
+    """The first bracket behind an extension, as a name can have brackets itself; else the first of all."""
     first_close = close = field_html.find("]", filename_start, search_limit)
     while close >= 0:
-        if is_supported_audio_filename(html.unescape(field_html[filename_start:close])):
+        filename = html.unescape(field_html[filename_start:close])
+        if is_supported_audio_filename(filename) or _EXTENSION.search(filename):
             return close
         close = field_html.find("]", close + 1, search_limit)
     return first_close if first_close >= 0 else None

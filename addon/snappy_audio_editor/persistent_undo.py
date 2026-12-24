@@ -198,15 +198,26 @@ class Journal:
     def _connect(self) -> Any:
         if self._connection is None:
             sqlite = _import_sqlite()
-            try:
-                self._connection = self._open(sqlite)
-            except sqlite.OperationalError:  # held by another program, or the disk is full
-                raise
-            except sqlite.DatabaseError:
-                log.exception("the history of edits is damaged: a new one begins")
-                self._path.replace(self._path.with_suffix(".damaged"))
-                self._connection = self._open(sqlite)
+            self._connection = self._open(sqlite)
         return self._connection
+
+    def put_aside(self, error: Exception) -> bool:
+        """After ``error``, and if this file is damaged: the next work begins a new one. Not when another program holds
+        it, the disk is full, or the damaged file is the one to copy from."""
+        sqlite = _import_sqlite()
+        if type(error) is not sqlite.DatabaseError or self._sound(sqlite):
+            return False
+        self.close()
+        self._path.replace(self._path.with_suffix(".damaged"))
+        return True
+
+    def _sound(self, sqlite: Any) -> bool:
+        try:
+            return bool(self._connect().execute("pragma quick_check(1)").fetchone()[0] == "ok")
+        except sqlite.OperationalError:
+            return True  # as far as one can tell
+        except sqlite.DatabaseError:
+            return False
 
     def _open(self, sqlite: Any) -> Any:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -429,11 +440,20 @@ class PersistentUndo:
         try:
             while (work := self._queue.get()) is not None:
                 try:
-                    work()
+                    self._do(work)
                 except Exception:
                     log.exception("persistent undo failed")
         finally:
             self._journal.close()
+
+    def _do(self, work: Callable[[], None]) -> None:
+        try:
+            work()
+        except Exception as error:
+            if not self._journal.put_aside(error):
+                raise
+            log.exception("the history of edits is damaged: a new one begins")
+            work()
 
     def _record(self, edit: Edit) -> None:
         if edit.note_id <= 0:

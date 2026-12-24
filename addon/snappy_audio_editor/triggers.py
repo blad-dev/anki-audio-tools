@@ -154,10 +154,16 @@ def jobs_for(event: str, note: Any, config: dict[str, Any], tools: Callable[[], 
 
 def _files(entry: dict[str, Any]) -> list[Any]:
     """The files that the entry's rule need not work on: what it was given, and what became of that."""
-    if entry.get("status") != "succeeded":
-        return []
     files = entry.get("files")
-    return [*(files if isinstance(files, list) else []), entry.get("last_handled_field_filename")]
+    last = [entry.get("last_handled_field_filename")] if entry.get("status") == "succeeded" else []
+    return [*(files if isinstance(files, list) else []), *last]
+
+
+def _changes_its_sound(rule: Rule) -> bool:
+    request = rule.request
+    if request.operation == "preset":
+        return request.audio_target_field == request.source_field
+    return request.operation != "graph"
 
 
 class State:
@@ -200,10 +206,11 @@ class State:
         entry = self.entries.get(job.key, {})
         return entry.get("action_fingerprint") == job.rule.fingerprint and job.audio in _files(entry)
 
-    def done(self, job: Job, handled: str | None, error: str | None, beside: Iterable[str] = ()) -> None:
+    def done(self, job: Job, handled: str | None, error: str | None, beside: Iterable[str] | None = None) -> None:
         """``handled``: the file now in the field, which the rule need not work on; None after a failure.
-        ``beside``: the keys of all rules for the same field."""
-        self.entries[job.key] = {
+        ``beside``: if the rule changes the field's own sound, the keys of all rules that do."""
+        old = self.entries.get(job.key, {})
+        entry = self.entries[job.key] = {
             "status": "failed" if handled is None else "succeeded",
             "last_handled_field_filename": handled,
             "action_fingerprint": job.rule.fingerprint,
@@ -211,14 +218,16 @@ class State:
             "updated_at": datetime.now(UTC).isoformat(),
         }
         changed = [job.key]
-        if handled is not None:
-            # The field can get each of these files again: another rule goes on with it, or the user undoes a rule.
-            others = [key for key in beside if key != job.key and job.audio in _files(self.entries.get(key, {}))]
-            changed += others
-            known = [name for key in others for name in _files(self.entries[key])]
-            files = list(dict.fromkeys([*known, job.audio, handled]))[-FILES_KNOWN:]
-            for key in changed:
-                self.entries[key] = {**self.entries[key], "files": files}
+        if beside is not None:
+            # The field can get each of these files again: another rule goes on with it, or the user takes it back.
+            files = _files(old) if old.get("action_fingerprint") == job.rule.fingerprint else []
+            if handled is not None:
+                others = [key for key in beside if key != job.key and job.audio in _files(self.entries.get(key, {}))]
+                changed += others
+                files += [name for key in others for name in _files(self.entries[key])] + [job.audio, handled]
+            entry["files"] = list(dict.fromkeys(files))[-FILES_KNOWN:]
+            for key in changed[1:]:
+                self.entries[key] = {**self.entries[key], "files": entry["files"]}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.added.open("a", encoding="utf-8") as added:
@@ -301,9 +310,11 @@ class Triggers:
                 return  # the note has other audio now: this result is not about it
             result, changes = written
         handled = self._handled(job, result)
-        field = job.rule.request.source_field
-        rules = [rule for rule in read_rules(job.tools.config) if rule.request.source_field == field]
-        beside = [job._replace(rule=rule).key for rule in rules]
+        beside = None
+        if _changes_its_sound(job.rule):
+            field = job.rule.request.source_field
+            rules = (rule for rule in read_rules(job.tools.config) if rule.request.source_field == field)
+            beside = [job._replace(rule=rule).key for rule in rules if _changes_its_sound(rule)]
         self._state.done(job, handled, None if handled is not None else result.message, beside)
         logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
         if changes is not None:

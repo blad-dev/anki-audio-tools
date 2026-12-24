@@ -183,6 +183,8 @@ def test_replace_only_updates_selected_reference_when_multiple_exist() -> None:
         ("[sound:a]b.mp3] x]", ["a]b.mp3"]),
         ("[sound:a.mp3]]", ["a.mp3"]),
         ("[sound:cat.wav] [source: https://forvo.com/x/cat.wav] meaning", ["cat.wav"]),  # the text behind it was lost
+        ("[sound:clip.mp4] [source: https://forvo.com/x/cat.wav] meaning", ["clip.mp4"]),
+        ("[sound:v1.25]x.mp3]", ["v1.25]x.mp3"]),
     ],
 )
 def test_a_reference_ends_at_its_own_bracket(field_html: str, expected: list[str]) -> None:

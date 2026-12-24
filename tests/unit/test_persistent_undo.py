@@ -497,6 +497,7 @@ def test_work_that_fails_is_logged_and_the_next_still_runs(service: Service, med
     assert service.chain(Target(media, 7, 0, _html("a.mp3")), limit=1) == []
     assert service.chain(Target(media, 7, 0, _html("c.mp3")), limit=1) == ["c.mp3"]
     assert caplog.messages == ["persistent undo failed"]
+    assert not list((tmp_path / "addon" / "user_files").glob("*.damaged")), "the damaged file was not ours"
 
 
 def _workers() -> list[threading.Thread]:
@@ -530,3 +531,19 @@ def test_a_damaged_journal_is_put_aside_for_a_new_one(service: Service, media: P
     _three_edits(service, media)
     assert service.chain(Target(media, 7, 0, _html("c.mp3")))
     assert path.with_suffix(".damaged").read_bytes().startswith(b"this is no database")
+
+
+def test_a_journal_damaged_inside_is_put_aside_too(service: Service, media: Path, tmp_path: Path) -> None:
+    """It opens well then, and each reading and writing fails."""
+    _three_edits(service, media)
+    service.undo.close()
+    path = tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3"
+    with closing(sqlite3.connect(path)) as journal:
+        size = journal.execute("pragma page_size").fetchone()[0]
+        find = "select rootpage from sqlite_master where name = 'persistent_undo_operations'"
+        start = (journal.execute(find).fetchone()[0] - 1) * size
+    content = path.read_bytes()
+    path.write_bytes(content[:start] + b"\xff" * size + content[start + size :])
+    _three_edits(service, media)
+    assert service.chain(Target(media, 7, 0, _html("c.mp3")))
+    assert path.with_suffix(".damaged").exists()

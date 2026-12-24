@@ -27,6 +27,13 @@ describe("the rich text", () => {
     );
   });
 
+  it("keeps the text behind a sound that has a link to a sound in brackets", () => {
+    for (const other of ["cat.wav", "clip.mp4"]) {
+      const text = (name: string) => `[sound:${name}] [source: https://x.org/cat.wav] meaning`;
+      expect(shown(`${text(other)} typed`, text("new.mp3"))).toBe(`${text("new.mp3")} typed`);
+    }
+  });
+
   it("changes two names in one text without mixing them up", () => {
     expect(shown("[sound:a.mp3] and [sound:b.mp3]", "[sound:much longer.mp3] and [sound:x.mp3]")).toBe("[sound:much longer.mp3] and [sound:x.mp3]");
   });

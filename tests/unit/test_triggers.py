@@ -540,3 +540,35 @@ def test_what_the_user_undid_stays_undone(world: World) -> None:
     world.save()
     world.work()
     assert len(world.calls) == 4
+
+
+def test_a_result_put_back_later_is_not_worked_on_again(world: World) -> None:
+    """Also after the rule did, or failed to do, another file in between."""
+    world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 1.5})]
+    world.save()
+    world.work()
+    made = world.saved["Front"]
+    for error in ("", "it broke"):
+        world.saved["Front"], world.error = world.clip(f"other{len(error)}.wav"), error
+        world.save()
+        world.work()
+        calls = len(world.calls)
+        world.saved["Front"], world.error = made, ""
+        world.save()
+        world.work()
+        assert (world.saved["Front"], len(world.calls)) == (made, calls)
+    world.saved["Front"] = "[sound:other8.wav]"  # the one it failed with
+    world.save()
+    world.work()
+    assert len(world.calls) == calls + 1
+
+
+def test_a_graph_follows_the_rule_that_changes_its_sound(world: World) -> None:
+    faster = rule("two", operation="faster", parameters={"speed_step": 1.5})
+    world.config["audio_trigger_rules"] = [graph_rule("one"), faster]
+    world.save()
+    world.work()
+    world.save()
+    world.work()
+    methods = [method for method, _params in world.calls]
+    assert methods == ["svg", "render", "svg"] and world.calls[-1][1]["path"].endswith(audio_of(world.saved["Front"]))

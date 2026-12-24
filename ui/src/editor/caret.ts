@@ -9,7 +9,7 @@ interface CodeMirror {
 }
 
 // As Python reads them: a name may have a ] itself, before its extension.
-const SOUND = /\[sound:(?:(?:(?!\[sound:)[^])*?\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav|webm)[\s.]*|[^\]]*)\]/gi;
+const SOUND = /\[sound:(?:(?:(?!\[sound:|\.[a-z][a-z0-9]{1,4}\])[^])*?\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav|webm)[\s.]*|[^\]]*)\]/gi;
 
 /**
  * Every sound that differs from ``wanted``, last first; none if there are more or fewer: that text is another one. But a
