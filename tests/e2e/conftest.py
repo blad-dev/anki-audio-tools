@@ -294,8 +294,12 @@ def _assert_window_leak_policy(request, leaked) -> None:
 def _isolate_process_global_state(anki_mw, request):
     from aqt import gui_hooks
     from PyQt6 import sip
-    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QWidget
 
+    # After a test's key press Qt may take Ctrl or Shift for held: Anki's browser then adds rows instead of choosing.
+    QTest.keyRelease(QWidget(), Qt.Key.Key_Shift, Qt.KeyboardModifier.NoModifier)
     clipboard = QApplication.clipboard()
     clipboard_text = clipboard.text()
     original_theme = anki_mw.pm.theme()

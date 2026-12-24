@@ -144,7 +144,10 @@ class User:
         if not names:
             return "lose nothing"
         name = self.random.choice(names)
-        (self.media / name).unlink(missing_ok=True)
+        try:
+            (self.media / name).unlink(missing_ok=True)
+        except PermissionError:  # Windows, while the engine reads it
+            return f"cannot lose {name}"
         self.gone.add(name)
         return f"lose {name}"
 
@@ -232,6 +235,7 @@ class User:
             )
 
         def agrees() -> bool:
+            self.leave_a_broken_note()  # it can break at any time
             session = sessions.get(self.shown)  # of the next note, if the page is still on its way there
             if session is None:
                 return False

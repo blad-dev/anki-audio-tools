@@ -13,7 +13,7 @@ from typing import Any
 from PyQt6.QtCore import QEvent, QEventLoop, QTimer
 from PyQt6.QtWidgets import QApplication
 
-DEFAULT_E2E_TIMEOUT = 2.0
+DEFAULT_E2E_TIMEOUT = 10.0  # a busy Mac of GitHub has stood still for 7.5 s; how fast we are is what tests/perf judges
 
 
 _TICK: QTimer | None = None

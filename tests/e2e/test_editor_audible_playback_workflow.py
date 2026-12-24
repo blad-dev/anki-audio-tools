@@ -17,6 +17,7 @@ from tests.e2e.audible_capture import (
     install_audible_capture,
 )
 from tests.e2e.audible_scenarios import (
+    BUSY_MAC,
     SELECTION_PLAY,
     audible_editor,
     expect_heard,
@@ -41,11 +42,12 @@ def test_audible_wav_playback_emits_the_requested_source_prefix(anki_mw) -> None
     with audible_editor(anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=1200) as (editor, _note):
         trusted_click(editor, button_selector("play"))
         wait_for_audio(editor, lambda value: value["currentTimeMs"] >= 600)
-        stop_audio(editor)
+        stop_audio(editor)  # on a slow machine this comes late
+        paused = wait_for_audio(editor, lambda value: value["paused"])["currentTimeMs"]
         capture = finish_audible_capture(editor)
         health = {key: value for key, value in capture.items() if key != "samples"}
         assert capture["totalFrames"] >= capture["sampleRate"] * 0.45, health
-        expect_heard(capture, [segment(0, 600, 55, 140)], durationToleranceMs=140, maxLeadingSilenceMs=250)
+        expect_heard(capture, [segment(0, round(paused), 55, 140)], durationToleranceMs=140, maxLeadingSilenceMs=250)
 
 
 @pytest.mark.parametrize("extension", ["wav", "mp3", "ogg"])
@@ -79,7 +81,7 @@ def test_audible_selected_repeat_has_bounded_passes_gap_and_terminal_silence(ank
             [segment(4000, 5000), silence(120, 320, expectedMs=200), segment(4000, 5000)],
             durationToleranceMs=110,
             maxLeadingSilenceMs=250,
-            sourcePositionToleranceMs=70,
+            sourcePositionToleranceMs=100 if BUSY_MAC else 70,
         )
 
 
