@@ -92,6 +92,7 @@ class SettingsController:
             self._run(dialog, name)
         elif name == "settings-changed":
             self.unsaved = command["unsaved"]
+            self.follow(dialog)
         elif name == "close" and not self.unsaved:
             dialog.reject()
         elif name in ("close", "settings-reset", "check-media", "install-engine"):
@@ -162,7 +163,8 @@ class SettingsController:
 
     def _save(self, dialog: HostDialog, sent: object, stay: bool) -> None:
         try:
-            changed = changes(self.shown, checked(sent))
+            on_page = checked(sent)
+            changed = changes(self.shown, on_page)
         except ValueError as error:
             logger.warning("the settings were not saved: %s", error)
             dialog.send({"type": "settings-error", "text": str(error), "code": AQE_SETTINGS_INVALID_PAYLOAD})
@@ -171,6 +173,8 @@ class SettingsController:
         if not stay:
             dialog.accept()
             return
+        # Not what an editor saved meanwhile: the next Save would take it for a change made here, and undo it.
+        self.shown = cast("SettingsConfig", on_page)
         if SIZE_KEY in changed:
             dialog.enlarge(size_percent(runtime.config()), SIZE)
         dialog.send({"type": "settings-applied"})
@@ -202,6 +206,14 @@ class SettingsController:
         self._write(defaults)
         dialog.accept()
 
+    def follow(self, dialog: HostDialog) -> None:
+        """Show what was saved elsewhere, unless changes made here are not saved yet. Those stay, and what the window
+        saves then is only what was changed in it."""
+        now = settings_config(runtime.config())
+        if now != self.shown and not self.unsaved:
+            self.shown = now
+            dialog.send(self.view())
+
     def _write(self, config: dict[str, Any]) -> None:
         self.saved = True
         self.shown = settings_config(config)
@@ -216,15 +228,9 @@ def note_types(col: Any) -> list[NoteTypeFields]:
 
 
 def on_settings_saved() -> None:
-    """By an editor's "Save as default": the open window shows that, unless changes of its own are not saved yet. Those
-    stay, and what it saves then is only what was changed in it."""
-    if _open is None:
-        return
-    dialog, controller = _open
-    now = settings_config(runtime.config())
-    if now != controller.shown and not controller.unsaved:
-        controller.shown = now
-        dialog.send(controller.view())
+    """By an editor's "Save as default", say."""
+    if _open is not None:
+        _open[1].follow(_open[0])
 
 
 def on_note_types_changed() -> None:

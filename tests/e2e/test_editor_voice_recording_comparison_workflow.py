@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -416,6 +417,8 @@ def test_a_forgotten_recording_asks_and_then_ends_by_itself(anki_mw, microphone,
     """SPEC C40, with minutes of 0.3 s."""
     monkeypatch.setattr(import_runtime_addon_module(".recording"), "MINUTE", 0.3)
     questions = import_runtime_addon_module(".recording_question")
+    alerted: list[object] = []  # the window's button in the taskbar
+    monkeypatch.setattr(questions, "QApplication", SimpleNamespace(alert=alerted.append))
     shown = lambda: questions._shown  # noqa: E731
     editor, parent = open_target(anki_mw, "editor_voice_recording_forgotten.wav", recording_reminder_again_minutes=4)
     try:
@@ -423,8 +426,10 @@ def test_a_forgotten_recording_asks_and_then_ends_by_itself(anki_mw, microphone,
         record_from(editor, 0)
         wait_for_condition(lambda: shown() is not None, message="nothing was asked")
         assert shown().isVisible() and shown().window() is parent.window()
-        shown().used.click()
-        assert shown() is None and microphone.calls == ["start"]
+        assert alerted == [editor.parentWindow]
+        line = shown()
+        line.used.click()
+        assert shown() is None and not line.isVisible() and microphone.calls == ["start"]
         wait_for_condition(lambda: shown() is not None, message="it did not ask again")
         assert microphone.calls == ["start"]
         # Nobody answers: it ends as with Stop, and the take is there.

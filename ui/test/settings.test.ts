@@ -89,12 +89,32 @@ describe("The Settings window (F-SET-01)", () => {
     slider.dispatchEvent(new Event("input", { bubbles: true }));
     expect(number.value).toBe("135");
     expect(size()).toBe("1.35");
+    number.value = "110";
+    number.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(slider.value).toBe("110");
     number.value = "83.6";
     number.dispatchEvent(new Event("input", { bubbles: true }));
+    number.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(number.value).toBe("84");
     find("settings-apply").click();
     receive({ type: "settings-applied" }); // the window itself has that size now
     expect(size()).toBe("1");
     expect(saved()).toEqual({ interface_size_percent: 84 });
+  });
+
+  it("a size chosen while Apply still saves is shown against the one that was applied", async () => {
+    await show();
+    const slider = box("size-slider");
+    const drag = (percent: string) => {
+      slider.value = percent;
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    drag("150");
+    find("settings-apply").click();
+    drag("180");
+    receive({ type: "settings-applied" }); // the window has 150 now
+    expect(find("toolbar-preview").style.getPropertyValue("--sae-size")).toBe("1.2");
+    expect((find("settings-apply") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("a number field shows what it saves", async () => {

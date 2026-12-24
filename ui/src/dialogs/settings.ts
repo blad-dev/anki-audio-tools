@@ -44,7 +44,7 @@ export class SettingsDialog {
     this.about = view.about;
     this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
-      { name: t`General`, testId: "general", panel: () => (this.general = new General(this.config, JSON.parse(this.before).interface_size_percent, () => this.askNoteTypes())).node },
+      { name: t`General`, testId: "general", panel: () => (this.general = new General(this.config, this.savedSize(), () => this.askNoteTypes())).node },
       { name: t`Presets`, testId: "presets", panel: () => new PresetsTab(this.config).node },
       { name: t`Triggers`, testId: "triggers", panel: () => this.triggersPanel() },
       { name: t`Shortcuts`, testId: "shortcuts", panel: () => new ShortcutsTab(this.config, view.shortcuts as Record<string, string>).node },
@@ -92,7 +92,7 @@ export class SettingsDialog {
     if (event.type === "settings-applied") {
       this.before = this.sent;
       this.compare();
-      this.general?.resized();
+      this.general?.resized(this.savedSize());
     }
     if (event.type === "engine-status") this.about.engine_status = event.text;
     this.diagnostics?.receive(event);
@@ -160,6 +160,10 @@ export class SettingsDialog {
     const unsaved = JSON.stringify(this.config) !== this.before;
     this.apply.disabled = !unsaved;
     if (unsaved !== this.unsaved) this.send({ cmd: "settings-changed", unsaved: (this.unsaved = unsaved) });
+  }
+
+  private savedSize(): number {
+    return (JSON.parse(this.before) as SettingsConfig).interface_size_percent;
   }
 
   save(apply = false): void {

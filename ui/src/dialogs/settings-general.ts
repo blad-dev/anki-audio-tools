@@ -152,9 +152,9 @@ export class General {
     );
   }
 
-  /** The window has the size just saved. */
-  resized(): void {
-    this.size = this.config.interface_size_percent;
+  /** The window has a new size, which was just saved; another one may be chosen by now. */
+  resized(size: number): void {
+    this.size = size;
     this.showSize();
   }
 

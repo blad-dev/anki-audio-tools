@@ -245,3 +245,13 @@ def test_a_cancelled_recording_takes_its_question_away(tmp_path: Path) -> None:
     assert asked.at(5) == ["ask"]
     recording.cancel()
     assert asked.did == ["gone"] and asked.at(5, 30) == ["gone"]
+
+
+@pytest.mark.parametrize("unusable", [None, True, "7", float("nan")])
+def test_an_unusable_time_of_the_reminder_is_its_default(unusable: object) -> None:
+    config = {
+        "recording_reminder_minutes": unusable,
+        "recording_stop_minutes": 0,
+        "recording_reminder_again_minutes": 7,
+    }
+    assert recording.patience(config) == Patience(300, 60, 420)

@@ -12,7 +12,7 @@ from tests.e2e.dialog_helpers import open_settings_dialog, save_settings, settin
 from tests.e2e.editor_helpers import button_selector
 from tests.e2e.graph_helpers import click_graph_and_wait, wait_for_graph_state
 from tests.e2e.helpers import click_selector, run_js, wait_for_condition, wait_for_js, wait_for_js_condition
-from tests.e2e.playback_helpers import configure
+from tests.e2e.playback_helpers import configure, set_repeat, trusted_click, wait_for_playback
 from tests.e2e.reviewer_helpers import leave_review, prepare_reviewer, show_answer, wait_for_controls
 from tests.e2e.test_editor_settings_workflow import _editor_with_tone
 from tests.e2e.test_editor_voice_recording_comparison_workflow import microphone, settle  # noqa: F401
@@ -167,6 +167,48 @@ def test_a_default_saved_in_one_editor_reaches_the_others_and_the_settings_windo
         wait_for_js_condition(dialog, shown, lambda value: value == "1.3", timeout=3.0)
 
 
+def test_apply_and_save_leave_a_default_saved_meanwhile_in_an_editor_alone(anki_mw) -> None:
+    configure(anki_mw, speed_step=1.1)
+    dialog = open_settings_dialog(anki_mw)
+    runtime = import_runtime_addon_module(".runtime")
+    shown = "document.querySelector('[data-testid=\"speed-step\"]')?.value"
+    wait_for_js_condition(dialog, shown, lambda value: value == "1.1", timeout=5.0)
+    _click(dialog, "button-settings-pitch-hum-visibility-show")
+    wait_for_condition(lambda: dialog.controller.unsaved, timeout=3.0)
+    runtime.save_config({**runtime.config(), "speed_step": 1.3})
+    settle()
+    assert wait_for_js(dialog, shown) == "1.1", "changes that are not saved yet stay on the page"
+    _click(dialog, "settings-apply")
+    wait_for_js_condition(dialog, shown, lambda value: value == "1.3", timeout=3.0)
+    assert runtime.config()["speed_step"] == 1.3
+    _click(dialog, "button-settings-convert-visibility-show")
+    save_settings(dialog)
+    assert runtime.config()["speed_step"] == 1.3
+
+
+def test_settings_saved_while_a_recording_counts_down_reach_the_graph_after_it(anki_mw, microphone) -> None:  # noqa: F811
+    configure(anki_mw, visible_editor_buttons=TOOLBAR, voice_recording_countdown_seconds=2)
+    with _editor_with_tone(anki_mw, "follow_countdown.wav") as (editor, _note):
+        before = click_graph_and_wait(editor)["analyses"]
+        click_selector(editor.web, RECORD, timeout=5.0)
+        wait_for_graph_state(editor, lambda state: state["take"]["phase"] == "counting")
+        runtime = import_runtime_addon_module(".runtime")
+        runtime.save_config({**runtime.config(), "graph_smoothness": "raw"})
+        wait_for_condition(lambda: microphone.calls == ["start"], timeout=15.0)
+        click_selector(editor.web, RECORD, timeout=5.0)
+        wait_for_graph_state(editor, lambda state: (state["take"] or {}).get("phase") == "ready", timeout=15.0)
+        wait_for_graph_state(editor, lambda state: state["analyses"] == before + 1, timeout=5.0)
+
+
+def test_the_settings_window_shows_what_the_question_after_a_recording_saved(anki_mw, monkeypatch) -> None:
+    offers = import_runtime_addon_module(".recordings_offer")
+    monkeypatch.setattr(offers, "trash", lambda *_args: None)
+    configure(anki_mw, recordings_after_note="ask")
+    dialog = open_settings_dialog(anki_mw)
+    offers.Offer(anki_mw, {"gone.wav"})._always()
+    assert dialog.controller.shown["recordings_after_note"] == "trash"
+
+
 def test_the_settings_window_stays_on_its_tab_when_an_editor_saves_a_default(anki_mw) -> None:
     configure(anki_mw, speed_step=1.1)
     with _editor_with_tone(anki_mw, "follow_tab.wav"):
@@ -197,6 +239,104 @@ def test_the_review_screen_follows_its_setting_at_once(anki_mw) -> None:
             wait_for_controls(reviewer.web)
         wait_for_js_condition(reviewer.web, _there(".sae-controls"), lambda there, wanted=wanted: there is wanted)
     leave_review(anki_mw)
+
+
+@pytest.mark.allow_native_playback(reviewer=True)
+def test_the_review_setting_waits_for_an_edit_and_counts_more_than_an_earlier_hide(anki_mw) -> None:
+    configure(anki_mw, enable_reviewer_editor=True)
+    review, _note, _clip, _ord = prepare_reviewer(anki_mw, "follow_review_busy.mp3")
+    show_answer(review)
+    wait_for_controls(review.web)
+    runtime, reviewer = import_runtime_addon_module(".runtime"), import_runtime_addon_module(".reviewer")
+
+    def save(wanted: bool) -> None:
+        runtime.save_config({**runtime.config(), "enable_reviewer_editor": wanted})
+
+    session = import_runtime_addon_module(".editor_session").session_of(reviewer._editor)
+    session.restoring = True  # an undo runs
+    save(False)
+    settle()
+    assert wait_for_js(review.web, _there(".sae-controls")) is True
+    session.restoring = False
+    wait_for_js_condition(review.web, f"!{_there('.sae-controls')}", bool, timeout=5.0)
+    save(True)
+    wait_for_controls(review.web)
+    reviewer.toggle()  # the menu's Hide audio editor
+    wait_for_js_condition(review.web, f"!{_there('.sae-controls')}", bool, timeout=5.0)
+    save(False)
+    save(True)
+    wait_for_controls(review.web)
+    leave_review(anki_mw)
+
+
+def test_an_open_menu_and_the_help_close_when_the_buttons_change(anki_mw) -> None:
+    configure(anki_mw, visible_editor_buttons=TOOLBAR)
+    runtime = import_runtime_addon_module(".runtime")
+    with _editor_with_tone(anki_mw, "follow_menus.wav") as (editor, _note):
+        for opener, opened in (
+            ('.sae-controls [data-sae-menu="speed"]', ".sae-popover, .sae-menu"),
+            (".sae-help", ".sae-help-body"),
+        ):
+            click_selector(editor.web, opener, timeout=5.0)
+            wait_for_js_condition(editor.web, _there(opened), bool, timeout=5.0)
+            shown = [*runtime.config()["visible_editor_buttons"]]
+            runtime.save_config({**runtime.config(), "visible_editor_buttons": shown[:-1]})
+            wait_for_js_condition(editor.web, f"!{_there(opened)}", bool, timeout=3.0)
+
+
+@pytest.mark.allow_native_playback(reviewer=True)
+def test_the_review_setting_never_shows_the_answer_to_a_question(anki_mw) -> None:
+    configure(anki_mw, enable_reviewer_editor=False)
+    reviewer, _note, _clip, _ord = prepare_reviewer(anki_mw, "follow_review_question.mp3")
+    runtime = import_runtime_addon_module(".runtime")
+    runtime.save_config({**runtime.config(), "enable_reviewer_editor": True})
+    settle()
+    assert reviewer.state == "question"
+    show_answer(reviewer)
+    wait_for_controls(reviewer.web)
+    leave_review(anki_mw)
+
+
+def test_the_number_of_steps_to_undo_follows_too(anki_mw) -> None:
+    with _editor_with_tone(anki_mw, "follow_history.wav") as (editor, _note):
+        ((sound,),) = import_runtime_addon_module(".editor").SESSIONS[editor].fields.values()
+        runtime = import_runtime_addon_module(".runtime")
+        assert sound.history_size != 3
+        runtime.save_config({**runtime.config(), "editor_history_size": 3})
+        wait_for_condition(lambda: sound.history_size == 3, timeout=3.0)
+
+
+def test_a_playing_sound_keeps_its_pause_button_among_new_buttons(anki_mw) -> None:
+    configure(anki_mw, visible_editor_buttons=TOOLBAR)
+    runtime = import_runtime_addon_module(".runtime")
+    with _editor_with_tone(anki_mw, "follow_playing.wav") as (editor, _note):
+        play = f"document.querySelector({json.dumps(button_selector('play'))})"
+        shown = f"{play}.ariaLabel || {play}.textContent"
+        idle = wait_for_js(editor.web, shown)
+        set_repeat(editor, True)
+        trusted_click(editor, button_selector("play"))
+        wait_for_js_condition(editor.web, shown, lambda now: now != idle, timeout=5.0)
+        runtime.save_config({**runtime.config(), "visible_editor_buttons": [*TOOLBAR, "aqe:undo"]})
+        wait_for_js_condition(editor.web, _there(button_selector("undo")), bool, timeout=3.0)
+        assert wait_for_playback(editor, lambda state: state["state"] == "playing")
+        assert wait_for_js(editor.web, shown) != idle
+
+
+def test_graphs_by_default_come_at_once_and_record_is_red_only_beside_one(anki_mw) -> None:
+    configure(anki_mw, visible_editor_buttons=TOOLBAR)
+    runtime = import_runtime_addon_module(".runtime")
+    red = _there(".sae-controls[data-sae-drawn]")
+    with _editor_with_tone(anki_mw, "follow_graphs.wav") as (editor, note):
+        assert wait_for_js(editor.web, red) is False
+        runtime.save_config({**runtime.config(), "show_graph_by_default": True})
+        wait_for_graph_state(editor, lambda state: state["hasTrack"], timeout=5.0)
+        wait_for_js_condition(editor.web, red, bool, timeout=3.0)
+        runtime.save_config({**runtime.config(), "show_graph_by_default": False})
+        token = wait_for_js(editor.web, "__snappy.note")
+        editor.set_note(anki_mw.col.get_note(note.id))
+        wait_for_js_condition(editor.web, "__snappy.note", lambda now: now != token, timeout=5.0)
+        wait_for_js_condition(editor.web, _there(RECORD), bool, timeout=5.0)
+        assert wait_for_js(editor.web, red) is False
 
 
 def test_the_engine_takes_the_new_number_of_files_at_once(anki_mw, monkeypatch) -> None:

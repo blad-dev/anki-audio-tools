@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, import_runtime_addon_module
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, real_clip, shift_drag
+from tests.e2e.dialog_helpers import open_settings_dialog, settings_dialog
 from tests.e2e.editor_helpers import (
     EditorTestParent,
     activate,
@@ -31,7 +32,7 @@ from tests.e2e.editor_helpers import (
     press_shortcut,
     three_audio_field_note,
 )
-from tests.e2e.helpers import run_js, wait_for_condition, wait_for_js
+from tests.e2e.helpers import run_js, wait_for_condition, wait_for_js, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 from tests.e2e.test_editor_voice_recording_comparison_workflow import Microphone, dismiss_offer
 
@@ -39,6 +40,8 @@ STEPS = 60
 CHECK_AFTER = 6
 FIRST, _, LAST = os.environ.get("SNAPPY_RANDOM_SEEDS", "1-2").partition("-")
 # These leave the editor: another program, another window, the network.
+LEFT_OUT = ("aqe:share", "aqe:settings")
+KEPT = (*LEFT_OUT, "aqe:analyze", "aqe:record-voice", "aqe:play")  # shown whatever the settings are
 NOT = ("share", "reveal", "show-file", "settings")
 BUTTONS = f"""Array.from(document.querySelectorAll(
     '.sae-controls button, .sae-menu button, .sae-popover button, .sae-popover input, .sae-graph button'))
@@ -188,10 +191,51 @@ class User:
         return "second window"
 
     def settings(self) -> str:
-        """Settings were saved: what the toolbar shows and how the graph is drawn."""
-        graph, history = self.random.random() < 0.5, self.random.choice([1, 3, 10])
-        configure(self.mw, show_graph_by_default=graph, editor_history_size=history)
-        return f"settings graph={graph} history={history}"
+        """Settings are saved somewhere: what the toolbar shows and how the graph is drawn, whatever runs just now."""
+        runtime = import_runtime_addon_module(".runtime")
+        every = import_runtime_addon_module(".toolbar").DEFAULT_EDITOR_BUTTON_MODES
+        hidden = self.random.sample([name for name in every if name not in KEPT], self.random.randrange(4))
+        new = {
+            "show_graph_by_default": self.random.random() < 0.5,
+            "editor_history_size": self.random.choice([1, 3, 10]),
+            "graph_smoothness": self.random.choice(["raw", "smooth"]),
+            "voice_recording_countdown_seconds": self.random.choice([0, 0, 1]),
+            "interface_size_percent": self.random.choice([100, 100, 115]),
+        }
+        shown = [name for name in every if name not in (*LEFT_OUT, *hidden)]
+        runtime.save_config({**runtime.config(), **new, "visible_editor_buttons": shown})
+        return f"settings {new} without {hidden}"
+
+    def settings_window(self) -> str:
+        """The user changes something in Settings, an editor may save a default meanwhile, and Apply keeps both."""
+        runtime = import_runtime_addon_module(".runtime")
+        dialog = open_settings_dialog(self.mw)
+        steps, speed = str(self.random.randint(1, 9)), self.random.choice([None, 1.2, 1.4])
+        try:
+            wait_for_js_condition(dialog, "!!document.querySelector('[data-testid=volume-step-db]')", bool, timeout=5.0)
+            run_js(
+                dialog,
+                f"(n => {{ n.value = '{steps}'; n.dispatchEvent(new Event('input', {{ bubbles: true }})); }})"
+                "(document.querySelector('[data-testid=volume-step-db]'))",
+            )
+            self.wait(60)
+            if speed is not None:
+                runtime.save_config({**runtime.config(), "speed_step": speed})
+            before = runtime.config()["speed_step"]
+            run_js(dialog, "document.querySelector('[data-testid=settings-apply]').click()")
+            wait_for_condition(lambda: runtime.config()["volume_step_db"] == float(steps), timeout=5.0)
+            wait_for_condition(lambda: not dialog.controller.unsaved, timeout=5.0)
+            assert runtime.config()["speed_step"] == before, self.done[-14:]
+        finally:
+            dialog.close()
+            wait_for_condition(lambda: settings_dialog() is None, timeout=5.0)
+            activate(self.editor)
+        return f"settings window: {steps} dB, speed {speed}"
+
+    def record(self) -> str:
+        """Record, with or without a graph: it draws that first."""
+        run_js(self.editor.web, f"document.querySelector({json.dumps(button_selector('record-voice'))})?.click()")
+        return "record"
 
     def leave_a_broken_note(self) -> None:
         """Anki 26.12b1: a change of the note before that comes late gives the next note a field too many, for as long
@@ -208,7 +252,8 @@ class User:
         self.leave_a_broken_note()
         actions = {
             self.click: 50, self.select: 14, self.press: 10, self.type: 8, self.change_note: 8,
-            self.lose_file: 3, self.bring_back: 4, self.take_out: 3, self.second_window: 2, self.settings: 2,
+            self.lose_file: 3, self.bring_back: 4, self.take_out: 3, self.second_window: 2, self.settings: 4,
+            self.settings_window: 2, self.record: 4,
         }  # fmt: skip
         ((action, _),) = self.random.choices(list(actions.items()), weights=list(actions.values()))
         self.done.append(action())
@@ -284,7 +329,7 @@ def test_a_user_who_does_anything(anki_mw, tmp_path, monkeypatch, caplog, seed: 
     ffmpeg_convert(SPEECH, tmp_path / "voice.wav", "-ac", "1")
     monkeypatch.setattr(import_runtime_addon_module(".recording"), "new_recorder", Microphone(tmp_path / "voice.wav"))
     every = import_runtime_addon_module(".toolbar").DEFAULT_EDITOR_BUTTON_MODES
-    configure(anki_mw, visible_editor_buttons=[name for name in every if name not in ("aqe:share", "aqe:settings")])
+    configure(anki_mw, visible_editor_buttons=[name for name in every if name not in LEFT_OUT])
     user = User(anki_mw, seed, new=new)
     try:
         for step in range(1, STEPS + 1):

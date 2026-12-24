@@ -76,7 +76,7 @@ class Offer(Line):
 
     def _always(self) -> None:
         if mw is not None:
-            mw.addonManager.writeConfig(__name__, {**runtime.config(), AFTER_NOTE: "trash"})
+            runtime.save_config({**runtime.config(), AFTER_NOTE: "trash"})
         self._trash()
 
 

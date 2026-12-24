@@ -91,6 +91,7 @@ class SplitMenus implements Menus {
   private graphs = new Map<FieldControls, FieldGraph>();
   // What each graph was last built and drawn with: its own buttons' settings, and the graph's.
   private made = new WeakMap<FieldControls, [string, string]>();
+  private late = false; // new settings came while something ran
   private readonly voices: Voices;
   private patience = 0; // until a running command gets its Stop, and whose it is
   private patient: FieldControls | null = null;
@@ -332,8 +333,15 @@ class SplitMenus implements Menus {
     if (menu && isNumberKind(menu.kind)) this.syncNumber(menu);
     else if (menu && isChoice(menu.kind)) this.syncChoice(menu);
     else if (menu?.kind === "graph") this.syncGraph(menu);
-    for (const [field, graph] of this.graphs) {
-      graph.settings?.sync();
+    for (const graph of this.graphs.values()) graph.settings?.sync();
+    this.redraw();
+  }
+
+  // Graphs whose settings changed; while something runs, such as a recording's countdown, once that is over.
+  private redraw(): void {
+    this.late = this.host.busy !== null;
+    if (this.late) return;
+    for (const field of this.graphs.keys()) {
       const drawn = this.made.get(field);
       const now = JSON.stringify(this.host.graphSettings(field.ord));
       if (!drawn || drawn[1] === now || !field.track) continue;
@@ -423,6 +431,10 @@ class SplitMenus implements Menus {
 
   syncButtons(field: FieldControls): void {
     this.voices.sync(field);
+    if (this.late && !this.host.busy) {
+      this.late = false;
+      window.setTimeout(() => this.redraw(), 0); // the unlocking first
+    }
     const graph = this.graphs.get(field);
     if (graph) graph.syncSteps();
     else field.root.querySelectorAll<HTMLButtonElement>('[data-sae-command^="chorusing-"]:enabled').forEach((node) => (node.disabled = true));
