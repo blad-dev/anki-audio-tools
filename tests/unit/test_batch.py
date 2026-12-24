@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from snappy_audio_editor.batch import CANCELED, UNDO_LABEL, Report, Request, Tools, process_note, read_request, run
+from snappy_audio_editor.errors import EXPLAINED, SITE, coded
 from snappy_audio_editor.presets import Preset
 from snappy_audio_editor.toolbar import GRAPH_DEFAULTS
 
@@ -499,3 +500,12 @@ def test_a_run_goes_on_when_the_undo_history_is_cleared(world: World) -> None:
 
     report = run(col, [1, 2, 3], FASTER, world.tools._replace(call=working), lambda: False, lambda *_: None)
     assert (report.written, report.failures, report.changes) == (3, 0, "changes")
+
+
+def test_an_error_names_only_a_page_that_exists() -> None:
+    assert coded("AQE-BATCH-001", "No.") == "AQE-BATCH-001: No. Help: " + SITE + "errors/AQE-BATCH-001/"
+    assert coded("AQE-RUNTIME-005", "No.") == "AQE-RUNTIME-005: No."
+    links = (Path(__file__).parents[2] / "ui/src/editor/links.ts").read_text(encoding="utf-8")
+    page_codes = re.search(r"/\^AQE-\((.*)\)\$/", links)
+    assert page_codes is not None
+    assert all(re.fullmatch(page_codes[1], code) for code in EXPLAINED.split())

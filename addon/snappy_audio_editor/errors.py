@@ -27,12 +27,19 @@ SUPPORT_REPORT_HINT = tr("Open Settings > Diagnostics to copy logs for the devel
 
 SITE = "https://ganqqwerty.github.io/anki-audio-tools/"
 _HELP = f"{SITE}errors/"
+# The codes that have a page there, as in ui/src/editor/links.ts; those this version added have none.
+EXPLAINED = (
+    "AUDIO-001 BATCH-001 GRAPH-001 MEDIA-001 MEDIA-002 PLAYBACK-002 RECORDING-001 RUNTIME-003 SETTINGS-001 UNDO-001"
+)
 
 
 def coded(code: str, message: str) -> str:
     """An error as a line of text: its code, the message and where the original's site explains it."""
     message = message.strip()
-    return message if message.startswith("AQE-") else f"{code}: {message} Help: {_HELP}{code}/"
+    if message.startswith("AQE-"):
+        return message
+    page = f" Help: {_HELP}{code}/" if code.removeprefix("AQE-") in EXPLAINED.split() else ""
+    return f"{code}: {message}{page}"
 
 
 class AudioEditorError(Exception):
