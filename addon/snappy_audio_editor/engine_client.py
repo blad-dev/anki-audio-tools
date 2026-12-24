@@ -18,6 +18,8 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
+from contextlib import suppress
+from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, NamedTuple, cast
 
 from .contracts import ENGINE_PROTOCOL
@@ -115,6 +117,7 @@ class EngineClient:
         self._restart_window = restart_window
         self._lock = threading.Lock()
         self._pending: dict[int, _Request] = {}
+        self._canceled: dict[int, _Request] = {}  # renders: the file may be there already when the cancel arrives
         self._unsent: list[str] = []
         self._next_id = 1
         self._stopping = threading.Event()
@@ -210,9 +213,12 @@ class EngineClient:
         return replies[0]
 
     def cancel(self, request_id: int) -> None:
-        """Cancel a request; its reply, if any, is dropped."""
+        """Cancel a request; its reply, if any, is dropped, with the file that a render made all the same."""
         with self._lock:
-            if self._pending.pop(request_id, None) is not None:
+            pending = self._pending.pop(request_id, None)
+            if pending is not None:
+                if pending.method == "render":
+                    self._canceled[request_id] = pending
                 self._send_locked(json.dumps({"control": "cancel", "id": request_id}))
 
     def release_models(self) -> None:
@@ -235,6 +241,7 @@ class EngineClient:
         self._stopping.set()
         with self._lock:
             self._pending.clear()
+            self._canceled.clear()
             self._unsent.clear()
             process = self.process
             self._set_state("stopped")
@@ -293,10 +300,22 @@ class EngineClient:
 
     def _fail_pending_locked(self, reply: Reply) -> None:
         pending, self._pending = self._pending, {}
+        self._canceled.clear()
         self._unsent.clear()
         for request in pending.values():
             self._report(request, reply)
             self._deliver(request.callback, reply)
+
+    @staticmethod
+    def _throw_away(request: _Request, reply: Reply) -> None:
+        """The reply to a cancelled render: what waited for it ends its work, and nobody wants the file."""
+        from .jobs import discard
+
+        if request.on_reply is not None:
+            with suppress(Exception):
+                request.on_reply(reply)
+        if made := (reply.get("ok") or {}).get("output"):
+            discard(Path(made))
 
     def _report(self, request: _Request, reply: Reply) -> None:
         """Tell of a job that failed; one that was cancelled or had nothing to do did not."""
@@ -408,6 +427,9 @@ class EngineClient:
                 continue
             with self._lock:
                 pending = self._pending.pop(request_id, None)
+                canceled = self._canceled.pop(request_id, None)
+            if canceled is not None:
+                self._throw_away(canceled, message)
             if pending is not None:
                 logger.debug("request %s: %s", request_id, (message.get("error") or {}).get("code", "done"))
                 self._report(pending, message)

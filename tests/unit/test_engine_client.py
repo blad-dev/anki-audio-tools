@@ -223,6 +223,22 @@ def test_cancel_sends_the_control_and_drops_the_reply(main_thread) -> None:
         engine.stop()
 
 
+def test_a_file_that_was_made_all_the_same_goes_with_the_cancelled_job(main_thread, tmp_path) -> None:
+    """The cancel and the reply passed each other. It stayed in the temporary folder until Anki closed."""
+    engine = client(main_thread, "echo")
+    try:
+        heard = []
+        for name, on_reply in (("edit", lambda reply: heard.append(reply) or reply), ("batch", None)):
+            made = tmp_path / f"{name}.mp3"
+            engine.cancel(engine.request("render", {"made": str(made)}, callback=heard.append, on_reply=on_reply))
+        engine.request("probe", {}, callback=lambda _: None)
+        main_thread.run_next()
+        assert list(tmp_path.iterdir()) == []
+        assert [reply["ok"]["output"] for reply in heard] == [str(tmp_path / "edit.mp3")]  # a preset ends its steps
+    finally:
+        engine.stop()
+
+
 def test_a_crash_fails_requests_in_flight_with_a_code_and_restarts(main_thread, tmp_path) -> None:
     log = tmp_path / "starts.log"
     engine = client(main_thread, "log", str(log), "crash", backoff=(0.05, 0.1), max_restarts=5)

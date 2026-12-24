@@ -14,7 +14,7 @@ import pytest
 from PyQt6 import sip
 from PyQt6.QtWidgets import QWidget
 
-from tests.e2e.browser_helpers import close_browser, open_browser
+from tests.e2e.browser_helpers import close_browser, open_browser, select_one
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.editor_helpers import (
     EditorTestParent,
@@ -223,13 +223,13 @@ def test_nothing_plays_or_records_once_the_browser_has_hidden_the_editor(anki_mw
     browser = open_browser(anki_mw, notes, new_editor=kind == "new")
     try:
         web, playing = browser.editor.web, "window.__snappyTest?.playback(0)?.state"
-        browser.table.select_single_card(notes[0].card_ids()[0])
+        select_one(browser, notes[0].card_ids()[0])
         wait_for_single_controls(browser.editor, name, timeout=15.0)
         trusted_click(browser.editor, button_selector("play"))
         wait_for_js_condition(web, playing, lambda state: state == "playing", timeout=5.0)
         browser.table.select_all()
         wait_for_js_condition(web, playing, lambda state: state != "playing")
-        browser.table.select_single_card(notes[0].card_ids()[0])
+        select_one(browser, notes[0].card_ids()[0])
         a_moment(1.0)  # the toolbar from before is still there until the page has the note again
         wait_for_single_controls(browser.editor, name, timeout=15.0)
         click_graph_and_wait(browser.editor)

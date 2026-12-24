@@ -246,8 +246,8 @@ def anki_app(anki_base, qapp):
     widths: list[int] = []
     _process_events_until(
         lambda: aqt.mw.web.page().runJavaScript("innerWidth", widths.append) or any(widths),
-        timeout_s=20.0,
-        message="Anki's main window did not get its size within 20s",
+        timeout_s=60.0,
+        message="Anki's main window did not get its size within 60s",
     )
     aqt.mw.hide()
     import_runtime_addon_module("")

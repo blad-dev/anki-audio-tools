@@ -46,6 +46,12 @@ for line in sys.stdin:
         progress = {"id": message["id"], "progress": {"ffmpeg_equivalent": ["ffmpeg", "-y"]}}
         print(json.dumps(progress), json.dumps({"id": message["id"], "error": error}), sep="\n", flush=True)
         continue
+    if message["method"] == "render" and "made" in message["params"]:  # a file that is made in spite of a cancel
+        time.sleep(0.1)
+        with open(message["params"]["made"], "w"):
+            pass
+        print(json.dumps({"id": message["id"], "ok": {"output": message["params"]["made"]}}), flush=True)
+        continue
     if message["method"] == "sleep":
         time.sleep(message["params"]["ms"] / 1000)
     if message["method"] == "progress":

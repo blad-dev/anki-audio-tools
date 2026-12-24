@@ -262,8 +262,7 @@ def test_stop_ends_a_long_edit_and_the_next_one_works(anki_mw) -> None:
         made = wait_for_generated_file(note, media_dir, source.name)
         assert time.monotonic() - stopped < 8.0
         assert [path.name for path in media_dir.glob("editor_stop_source__*")] == [made]
-        # Of this test's: Windows may still hold a file of another one, which goes when Anki closes.
-        assert list(runtime._output_dir.glob(f"{source.stem}*")) == []
+        assert list(runtime._output_dir.iterdir()) == []
     finally:
         configure(anki_mw, denoise_algorithm="standard")
         editor.set_note(None)

@@ -66,6 +66,19 @@ def open_browser(anki_mw, notes: tuple[Any, ...], *, new_editor: bool = False) -
     return browser
 
 
+def select_one(browser: Any, card_id: int) -> None:
+    """Only this card, and for a while: the browser may still search again, and then it selects another row."""
+    since = [time.monotonic()]
+
+    def selected() -> bool:
+        if [int(value) for value in browser.selected_cards()] != [int(card_id)]:
+            browser.table.select_single_card(card_id)
+            since[0] = time.monotonic()
+        return time.monotonic() - since[0] > SETTLED_S
+
+    wait_for_condition(selected, timeout=10.0, message="Browser did not select the card")
+
+
 def close_browser(browser: Any) -> None:
     for last in (False, True):
         saved: list[bool] = []

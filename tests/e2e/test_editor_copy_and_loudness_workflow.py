@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.browser_helpers import close_browser, open_browser
+from tests.e2e.browser_helpers import close_browser, open_browser, select_one
 from tests.e2e.conftest import ffmpeg_tool
 from tests.e2e.cursor_helpers import SPEECH, ffmpeg_convert, is_range, open_real_graph_editor, real_clip, shift_drag
 from tests.e2e.editor_helpers import (
@@ -243,7 +243,7 @@ def test_in_the_browser_a_key_is_the_toolbars_in_the_page_and_ankis_elsewhere(an
     ankis: list[str] = []
     actions = {name: getattr(browser.form, name) for name in ("actionReposition", "action_grade_now", "actionCardList")}
     try:
-        browser.table.select_single_card(note.card_ids()[0])
+        select_one(browser, note.card_ids()[0])
         wait_for_condition(lambda: editor.note is not None, timeout=10.0, message="the editor shows no note")
         wait_for_js_condition(editor.web, "!!document.querySelector('.sae-controls')", bool, timeout=10.0)
         for name, action in actions.items():

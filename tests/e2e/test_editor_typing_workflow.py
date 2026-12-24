@@ -148,7 +148,7 @@ def test_the_undo_of_an_earlier_session_goes_on_while_typing(anki_mw, monkeypatc
     editor, parent = open_editor(anki_mw, note)
     undo = f"document.querySelector({json.dumps(button_selector('undo'))})"
     try:
-        wait_for_js_condition(editor.web, f"!!{_editable(0)} && {undo}?.disabled === false")
+        wait_for_js_condition(editor.web, f"!!{_editable(0)} && {undo}?.disabled === false", timeout=10.0)
         undo_log = import_runtime_addon_module(".runtime").persistent_undo()
         chain = undo_log.chain
 

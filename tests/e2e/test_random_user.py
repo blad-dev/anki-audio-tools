@@ -257,6 +257,11 @@ class User:
             wait_for_condition(agrees, timeout=25.0)
         except TimeoutError:
             pytest.fail(told())
+        made = import_runtime_addon_module(".runtime").output_dir()
+        try:
+            wait_for_condition(lambda: not list(made.iterdir()), timeout=10.0)
+        except TimeoutError:
+            pytest.fail(f"left over: {[path.name for path in made.iterdir()]}\n{told()}")
         for name in re.findall(r"\[sound:([^\]]+)\]", " ".join(self.fields)):
             assert name in self.gone or (self.media / name).is_file(), f"{name} is missing\n{told()}"
 

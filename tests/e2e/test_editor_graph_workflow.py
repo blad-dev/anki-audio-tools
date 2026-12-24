@@ -8,7 +8,9 @@ config, which editors read when they load a note.
 from __future__ import annotations
 
 import shutil
+import time
 
+import pytest
 from PyQt6.QtTest import QTest
 
 from tests.e2e.cursor_helpers import is_range, real_mp3, selection_pointer, shift_drag, wait_for_graph
@@ -139,10 +141,23 @@ def test_passing_by_notes_asks_the_engine_for_no_graph(anki_mw) -> None:
             "window.__asked = 0; const send = pycmd; window.pycmd = (m, ...rest) => {"
             ' if (m.includes(\'"cmd":"analyze"\')) __asked += 1; return send(m, ...rest); }',
         )
-        for note in notes[1:]:
-            editor.set_note(note)
-            QTest.qWait(25)
-        wait_for_track(editor, lambda state: state["sourceFilename"] == names[-1])
-        assert wait_for_js_condition(editor.web, "window.__asked", lambda count: count is not None, timeout=5.0) == 1
+        longest = 0.0
+        for _ in range(10):  # a slow machine stays on a note for longer than the page waits (50 ms): that says nothing
+            run_js(editor.web, "window.__asked = 0")
+            longest = 0.0
+            for note in notes[1:]:
+                since = time.monotonic()
+                editor.set_note(note)
+                QTest.qWait(25)
+                longest = max(longest, time.monotonic() - since)
+            wait_for_track(editor, lambda state: state["sourceFilename"] == names[-1])
+            asked = wait_for_js_condition(editor.web, "window.__asked", lambda count: count is not None, timeout=5.0)
+            if asked == 1:
+                break
+            assert longest > 0.04, f"{asked} graphs asked for"
+            editor.set_note(notes[0])
+            wait_for_track(editor, lambda state: state["sourceFilename"] == names[0])
+        else:
+            pytest.skip(f"this machine is too slow to pass by notes: {longest:.3f} s for one")
     finally:
         _close(editor, parent)

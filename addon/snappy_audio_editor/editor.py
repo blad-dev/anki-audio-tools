@@ -413,11 +413,11 @@ def _stop(editor: Any, session: EditorSession, ord_: int) -> None:
     graph = f"graph:{ord_}"
     if not running and (session.busy or graph not in session.requests):
         return
+    for fs in running:
+        fs.cancel()  # first: a result that comes just now is stale already
     for key in [fs.key for fs in running] or [graph]:
         if key in session.requests:
             runtime.client().cancel(session.requests.pop(key))
-    for fs in running:
-        fs.cancel()
     send_status(editor, session.token, ord_, "info", STOPPED)
 
 
