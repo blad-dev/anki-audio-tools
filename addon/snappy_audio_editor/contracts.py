@@ -986,6 +986,10 @@ if TYPE_CHECKING:
         language: Literal["", "en", "de", "ja", "ru", "vi", "zh_CN", "zh_TW"]
         interface_size_percent: Literal[100, 110, 125, 150, 175, 200]
         recordings_after_note: RecordingsAfterNote
+        recording_reminder: bool
+        recording_reminder_minutes: float
+        recording_stop_minutes: float
+        recording_reminder_again_minutes: float
         batch_files_at_once: Literal[0, 1, 2, 4, 8]
         enable_reviewer_editor: bool
         debug_logging: bool

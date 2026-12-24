@@ -95,8 +95,8 @@ const CARDS: readonly Card[] = [
   single("settings"),
 ];
 
-type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "min_volume_db" | "max_volume_db" | "editor_history_size" | "repeat_pause_seconds" | "playback_speed_percent" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "graph_connect_short_dropouts_ms";
-type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "compare_after_recording" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
+type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "min_volume_db" | "max_volume_db" | "editor_history_size" | "repeat_pause_seconds" | "playback_speed_percent" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "recording_reminder_minutes" | "recording_stop_minutes" | "recording_reminder_again_minutes" | "graph_connect_short_dropouts_ms";
+type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "compare_after_recording" | "recording_reminder" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
 
 // The cards that fill the window at its first frame (P10): the others, far below its edge, follow right after it.
 const FIRST = 1;
@@ -267,7 +267,18 @@ class General {
         field.append(h("span", { class: "sae-note" }, t`Shows a countdown after you click the Record button.`));
         const after = choices(t`Recordings when you leave a note`, "recordings-after-note", AFTER_NOTE, config.recordings_after_note, (value) => (config.recordings_after_note = value));
         after.append(h("span", { class: "sae-note" }, t`The trash is Anki's: Tools, Check Media brings files back. A recording that a note uses always stays.`));
-        return [field, this.toggle("compare_after_recording", t`Play the speaker and then you after each recording`), after];
+        const minutes = { range: [1, 120], step: 1, unit: "min" } as const;
+        const last = this.number("recording_reminder_again_minutes", t`If you are, ask again after`, minutes);
+        last.append(h("span", { class: "sae-note" }, t`For a recording you may have forgotten. What it has recorded until then stays.`));
+        return [
+          field,
+          this.toggle("compare_after_recording", t`Play the speaker and then you after each recording`),
+          after,
+          this.toggle("recording_reminder", t`Ask during a long recording whether you are still using it`),
+          this.number("recording_reminder_minutes", t`Ask for the first time after`, minutes),
+          this.number("recording_stop_minutes", t`Without an answer, stop after another`, minutes),
+          last,
+        ];
       }
       case "share":
         return [

@@ -34,6 +34,15 @@ MAC_HEAD, MAC_TAIL = 4096, 16384  # bytes: Apple puts filler before the sound, u
 WAV_FLOAT = 3
 FLOATS_AT_ONCE = 4096  # converted without letting the main thread run
 
+MINUTE = 60.0  # seconds
+REMIND = "recording_reminder"
+# The settings of a Patience, in minutes: lowest, highest and default.
+PATIENCE = {
+    "recording_reminder_minutes": (1.0, 120.0, 5.0),
+    "recording_stop_minutes": (1.0, 120.0, 5.0),
+    "recording_reminder_again_minutes": (1.0, 120.0, 10.0),
+}
+
 Done = Callable[[str | None], None]  # gets why the recording failed, or None
 
 
@@ -56,6 +65,55 @@ class Recorder(Protocol):
     def cancel(self) -> None: ...
     def level(self) -> float | None:
         """The loudest sample since the last call, 0 to 1; None without a new one, or when nobody can tell."""
+
+
+class Patience(NamedTuple):
+    """Seconds until a recording is asked about, then until it ends without an answer; and after an answer."""
+
+    ask: float
+    stop: float
+    again: float
+
+
+class Reminder:
+    """Asks whether a long recording is still wanted, and ends it when nobody answers (SPEC C40)."""
+
+    def __init__(
+        self,
+        patience: Patience,
+        now: float,
+        ask: Callable[[], None],
+        stop: Callable[[], None],
+        gone: Callable[[], None],
+    ) -> None:
+        self._patience = patience
+        self._ask, self._stop, self._gone = ask, stop, gone
+        self._due = now + patience.ask
+        self._asking = False
+
+    def tick(self, now: float) -> None:
+        if now < self._due:
+            return
+        if self._asking:
+            self.end()
+            self._stop()
+        else:
+            self._asking, self._due = True, now + self._patience.stop
+            self._ask()
+
+    def still_used(self, now: float) -> None:
+        self._close()
+        self._due = now + self._patience.again
+
+    def end(self) -> None:
+        """The recording is over, or about to be."""
+        self._close()
+        self._due = math.inf
+
+    def _close(self) -> None:
+        if self._asking:
+            self._asking = False
+            self._gone()
 
 
 class Timer(Protocol):
@@ -97,6 +155,19 @@ def loudest(sound: bytes | bytearray, fmt: Format) -> float | None:
     return min(1.0, peak if fmt.is_float else peak / 2.0 ** (8 * fmt.sample_bytes - 1))
 
 
+def patience(config: dict[str, Any]) -> Patience:
+    """As the settings say; a missing or unusable one is its default."""
+
+    def seconds(key: str) -> float:
+        low, high, default = PATIENCE[key]
+        value = config.get(key)
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            value = default
+        return MINUTE * min(high, max(low, value))
+
+    return Patience(*map(seconds, PATIENCE))
+
+
 def level_shown(peak: float) -> float:
     """A sample's size as the page draws it: 0 at -60 dB, 1 at full scale."""
     return round(max(0.0, 1 - 20 * math.log10(max(peak, 1e-9)) / QUIETEST_DB), 3)
@@ -112,6 +183,9 @@ class Recording:
         timer: Timer,
         wanted: Callable[[], bool],
         heard: Callable[[float], None] = lambda _level: None,
+        *,
+        reminder: Reminder | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         global _active
         self._heard = heard
@@ -120,6 +194,7 @@ class Recording:
         self._timer = timer  # calls ``watch``
         self._wanted = wanted
         self._stopping = self._finished = self._cancelled = False
+        self._reminder, self._clock = reminder, clock
         recorder.start()
         timer.start()
         _active = self
@@ -128,7 +203,10 @@ class Recording:
         """An editor that closed says nothing: its recording must not go on."""
         if not self._wanted():
             self.cancel()
-        elif not self._stopping and (peak := self._recorder.level()) is not None:
+            return
+        if self._reminder is not None and not self._stopping:
+            self._reminder.tick(self._clock())
+        if not self._stopping and (peak := self._recorder.level()) is not None:
             self._heard(level_shown(peak))
 
     def stop(self, done: Done) -> None:
@@ -136,6 +214,8 @@ class Recording:
         if self._stopping or self._cancelled:
             return
         self._stopping = True
+        if self._reminder is not None:
+            self._reminder.end()
 
         def finished(error: str | None) -> None:
             if self._cancelled:
@@ -152,6 +232,8 @@ class Recording:
         if self._cancelled:
             return
         self._cancelled = True
+        if self._reminder is not None:
+            self._reminder.end()
         if not self._finished:
             self._recorder.cancel()
             self._release()
@@ -181,7 +263,9 @@ def shutdown() -> None:
         _active.cancel()
 
 
-def start(path: Path, wanted: Callable[[], bool], heard: Callable[[float], None]) -> Recording:
+def start(
+    path: Path, wanted: Callable[[], bool], heard: Callable[[float], None], reminder: Reminder | None = None
+) -> Recording:
     """Record to ``path`` while ``wanted`` says so; ``heard`` gets how loud it is. Raises RecordingError with the reason
     when it cannot."""
     from aqt.qt import QTimer, qconnect
@@ -190,7 +274,7 @@ def start(path: Path, wanted: Callable[[], bool], heard: Callable[[float], None]
 
     timer = QTimer()
     timer.setInterval(WATCH_MS)
-    recording = Recording(path, new_recorder(path), timer, wanted, heard)
+    recording = Recording(path, new_recorder(path), timer, wanted, heard, reminder=reminder)
     qconnect(timer.timeout, main_thread_work("recording-watch")(recording.watch))
     return recording
 

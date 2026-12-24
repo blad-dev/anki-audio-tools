@@ -916,6 +916,10 @@ export interface SettingsConfig {
   language: "" | "en" | "de" | "ja" | "ru" | "vi" | "zh_CN" | "zh_TW";
   interface_size_percent: 100 | 110 | 125 | 150 | 175 | 200;
   recordings_after_note: RecordingsAfterNote;
+  recording_reminder: boolean;
+  recording_reminder_minutes: number;
+  recording_stop_minutes: number;
+  recording_reminder_again_minutes: number;
   batch_files_at_once: 0 | 1 | 2 | 4 | 8;
   enable_reviewer_editor: boolean;
   debug_logging: boolean;

@@ -504,12 +504,13 @@ def test_p3_pitch_hum(anki_mw, load_probe, mode: str) -> None:
 GRAPH = "__snappyTest.graph(0)"
 
 
-@pytest.mark.parametrize(("seconds", "limit"), [(3.0, 15), (60.0, 150)], ids=["3s", "60s"])
+@pytest.mark.parametrize(("seconds", "limit"), [(3.0, 20), (60.0, 150)], ids=["3s", "60s"])
 def test_p5_graph_click_until_drawn(anki_mw, load_probe, seconds: float, limit: float) -> None:
     """Graph on a clip not graphed before (each note its own file), once the note has been shown for 0.5 s: click →
     the first frame with the graph. By then the 3 s clip was analyzed ahead of the click (owner, 2026-12-20: nobody
-    clicks within 200 ms); the 60 s clip is over the 10 s that allows, so its click waits for the analysis. Then,
-    on the last graph: a resize redraw from the kept series, and a cursor move.
+    clicks within 200 ms). The same code takes 12 to 20 ms there, by the processor's clock at the moment of the click:
+    hence 20 (owner, 2026-12-24; 15 before). The 60 s clip is over the 10 s that allows, so its click waits for the
+    analysis. Then, on the last graph: a resize redraw from the kept series, and a cursor move.
     """
     del load_probe
     notes = _audio_notes(anki_mw, f"graph{int(seconds)}", REPS + 2, seconds)

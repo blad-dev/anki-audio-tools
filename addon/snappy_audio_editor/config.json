@@ -50,6 +50,10 @@
   "voice_recording_countdown_seconds": 0,
   "compare_after_recording": false,
   "recordings_after_note": "ask",
+  "recording_reminder": true,
+  "recording_reminder_minutes": 5,
+  "recording_stop_minutes": 5,
+  "recording_reminder_again_minutes": 10,
   "visible_editor_buttons": [
     "aqe:play",
     "aqe:analyze",

@@ -107,6 +107,9 @@ After a click on the graph, <kbd>Space</kbd> plays and pauses too. Settings → 
 
 It needs Anki 25.09 or newer, on Linux (x86-64), Windows (x86-64) or macOS (Apple silicon or Intel). It also works in the new editor that Anki 26 offers to try.
 
+> [!WARNING]
+> Anki's new editor is still an experiment, and it has a fault of its own, with or without this add-on: when you go from note to note quickly while the computer is very busy, it can write the text of one note into the next (seen in Anki 26.11 and 26.12 beta 1). Anki's usual editor does not have this fault.
+
 1. Get the `.ankiaddon` file from the [releases](https://github.com/blad-dev/snappy-audio-editor/releases) and open it with Anki, or choose it in Tools → Add-ons → Install from file.
 2. Restart Anki. The audio engine for your system downloads in the background once; the editor says when it is ready.
 

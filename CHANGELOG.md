@@ -24,6 +24,7 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 - Compare plays the speaker and then you. Closeness says how close your melody is.
 - The graph shows the microphone's volume while you speak.
 - When you leave a note, its recordings can go to Anki's trash.
+- A recording you have forgotten asks after 5 minutes whether you are still using it, and ends by itself without an answer. You can change the times in Settings.
 
 **New to set up**
 

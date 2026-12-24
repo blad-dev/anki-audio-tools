@@ -36,6 +36,7 @@ from .editor_session import (
     left,
     media_dir,
     send,
+    send_aside,
     send_error,
     send_status,
     session_of,
@@ -138,9 +139,22 @@ def record(editor: Any, session: EditorSession, fs: FieldSession, requested: obj
             return False
         return True
 
+    def stop(minutes: int | None) -> None:
+        editor = editor_ref()
+        if session_of(editor) is session:
+            why = "" if minutes is None else tr("The recording stopped by itself after {0} min.", minutes)
+            stop_recording(editor, session, fs.ord, why)
+
+    from . import recording_question
+
+    def window() -> Any:
+        editor = editor_ref()
+        return None if editor is None else editor.parentWindow
+
+    reminder = recording_question.reminder(current_config(), window, stop)
     running: RecordingEvent = {"type": "recording", "note": session.token, "ord": fs.ord, "state": "recording"}
     try:
-        started = recording.start(path, wanted, heard)
+        started = recording.start(path, wanted, heard, reminder)
     except recording.RecordingError as exc:
         send_error(editor, session.token, fs.ord, str(exc), AQE_RECORDING_FAILED)
         return
@@ -148,7 +162,8 @@ def record(editor: Any, session: EditorSession, fs: FieldSession, requested: obj
     send(editor, running)
 
 
-def stop_recording(editor: Any, session: EditorSession, ord_: int) -> None:
+def stop_recording(editor: Any, session: EditorSession, ord_: int, why: str = "") -> None:
+    """End the recording and draw it; the status then says ``why``, when it was not the user."""
     take = session.take
     if take is None or take.ord != ord_:
         send_error(editor, session.token, ord_, NO_RECORDING, AQE_RECORDING_FAILED)
@@ -163,7 +178,7 @@ def stop_recording(editor: Any, session: EditorSession, ord_: int) -> None:
             _drop_take(editor, session, take, error)
         else:
             send(editor, {"type": "recording", "note": session.token, "ord": ord_, "state": "analyzing"})
-            _analyze_take(editor, session, take)
+            _analyze_take(editor, session, take, why)
 
     take.recording.stop(done)
 
@@ -174,7 +189,7 @@ def _drop_take(editor: Any, session: EditorSession, take: Take, error: str) -> N
     send_error(editor, session.token, take.ord, error, AQE_RECORDING_FAILED)
 
 
-def _analyze_take(editor: Any, session: EditorSession, take: Take) -> None:
+def _analyze_take(editor: Any, session: EditorSession, take: Take, why: str) -> None:
     """Find the take's pitch as the field's graph found the clip's, to draw over it (F-REC-03, F-GRA-02)."""
     path = take.recording.path
     event = {"type": "take", "note": session.token, "ord": take.ord, "filename": path.name}
@@ -190,5 +205,7 @@ def _analyze_take(editor: Any, session: EditorSession, take: Take) -> None:
             if not session.recorded:  # closing the window leaves the note as well, and no hook of Anki's tells
                 editor.web.destroyed.connect(lambda _web, recorded=session.recorded: left(recorded))
             session.recorded.add(path.name)
+            if why:
+                send_aside(editor, session.token, take.ord, why)
 
     _request_series(editor, session, f"take:{take.ord}", path, take.settings, (event, TAKE_FIELDS), done)

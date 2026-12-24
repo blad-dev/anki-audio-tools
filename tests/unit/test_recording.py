@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from addon.snappy_audio_editor import recording
-from addon.snappy_audio_editor.recording import Format, Recording, take_name, write_wav
+from addon.snappy_audio_editor.recording import Format, Patience, Recording, Reminder, take_name, write_wav
 
 
 @pytest.mark.parametrize(
@@ -187,3 +187,61 @@ def test_on_apple_silicon_the_level_comes_from_the_growing_file(tmp_path: Path) 
         file.write(array.array("h", [0, -8192] * 100).tobytes())
     assert mac.level() == 0.25, "only what is new"
     assert mac.level() is None
+
+
+class Asked:
+    """What a Reminder does, with its times in minutes: 5, 5 and 10."""
+
+    def __init__(self) -> None:
+        self.did: list[str] = []
+        self.reminder = Reminder(
+            Patience(5, 5, 10), 0, lambda: self.did.append("ask"), lambda: self.did.append("stop"), self.gone
+        )
+
+    def gone(self) -> None:
+        self.did.append("gone")
+
+    def at(self, *minutes: float) -> list[str]:
+        for minute in minutes:
+            self.reminder.tick(minute)
+        done, self.did[:] = list(self.did), []
+        return done
+
+
+def test_a_long_recording_is_asked_about_and_ends_without_an_answer() -> None:
+    asked = Asked()
+    assert asked.at(0, 4.9) == []
+    assert asked.at(5, 5.1, 9.9) == ["ask"]
+    assert asked.at(10, 10.1, 30) == ["gone", "stop"]
+
+
+def test_who_still_uses_it_is_asked_again_later() -> None:
+    asked = Asked()
+    asked.at(5)
+    asked.reminder.still_used(7)
+    assert asked.at(16.9) == ["gone"]
+    assert asked.at(17, 21.9) == ["ask"]
+    assert asked.at(22) == ["gone", "stop"]
+
+
+def test_nothing_is_asked_once_the_recording_is_over(tmp_path: Path) -> None:
+    asked, recorder, timer = Asked(), FakeRecorder(), FakeTimer()
+    now = [0.0]
+    recording = Recording(
+        tmp_path / "take.wav", recorder, timer, lambda: True, reminder=asked.reminder, clock=lambda: now[0]
+    )
+    now[0] = 5
+    recording.watch()
+    assert asked.did == ["ask"]
+    recording.stop(lambda _error: None)
+    now[0] = 30
+    recording.watch()
+    assert asked.did == ["ask", "gone"]
+
+
+def test_a_cancelled_recording_takes_its_question_away(tmp_path: Path) -> None:
+    asked = Asked()
+    recording = Recording(tmp_path / "take.wav", FakeRecorder(), FakeTimer(), lambda: True, reminder=asked.reminder)
+    assert asked.at(5) == ["ask"]
+    recording.cancel()
+    assert asked.did == ["gone"] and asked.at(5, 30) == ["gone"]

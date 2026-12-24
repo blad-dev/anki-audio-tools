@@ -408,6 +408,8 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `voice_recording_countdown_seconds` | 0 | 0–10 |
 | `compare_after_recording` | false | v2's own, see C34 |
 | `recordings_after_note` | ask | ask, trash, keep; v2's own, see C30 |
+| `recording_reminder` | true | v2's own, see C40 |
+| `recording_reminder_minutes` / `recording_stop_minutes` / `recording_reminder_again_minutes` | 5 / 5 / 10 | 1–120; v2's own, see C40 |
 | `show_graph_by_default` | false | |
 | `selection_marker_shift_buttons_enabled` | false | |
 | `editor_history_size` | 100 | 1–100 |

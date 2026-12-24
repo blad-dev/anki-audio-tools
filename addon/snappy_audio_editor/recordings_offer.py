@@ -22,37 +22,45 @@ logger = logging.getLogger(__name__)
 _shown: Offer | None = None
 
 
-class Offer(QFrame):
-    """The line, at the bottom of ``window``. Unanswered it goes away, and the recordings stay."""
+class Line(QFrame):
+    """A text with buttons at the bottom of ``window``, over what is there."""
 
-    def __init__(self, window: QWidget, names: set[str]) -> None:
+    def __init__(self, window: QWidget, text: str, *buttons: QPushButton) -> None:
         super().__init__(window)
-        self.names = names
         self.over = window
         self.setObjectName("sae-recordings")
         colors = self.palette()
         self.setStyleSheet(STYLE.format(colors.window().color().name(), colors.highlight().color().name()))
         self.setAutoFillBackground(True)
+        layout = QHBoxLayout(self)
+        layout.addWidget(QLabel(text))
+        for button in buttons:
+            layout.addWidget(button)
+        self.adjustSize()
+        self.move(max(0, (window.width() - self.width()) // 2), max(0, window.height() - self.height() - MARGIN))
+        self.show()
+        self.raise_()
+
+
+class Offer(Line):
+    """The line about the recordings ``names``. Unanswered it goes away, and they stay."""
+
+    def __init__(self, window: QWidget, names: set[str]) -> None:
+        self.names = names
         self.trash, self.always, self.keep = (
             QPushButton(text) for text in (tr("Move to trash"), tr("Always"), tr("Keep"))
         )
         self.trash.setToolTip(tr("{0} brings them back.", _check_media()))
         self.always.setToolTip(tr("Move these and all later ones without asking. You can change this in Settings."))
+        text = tr("Your recordings on the last note: {0}. Move them to Anki's trash?", len(names))
+        super().__init__(window, text, self.trash, self.always, self.keep)
         qconnect(self.trash.clicked, self._trash)
         qconnect(self.always.clicked, self._always)
         qconnect(self.keep.clicked, self.leave)
-        layout = QHBoxLayout(self)
-        layout.addWidget(QLabel(tr("Your recordings on the last note: {0}. Move them to Anki's trash?", len(names))))
-        for button in (self.trash, self.always, self.keep):
-            layout.addWidget(button)
-        self.adjustSize()
-        self.move(max(0, (window.width() - self.width()) // 2), max(0, window.height() - self.height() - MARGIN))
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         qconnect(self._timer.timeout, self.leave)
         self._timer.start(SHOWN_MS)
-        self.show()
-        self.raise_()
 
     def leave(self) -> None:
         global _shown

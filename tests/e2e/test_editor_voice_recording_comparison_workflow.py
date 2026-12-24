@@ -19,6 +19,7 @@ from tests.e2e.editor_helpers import (
     button_selector,
     open_editor,
     press_shortcut,
+    status_js,
     type_into_field,
 )
 from tests.e2e.graph_helpers import click_graph_and_wait
@@ -80,8 +81,10 @@ def microphone(anki_mw, tmp_path, monkeypatch) -> Microphone:
 
 def dismiss_offer() -> None:
     """The line about an earlier test's recordings (SPEC C27) goes, and those files stay."""
+    from PyQt6 import sip
+
     offers = import_runtime_addon_module(".recordings_offer")
-    if offers._shown is not None:
+    if offers._shown is not None and not sip.isdeleted(offers._shown):  # it goes with its window
         offers._shown.leave()
 
 
@@ -92,11 +95,11 @@ def offered(stem: str) -> set[str]:
     return set() if shown is None else {name for name in shown.names if name.startswith(f"{stem}__aqe_voice_")}
 
 
-def settle() -> None:
+def settle(ms: int = 400) -> None:
     """Time for something to happen that should not."""
     from PyQt6.QtTest import QTest
 
-    QTest.qWait(400)
+    QTest.qWait(ms)
 
 
 def open_target(anki_mw, name: str, seconds: float = 1.0, **config: object):
@@ -404,6 +407,48 @@ def test_compare_plays_the_selected_part_of_the_speaker_and_then_of_the_attempt(
             # How exactly a part ends is what the audible tests hear; a slow Mac was 152 ms late, and the clip goes on.
             assert part["endMs"] - 150 < end + offset < part["endMs"] + 400
         wait_for_graph(editor, lambda s: not s["take"]["comparing"] and s["take"]["playback"] == "stopped")
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_forgotten_recording_asks_and_then_ends_by_itself(anki_mw, microphone, monkeypatch) -> None:
+    """SPEC C40, with minutes of 0.3 s."""
+    monkeypatch.setattr(import_runtime_addon_module(".recording"), "MINUTE", 0.3)
+    questions = import_runtime_addon_module(".recording_question")
+    shown = lambda: questions._shown  # noqa: E731
+    editor, parent = open_target(anki_mw, "editor_voice_recording_forgotten.wav", recording_reminder_again_minutes=4)
+    try:
+        activate(editor)
+        record_from(editor, 0)
+        wait_for_condition(lambda: shown() is not None, message="nothing was asked")
+        assert shown().isVisible() and shown().window() is parent.window()
+        shown().used.click()
+        assert shown() is None and microphone.calls == ["start"]
+        wait_for_condition(lambda: shown() is not None, message="it did not ask again")
+        assert microphone.calls == ["start"]
+        # Nobody answers: it ends as with Stop, and the take is there.
+        wait_for_graph(editor, lambda s: (s["take"] or {}).get("phase") == "ready", timeout=10.0)
+        assert shown() is None and microphone.calls == ["start", "stop"] and microphone.path.is_file()
+        wait_for_js_condition(editor.web, status_js(), lambda text: "stopped by itself" in str(text))
+
+        record_from(editor, 0)
+        wait_for_condition(lambda: shown() is not None, message="nothing was asked")
+        shown().stop.click()
+        wait_for_graph(editor, lambda s: (s["take"] or {}).get("phase") == "ready", timeout=10.0)
+        assert shown() is None and microphone.calls == ["start", "stop"] * 2
+
+        record_from(editor, 0)
+        wait_for_condition(lambda: shown() is not None, message="nothing was asked")
+        editor.set_note(None)
+        wait_for_condition(lambda: shown() is None, message="the question outlived its recording")
+
+        configure(anki_mw, recording_reminder=False)
+        editor.set_note(basic_audio_note(anki_mw, "editor_voice_recording_forgotten.wav"))
+        click_graph_and_wait(editor, lambda state: state["pitchPaths"] > 0)
+        record_from(editor, 0)
+        settle(2000)
+        assert shown() is None and microphone.calls[-1] == "start"
     finally:
         editor.set_note(None)
         parent.close()

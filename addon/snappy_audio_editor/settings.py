@@ -13,6 +13,7 @@ from .l10n import SETTING as LANGUAGE
 from .l10n import chosen_language
 from .presets import KEY as PRESETS
 from .presets import read_presets
+from .recording import PATIENCE, REMIND
 from .shortcuts import KEY as SHORTCUTS
 from .shortcuts import chosen_shortcuts
 from .text_size import KEY as SIZE
@@ -40,6 +41,7 @@ _SWITCHES = {
     "enable_reviewer_editor": False,
     "debug_logging": True,
     "show_ffmpeg_commands": False,
+    REMIND: True,
 }
 # Lowest, highest and default.
 _LIMITS = {
@@ -47,6 +49,7 @@ _LIMITS = {
     "max_speed": (0.2, 5.0, 5.0),
     "min_volume_db": (-40.0, 40.0, -40.0),
     "max_volume_db": (-40.0, 40.0, 40.0),
+    **PATIENCE,
 }
 BUTTONS, MODES = "visible_editor_buttons", "editor_button_modes"
 _BUTTON_IDS = [config_id(command) for command in TOOLBAR_COMMAND_VALUES]
