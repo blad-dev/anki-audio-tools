@@ -9,7 +9,7 @@ from PyQt6.QtTest import QTest
 
 from tests.e2e.conftest import ADDON_NUMERIC_ID, import_runtime_addon_module
 from tests.e2e.dialog_helpers import open_settings_dialog, save_settings, settings_dialog
-from tests.e2e.editor_helpers import button_selector
+from tests.e2e.editor_helpers import basic_audio_note, button_selector
 from tests.e2e.graph_helpers import click_graph_and_wait, wait_for_graph_state
 from tests.e2e.helpers import click_selector, run_js, wait_for_condition, wait_for_js, wait_for_js_condition
 from tests.e2e.playback_helpers import configure, set_repeat, trusted_click, wait_for_playback
@@ -326,14 +326,14 @@ def test_graphs_by_default_come_at_once_and_record_is_red_only_beside_one(anki_m
     configure(anki_mw, visible_editor_buttons=TOOLBAR)
     runtime = import_runtime_addon_module(".runtime")
     red = _there(".sae-controls[data-sae-drawn]")
-    with _editor_with_tone(anki_mw, "follow_graphs.wav") as (editor, note):
+    with _editor_with_tone(anki_mw, "follow_graphs.wav") as (editor, _note):
         assert wait_for_js(editor.web, red) is False
         runtime.save_config({**runtime.config(), "show_graph_by_default": True})
         wait_for_graph_state(editor, lambda state: state["hasTrack"], timeout=5.0)
         wait_for_js_condition(editor.web, red, bool, timeout=3.0)
         runtime.save_config({**runtime.config(), "show_graph_by_default": False})
         token = wait_for_js(editor.web, "__snappy.note")
-        editor.set_note(anki_mw.col.get_note(note.id))
+        editor.set_note(basic_audio_note(anki_mw, "follow_graphs.wav"))
         wait_for_js_condition(editor.web, "__snappy.note", lambda now: now != token, timeout=5.0)
         wait_for_js_condition(editor.web, _there(RECORD), bool, timeout=5.0)
         assert wait_for_js(editor.web, red) is False
@@ -357,3 +357,125 @@ def test_triggers_offer_a_note_type_made_while_settings_are_open(anki_mw) -> Non
     made["name"] = "Made meanwhile"
     add_notetype_legacy(parent=anki_mw, notetype=made).run_in_background()
     wait_for_js_condition(dialog, "document.body.textContent.includes('Made meanwhile')", bool, timeout=5.0)
+
+
+def test_new_graph_buttons_leave_the_attempts_on_the_graph(anki_mw, microphone) -> None:  # noqa: F811
+    configure(anki_mw, visible_editor_buttons=TOOLBAR)
+    count = "document.querySelectorAll('.sae-controls [data-sae-attempt]').length"
+    with _editor_with_tone(anki_mw, "settings_follow_attempts_look.wav") as (editor, _note):
+        click_graph_and_wait(editor)
+        run_js(editor.web, f"document.querySelector({RECORD!r}).click()")
+        wait_for_js_condition(editor.web, f"document.querySelector({RECORD!r}).title", lambda t: "Stop" in str(t))
+        run_js(editor.web, f"document.querySelector({RECORD!r}).click()")
+        wait_for_js_condition(editor.web, count, lambda found: found == 1, timeout=15.0)
+        dialog = open_settings_dialog(anki_mw)
+        _click(dialog, "button-settings-delete-selection-visibility-show")
+        run_js(editor.web, "window.graphBefore = document.querySelector('.sae-graph')")
+        save_settings(dialog)
+        now = "document.querySelector('.sae-graph')"
+        wait_for_js_condition(editor.web, f"!!{now} && {now} !== window.graphBefore", bool, timeout=10.0)
+        assert wait_for_js(editor.web, count) == 1
+        assert wait_for_js(editor.web, "document.querySelectorAll('.sae-compare').length") == 1
+
+
+def _changed_dialog(anki_mw):
+    dialog = open_settings_dialog(anki_mw)
+    controller = import_runtime_addon_module(".settings_dialog")._open[1]
+    there = "!!document.querySelector('[data-testid=volume-step-db]')"
+    wait_for_js_condition(dialog, there, bool, timeout=10.0)
+    script = "(() => { const n = document.querySelector('[data-testid=volume-step-db]'); n.value = '7';"
+    run_js(dialog, script + " n.dispatchEvent(new Event('input', { bubbles: true })); })()")
+    wait_for_condition(lambda: controller.unsaved, timeout=5.0)
+    return dialog
+
+
+@pytest.mark.parametrize("answer", ["Cancel", "Discard", "Save"])
+def test_quitting_anki_asks_about_unsaved_settings(anki_mw, monkeypatch, answer) -> None:
+    """Quitting and changing the profile tell the add-ons, and then close every window that Anki knows. A Cancel there
+    keeps Anki open, and the add-on works on."""
+    import aqt
+    from PyQt6.QtWidgets import QMessageBox
+
+    runtime = import_runtime_addon_module(".runtime")
+    before = runtime.config()["volume_step_db"]
+    dialog, asked, goes_on = _changed_dialog(anki_mw), [], []
+    button = getattr(QMessageBox.StandardButton, answer)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args, **_more: asked.append(1) or button)
+    monkeypatch.setattr(anki_mw, "unloadCollection", lambda _done: aqt.dialogs.closeAll(lambda: goes_on.append(True)))
+    anki_mw.unloadProfile(lambda: None)
+    if answer == "Cancel":
+        QTest.qWait(300)
+        assert dialog.isVisible() and goes_on == []
+        monkeypatch.setattr(QMessageBox, "question", lambda *_args, **_more: QMessageBox.StandardButton.Discard)
+        dialog.reject()  # later, by itself: Anki does not quit after all
+        QTest.qWait(100)
+        assert goes_on == [] and aqt.dialogs.allClosed()
+        with _editor_with_tone(anki_mw, "settings_follow_quit.wav") as (editor, _note):
+            click_graph_and_wait(editor)
+        return
+    wait_for_condition(lambda: goes_on == [True], timeout=5.0)
+    assert asked == [1] and not dialog.isVisible() and aqt.dialogs.allClosed()
+    assert runtime.config()["volume_step_db"] == (7 if answer == "Save" else before)
+
+
+def test_a_save_that_fails_while_quitting_quits_no_later(anki_mw, monkeypatch) -> None:
+    import aqt
+    from PyQt6.QtWidgets import QMessageBox
+
+    runtime = import_runtime_addon_module(".runtime")
+    write, goes_on = runtime.save_config, []
+    dialog = _changed_dialog(anki_mw)
+
+    def full(_new) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(runtime, "save_config", full)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args, **_more: QMessageBox.StandardButton.Save)
+    aqt.dialogs.closeAll(lambda: goes_on.append(True))
+    error = "document.querySelector('[data-testid=save-error]')?.textContent ?? ''"
+    wait_for_js_condition(dialog, error, lambda text: "No space left on device" in str(text), timeout=5.0)
+    monkeypatch.setattr(runtime, "save_config", write)
+    save_settings(dialog)
+    assert goes_on == []
+
+
+@pytest.mark.allow_native_playback(reviewer=True)
+def test_a_card_shown_anew_says_that_it_ended_the_recording(anki_mw, microphone) -> None:  # noqa: F811
+    from aqt.operations.tag import add_tags_to_notes
+    from aqt.utils import closeTooltip
+
+    configure(anki_mw, enable_reviewer_editor=True, visible_editor_buttons=TOOLBAR)
+    reviewer, note, _clip, _ord = prepare_reviewer(anki_mw, "settings_follow_shown_anew.mp3")
+    show_answer(reviewer)
+    wait_for_controls(reviewer.web)
+    record = """document.querySelector('.sae-controls [data-sae-command="record-voice"]')"""
+    wait_for_js_condition(reviewer.web, f"!!{record}", bool, timeout=5.0)
+    run_js(reviewer.web, f"{record}.click()")
+    status = "document.querySelector('.sae-status')?.textContent ?? ''"
+    wait_for_js_condition(reviewer.web, status, lambda text: str(text).startswith("Recording"), timeout=15.0)
+    add_tags_to_notes(parent=anki_mw, note_ids=[note.id], space_separated_tags="x").run_in_background()
+    QTest.qWait(700)
+    reviewer.refresh_if_needed()  # Anki does it when its main window has the focus
+    ended = "The note was loaded again, and that ended the recording."
+    wait_for_js_condition(reviewer.web, status, lambda text: text == ended, timeout=5.0)
+    assert microphone.calls == ["start", "cancel"]
+    closeTooltip()  # Anki's word about the tag
+    leave_review(anki_mw)
+
+
+def test_settings_that_could_not_be_written_can_be_saved_again(anki_mw, monkeypatch) -> None:
+    runtime = import_runtime_addon_module(".runtime")
+    write = runtime.save_config
+
+    def full(_new) -> None:
+        raise OSError("No space left on device")
+
+    dialog = _changed_dialog(anki_mw)
+    monkeypatch.setattr(runtime, "save_config", full)
+    _click(dialog, "settings-save")
+    error = "document.querySelector('[data-testid=save-error]')?.textContent ?? ''"
+    wait_for_js_condition(dialog, error, lambda text: "No space left on device" in str(text), timeout=5.0)
+    assert dialog.isVisible()
+    monkeypatch.setattr(runtime, "save_config", write)
+    save_settings(dialog)
+    assert runtime.config()["volume_step_db"] == 7

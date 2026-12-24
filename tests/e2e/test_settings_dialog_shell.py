@@ -152,7 +152,7 @@ def test_reset_asks_first_and_then_restores_the_defaults(anki_mw, monkeypatch) -
 
     click_selector(dialog, reset, timeout=5)
     wait_for_condition(lambda: not dialog.isVisible(), timeout=5, message="Reset did not close the window")
-    assert asked[1] == "Reset all Snappy Audio Editor settings to their defaults?"
+    assert asked[1].startswith("Reset all Snappy Audio Editor settings to their defaults?") and "presets" in asked[1]
     defaults = anki_mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID)
     assert anki_mw.addonManager.getConfig(ADDON_NUMERIC_ID) == defaults
 

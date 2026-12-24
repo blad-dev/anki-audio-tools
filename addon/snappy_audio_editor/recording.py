@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 LEAD_IN_S = 0.3  # left out of the take: the click on Record, and the noise devices make as they start
 PADDING_MS = 500  # goes on after Stop, so that the last word is whole
+DEAF_MS = 2000  # without a new sample: the microphone is gone, though Qt 6.12 does not say so
 WATCH_MS = 60  # and how often the page learns how loud the microphone is
 QUIETEST_DB = -60
 MAC_HEAD, MAC_TAIL = 4096, 16384  # bytes: Apple puts filler before the sound, up to the first of them
@@ -65,6 +66,9 @@ class Recorder(Protocol):
     def cancel(self) -> None: ...
     def level(self) -> float | None:
         """The loudest sample since the last call, 0 to 1; None without a new one, or when nobody can tell."""
+
+    def lost(self) -> bool:  # the microphone went away by itself; what it delivered until then can still be written
+        ...
 
 
 class Patience(NamedTuple):
@@ -143,6 +147,19 @@ def write_wav(path: Path, sound: bytes | bytearray, fmt: Format) -> None:
             wav.writeframes(array.array("h", [int(max(-1.0, min(1.0, value)) * 32767) for value in floats]))
 
 
+def length_ms(path: Path) -> int:
+    """How long a take's file plays; 0 for one that holds no sound."""
+    try:
+        with path.open("rb") as file:
+            head = file.read(MAC_HEAD)
+            size = file.seek(0, 2)
+    except OSError:
+        return 0
+    fmt, data = head.find(b"fmt "), head.find(b"data")
+    a_second = int.from_bytes(head[fmt + 16 : fmt + 20], "little") if head[:4] == b"RIFF" and 0 < fmt < data else 0
+    return 1000 * (size - data - 8) // a_second if a_second else 0
+
+
 def loudest(sound: bytes | bytearray, fmt: Format) -> float | None:
     """The largest sample, 0 to 1; None for a format the add-on does not measure."""
     kind = "f" if fmt.is_float else {2: "h", 4: "i"}.get(fmt.sample_bytes)
@@ -184,16 +201,17 @@ class Recording:
         wanted: Callable[[], bool],
         heard: Callable[[float], None] = lambda _level: None,
         *,
+        lost: Callable[[], None] = lambda: None,
         reminder: Reminder | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         global _active
-        self._heard = heard
+        self._heard, self._lost = heard, lost
         self.path = path
         self._recorder = recorder
         self._timer = timer  # calls ``watch``
         self._wanted = wanted
-        self._stopping = self._finished = self._cancelled = False
+        self._stopping = self._finished = self._cancelled = self._told = False
         self._reminder, self._clock = reminder, clock
         recorder.start()
         timer.start()
@@ -204,6 +222,9 @@ class Recording:
         if not self._wanted():
             self.cancel()
             return
+        if not self._stopping and not self._told and self._recorder.lost():
+            self._told = True
+            self._lost()
         if self._reminder is not None and not self._stopping:
             self._reminder.tick(self._clock())
         if not self._stopping and (peak := self._recorder.level()) is not None:
@@ -264,17 +285,21 @@ def shutdown() -> None:
 
 
 def start(
-    path: Path, wanted: Callable[[], bool], heard: Callable[[float], None], reminder: Reminder | None = None
+    path: Path,
+    wanted: Callable[[], bool],
+    heard: Callable[[float], None],
+    lost: Callable[[], None],
+    reminder: Reminder | None = None,
 ) -> Recording:
-    """Record to ``path`` while ``wanted`` says so; ``heard`` gets how loud it is. Raises RecordingError with the reason
-    when it cannot."""
+    """Record to ``path`` while ``wanted`` says so; ``heard`` gets how loud it is, and ``lost`` runs when the microphone
+    goes away. Raises RecordingError with the reason when it cannot."""
     from aqt.qt import QTimer, qconnect
 
     from .runtime import main_thread_work
 
     timer = QTimer()
     timer.setInterval(WATCH_MS)
-    recording = Recording(path, new_recorder(path), timer, wanted, heard, reminder=reminder)
+    recording = Recording(path, new_recorder(path), timer, wanted, heard, lost=lost, reminder=reminder)
     qconnect(timer.timeout, main_thread_work("recording-watch")(recording.watch))
     return recording
 
@@ -349,6 +374,7 @@ class QtRecorder:
         self._source = QAudioSource(device, wanted)
         self._sound = bytearray()
         self._measured = 0
+        self._quiet = 0  # how often in a row ``level`` found nothing new; not the time, as Anki itself may stand still
         self._device: Any | None = None
         self._padding: Any | None = None
         got = self._source.format()
@@ -365,11 +391,20 @@ class QtRecorder:
 
     def _read(self) -> None:
         if self._device is not None:
-            self._sound += self._device.readAll().data()
+            with contextlib.suppress(RuntimeError):  # Qt has deleted the device of a sound server that went away
+                self._sound += self._device.readAll().data()
 
     def level(self) -> float | None:
         new, self._measured = self._sound[self._measured :], len(self._sound)
+        self._quiet = self._quiet + 1 if self._sound and not new else 0  # a headset takes a while to begin
         return loudest(new, self._format)
+
+    def lost(self) -> bool:
+        from PyQt6.QtMultimedia import QAudio
+
+        if self._device is None:
+            return False
+        return self._quiet * WATCH_MS > DEAF_MS or self._source.state() == QAudio.State.StoppedState
 
     def stop(self, done: Done) -> None:
         from aqt.qt import QTimer, qconnect
@@ -390,8 +425,10 @@ class QtRecorder:
         self._source.stop()
         error = self._source.error()
         if error != QAudio.Error.NoError:
-            done(f"Voice recording failed: {error.name}")
-            return
+            log.warning("the microphone stopped by itself: %s", error.name)
+            if len(self._sound) <= LEAD_IN_S * self._format.rate * self._format.channels * self._format.sample_bytes:
+                done(f"Voice recording failed: {error.name}")
+                return
         assert mw is not None
 
         def written(future: Any) -> None:
@@ -431,6 +468,9 @@ class MacRecorder:
         if self._error is not None:
             raise RecordingError(self._error)
 
+    def lost(self) -> bool:
+        return self._error is not None
+
     def level(self) -> float | None:
         """From the end of the file, which grows while Apple's recorder writes it."""
         try:
@@ -455,7 +495,7 @@ class MacRecorder:
         except (OSError, RuntimeError) as exc:
             done(f"Unable to stop voice recorder: {exc}")
         else:
-            done(self._error)
+            done(None if length_ms(self._path) else self._error)
 
     def cancel(self) -> None:
         with contextlib.suppress(OSError, RuntimeError):

@@ -377,7 +377,9 @@ class SplitMenus implements Menus {
   }
 
   rebuild(field: FieldControls): void {
-    if (this.made.get(field)?.[0] !== this.look() && this.takeGraph(field)) this.graph(field);
+    if (this.made.get(field)?.[0] === this.look() || !this.takeGraph(field)) return;
+    this.graph(field);
+    this.voices.again(field);
   }
 
   // What a graph's own buttons come from.

@@ -2,7 +2,7 @@
 // take's pitch line and its playback (F-REC-01, F-REC-03, F-TB-21..24, F-GRA-02).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { unnamed, withDefaults } from "./defaults";
+import { DEFAULT_QUICK, unnamed, withDefaults } from "./defaults";
 import type { MountData } from "../src/shared/contracts";
 
 type Runtime = { mount(data: MountData): void; receive(event: unknown): void };
@@ -556,6 +556,34 @@ describe("Recording (F-REC-01)", () => {
     );
     pass(100);
     expect(graph().take).toBeNull();
+  });
+});
+
+describe("New buttons on the graph, from Settings", () => {
+  const settings = { markers: 250, quick: { ...DEFAULT_QUICK, voice_recording_countdown_seconds: 3 } };
+  const adopt = () => (runtime as unknown as { adopt(data: unknown): void }).adopt(settings);
+  const numbers = () => root().querySelectorAll("[data-sae-attempt]").length;
+
+  it("leave the attempts on it", () => {
+    drawn();
+    recorded();
+    adopt();
+    expect([numbers(), graph().take!.phase]).toEqual([1, "ready"]);
+  });
+
+  it("disturb no recording that is counted down, and the attempts are back after it", () => {
+    vi.useFakeTimers();
+    drawn();
+    recorded();
+    adopt();
+    button("record-voice").click(); // counts from 3
+    (runtime as unknown as { adopt(data: unknown): void }).adopt({ ...settings, markers: 400 });
+    vi.advanceTimersByTime(3000);
+    expect(commands("record").length).toBe(2);
+    receive({ type: "recording", state: "recording" });
+    button("record-voice").click();
+    take();
+    expect([numbers(), graph().take!.phase]).toEqual([2, "ready"]);
   });
 });
 

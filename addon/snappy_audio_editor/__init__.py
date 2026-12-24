@@ -171,7 +171,7 @@ def _on_profile_did_open() -> None:
 def _on_profile_will_close() -> None:
     from . import runtime
 
-    runtime.shutdown()
+    runtime.shutdown(anki_asks=True)
 
 
 def _on_addon_will_install(_manager: Any, addon: str) -> None:

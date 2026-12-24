@@ -7,6 +7,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from aqt import mw
+
 from . import recording, runtime
 from .errors import (
     AQE_GRAPH_ANALYSIS_FAILED,
@@ -26,7 +28,6 @@ if TYPE_CHECKING:
     )
 from .editor_edits import CANCELLED
 from .editor_session import (
-    STILL_PROCESSING,
     EditorSession,
     Take,
     analysis_source,
@@ -44,6 +45,8 @@ from .editor_session import (
 
 GRAPH_FAILED = tr("Audio visualization failed.")
 NO_RECORDING = tr("No voice recording is active.")
+RECORDING_ELSEWHERE = tr("A recording is running in another window. Stop it there first.")
+MICROPHONE_LOST = tr("The microphone stopped by itself. What it recorded until then is kept.")
 # What a graph event carries of the engine's analyze result (F-GRA-01).
 GRAPH_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz", "intensity", "decoder")
 TAKE_FIELDS = ("duration_ms", "pitch_min_hz", "pitch_max_hz", "times_ms", "pitch_hz")
@@ -121,7 +124,7 @@ def record(editor: Any, session: EditorSession, fs: FieldSession, requested: obj
     """Record the user's voice until the page's Stop (F-REC-01, F-REC-02); the editor stays busy until its pitch is
     drawn."""
     if recording.active() is not None:  # for another editor
-        send_status(editor, session.token, fs.ord, "info", STILL_PROCESSING)
+        send_status(editor, session.token, fs.ord, "info", RECORDING_ELSEWHERE)
         return
     editor_ref = weakref.ref(editor)
     path = media_dir() / recording.take_name(fs.current_filename)
@@ -145,6 +148,11 @@ def record(editor: Any, session: EditorSession, fs: FieldSession, requested: obj
             why = "" if minutes is None else tr("The recording stopped by itself after {0} min.", minutes)
             stop_recording(editor, session, fs.ord, why)
 
+    def lost() -> None:
+        editor = editor_ref()
+        if session_of(editor) is session:
+            stop_recording(editor, session, fs.ord, MICROPHONE_LOST)
+
     from . import recording_question
 
     def window() -> Any:
@@ -154,12 +162,20 @@ def record(editor: Any, session: EditorSession, fs: FieldSession, requested: obj
     reminder = recording_question.reminder(current_config(), window, stop)
     running: RecordingEvent = {"type": "recording", "note": session.token, "ord": fs.ord, "state": "recording"}
     try:
-        started = recording.start(path, wanted, heard, reminder)
+        started = recording.start(path, wanted, heard, lost, reminder)
     except recording.RecordingError as exc:
         send_error(editor, session.token, fs.ord, str(exc), AQE_RECORDING_FAILED)
         return
-    session.take = Take(fs.ord, graph_settings(current_config(), requested), started)
-    send(editor, running)
+    take = session.take = Take(fs.ord, graph_settings(current_config(), requested), started)
+
+    def begin() -> None:
+        editor = editor_ref()
+        if session_of(editor) is session and session.take is take:  # not closed, failed or given up by now
+            send(editor, running)
+
+    assert mw is not None
+    # Only now, as what is said before is not part of the take.
+    mw.progress.single_shot(int(recording.LEAD_IN_S * 1000), begin, False)
 
 
 def stop_recording(editor: Any, session: EditorSession, ord_: int, why: str = "") -> None:
@@ -197,15 +213,22 @@ def _analyze_take(editor: Any, session: EditorSession, take: Take, why: str) -> 
     def done(editor: Any | None, error: dict[str, Any] | None) -> None:
         if editor is None:
             take.recording.cancel()  # nobody will hear it
-        elif error is not None:
-            _drop_take(editor, session, take, str(error.get("message") or GRAPH_FAILED))
-        else:
-            session.take = None
-            session.takes.setdefault(take.ord, {})[path.name] = path
-            if not session.recorded:  # closing the window leaves the note as well, and no hook of Anki's tells
-                editor.web.destroyed.connect(lambda _web, recorded=session.recorded: left(recorded))
-            session.recorded.add(path.name)
-            if why:
-                send_aside(editor, session.token, take.ord, why)
+            return
+        if error is not None:
+            text, length = str(error.get("message") or GRAPH_FAILED), recording.length_ms(path)
+            if not length:
+                _drop_take(editor, session, take, text)
+                return
+            # What was said stays, to be heard, without a line.
+            none: dict[str, Any] = {"pitch_min_hz": None, "pitch_max_hz": None, "times_ms": [], "pitch_hz": []}
+            send(editor, cast("TakeEvent", {**event, "duration_ms": length, **none}))
+            send_error(editor, session.token, take.ord, text, AQE_RECORDING_FAILED)
+        session.take = None
+        session.takes.setdefault(take.ord, {})[path.name] = path
+        if not session.recorded:  # closing the window leaves the note as well, and no hook of Anki's tells
+            editor.web.destroyed.connect(lambda _web, recorded=session.recorded: left(recorded))
+        session.recorded.add(path.name)
+        if why:
+            send_aside(editor, session.token, take.ord, why)
 
     _request_series(editor, session, f"take:{take.ord}", path, take.settings, (event, TAKE_FIELDS), done)

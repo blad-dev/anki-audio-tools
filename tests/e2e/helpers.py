@@ -56,7 +56,8 @@ def wait_for_condition(
         if predicate():
             return
         _run_event_loop_step()
-    raise TimeoutError(message)
+    if not predicate():  # one step can outlast the deadline: a busy Windows runner stood still for 2 s
+        raise TimeoutError(message)
 
 
 def wait_for_js(target, expr: str, timeout: float = DEFAULT_E2E_TIMEOUT):

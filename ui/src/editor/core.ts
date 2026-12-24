@@ -147,9 +147,8 @@ class Runtime extends Playback implements MenuHost {
   private undrawn: FieldControls[] = [];
   private drawing: FieldControls | null = null;
   private drawsGraphs = false;
-  // History that arrived before its field mounted (Python reads it on a worker while the page loads), by
-  // "ord:file".
-  private early = new Map<string, HistoryEvent>();
+  // What arrived before its field's toolbar: Python reads the history while the page loads, for one.
+  private early: FieldEvent[] = [];
   private typedAt = -Infinity; // when Python last heard that the user types
   readonly timings: MountTiming[] = [];
   loadMs = 0;
@@ -182,7 +181,7 @@ class Runtime extends Playback implements MenuHost {
     this.typedAt = -Infinity;
     this.note = data.note;
     this.configure(data);
-    this.early.clear();
+    this.early = [];
     if (data.test && !this.test) {
       this.test = true;
       win.__snappyTest = win.__snappyTestApi?.(this);
@@ -203,6 +202,15 @@ class Runtime extends Playback implements MenuHost {
       this.observer.observe(document.body, { childList: true, subtree: true });
     }
     timing.mountMs = performance.now() - started;
+  }
+
+  /** Anki loaded the shown note once more, with the same sounds: all goes on, where Anki may have made fields anew. */
+  again(): void {
+    for (const { ord, root } of this.fields.values()) if (!root.isConnected) this.slot(ord)?.after(root);
+  }
+
+  private slot(ord: number): Element | null {
+    return document.querySelector(`.field-container[data-index="${ord}"],#sae-${this.note}-${ord}`);
   }
 
   private configure(data: Partial<MountData>): void {
@@ -243,7 +251,7 @@ class Runtime extends Playback implements MenuHost {
     root.prepend(...((this.template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement).querySelectorAll(row));
     this.closeHelp(root);
     this.syncPicker(field);
-    this.setGraphButton(field);
+    this.graphButton(field);
     this.showPlayState(field);
     this.setLocked(field, this.busy !== null);
     this.menus?.syncTitles(field);
@@ -266,7 +274,7 @@ class Runtime extends Playback implements MenuHost {
       field = this.fields.get(event.ord);
     }
     if (!field) {
-      if (event.type === "history" && this.waiting.some((item) => item.ord === event.ord)) this.early.set(`${event.ord}:${event.file}`, event);
+      if (this.waiting.some((item) => item.ord === event.ord)) this.early.push(event as FieldEvent);
       return;
     }
     if (event.type === "field") {
@@ -358,7 +366,7 @@ class Runtime extends Playback implements MenuHost {
     const started = performance.now();
     const still: MountField[] = [];
     for (const field of this.waiting) {
-      const container = document.querySelector(`.field-container[data-index="${field.ord}"],#sae-${this.note}-${field.ord}`);
+      const container = this.slot(field.ord);
       if (!container) {
         still.push(field);
         continue;
@@ -421,10 +429,7 @@ class Runtime extends Playback implements MenuHost {
       this.menus?.syncTitles(controls);
       if (this.busy) this.setLocked(controls, true);
       if (this.engine) this.showEngine(controls);
-      for (let index = 0; index < files.length; index += 1) {
-        const early = this.early.get(`${field.ord}:${index}`);
-        if (early) this.applyHistory(controls, early);
-      }
+      for (const event of this.early) if (event.ord === field.ord) this.receive(event);
     }
     this.waiting = still;
     if (!still.length) {
@@ -483,7 +488,7 @@ class Runtime extends Playback implements MenuHost {
     this.setLocked(field, false);
     field.root.querySelector(".sae-graph")?.remove();
     this.closeHelp(field.root);
-    this.setGraphButton(field);
+    this.graphButton(field);
     delete field.status.dataset.kind;
     if (field.status.classList.contains("sae-spin")) field.status.classList.remove("sae-spin");
     if (field.status.textContent) field.status.textContent = "";
@@ -709,7 +714,7 @@ class Runtime extends Playback implements MenuHost {
     window.setTimeout(() => {
       if (this.analyzing !== field || field.track) return;
       this.showLock();
-      this.setGraphButton(field);
+      this.graphButton(field);
       this.setStatus(field, "processing", TEXT.analyzing);
       this.loadMenus()?.graph(field);
     }, SHOW_ANALYZING_MS);
@@ -728,7 +733,7 @@ class Runtime extends Playback implements MenuHost {
     this.menus?.prepareGraph(field);
     window.setTimeout(() => {
       if (this.drawing !== field || field.track) return;
-      this.setGraphButton(field);
+      this.graphButton(field);
       if (!field.status.textContent) this.setStatus(field, "processing", TEXT.analyzing);
       this.loadMenus()?.graph(field);
     }, SHOW_ANALYZING_MS);
@@ -744,7 +749,7 @@ class Runtime extends Playback implements MenuHost {
     };
   }
 
-  private setGraphButton(field: FieldControls): void {
+  private graphButton(field: FieldControls): void {
     const button = field.root.querySelector<HTMLButtonElement>('[data-sae-command="graph"]');
     if (!button) return;
     const state = field.graph ? "redraw" : "graph";
@@ -771,7 +776,7 @@ class Runtime extends Playback implements MenuHost {
     } else if (this.drawing === field && field.status.textContent === TEXT.analyzing) {
       this.setStatus(field, "info", "");
     }
-    this.setGraphButton(field);
+    this.graphButton(field);
     if (field.track === event) {
       this.loadMenus()?.graph(field);
       this.makeCopy(field); // after the drawing, which the user waits for (P5)
@@ -826,7 +831,7 @@ class Runtime extends Playback implements MenuHost {
     }
     field.graph = true;
     this.analyze(field, false, settings);
-    this.setGraphButton(field);
+    this.graphButton(field);
     this.loadMenus()?.graph(field);
   }
 
@@ -1014,7 +1019,7 @@ class Runtime extends Playback implements MenuHost {
       // Graph or Redraw failed: the graph area stays, empty, and the button reads Redraw (F-TB-07).
       if (this.analyzing === field) this.analyzing = null;
       if (this.drawing === field) this.drawing = null;
-      this.setGraphButton(field);
+      this.graphButton(field);
       this.loadMenus()?.graph(field);
     }
     this.unlock(field);

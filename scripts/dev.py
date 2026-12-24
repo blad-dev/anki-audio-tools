@@ -196,7 +196,7 @@ def test_e2e(args: argparse.Namespace) -> None:
         "-q",
         "-p",
         "no:cacheprovider",
-        "tests/e2e",
+        *([] if any(part.startswith("tests/") for part in args.rest) else ["tests/e2e"]),
         *args.rest,
         env=env,
     )

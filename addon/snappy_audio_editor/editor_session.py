@@ -58,6 +58,7 @@ class EditorSession:
         "copies",
         "fields",
         "lost",
+        "missed",
         "note",
         "recorded",
         "requests",
@@ -78,6 +79,7 @@ class EditorSession:
         self.lost: set[int] = set()  # fields whose audio the user removed by hand; the page knows
         # What was copied into a field (SPEC C14, C18), and whether its file was made for that.
         self.copies: dict[tuple[int, str], bool] = {}
+        self.missed = False  # the editor had no note for a while, and something came for it meanwhile
         self.restoring = False  # a persistent undo is being checked on the worker thread
         self.sharing = False  # an upload runs on a worker thread (F-TB-09)
         self.take: Take | None = None  # being recorded, written or analyzed
@@ -103,9 +105,13 @@ PREFETCHES: weakref.WeakKeyDictionary[Any, GraphPrefetch] = weakref.WeakKeyDicti
 def session_of(editor: Any) -> EditorSession | None:
     """What ``editor`` shows; None once it has let go of its note or its window has closed. Results and commands
     still under way then find neither a note nor a page."""
-    if editor is None or editor.note is None or editor.web is None:
+    if editor is None:
         return None
-    return SESSIONS.get(editor)
+    session = SESSIONS.get(editor)
+    if session is not None and (editor.note is None or editor.web is None):
+        session.missed = True  # the page never hears of it, should the same note come back
+        return None
+    return session
 
 
 def current_config() -> dict[str, Any]:

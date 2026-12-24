@@ -444,15 +444,28 @@ def on_profile_did_open() -> None:
         mw.progress.single_shot(ENGINE_START_DELAY_MS, _start_engine, False)
 
 
-def shutdown() -> None:
+def _go_on_with_engine() -> None:
+    """The user cancelled quitting: the download that it ended goes on."""
+    if _engine_setup is None and mw is not None and mw.col is not None:
+        _start_engine()
+
+
+def shutdown(*, anki_asks: bool = False) -> None:
+    """Stop all that runs; what is needed again starts again. With ``anki_asks``, Anki is about to close its windows
+    and stays open if the user cancels that."""
     global _client, _closed, _engine_setup, _persistent_undo
     _closed = True
     if _engine_setup is not None:
         _engine_setup.close()
         _engine_setup = None
+        if anki_asks and mw is not None:
+            mw.progress.single_shot(ENGINE_START_DELAY_MS, _go_on_with_engine, False)
+    editors = sys.modules.get(f"{__package__}.editor")
+    if editors is not None:
+        editors.stop_all()
     dialogs = sys.modules.get(f"{__package__}.dialog_host")
     if dialogs is not None:
-        dialogs.host().shutdown()
+        dialogs.host().shutdown(anki_asks=anki_asks)
     triggers = sys.modules.get(f"{__package__}.trigger_hooks")
     if triggers is not None:
         triggers.shutdown()

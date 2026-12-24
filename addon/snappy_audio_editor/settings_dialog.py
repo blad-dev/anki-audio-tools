@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+import aqt
 from aqt import mw
 from aqt.utils import supportText
 
@@ -30,7 +31,9 @@ TITLE = tr("Snappy Audio Editor - Settings")
 SIZE = (900, 640)
 UNSAVED_QUESTION = tr("Save your changes to the settings?")
 RESET = tr("Reset Defaults")
-RESET_QUESTION = tr("Reset all Snappy Audio Editor settings to their defaults?")
+RESET_QUESTION = tr(
+    "Reset all Snappy Audio Editor settings to their defaults? Your presets and triggers are deleted, too."
+)
 logger = logging.getLogger(__name__)
 
 HEALTH_TIMEOUT_SECONDS = 120
@@ -53,6 +56,8 @@ def open_settings(on_closed: Closed | None = None) -> HostDialog:
         controller = SettingsController(settings_config(runtime.config()))
         dialog = host().open(TITLE, controller.view(), controller, size=SIZE)
         dialog.may_close = lambda: controller.may_close(dialog)
+        # Anki asks the windows it knows before it quits or changes the profile (SPEC C25).
+        aqt.dialogs.register_dialog(TITLE, open_settings, dialog)
         _open = dialog, controller
     dialog, controller = _open
     if on_closed is not None:
@@ -155,6 +160,7 @@ class SettingsController:
     def on_close(self) -> None:
         global _open
         _open = None
+        aqt.dialogs.markClosed(TITLE)
         for closed in self.waiting:
             try:
                 closed(self.saved)
@@ -167,9 +173,10 @@ class SettingsController:
             changed = changes(self.shown, on_page)
         except ValueError as error:
             logger.warning("the settings were not saved: %s", error)
-            dialog.send({"type": "settings-error", "text": str(error), "code": AQE_SETTINGS_INVALID_PAYLOAD})
+            _refuse(dialog, str(error))
             return
-        self._write({**runtime.config(), **changed})
+        if not self._write(dialog, {**runtime.config(), **changed}):
+            return
         if not stay:
             dialog.accept()
             return
@@ -187,6 +194,8 @@ class SettingsController:
 
         save, discard, cancel = (getattr(QMessageBox.StandardButton, name) for name in ("Save", "Discard", "Cancel"))
         answer = QMessageBox.question(dialog, TITLE, UNSAVED_QUESTION, save | discard | cancel, save)
+        if answer == cancel:
+            dialog.once_closed = None  # Anki does not quit either
         if answer == save and dialog.controller is self:
             dialog.run_js("__snappyDialogSave()")  # it closes the window, unless something in it can't be saved
         return answer == discard and dialog.controller is self
@@ -203,8 +212,8 @@ class SettingsController:
         if defaults is None:
             QMessageBox.warning(dialog, tr("Reset Failed"), tr("Could not load config defaults."))
             return
-        self._write(defaults)
-        dialog.accept()
+        if self._write(dialog, defaults):
+            dialog.accept()
 
     def follow(self, dialog: HostDialog) -> None:
         """Show what was saved elsewhere, unless changes made here are not saved yet. Those stay, and what the window
@@ -214,10 +223,24 @@ class SettingsController:
             self.shown = now
             dialog.send(self.view())
 
-    def _write(self, config: dict[str, Any]) -> None:
-        self.saved = True
-        self.shown = settings_config(config)
-        runtime.save_config(config)
+    def _write(self, dialog: HostDialog, config: dict[str, Any]) -> bool:
+        """False when the disk is full, say: the window then stays, with all that was changed in it."""
+        before = self.shown, self.saved
+        self.shown, self.saved = settings_config(config), True
+        try:
+            runtime.save_config(config)
+        except OSError as error:
+            logger.warning("the settings could not be written", exc_info=True)
+            self.shown, self.saved = before
+            _refuse(dialog, tr("The settings could not be saved: {0}", error.strerror or error))
+            return False
+        return True
+
+
+def _refuse(dialog: HostDialog, text: str) -> None:
+    """The window stays open and says why. Anki, if it was about to quit, stays open as well."""
+    dialog.once_closed = None
+    dialog.send({"type": "settings-error", "text": text, "code": AQE_SETTINGS_INVALID_PAYLOAD})
 
 
 def note_types(col: Any) -> list[NoteTypeFields]:

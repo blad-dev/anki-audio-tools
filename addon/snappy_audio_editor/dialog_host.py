@@ -59,6 +59,7 @@ class HostDialog(QDialog):
         self.opened_at: float | None = None
         self.controller: Controller | None = None
         self.may_close: Callable[[], bool] | None = None  # asked when the user closes the window
+        self.once_closed: Callable[[], None] | None = None
         self._early: list[DialogView | DialogEvent] = []  # waits for the page of a window built cold
         # A web view's first navigation costs Qt 3-4 ms of main-thread work, the page after it
         # about 1 ms: so about:blank first, as its own step, and the page once that has loaded.
@@ -186,6 +187,11 @@ class HostDialog(QDialog):
         if context is not None:
             context.doneCurrent()  # whoever draws next makes its own window the current one
 
+    def closeWithCallback(self, callback: Callable[[], None]) -> None:  # noqa: N802 (Anki calls it)
+        """Anki wants to quit or to change the profile, and goes on with ``callback`` once this window is closed."""
+        self.once_closed = callback
+        self.reject()
+
     def reject(self) -> None:
         """Esc, the title bar's button, Cancel."""
         if self.may_close is None or self.may_close():
@@ -202,6 +208,9 @@ class HostDialog(QDialog):
         if controller is not None:
             controller.on_close()
         host().closed(self)
+        once_closed, self.once_closed = self.once_closed, None
+        if once_closed is not None:
+            once_closed()
 
 
 class DialogHost:
@@ -290,10 +299,12 @@ class DialogHost:
         if dialog is not None:
             self._destroy(dialog)
 
-    def shutdown(self) -> None:
-        """Anki closes, or another profile opens: whatever runs stops, and no window stays on the old collection."""
+    def shutdown(self, *, anki_asks: bool = False) -> None:
+        """Anki closes, or another profile opens: whatever runs stops, and no window stays on the old collection. A
+        window with a question of its own is left to Anki, which closes it next (``closeWithCallback``)."""
         for dialog in list(self._shown):
-            dialog.done(0)
+            if not anki_asks or dialog.may_close is None:
+                dialog.done(0)
 
     def _destroy(self, dialog: HostDialog) -> None:
         dialog.stop_building()

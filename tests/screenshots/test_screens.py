@@ -239,6 +239,9 @@ def test_recording(anki_mw, camera, monkeypatch, tmp_path) -> None:
         def cancel(self) -> None:
             pass
 
+        def lost(self) -> bool:
+            return False
+
         def level(self) -> None:
             return None
 

@@ -20,6 +20,7 @@ const TEXT = {
   recording: t`Recording...`,
   silence: t`Recording... The microphone hears nothing yet.`,
   drag: t`Drag your line sideways if it does not start with the voice.`,
+  unheard: t`No voice was heard. Check the microphone.`,
   stopping: t`Stopping recording...`,
   analyzing: t`Analyzing...`,
   unavailable: t`Browser audio is unavailable.`,
@@ -218,7 +219,7 @@ export class Voices {
     audio.addEventListener("pause", () => this.onPaused(field, voice, audio));
     const runs = pitchRuns(take);
     if (this.drawn(field)) voice.startMs = alignedStart(pitchRuns(field.track!), runs, voice.startMs);
-    this.host.setStatus(field, "info", runs.length ? TEXT.drag : "");
+    this.host.setStatus(field, "info", runs.length ? TEXT.drag : TEXT.unheard);
     this.host.unlock(field);
     const kept = [...this.kept(field), voice];
     if (kept.length > KEPT) free(kept.shift()!);
@@ -442,6 +443,11 @@ export class Voices {
     if (voice?.phase === "ready" && Math.abs((field.track?.duration_ms ?? Infinity) - voice.clipMs) > SAME_LENGTH_MS) this.drop(field);
     for (const each of this.kept(field)) this.showRating(field, each, field.root.querySelector(`[data-sae-attempt="${each.attempt}"]`));
     this.sync(field); // also when this file arrived after the analysis
+  }
+
+  /** The graph was made anew with other buttons, and shows none of the attempts yet. The end of a recording shows them. */
+  again(field: FieldControls): void {
+    if (this.kept(field).length && !this.active(field)) this.choose(field, this.voices.get(field) ?? null);
   }
 
   /**

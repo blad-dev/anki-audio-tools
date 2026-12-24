@@ -6,6 +6,8 @@ import array
 import wave
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -49,6 +51,7 @@ class FakeRecorder:
         self.calls: list[str] = []
         self.fails = fails
         self.peak: float | None = None
+        self.gone = False
         self.done: Callable[[str | None], None] = lambda _error: None
 
     def start(self) -> None:
@@ -65,6 +68,9 @@ class FakeRecorder:
 
     def level(self) -> float | None:
         return self.peak
+
+    def lost(self) -> bool:
+        return self.gone
 
 
 class FakeTimer:
@@ -255,3 +261,90 @@ def test_an_unusable_time_of_the_reminder_is_its_default(unusable: object) -> No
         "recording_reminder_again_minutes": 7,
     }
     assert recording.patience(config) == Patience(300, 60, 420)
+
+
+def test_a_microphone_that_goes_away_is_told_at_once_and_only_once(tmp_path: Path) -> None:
+    recorder, told = FakeRecorder(), list[str]()
+    running = Recording(tmp_path / "take.wav", recorder, FakeTimer(), lambda: True, lost=lambda: told.append("lost"))
+    running.watch()
+    assert told == []
+    recorder.gone = True
+    running.watch()
+    running.watch()
+    assert told == ["lost"]
+
+
+def test_the_length_of_a_take_is_read_from_its_file(tmp_path: Path) -> None:
+    samples = array.array("h", [0] * 2 * 1300)
+    write_wav(tmp_path / "take.wav", samples.tobytes(), Format(rate=1000, channels=2, sample_bytes=2, is_float=False))
+    assert recording.length_ms(tmp_path / "take.wav") == 1000
+    (tmp_path / "noise.wav").write_bytes(b"no sound")
+    assert recording.length_ms(tmp_path / "noise.wav") == 0
+    assert recording.length_ms(tmp_path / "missing.wav") == 0
+
+
+class GoneDevice:
+    """What Qt 6.9 leaves of the device once the sound server is gone."""
+
+    def readAll(self) -> object:  # noqa: N802
+        raise RuntimeError("wrapped C/C++ object of type QIODevice has been deleted")
+
+
+def _qt_recorder(path: Path, device: object, state: str, error: str) -> recording.QtRecorder:
+    multimedia = pytest.importorskip("PyQt6.QtMultimedia")
+    made: Any = recording.QtRecorder.__new__(recording.QtRecorder)
+    made._path, made._device, made._padding = path, device, None
+    made._sound, made._measured, made._quiet = bytearray(b"\x01\x00" * 2000), 0, 0
+    made._format = Format(rate=1000, channels=1, sample_bytes=2, is_float=False)
+    made._source = SimpleNamespace(
+        state=lambda: getattr(multimedia.QAudio.State, state),
+        error=lambda: getattr(multimedia.QAudio.Error, error),
+        stop=lambda: None,
+    )
+    return made
+
+
+def test_what_a_dead_sound_server_delivered_is_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import aqt
+
+    def at_once(work: Callable[[], object], done: Callable[[object], None], **_more: object) -> None:
+        work()
+        done(SimpleNamespace(exception=lambda: None))
+
+    monkeypatch.setattr(aqt, "mw", SimpleNamespace(taskman=SimpleNamespace(run_in_background=at_once)))
+    recorder, heard = _qt_recorder(tmp_path / "take.wav", GoneDevice(), "StoppedState", "FatalError"), []
+    assert recorder.lost()
+    recorder._end(heard.append)
+    assert heard == [None] and recording.length_ms(tmp_path / "take.wav") == 1700
+
+
+def test_a_microphone_that_delivers_nothing_for_two_seconds_is_gone(tmp_path: Path) -> None:
+    """Qt 6.12 calls it active for ever. Before its first sound it has all the time: a headset takes a while."""
+    recorder: Any = _qt_recorder(tmp_path / "take.wav", object(), "ActiveState", "NoError")
+    looks = 2000 // recording.WATCH_MS
+
+    told: list[str] = []
+    recorder._source.start = lambda: SimpleNamespace(readyRead=SimpleNamespace(connect=lambda _read: None))
+    recorder._sound = bytearray()
+    running = Recording(recorder._path, recorder, FakeTimer(), lambda: True, lost=lambda: told.append("lost"))
+
+    def look(times: int, new: bytes = b"") -> bool:
+        for _ in range(times):
+            recorder._sound += new
+            running.watch()
+        return bool(told)
+
+    assert not look(3 * looks)
+    assert not look(3 * looks, b"\x01\x00")
+    assert not look(looks)
+    assert look(3)
+
+
+def test_what_apples_recorder_wrote_before_it_failed_is_kept(tmp_path: Path) -> None:
+    path, heard = tmp_path / "take.wav", []
+    recorder = recording.MacRecorder(path, SimpleNamespace(end_wav_record=lambda: None))
+    recorder._failed("The device went away.")
+    recorder.stop(heard.append)
+    write_wav(path, b"\x01\x00" * 2000, Format(rate=1000, channels=1, sample_bytes=2, is_float=False))
+    recorder.stop(heard.append)
+    assert heard == ["The device went away.", None]

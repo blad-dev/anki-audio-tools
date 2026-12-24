@@ -12,7 +12,16 @@ from typing import TYPE_CHECKING, Any
 from aqt import mw
 
 from . import new_editor, reviewer, runtime, shortcuts
-from .editor_mount import PLAY_KEYS, audio_fields, bootstrap_js, marker_settings, play_settings, play_value, settings_js
+from .editor_mount import (
+    AGAIN_JS,
+    PLAY_KEYS,
+    audio_fields,
+    bootstrap_js,
+    marker_settings,
+    play_settings,
+    play_value,
+    settings_js,
+)
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
@@ -72,6 +81,7 @@ OPENED, CLOSED = tr("Opened settings."), tr("Closed settings.")
 SPLIT_DEFAULTS_INVALID = tr("Could not save those quick settings.")
 GRAPH_STALE = tr("The selected graph no longer matches the current audio.")
 RECOVERY_STALE = tr("The audio changed before conversion. Try playing it again, then convert the current file.")
+CUT_SHORT = tr("The note was loaded again, and that ended the recording.")
 FILE_GONE = tr("This audio file is no longer in the field.")
 RETRY_MS = 300
 COMMANDS = frozenset(
@@ -104,6 +114,7 @@ COMMANDS = frozenset(
 # The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
+_COMING: weakref.WeakSet[Any] = weakref.WeakSet()  # editors whose page starts to load only now
 # The editors whose page knows that the engine cannot work yet.
 _TOLD: weakref.WeakSet[Any] = weakref.WeakSet()
 
@@ -124,6 +135,22 @@ def _let_go(editor: Any) -> None:
         PREFETCHES[editor].clear()
 
 
+def stop_all() -> None:
+    """The recorder and the engine stop: whatever waits for them ends here, as nothing will come. Anki may stay open."""
+    for editor, session in list(SESSIONS.items()):
+        if session_of(editor) is not session:
+            continue
+        waiting = {fs.ord for files in session.fields.values() for fs in files if fs.busy}
+        waiting |= {ord_ for ord_ in session.fields if f"graph:{ord_}" in session.requests}
+        if session.take is not None:
+            waiting.add(session.take.ord)
+        _let_go(editor)
+        session.take = None
+        session.requests.clear()
+        for ord_ in waiting:
+            send_status(editor, session.token, ord_, "info", STOPPED)
+
+
 def _same_note(one: Any, other: Any) -> bool:
     return one is other or bool(getattr(one, "id", 0) and one.id == getattr(other, "id", 0))
 
@@ -138,12 +165,30 @@ def close(editor: Any) -> None:
 
 
 def on_will_load_note(js: str, note: Any, editor: Any) -> str:
-    _token, mount = open_note(editor, note, audio_fields(list(note.fields)))
+    found = audio_fields(list(note.fields))
+    if _goes_on(editor, note, found):
+        return f"{js}\n{AGAIN_JS}"
+    _token, mount = open_note(editor, note, found)
     return f"{js}\n{mount}"
 
 
-def _new_page_config(editor: Any, note: Any, config: dict[str, Any]) -> dict[str, Any] | None:
-    """What ``editor``'s page needs of the settings for ``note``; None when it has it."""
+def _goes_on(editor: Any, note: Any, found: list[MountField]) -> bool:
+    """Whether Anki only loads the shown note once more, with the same sounds: something else has changed it (a tag, a
+    trigger, another window). What runs goes on then, a recording above all, and the graphs and attempts stay."""
+    session = SESSIONS.get(editor)
+    if session is None or session.missed or not found or any(session.unseen.values()):
+        return False
+    if not _same_note(session.note, note):
+        return False
+    shown = {ord_: [fs.current_filename for fs in files] for ord_, files in session.fields.items()}
+    if shown != {field["ord"]: field["files"] for field in found} or not _page_has(editor, note):
+        return False
+    session.note = note
+    return True
+
+
+def _page_config(note: Any, config: dict[str, Any]) -> dict[str, Any]:
+    """What an editor's page needs of the settings for ``note``."""
     presets = preset_options(config)
     toolbar = [item for item in toolbar_buttons(config) if item["command"] != "preset" or presets]  # F-TB-04
     page_config: dict[str, Any] = {
@@ -161,10 +206,23 @@ def _new_page_config(editor: Any, note: Any, config: dict[str, Any]) -> dict[str
         page_config["graph"] = True
     if runtime.TEST_MODE:
         page_config["test"] = True
+    return page_config
+
+
+def _page_has(editor: Any, note: Any) -> bool:
+    """Whether ``editor``'s page is still there with all it needs for ``note``."""
+    return PAGE_CONFIG.get(editor) == json.dumps(_page_config(note, current_config()), sort_keys=True)
+
+
+def _new_page_config(editor: Any, note: Any, config: dict[str, Any]) -> dict[str, Any] | None:
+    """What ``editor``'s page needs of the settings for ``note``; None when it has it."""
+    page_config = _page_config(note, config)
     key = json.dumps(page_config, sort_keys=True)
     known = PAGE_CONFIG.get(editor) == key
     if not known:
         _watch_page(editor)
+        if not getattr(editor.web, "_domDone", True):
+            _COMING.add(editor)
         PAGE_CONFIG[editor] = key
         shortcuts.remove(editor)
     if not shortcuts.installed(editor):
@@ -176,6 +234,7 @@ def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str
     """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page."""
     _let_go(editor)
     previous = SESSIONS.get(editor)
+    cut_short = previous is not None and previous.take is not None and _same_note(previous.note, note)
     note_id = int(getattr(note, "id", 0) or 0)
     token = str(next(_tokens))
     fields = {
@@ -204,6 +263,11 @@ def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str
     if (note := runtime.engine_note()) and found:
         mount += "\n" + events_script([{"type": "engine", "text": note}])
         _TOLD.add(editor)
+    if cut_short and found:
+        ord_ = found[0]["ord"]
+        mount += "\n" + events_script(
+            [{"type": "status", "note": token, "ord": ord_, "kind": "info", "text": CUT_SHORT}]
+        )
     if page_config is not None and runtime.TEST_MODE:
         mount = (Path(__file__).parent / "web" / "editor-test.js").read_text(encoding="utf-8") + "\n" + mount
     return token, mount
@@ -257,7 +321,8 @@ def _follow_settings(editor_ref: weakref.ref[Any], wait_ms: int) -> None:
 
 
 def _watch_page(editor: Any) -> None:
-    """A reloaded editor page has lost its config, so the next note sends it again."""
+    """A reloaded editor page has lost its config, so the next note sends it again. Not so the page of a new window:
+    what it is to know waits in Anki until it is there."""
     if editor in _WATCHED:
         return
     _WATCHED.add(editor)
@@ -265,10 +330,16 @@ def _watch_page(editor: Any) -> None:
 
     def forget() -> None:
         alive = ref()
-        if alive is not None:
+        if alive is not None and alive not in _COMING:
             PAGE_CONFIG.pop(alive, None)
 
+    def there(_ok: bool) -> None:
+        alive = ref()
+        if alive is not None:
+            _COMING.discard(alive)
+
     editor.web.loadStarted.connect(forget)
+    editor.web.loadFinished.connect(there)
 
 
 def on_engine_note(note: str) -> None:
@@ -375,7 +446,9 @@ def _run_command(editor: Any, session: EditorSession, ord_: int, command: dict[s
     if html is None:
         send_error(editor, session.token, ord_, NO_AUDIO, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return
-    fs = _picked(session.fields[ord_], index, command.get("name"), changed=len(session.fields[ord_]) != count)
+    # What is said is compared with the sound on the page, and with no other.
+    changed = len(session.fields[ord_]) != count or command["cmd"] == "record"
+    fs = _picked(session.fields[ord_], index, command.get("name"), changed=changed)
     if fs is None:
         send_error(editor, session.token, ord_, FILE_GONE, AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING)
         return

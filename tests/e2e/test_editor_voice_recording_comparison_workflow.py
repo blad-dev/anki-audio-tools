@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -48,6 +49,7 @@ class Microphone:
         self.refuses: str | None = None
         self.fails: str | None = None
         self.peak: float | None = None
+        self.gone = False
 
     def __call__(self, path: Path) -> Microphone:
         self.path = path
@@ -70,6 +72,9 @@ class Microphone:
 
     def level(self) -> float | None:
         return self.peak
+
+    def lost(self) -> bool:
+        return self.gone
 
 
 @pytest.fixture
@@ -267,7 +272,7 @@ def test_a_second_editor_waits_for_the_first_ones_recording(anki_mw, microphone)
         click_graph_and_wait(other)
         record_from(editor, 0)
         run_js(other.web, f"document.querySelector({button_selector('record-voice')!r}).click()")
-        state = wait_for_graph(other, lambda s: s["status"] == "Still processing. Please wait.")
+        state = wait_for_graph(other, lambda s: s["status"].startswith("A recording is running in another window."))
         assert state["take"] is None and enabled(other) == ["record-voice"]
         assert microphone.calls == ["start"]
         finish(editor)
@@ -488,6 +493,346 @@ def test_a_recording_keeps_its_stop_when_the_sound_is_told_again_as_it_starts(an
     finally:
         editor.set_note(None)
         parent.close()
+
+
+def test_a_take_whose_pitch_cannot_be_found_is_kept_all_the_same(anki_mw, microphone, monkeypatch) -> None:
+    """The engine crashed, say: what the user said is there, to hear and to share, without a line."""
+    from PyQt6.QtCore import QTimer
+
+    client = import_runtime_addon_module(".runtime").client()
+    request = client.request
+    editor, parent = open_target(anki_mw, "editor_voice_recording_no_pitch.wav")
+
+    def fails(method, params, callback, **more):
+        if method != "analyze" or "__aqe_voice_" not in params["path"]:
+            return request(method, params, callback=callback, **more)
+        reply = {"error": {"code": "AQE-GRAPH-001", "message": "The engine stopped."}}
+        QTimer.singleShot(0, lambda: callback(reply))
+        return 0
+
+    try:
+        record_from(editor, 0)
+        monkeypatch.setattr(client, "request", fails)
+        trusted_click(editor, button_selector("record-voice"))
+        state = wait_for_graph(editor, lambda s: s["statusKind"] == "error", timeout=10.0)
+        assert state["status"] == "AQE-RECORDING-001: The engine stopped."
+        assert state["take"]["phase"] == "ready" and state["take"]["attempts"] == [1]
+        assert enabled(editor) == list(RECORDING)
+        assert microphone.path is not None and microphone.path.exists()
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_microphone_that_goes_away_ends_the_recording_with_a_word(anki_mw, microphone) -> None:
+    editor, parent = open_target(anki_mw, "editor_voice_recording_unplugged.wav")
+    try:
+        record_from(editor, 0)
+        microphone.gone = True
+        state = wait_for_graph(editor, lambda s: (s["take"] or {}).get("phase") == "ready", timeout=10.0)
+        assert microphone.calls == ["start", "stop"]
+        text = "The microphone stopped by itself. What it recorded until then is kept."
+        assert wait_for_graph(editor, lambda s: s["status"] == text, timeout=5.0)["take"]["attempts"] == [1] and state
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_silent_take_says_why_it_has_no_line(anki_mw, microphone) -> None:
+    ffmpeg_convert(SPEECH, microphone.voice, "-af", "volume=0,atrim=end=1", "-ac", "1")
+    editor, parent = open_target(anki_mw, "editor_voice_recording_silent.wav")
+    try:
+        record_from(editor, 0)
+        state = finish(editor)
+        assert state["status"] == "No voice was heard. Check the microphone."
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_record_in_a_second_window_says_where_the_microphone_is(anki_mw, microphone) -> None:
+    one, first = open_target(anki_mw, "editor_voice_recording_window_one.wav")
+    two, second = open_target(anki_mw, "editor_voice_recording_window_two.wav")
+    try:
+        run_js(one.web, f"document.querySelector({json.dumps(button_selector('record-voice'))}).click()")
+        wait_for_graph(one, lambda s: (s["take"] or {}).get("phase") == "recording", timeout=10.0)
+        run_js(two.web, f"document.querySelector({json.dumps(button_selector('record-voice'))}).click()")
+        text = "A recording is running in another window. Stop it there first."
+        wait_for_graph(two, lambda s: s["status"] == text, timeout=5.0)
+    finally:
+        for editor, parent in ((one, first), (two, second)):
+            editor.set_note(None)
+            parent.close()
+
+
+def test_recording_is_said_only_once_the_words_count(anki_mw, microphone) -> None:
+    """The first 0.3 s are left out of the take: who is told "Recording..." then would lose the first sound."""
+    editor, parent = open_target(anki_mw, "editor_voice_recording_lead_in.wav")
+    started: list[float] = []
+    start = microphone.start
+    microphone.start = lambda: (started.append(time.monotonic()), start())  # type: ignore[method-assign]
+    said = import_runtime_addon_module(".editor_graph")
+    send, told = said.send, []
+
+    def spy(editor, event) -> None:
+        if event.get("state") == "recording" and "level" not in event:
+            told.append(time.monotonic())
+        send(editor, event)
+
+    said.send = spy
+    try:
+        record_from(editor, 0)
+        assert told[0] - started[0] >= 0.29
+        finish(editor)
+    finally:
+        said.send = send
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_window_closed_as_the_recording_starts_is_no_error(anki_mw, microphone) -> None:
+    """The word that it records comes 0.3 s later; pytest-qt fails the test for an error in the event loop."""
+    from PyQt6.QtTest import QTest
+
+    editor, parent = open_target(anki_mw, "editor_voice_recording_closed.wav")
+    run_js(editor.web, f"document.querySelector({button_selector('record-voice')!r}).click()")
+    wait_for_condition(lambda: microphone.calls == ["start"], timeout=10.0)
+    editor.set_note(None)
+    editor.cleanup()
+    parent.close()
+    QTest.qWait(600)
+
+
+def test_a_sound_replaced_a_moment_ago_is_not_recorded_against_the_old_graph(anki_mw, microphone) -> None:
+    editor, parent = open_target(anki_mw, "editor_voice_recording_old.wav")
+    media = Path(anki_mw.col.media.dir())
+    shutil.copy2(media / "editor_voice_recording_old.wav", media / "editor_voice_recording_new.wav")
+    try:
+        type_into_field(editor, "[sound:editor_voice_recording_new.wav]")
+        trusted_click(editor, button_selector("record-voice"))
+        wait_for_graph(editor, lambda s: s["statusKind"] == "error", timeout=5.0)
+        assert microphone.calls == []
+        assert wait_for_js(editor.web, f"document.querySelector({button_selector('record-voice')!r}).disabled") is False
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def _browser_with_two(anki_mw, name: str):
+    import aqt
+    from PyQt6.QtTest import QTest
+
+    ffmpeg_convert(SPEECH, Path(anki_mw.col.media.dir()) / name, "-af", "asetpts=N/SR/TB,atrim=end=1")
+    notes = [basic_audio_note(anki_mw, name) for _ in range(2)]
+    query = " or ".join(f"nid:{note.id}" for note in notes)
+    browser = aqt.dialogs.open("Browser", anki_mw, search=(query,))
+    card = notes[0].cards()[0].id
+    QTest.qWait(500)
+    browser.table.select_single_card(card)
+    ready = f"!!document.querySelector({button_selector('record-voice')!r})"
+    wait_for_condition(lambda: browser.editor.note is not None, timeout=10.0)
+    wait_for_js_condition(browser.editor.web, ready, bool, timeout=10.0)
+    return browser, card
+
+
+def _there_and_back(browser, card: int) -> None:
+    """Several cards selected: the editor has no note. Then the same card again."""
+    from PyQt6.QtTest import QTest
+
+    browser.table.select_all()
+    wait_for_condition(lambda: browser.editor.note is None, timeout=5.0)
+    QTest.qWait(1000)  # what came to an end meanwhile found nobody
+    browser.table.select_single_card(card)
+    wait_for_condition(lambda: browser.editor.note is not None, timeout=5.0)
+
+
+def _free(editor) -> None:
+    session_of = import_runtime_addon_module(".editor_session").session_of
+    wait_for_condition(lambda: not session_of(editor).busy, timeout=5.0)
+    slower = f"document.querySelector({button_selector('slower')!r})?.disabled"
+    wait_for_js_condition(editor.web, slower, lambda disabled: disabled is False, timeout=5.0)
+
+
+def test_several_cards_selected_during_a_recording_lock_nothing(anki_mw, microphone) -> None:
+    import aqt
+
+    configure(anki_mw, visible_editor_buttons=PANEL)
+    browser, card = _browser_with_two(anki_mw, "editor_voice_recording_gap.wav")
+    try:
+        editor = browser.editor
+        click_graph_and_wait(editor)
+        run_js(editor.web, f"document.querySelector({button_selector('record-voice')!r}).click()")
+        wait_for_graph(editor, lambda s: (s["take"] or {}).get("phase") == "recording", timeout=10.0)
+        _there_and_back(browser, card)
+        _free(editor)
+        assert microphone.calls == ["start", "cancel"]
+        status = "document.querySelector('.sae-status')?.textContent"
+        ended = "The note was loaded again, and that ended the recording."
+        wait_for_js_condition(editor.web, status, lambda text: text == ended, timeout=5.0)
+    finally:
+        browser.close()
+        wait_for_condition(lambda: aqt.dialogs._dialogs["Browser"][1] is None, timeout=5.0)
+
+
+def test_several_cards_selected_during_an_edit_lock_nothing(anki_mw, monkeypatch) -> None:
+    import aqt
+    from PyQt6.QtCore import QTimer
+
+    configure(anki_mw, visible_editor_buttons=PANEL)
+    client = import_runtime_addon_module(".runtime").client()
+    request = client.request
+
+    def late(method, params, callback, **more):
+        """The result comes while several cards are selected."""
+        return request(method, params, callback=lambda reply: QTimer.singleShot(500, lambda: callback(reply)), **more)
+
+    monkeypatch.setattr(client, "request", late)
+    browser, card = _browser_with_two(anki_mw, "editor_edit_gap.wav")
+    try:
+        run_js(browser.editor.web, f"document.querySelector({button_selector('slower')!r}).click()")
+        session_of = import_runtime_addon_module(".editor_session").session_of
+        wait_for_condition(lambda: session_of(browser.editor).busy, timeout=5.0)
+        _there_and_back(browser, card)
+        _free(browser.editor)
+    finally:
+        browser.close()
+        wait_for_condition(lambda: aqt.dialogs._dialogs["Browser"][1] is None, timeout=5.0)
+
+
+def _quit_and_keep_anki_open(anki_mw, monkeypatch) -> None:
+    """Anki tells the add-ons that it closes, and then a window asks and the user cancels."""
+    monkeypatch.setattr(anki_mw, "unloadCollection", lambda _done: None)
+    anki_mw.unloadProfile(lambda: None)
+
+
+def test_quitting_that_is_cancelled_leaves_no_recording_locked(anki_mw, microphone, monkeypatch) -> None:
+    editor, parent = open_target(anki_mw, "editor_voice_recording_quit.wav")
+    try:
+        record_from(editor, 0)
+        _quit_and_keep_anki_open(anki_mw, monkeypatch)
+        _free(editor)
+        assert microphone.calls == ["start", "cancel"]
+        record_from(editor, 0)
+        assert finish(editor)["take"]["phase"] == "ready"
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+@pytest.mark.parametrize("command", ["slower", "graph"])
+def test_quitting_that_is_cancelled_leaves_no_work_locked(anki_mw, monkeypatch, command) -> None:
+    configure(anki_mw, visible_editor_buttons=PANEL)
+    name = f"editor_quit_{command}.wav"
+    ffmpeg_convert(SPEECH, Path(anki_mw.col.media.dir()) / name, "-af", "asetpts=N/SR/TB,atrim=end=1")
+    editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, name))
+    client = import_runtime_addon_module(".runtime").client()
+    try:
+        there = f"!!document.querySelector({button_selector('slower')!r})"
+        wait_for_js_condition(editor.web, there, bool, timeout=10.0)
+        with monkeypatch.context() as held:
+            asked: list[str] = []
+            held.setattr(client, "request", lambda method, _params, **_more: asked.append(method) or 1)
+            run_js(editor.web, f"document.querySelector({button_selector(command)!r}).click()")
+            wait_for_condition(lambda: bool(asked), timeout=5.0)
+            _quit_and_keep_anki_open(anki_mw, held)
+        _free(editor)
+        click_graph_and_wait(editor)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_quitting_that_is_cancelled_goes_on_with_the_engines_download(anki_mw, monkeypatch) -> None:
+    runtime = import_runtime_addon_module(".runtime")
+    setup = import_runtime_addon_module(".engine_setup").EngineSetup
+    fetching: list[object] = []
+
+    def fetch(self) -> None:
+        fetching.append(self)
+        self._closing.wait()
+        fetching.remove(self)
+
+    try:
+        with monkeypatch.context() as missing:
+            missing.setattr(setup, "_fetch", fetch)
+            missing.setattr(runtime, "engine_path", lambda: Path("/nowhere/snappy-engine"))
+            missing.setattr(runtime, "_engine_setup", None)
+            runtime._start_engine()
+            wait_for_condition(lambda: len(fetching) == 1, timeout=5.0)
+            first = fetching[0]
+            _quit_and_keep_anki_open(anki_mw, missing)
+            wait_for_condition(lambda: len(fetching) == 1 and fetching[0] is not first, timeout=10.0)
+            fetching[0].close()
+    finally:
+        runtime.shutdown()  # an engine that was looked for there; the next one is the real one
+        runtime._on_engine_note("")
+
+
+def test_a_note_loaded_again_goes_on_also_after_an_edit_and_in_a_new_window(anki_mw, microphone) -> None:
+    """In a window just opened the note comes before the page starts to load, which is no reason to begin anew."""
+    configure(anki_mw, visible_editor_buttons=PANEL)
+    sessions = import_runtime_addon_module(".editor_session").SESSIONS
+    editor, parent = open_target(anki_mw, "editor_voice_recording_again.wav")
+    try:
+        first = sessions[editor]
+        editor.set_note(anki_mw.col.get_note(editor.note.id))
+        assert sessions[editor] is first
+        trusted_click(editor, button_selector("slower"))
+        wait_for_condition(lambda: not first.busy and "again.wav" not in editor.note.fields[0], timeout=10.0)
+        stored = lambda: anki_mw.col.get_note(editor.note.id).fields == editor.note.fields  # noqa: E731
+        wait_for_condition(lambda: stored() and not any(first.unseen.values()), timeout=5.0)
+        editor.set_note(anki_mw.col.get_note(editor.note.id))
+        assert sessions[editor] is first
+        _free(editor)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_change_of_the_note_from_elsewhere_ends_no_recording(anki_mw, microphone) -> None:
+    """A tag, a trigger's result or another window's edit: Anki loads the note again, and the user goes on speaking."""
+    import aqt
+    from aqt.operations.tag import add_tags_to_notes
+
+    configure(anki_mw, visible_editor_buttons=PANEL)
+    name = "editor_voice_recording_note_changed.wav"
+    ffmpeg_convert(SPEECH, Path(anki_mw.col.media.dir()) / name)
+    note = basic_audio_note(anki_mw, name)
+    browser = aqt.dialogs.open("Browser", anki_mw, search=(f"nid:{note.id}",))
+    recording_now = lambda state: (state["take"] or {}).get("phase") == "recording"  # noqa: E731
+
+    def change(tag: str) -> None:
+        done: list[bool] = []
+        operation = add_tags_to_notes(parent=anki_mw, note_ids=[note.id], space_separated_tags=tag)
+        operation.success(lambda _out: done.append(True)).run_in_background()
+        wait_for_condition(lambda: bool(done), timeout=10.0)
+        settle()
+
+    try:
+        wait_for_condition(lambda: browser.table.len() == 1, timeout=10.0)
+        browser.table.select_all()
+        wait_for_condition(lambda: browser.editor.note is not None, timeout=10.0)
+        editor = browser.editor
+        click_graph_and_wait(editor)
+        record = json.dumps(button_selector("record-voice"))
+        press = lambda: run_js(editor.web, f"document.querySelector({record}).click()")  # noqa: E731
+        press()
+        wait_for_graph(editor, recording_now, timeout=5.0)
+        press()
+        wait_for_graph(editor, lambda state: state["take"]["phase"] == "ready", timeout=10.0)
+        change("one")
+        assert wait_for_graph(editor, lambda state: state["take"]["attempts"] == [1], timeout=5.0)["active"]
+        press()
+        wait_for_graph(editor, recording_now, timeout=5.0)
+        change("two")
+        assert microphone.calls == ["start", "stop", "start"]
+        wait_for_graph(editor, recording_now, timeout=5.0)
+        press()
+        wait_for_graph(editor, lambda state: state["take"]["attempts"] == [1, 2], timeout=10.0)
+        assert editor.note.tags == ["one", "two"]
+    finally:
+        browser.close()
+        wait_for_condition(lambda: aqt.dialogs._dialogs["Browser"][1] is None, timeout=10.0)
 
 
 def test_leaving_the_note_offers_to_trash_its_recordings(anki_mw, microphone) -> None:
