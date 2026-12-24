@@ -95,6 +95,7 @@ describe("The Settings window (F-SET-01)", () => {
   it("the text size is a slider and a number, and the preview shows it", async () => {
     await show();
     const [number, slider] = [box("size"), box("size-slider")];
+    for (const control of [number, slider]) expect(control.getAttribute("aria-label")).toBe("Text size");
     const size = () => find("toolbar-preview").style.getPropertyValue("--sae-size");
     slider.value = "135";
     slider.dispatchEvent(new Event("input", { bubbles: true }));

@@ -61,7 +61,7 @@ export abstract class ListTab<T extends Item> {
   ) {
     const { slug, title, heading, summary, list, editor } = texts;
     this.chosen = items[0];
-    this.problems = h("div", { class: "sae-error", "data-testid": `${slug}-validation` });
+    this.problems = h("div", { class: "sae-error", role: "alert", "data-testid": `${slug}-validation` });
     this.head = h("div", { class: "sae-section-header" }, heading ? h("h3", {}, heading) : null, h("p", {}, summary));
     this.list = h("aside", { class: "sae-preset-list", "aria-label": list });
     this.editor = h("section", { class: "sae-preset-editor", "aria-label": editor });

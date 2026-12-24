@@ -79,7 +79,7 @@
  "Output: {0}.": "出力: {0}。",
  "Persistent undo is unavailable because this Anki build does not provide SQLite support.": "この Anki ビルドでは SQLite サポートが提供されていないため、永続的な取り消しは利用できません。",
  "Pitch-to-hum": "ピッチからハムへ",
- "PitchTier": "PitchTier モード",
+ "PitchTier": "PitchTier",
  "Preset made no changes.": "プリセットによる変更はありません。",
  "Previous edit": "前の編集",
  "Processed {0}/{1} notes. Current audio: {2}. Failures: {3}.": "{0}/{1} 件のノートを処理しました。現在の音声: {2}。失敗: {3}。",

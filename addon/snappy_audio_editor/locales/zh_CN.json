@@ -79,7 +79,7 @@
  "Output: {0}.": "输出：{0}。",
  "Persistent undo is unavailable because this Anki build does not provide SQLite support.": "持久撤销不可用，因为此 Anki 版本不提供 SQLite 支持。",
  "Pitch-to-hum": "音高转哼唱",
- "PitchTier": "PitchTier 模式",
+ "PitchTier": "PitchTier",
  "Preset made no changes.": "预设没有产生更改。",
  "Previous edit": "上一次编辑",
  "Processed {0}/{1} notes. Current audio: {2}. Failures: {3}.": "已处理 {0}/{1} 条笔记。当前音频: {2}。失败: {3}。",

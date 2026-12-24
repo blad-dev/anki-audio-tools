@@ -19,7 +19,7 @@ interface Tab {
 export class SettingsDialog {
   private config: SettingsConfig;
   private panel = h("section", { class: "sae-tab-panel", role: "tabpanel" });
-  private error = h("p", { class: "sae-error", "data-testid": "save-error" });
+  private error = h("p", { class: "sae-error", role: "alert", "data-testid": "save-error" });
   private tabs: HTMLElement;
   private asked = false;
   private noteTypes: NoteTypesEvent["note_types"] | undefined;

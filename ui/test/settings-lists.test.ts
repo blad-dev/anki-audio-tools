@@ -202,6 +202,7 @@ describe("The Presets tab (F-SET-03)", () => {
   it("says what is wrong, and lets Save try all the same", () => {
     show("presets", { audio_processing_presets: [FASTER, { ...DRAWN, name: "faster" }] });
     expect(texts('[data-testid="preset-validation"] p')).toEqual(["Preset name is duplicated: faster."]);
+    expect(find("preset-validation").getAttribute("role")).toBe("alert"); // read aloud
     type("preset-name", " ");
     click("preset-step-0-remove");
     expect(texts('[data-testid="preset-validation"] p')).toEqual(["Preset names cannot be empty.", "? needs at least one step or graph output."]);

@@ -177,6 +177,7 @@ export class General {
       input.value = String(percent);
     });
     const typed = control.querySelector("input")!;
+    typed.setAttribute("aria-label", t`Text size`); // the label names only the slider
     input.value = typed.value;
     input.addEventListener("input", () => {
       typed.value = input.value;

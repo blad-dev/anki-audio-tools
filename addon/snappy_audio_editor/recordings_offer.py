@@ -6,6 +6,7 @@ what happens without asking (SPEC C30).
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from aqt import mw
@@ -84,7 +85,8 @@ def _check_media() -> str:
     """Where Anki brings files back from its trash, as its menu says it."""
     from aqt.utils import tr as anki
 
-    return f"{anki.qt_accel_tools()} → {anki.qt_accel_check_media()}".replace("&", "")
+    # "&Tools" has its key in the word, "工具(&T)" after it.
+    return re.sub(r"\(&.\)|&", "", f"{anki.qt_accel_tools()} → {anki.qt_accel_check_media()}")
 
 
 def offer(names: set[str], window: Any) -> None:
