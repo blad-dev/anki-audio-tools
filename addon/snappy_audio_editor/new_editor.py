@@ -28,6 +28,7 @@ class NewEditorNote(StandIn):
         self.newest = _newest_note()  # of the collection, for the Add window
         self.added = 0  # a note that is new there, perhaps from this Add window
         self._known: list[str] = []  # the fields as the page has them
+        self._due: list[str] = []  # what the page should have had for this note when it named it, but did not
         self._load = 0  # which of the page's notes ``note`` is
         self._writes = 0
         self._asked = 0
@@ -77,11 +78,13 @@ class NewEditorNote(StandIn):
         from . import editor as editor_glue
 
         fields = [str(text) for text in said["fields"]]
-        if said["load"] != self._load or self.note is None:  # none: it was told with a field of the note before
+        # Anki's page can name a note before it has its fields: it was told with those of the note before.
+        if said["load"] != self._load or self.note is None or (self._due and fields == self._due):
             if self.added and self.note is not None and self.note.mid == int(said["mid"]):
                 _on_added(self.added)  # the page starts the next note once it has added one
             self._load, self._known = said["load"], fields
-            self.note = _note(int(said["id"]), int(said["mid"]), fields)
+            self.note, stored = _note(int(said["id"]), int(said["mid"]), fields)
+            self._due = stored if stored != fields and not self.adding else []
             if self.note is None:
                 editor_glue.close(self)
             else:
@@ -91,6 +94,7 @@ class NewEditorNote(StandIn):
             editor_glue.close(self)
         elif said["writes"] == self._writes and fields != self.note.fields:
             self.note.fields[:] = self._known = fields
+            self._due = []
             self.unsaved = True
             editor_glue.on_field_changed_by_user(self.note)
             editor_glue.show_new_audio(self)
@@ -103,7 +107,8 @@ class NewEditorNote(StandIn):
 _open: weakref.WeakSet[NewEditorNote] = weakref.WeakSet()
 
 
-def _note(note_id: int, notetype_id: int, fields: list[str]) -> Any | None:
+def _note(note_id: int, notetype_id: int, fields: list[str]) -> tuple[Any | None, list[str]]:
+    """The note as the page has it, and the fields that Anki has stored for it."""
     from anki.errors import NotFoundError
     from anki.models import NotetypeId
     from anki.notes import Note
@@ -112,11 +117,12 @@ def _note(note_id: int, notetype_id: int, fields: list[str]) -> Any | None:
     try:
         note = mw.col.get_note(note_id) if note_id else Note(mw.col, NotetypeId(notetype_id))  # type: ignore[arg-type]
     except NotFoundError:
-        return None  # deleted a moment ago
-    if len(note.fields) != len(fields):
-        return None  # its note type is being changed
+        return None, []  # deleted a moment ago
+    stored = list(note.fields)
+    if len(stored) != len(fields):
+        return None, []  # its note type is being changed
     note.fields[:] = fields
-    return note
+    return note, stored
 
 
 def _newest_note() -> int:

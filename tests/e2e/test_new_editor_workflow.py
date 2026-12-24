@@ -188,6 +188,23 @@ def test_a_note_told_with_a_field_of_the_one_before_gets_its_toolbar_once_that_i
     wait_for_single_controls(new_editor, "new_editor_left_over.wav", timeout=15.0)
 
 
+def test_a_note_told_with_the_text_of_the_one_before_has_no_toolbar_left_over(anki_mw, new_editor) -> None:
+    """Anki's page names the next note a moment before it has its fields. A silent note kept an empty toolbar."""
+    before = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_before.wav"))
+    silent = basic_audio_note(anki_mw)
+    configure(anki_mw)
+    new_editor.set_note(before)
+    wait_for_single_controls(new_editor, "new_editor_before.wav", timeout=15.0)
+    show(new_editor, silent)
+    wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+    ours = import_runtime_addon_module(".new_editor").of(new_editor)
+    said = {"load": ours._load + 1, "writes": ours._writes, "id": str(silent.id), "mid": str(silent.mid)}
+    ours.told({**said, "fields": list(before.fields)})
+    wait_for_single_controls(new_editor, "new_editor_before.wav")
+    ours.told({**said, "fields": list(silent.fields)})
+    wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [], timeout=5.0)
+
+
 def test_a_field_of_the_note_before_that_comes_late_ends_the_toolbar_until_it_is_gone(anki_mw, new_editor) -> None:
     """Anki's page can give the note a field too many also after it was shown. Anki cannot store it then, nor can we."""
     note = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_late_field.wav"))

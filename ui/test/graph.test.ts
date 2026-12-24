@@ -1271,13 +1271,19 @@ describe("graphs that draw by themselves (F-GRA-09)", () => {
   });
 
   it("costs a note that is only passed by nothing", async () => {
-    const runtime = await mounted("n1");
-    await wait(20);
-    await mounted("n2", true, runtime);
-    await wait(40);
-    expect(asked()).toEqual([]);
-    await wait(30);
-    expect(analyzeCommands().map((command) => command.note)).toEqual(["n2"]);
+    const runtime = await loadRuntime();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); // a slow machine's 20 ms can be 60
+    try {
+      await mounted("n1", true, runtime);
+      vi.advanceTimersByTime(20);
+      await mounted("n2", true, runtime);
+      vi.advanceTimersByTime(40);
+      expect(asked()).toEqual([]);
+      vi.advanceTimersByTime(30);
+      expect(analyzeCommands().map((command) => command.note)).toEqual(["n2"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows that a long clip is being analyzed, but keeps the toolbar usable and the audio playing", async () => {
