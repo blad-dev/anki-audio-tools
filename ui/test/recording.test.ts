@@ -103,11 +103,11 @@ describe("The Record / Play yours panel", () => {
     expect(order.slice(order.indexOf("chorusing-forward"), order.indexOf("pitch-hum") + 1)).toEqual(["chorusing-forward", ...RECORDING, "pitch-hum"]);
   });
 
-  it("Record waits for the graph, the others for a take", () => {
-    expect(enabled()).toEqual([]);
+  it("Record is always ready, the others wait for a take", () => {
+    expect(enabled()).toEqual(["record-voice"]);
     drawn();
     expect(enabled()).toEqual(["record-voice"]);
-    expect(enabled(1)).toEqual([]);
+    expect(enabled(1)).toEqual(["record-voice"]);
     recorded();
     expect(enabled()).toEqual(RECORDING);
   });
@@ -126,11 +126,50 @@ describe("The Record / Play yours panel", () => {
   it("Record is ready too when the menus arrive after the analysis", async () => {
     await mount({}, false);
     drawn();
-    expect(enabled()).toEqual([]);
+    expect(enabled()).toEqual(["record-voice"]);
     const script = document.head.querySelector<HTMLScriptElement>("script")!;
     await import("../src/editor/lazy");
     script.dispatchEvent(new Event("load"));
     expect(enabled()).toEqual(["record-voice"]);
+  });
+});
+
+describe("Record without a graph (SPEC C42)", () => {
+  const analyzed = (event: Record<string, unknown> = {}) =>
+    receive({
+      type: "graph", file: 0, filename: "a.wav", duration_ms: 1000, pitch_min_hz: 100, pitch_max_hz: 300,
+      times_ms: [0, 10, 20, 30], pitch_hz: [100, 150, 200, 300], intensity: [0, 0.5, 1, 0.5], decoder: "praat", ...event,
+    });
+
+  for (const lazy of [true, false]) {
+    it(`draws it and records then, ${lazy ? "with" : "before"} the menus`, async () => {
+      if (!lazy) await mount({}, false);
+      expect(enabled()).toEqual(["record-voice"]);
+      button("record-voice").click();
+      if (!lazy) {
+        await import("../src/editor/lazy");
+        document.head.querySelector("script")!.dispatchEvent(new Event("load"));
+      }
+      expect(commands("analyze")).toHaveLength(1);
+      expect(commands("record")).toEqual([]);
+      analyzed();
+      await vi.waitFor(() => expect(commands("record")).toHaveLength(1));
+      expect(graph().take!.phase).toBe("counting");
+    });
+  }
+
+  it("records nothing when the graph could not be drawn", async () => {
+    button("record-voice").click();
+    receive({ type: "status", kind: "error", text: "no", code: "AQE-GRAPH-001" });
+    await new Promise((done) => setTimeout(done, 30));
+    drawn();
+    await new Promise((done) => setTimeout(done, 30));
+    expect(commands("record")).toEqual([]);
+  });
+
+  it("waits for the audio engine as the other buttons do", async () => {
+    runtime.receive({ type: "engine", text: "Audio engine: downloading" });
+    expect(enabled()).toEqual([]);
   });
 });
 
@@ -474,7 +513,7 @@ describe("Recording (F-REC-01)", () => {
     recorded();
     button("slower").click();
     receive({ type: "field", file: 0, filename: "a2.wav", html: "[sound:a2.wav]" });
-    expect(enabled()).toEqual([]);
+    expect(enabled()).toEqual(["record-voice"]); // the new graph is still to come: a press would wait for it
     receive({ type: "graph", file: 0, filename: "a2.wav", duration_ms: 1500, pitch_min_hz: null, pitch_max_hz: null, times_ms: [0], pitch_hz: [null], intensity: [0], decoder: "praat" });
     expect(graph()).toMatchObject({ take: null, durationMs: 1500 });
     expect(enabled()).toEqual(["record-voice"]);
@@ -513,7 +552,7 @@ describe("Recording (F-REC-01)", () => {
     runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.wav"] }], test: true });
     expect(button("record-voice").closest(".sae-panel")).toBe(panel);
     expect(button("record-voice").outerHTML).toBe(
-      '<button type="button" class="sae-button" data-sae-command="record-voice" title="Record your voice for this graph" disabled="">Record</button>',
+      '<button type="button" class="sae-button" data-sae-command="record-voice" title="Record your voice for this graph">Record</button>',
     );
     pass(100);
     expect(graph().take).toBeNull();

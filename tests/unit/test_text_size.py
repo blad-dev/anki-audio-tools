@@ -6,9 +6,12 @@ import pytest
 from snappy_audio_editor.text_size import fitted, size_percent
 
 
-@pytest.mark.parametrize(("value", "percent"), [(150, 150), (None, 100), (130, 100), ("150", 100), (0, 100)])
-def test_only_the_sizes_offered_count(value: object, percent: int) -> None:
-    assert size_percent({"interface_size_percent": value}) == percent
+@pytest.mark.parametrize(
+    ("value", "percent"),
+    [(150, 150), (80, 80), (113, 113), (200, 200), (None, 100), (79, 100), (201, 100), ("150", 100), (0, 100)],
+)
+def test_any_other_size_is_the_usual_one(value: object) -> None:
+    assert size_percent({"interface_size_percent": value}) == 100
 
 
 def test_a_window_grows_with_its_page_as_far_as_the_screen_has_room() -> None:

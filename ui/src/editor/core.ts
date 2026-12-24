@@ -664,7 +664,7 @@ class Runtime extends Playback implements MenuHost {
     } else if (isStep(command)) {
       this.menus?.step(field, command === BACK ? "previous" : "next");
     } else if (isTake(command)) {
-      this.menus?.record(field, command);
+      this.withMenus(field, (menus) => menus.record(field, command));
     } else if (command === "graph") {
       this.analyze(field, true);
     } else if (command === "settings") {

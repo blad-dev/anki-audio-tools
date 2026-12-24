@@ -914,7 +914,7 @@ export interface SettingsConfig {
   chorusing_marker_interval_ms: number;
   editor_history_size: number;
   language: "" | "en" | "de" | "ja" | "ru" | "vi" | "zh_CN" | "zh_TW";
-  interface_size_percent: 100 | 110 | 125 | 150 | 175 | 200;
+  interface_size_percent: number;
   recordings_after_note: RecordingsAfterNote;
   recording_reminder: boolean;
   recording_reminder_minutes: number;
@@ -995,6 +995,7 @@ export interface DialogActionCommand {
 export interface SettingsSaveCommand {
   cmd: "settings-save";
   config: SettingsConfig;
+  apply?: boolean;
 }
 
 /** Whether the window now shows something that is not saved: closing it asks then (SPEC C25). */
@@ -1054,6 +1055,11 @@ export interface SettingsErrorEvent {
   code: string;
 }
 
+/** Apply has saved the settings. */
+export interface SettingsAppliedEvent {
+  type: "settings-applied";
+}
+
 /** The engine's state in a few words, for Runtime status. */
 export interface EngineStatusEvent {
   type: "engine-status";
@@ -1070,7 +1076,7 @@ export interface DiagnosticsEvent {
   report?: Record<string, unknown>;
 }
 
-export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | EngineStatusEvent | DiagnosticsEvent;
+export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | EngineStatusEvent | DiagnosticsEvent;
 
 export interface MountData {
   note: string;

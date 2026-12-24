@@ -37,6 +37,33 @@ def _no_window_left(anki_mw):
         settings_dialog().close()
 
 
+def test_apply_saves_and_leaves_the_window_open(anki_mw) -> None:
+    """The next Apply, another editor's default and Cancel all go on from what was applied (SPEC C43)."""
+    with _editor_with_tone(anki_mw, "follow_apply.wav") as (editor, _note):
+        dialog = open_settings_dialog(anki_mw)
+        waits = "document.querySelector('[data-testid=\"settings-apply\"]').disabled"
+        for button, size in (("pitch-hum", 1.0), ("convert", 1.3)):
+            assert wait_for_js(dialog, waits) is True
+            _click(dialog, f"button-settings-{button}-visibility-show")
+            if size != 1.0:
+                run_js(
+                    dialog,
+                    "(n => { n.value = '130'; n.dispatchEvent(new Event('input', { bubbles: true })); })"
+                    "(document.querySelector('[data-testid=\"size-slider\"]'))",
+                )
+            _click(dialog, "settings-apply")
+            wait_for_js_condition(editor.web, f"!{_there(button_selector(button))}", bool, timeout=3.0)
+            wait_for_js_condition(dialog, waits, bool, timeout=3.0)
+            assert dialog.isVisible() and dialog.web.zoomFactor() == pytest.approx(size)
+        runtime = import_runtime_addon_module(".runtime")
+        runtime.save_config({**runtime.config(), "speed_step": 1.3})
+        shown = "document.querySelector('[data-testid=\"speed-step\"]')?.value"
+        wait_for_js_condition(dialog, shown, lambda value: value == "1.3", timeout=3.0)
+        _click(dialog, "settings-cancel")
+        wait_for_condition(lambda: settings_dialog() is None, timeout=5.0, message="it asked about nothing")
+        assert runtime.config()["interface_size_percent"] == 130
+
+
 def test_every_open_editor_shows_a_button_as_soon_as_it_is_switched_on(anki_mw) -> None:
     with (
         _editor_with_tone(anki_mw, "follow_one.wav") as (one, _),
@@ -70,6 +97,17 @@ def test_the_graph_the_attempts_and_the_sound_stay(anki_mw, microphone) -> None:
         label = f"document.querySelector({json.dumps(button_selector('graph'))}).dataset.saeGraph"
         assert wait_for_js(editor.web, label) == "redraw"
         assert wait_for_js(editor.web, f"document.querySelector({json.dumps(RECORD)}).disabled") is False
+
+
+def test_record_draws_the_graph_first(anki_mw, microphone) -> None:  # noqa: F811
+    configure(anki_mw, visible_editor_buttons=TOOLBAR)
+    with _editor_with_tone(anki_mw, "follow_record_first.wav") as (editor, _note):
+        assert wait_for_js(editor.web, f"document.querySelector({json.dumps(RECORD)}).disabled") is False
+        click_selector(editor.web, RECORD, timeout=5.0)
+        wait_for_condition(lambda: microphone.calls == ["start"], timeout=15.0)
+        wait_for_graph_state(editor, lambda state: state["hasTrack"] and state["take"]["phase"] == "recording")
+        click_selector(editor.web, RECORD, timeout=5.0)
+        wait_for_graph_state(editor, lambda state: state["take"]["phase"] == "ready", timeout=15.0)
 
 
 def test_a_running_recording_goes_on_and_the_new_button_comes_after_it(anki_mw, microphone) -> None:  # noqa: F811

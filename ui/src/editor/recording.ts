@@ -33,7 +33,7 @@ const TEXT = {
 } as const;
 // Why a button is disabled (F-STA-02).
 const REASONS: Readonly<Record<TakeCommand, string>> = {
-  "record-voice": t`Draw the graph before recording your voice`,
+  "record-voice": "",
   "play-recording": t`Record your voice before playing it`,
   "share-recording": t`Record your voice before sharing it`,
   "show-recording-file": t`Record your voice before showing it in a folder`,
@@ -44,8 +44,8 @@ const DARK = ":is(html.night-mode,body.nightMode,[data-bs-theme=dark])";
 
 export const RECORDING_STYLE =
   `.sae-controls{--sae-record:#dc2626;--sae-record-hover:#b91c1c}${DARK} .sae-controls{--sae-record:#ef4444;--sae-record-hover:#dc2626}` +
-  '.sae-controls .sae-button[data-sae-command="record-voice"]:enabled{background:var(--sae-record)!important;border-color:var(--sae-record);color:#fff}' +
-  '.sae-controls .sae-button[data-sae-command="record-voice"]:enabled:is(:hover,:focus-visible){background:var(--sae-record-hover)!important;border-color:var(--sae-record-hover)}' +
+  '.sae-controls[data-sae-drawn] .sae-button[data-sae-command="record-voice"]:enabled{background:var(--sae-record)!important;border-color:var(--sae-record);color:#fff}' +
+  '.sae-controls[data-sae-drawn] .sae-button[data-sae-command="record-voice"]:enabled:is(:hover,:focus-visible){background:var(--sae-record-hover)!important;border-color:var(--sae-record-hover)}' +
   ".sae-attempts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-weight:700;color:var(--sae-subtle,GrayText)}.sae-attempts>span{margin-right:4px}" +
   ".sae-controls .sae-attempts .sae-button{display:inline-flex;align-items:center;justify-content:center;min-width:27px;padding:0 6px;color:var(--fg,CanvasText)}.sae-attempts svg{width:14px;height:14px}.sae-attempts small{margin-left:4px;font-size:.82em;font-weight:400;opacity:.8}" +
   ".sae-controls .sae-attempts [aria-pressed=true]{border-color:var(--sae-voice);box-shadow:inset 0 0 0 1px var(--sae-voice)}" +
@@ -99,6 +99,7 @@ function free(voice: Voice): void {
 export class Voices {
   private readonly voices = new Map<FieldControls, Voice>(); // the one being recorded, or chosen
   private readonly attempts = new Map<FieldControls, Voice[]>(); // all finished ones, with the chosen one (SPEC C24)
+  private waiting: FieldControls | null = null; // Record was pressed there, and its graph is being drawn (SPEC C42)
   private comparing: FieldControls | null = null; // where the speaker and the attempt play in turn (SPEC C26)
 
   constructor(
@@ -115,11 +116,26 @@ export class Voices {
       if (command === "record-voice" && voice?.phase === "recording") this.stop(field, voice);
     } else if (command === "record-voice") {
       if (this.drawn(field)) this.begin(field);
+      else this.drawFirst(field);
     } else if (voice?.phase === "ready") {
       if (command === "play-recording") this.playPause(field, voice);
       else if (command === "share-recording") this.commands.share(field, voice.take!.filename);
       else host.send({ cmd: "reveal", note: host.note, ord: field.ord, file: field.file, take: voice.take!.filename });
     }
+  }
+
+  // As a press on Graph does; the lock's end says that it is over, and sync() goes on from there.
+  private drawFirst(field: FieldControls): void {
+    this.waiting = field;
+    this.host.analyze(field, true);
+    if (this.host.busy !== field) this.waiting = null;
+  }
+
+  private drawnFirst(field: FieldControls): void {
+    this.waiting = null;
+    window.setTimeout(() => {
+      if (this.host.shows(field) && !this.host.busy && this.drawn(field)) this.begin(field);
+    }, 0); // once the graph is there, too
   }
 
   // Everything locks until the take is on the graph or the recording failed: F-OPS-22, and other sounds would be recorded.
@@ -297,8 +313,7 @@ export class Voices {
     if (this.host.busy && !(command === "record-voice" && this.active(this.host.busy))) return;
     if (command === "record-voice") {
       const at = this.host.busy ?? field; // the second press ends the recording, wherever the caret is by now
-      if (this.host.busy || this.drawn(at)) this.press(at, command);
-      else this.host.setStatus(field, "info", REASONS[command]);
+      this.press(at, command);
       return;
     }
     const node = field.root.querySelector<HTMLButtonElement>(command === "compare-recording" ? ".sae-compare" : '[data-sae-menu="copy-recording"]');
@@ -456,11 +471,13 @@ export class Voices {
     if (this.active(field) && this.host.busy !== field) return this.abandon(field); // it comes back here
     const voice = this.voices.get(field);
     const find = (command: TakeCommand) => field.root.querySelector<HTMLButtonElement>(`[data-sae-command="${command}"]`);
-    const locked = field.root.dataset.busy === "true" || !this.drawn(field);
+    if (this.waiting === field && !this.host.busy) this.drawnFirst(field);
+    const busy = field.root.dataset.busy === "true";
+    const locked = busy || !this.drawn(field);
     const recording = voice?.phase === "recording";
     const playing = voice?.playback === "playing";
     const silent = locked || voice?.phase !== "ready";
-    show(find("record-voice"), recording ? TEXT.stop : TEXT.record, recording ? SQUARE : icon("circle"), locked && !recording);
+    show(find("record-voice"), recording ? TEXT.stop : TEXT.record, recording ? SQUARE : icon("circle"), (busy && !recording) || this.host.engine !== "");
     show(find("play-recording"), playing ? TEXT.pause : TEXT.play, icon(playing ? "pause" : "play"), silent);
     const compare = field.root.querySelector<HTMLButtonElement>(".sae-compare");
     const [name, title] = this.comparing === field ? TEXT.comparing : TEXT.compare;

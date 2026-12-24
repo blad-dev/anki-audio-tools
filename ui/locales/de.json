@@ -166,7 +166,6 @@
  "Draw": "Zeichnen",
  "Draw a pitch/intensity graph": "Tonhöhen-/Intensitätsdiagramm zeichnen",
  "Draw the graph before moving between markers.": "Zeichne zuerst das Diagramm, bevor du zu einem längeren Abschnitt wechselst.",
- "Draw the graph before recording your voice": "Zeichne zuerst das Diagramm, bevor du deine Stimme aufnimmst",
  "Duplicate": "Duplizieren",
  "Edit": "Bearbeiten",
  "Editor toolbar buttons": "Schaltflächen der Bearbeitungsleiste",
@@ -551,5 +550,7 @@
  "{0} needs at least one step or graph output.": "{0} benötigt mindestens einen Schritt oder eine Graph-Ausgabe.",
  "{0} quick settings": "{0}-Schnelleinstellungen",
  "{0} source field is unavailable.": "{0}: Das Quellfeld ist nicht verfügbar.",
- "{0}s": "{0} Sek."
+ "{0}s": "{0} Sek.",
+ "Apply": "Übernehmen",
+ "Save the changes and keep this window open": "Änderungen speichern und dieses Fenster offen lassen"
 }

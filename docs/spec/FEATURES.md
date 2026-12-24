@@ -414,11 +414,11 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `selection_marker_shift_buttons_enabled` | false | |
 | `editor_history_size` | 100 | 1–100 |
 | `language` | "" | "" (Anki's), de, en, ja, ru, vi, zh_CN, zh_TW; v2's own, see C15 |
-| `interface_size_percent` | 100 | 100, 110, 125, 150, 175, 200; v2's own, see C21 |
+| `interface_size_percent` | 100 | 80–200; v2's own, see C21 |
 | `batch_files_at_once` | 0 | 0 (auto), 1, 2, 4, 8; v2's own, see C12 |
 | `keyboard_shortcuts` | {} | command → Qt key combination, "" for none; v2's own, see C20 |
 | `playback_speed_percent` | 100 | 50..100; v2's own, see C19 |
-| `visible_editor_buttons` | 17 commands (F-TB-01), Copy Region, Copy to field and Same Loudness | enum of 28 commands |
+| `visible_editor_buttons` | 17 commands (F-TB-01), Copy Region, Copy to field, Same Loudness and the four of Record / Play yours (C42) | enum of 28 commands |
 | `editor_button_modes` | per command | text, icon |
 | `graph_voice_range` | general | bass, low, general, high, child |
 | `graph_recording_condition` | auto | auto, very_noisy, noisy, normal, clean, studio |

@@ -78,6 +78,7 @@ export interface NumberOptions {
   unit?: string;
   before?: boolean; // the unit stands before the number
   testId?: string;
+  whole?: boolean; // no fractions
 }
 
 /** A number with its unit. ``set`` gets what is typed, brought into the range; ``value`` for what is no number. */
@@ -87,7 +88,7 @@ export function number(value: number, options: NumberOptions, set: (value: numbe
   if (options.testId) input.dataset.testid = options.testId;
   let stored = value;
   input.addEventListener("input", () => {
-    const typed = input.valueAsNumber;
+    const typed = options.whole ? Math.round(input.valueAsNumber) : input.valueAsNumber;
     set((stored = Number.isFinite(typed) ? Math.min(high, Math.max(low, typed)) : value));
   });
   // Who leaves the field sees what will be saved.

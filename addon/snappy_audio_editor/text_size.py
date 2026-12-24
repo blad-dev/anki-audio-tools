@@ -8,12 +8,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 KEY = "interface_size_percent"
-SIZES = (100, 110, 125, 150, 175, 200)
+SMALLEST, LARGEST = 80, 200
 
 
 def size_percent(config: Mapping[str, Any]) -> int:
     value = config.get(KEY)
-    return value if isinstance(value, int) and value in SIZES else 100
+    return value if isinstance(value, int) and SMALLEST <= value <= LARGEST else 100
 
 
 def fitted(size: tuple[int, int], percent: int, room: tuple[int, int]) -> tuple[int, int]:

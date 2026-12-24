@@ -19,6 +19,7 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 
 **New for practising**
 
+- The record buttons are shown from the start, and Record draws the graph by itself.
 - Your recording starts where the speaker's voice does, and can be dragged.
 - Your last ten attempts stay in the graph, to choose, hear, copy and remove.
 - Compare plays the speaker and then you. Closeness says how close your melody is.
@@ -30,5 +31,6 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 
 - Saved settings show at once in everything that is open, also during a review.
 - Shortcuts for every button, of your own choice.
-- Larger text and buttons, a preview of your toolbar, and the language.
+- Smaller or larger text and buttons with a slider, a preview of your toolbar, and the language.
+- Apply saves the settings and leaves the window open.
 - The toolbar also works in the new editor that Anki 26 offers to try.

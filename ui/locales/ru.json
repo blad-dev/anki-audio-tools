@@ -166,7 +166,6 @@
  "Draw": "Нарисовать",
  "Draw a pitch/intensity graph": "Нарисовать график тона/интенсивности",
  "Draw the graph before moving between markers.": "Нарисуйте график перед переходом к более длинному фрагменту.",
- "Draw the graph before recording your voice": "Постройте график перед записью своего голоса",
  "Duplicate": "Дублировать",
  "Edit": "Правка",
  "Editor toolbar buttons": "Кнопки панели редактора",
@@ -551,5 +550,7 @@
  "{0} needs at least one step or graph output.": "{0}: нужен хотя бы один шаг или вывод графика.",
  "{0} quick settings": "Быстрые настройки: {0}",
  "{0} source field is unavailable.": "{0}: исходное поле недоступно.",
- "{0}s": "{0} с"
+ "{0}s": "{0} с",
+ "Apply": "Применить",
+ "Save the changes and keep this window open": "Сохранить изменения и не закрывать окно"
 }

@@ -64,6 +64,39 @@ describe("The Settings window (F-SET-01)", () => {
     expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Shortcuts");
   });
 
+  it("Apply saves and stays open, and only works when something changed", async () => {
+    await show();
+    const apply = find("settings-apply") as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    const field = box("volume-step-db");
+    field.value = "7";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(apply.disabled).toBe(false);
+    apply.click();
+    const { config, ...rest } = sent[sent.length - 1] as { config: SettingsConfig };
+    expect(rest).toEqual({ cmd: "settings-save", apply: true });
+    expect(config.volume_step_db).toBe(7);
+    receive({ type: "settings-applied" });
+    expect(apply.disabled).toBe(true);
+    expect(sent[sent.length - 1]).toEqual({ cmd: "settings-changed", unsaved: false });
+  });
+
+  it("the text size is a slider and a number, and the preview shows it", async () => {
+    await show();
+    const [number, slider] = [box("size"), box("size-slider")];
+    const size = () => find("toolbar-preview").style.getPropertyValue("--sae-size");
+    slider.value = "135";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(number.value).toBe("135");
+    expect(size()).toBe("1.35");
+    number.value = "83.6";
+    number.dispatchEvent(new Event("input", { bubbles: true }));
+    find("settings-apply").click();
+    receive({ type: "settings-applied" }); // the window itself has that size now
+    expect(size()).toBe("1");
+    expect(saved()).toEqual({ interface_size_percent: 84 });
+  });
+
   it("a number field shows what it saves", async () => {
     await show();
     const field = box("volume-step-db");
@@ -162,6 +195,9 @@ describe("General: which buttons the toolbar shows (F-SET-02)", () => {
   it("shows the recording buttons together, each as an icon or as text", async () => {
     await show();
     expect(box("button-settings-record-voice-visibility-show")).toBeNull();
+    const shown = () => (saved() as { visible_editor_buttons: string[] }).visible_editor_buttons.filter((id) => id.includes("record"));
+    box("button-settings-record-play-yours-visibility-show").click();
+    expect(shown()).toEqual([]);
     box("button-settings-record-play-yours-visibility-show").click();
     box("button-settings-play-recording-mode-icon").click();
     const now = saved() as { visible_editor_buttons: string[]; editor_button_modes: Record<string, string> };

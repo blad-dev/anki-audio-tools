@@ -105,18 +105,15 @@ const ROOM = "91px";
 
 const testId = (key: string): string => key.replaceAll("_", "-");
 
-/** ``shown`` runs once all of it is there. */
-export function generalPanel(config: SettingsConfig, shown: () => void): HTMLElement {
-  return new General(config, shown).node;
-}
-
-class General {
+export class General {
   readonly node: HTMLElement;
   private readonly toolbar = h("div", { class: "sae-preview", "data-testid": "toolbar-preview", inert: "" });
   private inputs = new Map<string, HTMLInputElement[]>(); // a setting's fields: two cards may share one
 
+  /** ``size`` is the window's own, in percent; ``shown`` runs once all of it is there. */
   constructor(
     private config: SettingsConfig,
+    private size: number,
     shown: () => void,
   ) {
     this.toolbar.style.minHeight = ROOM;
@@ -138,7 +135,7 @@ class General {
       "div",
       { class: "sae-stack" },
       h("h2", {}, t`General`),
-      h("div", { class: "sae-cells sae-looks" }, language, sizeField(config)),
+      h("div", { class: "sae-cells sae-looks" }, language, this.sizeField()),
       h(
         "section",
         { class: "sae-section", "aria-labelledby": "toolbar-visibility-title" },
@@ -153,6 +150,42 @@ class General {
         cards,
       ),
     );
+  }
+
+  /** The window has the size just saved. */
+  resized(): void {
+    this.size = this.config.interface_size_percent;
+    this.showSize();
+  }
+
+  // The preview is in a page that has a size of its own.
+  private showSize(): void {
+    this.toolbar.style.setProperty("--sae-size", String(this.config.interface_size_percent / this.size));
+  }
+
+  // Anki's own "User interface size" enlarges everything; this one only what is ours (SPEC C21).
+  private sizeField(): HTMLElement {
+    const { config } = this;
+    const [min, max] = [80, 200];
+    const input = h("input", { type: "range", min: String(min), max: String(max), step: "5", "aria-label": t`Text size`, "data-testid": "size-slider" });
+    const set = (percent: number): void => {
+      config.interface_size_percent = Math.round(percent);
+      this.showSize();
+    };
+    const control = number(config.interface_size_percent, { range: [min, max], step: 5, unit: "%", testId: "size", whole: true }, (percent) => {
+      set(percent);
+      input.value = String(percent);
+    });
+    const typed = control.querySelector("input")!;
+    input.value = typed.value;
+    input.addEventListener("input", () => {
+      typed.value = input.value;
+      set(input.valueAsNumber);
+    });
+    this.showSize();
+    const field = labelled(t`Text size`, h("span", { class: "sae-size" }, input, control));
+    field.append(h("span", { class: "sae-note" }, t`Of the toolbar, its menus and these windows. For all of Anki: its Preferences, Appearance, User interface size.`));
+    return field;
   }
 
   private shows(command: ToolbarCommand): boolean {
@@ -380,16 +413,6 @@ function languageField(config: SettingsConfig): [HTMLElement, () => void] {
   const field = labelled(t`Language`, list);
   field.append(h("span", { class: "sae-note" }, t`Takes effect when Anki is started again.`));
   return [field, fill];
-}
-
-// Anki's own "User interface size" enlarges everything; this one only what is ours (SPEC C21).
-function sizeField(config: SettingsConfig): HTMLElement {
-  const sizes = [100, 110, 125, 150, 175, 200].map((percent) => [String(percent), `${percent} %`] as const);
-  const list = select(t`Text size`, "size", sizes, String(config.interface_size_percent));
-  list.addEventListener("change", () => (config.interface_size_percent = Number(list.value) as SettingsConfig["interface_size_percent"]));
-  const field = labelled(t`Text size`, list);
-  field.append(h("span", { class: "sae-note" }, t`Of the toolbar, its menus and these windows. For all of Anki: its Preferences, Appearance, User interface size.`));
-  return field;
 }
 
 // SPEC C30: what becomes of the user's recordings on a note they have left.

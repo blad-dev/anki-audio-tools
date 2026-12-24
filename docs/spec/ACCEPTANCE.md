@@ -352,9 +352,11 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view`: the engine's state reaches a window that is still being built.
 - **`editor_share_workflow`** (v2): C36
   - [x] `test_the_first_share_with_a_service_asks_first`: Cancel uploads nothing and frees the toolbar; after Share the question never comes again for that service.
-- **`settings_follow_workflow`** (v2): C41
+- **`settings_follow_workflow`** (v2): C41 to C43
+  - [x] `test_apply_saves_and_leaves_the_window_open`
   - [x] `test_every_open_editor_shows_a_button_as_soon_as_it_is_switched_on`
   - [x] `test_the_graph_the_attempts_and_the_sound_stay`
+  - [x] `test_record_draws_the_graph_first`
   - [x] `test_a_running_recording_goes_on_and_the_new_button_comes_after_it`
   - [x] `test_a_drawn_graph_follows_its_new_defaults`
   - [x] `test_the_buttons_beside_the_graph_follow_too`

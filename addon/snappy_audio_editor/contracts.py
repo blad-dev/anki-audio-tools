@@ -984,7 +984,7 @@ if TYPE_CHECKING:
         chorusing_marker_interval_ms: int
         editor_history_size: int
         language: Literal["", "en", "de", "ja", "ru", "vi", "zh_CN", "zh_TW"]
-        interface_size_percent: Literal[100, 110, 125, 150, 175, 200]
+        interface_size_percent: int
         recordings_after_note: RecordingsAfterNote
         recording_reminder: bool
         recording_reminder_minutes: float
@@ -1071,6 +1071,7 @@ if TYPE_CHECKING:
     class SettingsSaveCommand(TypedDict):
         cmd: Literal["settings-save"]
         config: SettingsConfig
+        apply: NotRequired[bool]
 
 
     class SettingsChangedCommand(TypedDict):
@@ -1138,6 +1139,12 @@ if TYPE_CHECKING:
         code: str
 
 
+    class SettingsAppliedEvent(TypedDict):
+        """Apply has saved the settings."""
+
+        type: Literal["settings-applied"]
+
+
     class EngineStatusEvent(TypedDict):
         """The engine's state in a few words, for Runtime status."""
 
@@ -1156,7 +1163,7 @@ if TYPE_CHECKING:
         report: NotRequired[dict[str, Any]]
 
 
-    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | EngineStatusEvent | DiagnosticsEvent'
+    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | EngineStatusEvent | DiagnosticsEvent'
 
 
     class MountData(TypedDict):

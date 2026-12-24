@@ -4,7 +4,7 @@ import type { DialogCommand, DialogEvent, NoteTypesEvent, SettingsAbout, Setting
 import { button, h } from "../editor/popover";
 import { coded } from "./form";
 import { DiagnosticsTab, resources } from "./settings-diagnostics";
-import { generalPanel } from "./settings-general";
+import { General } from "./settings-general";
 import { PresetsTab } from "./settings-presets";
 import { ShortcutsTab } from "./settings-shortcuts";
 import { TriggersTab, settleRules } from "./settings-triggers";
@@ -28,8 +28,11 @@ export class SettingsDialog {
   private about: SettingsAbout;
   private meta: HTMLElement;
   private resources: HTMLElement | undefined;
-  private readonly before: string; // the settings as they are saved
+  private before: string; // the settings as they are saved
   private unsaved = false;
+  private sent = ""; // what the last Save or Apply sent
+  private general: General | null = null;
+  private apply = button({ class: "sae-button", disabled: "", title: t`Save the changes and keep this window open`, "data-testid": "settings-apply" }, t`Apply`);
 
   constructor(
     root: HTMLElement,
@@ -41,7 +44,7 @@ export class SettingsDialog {
     this.about = view.about;
     this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
-      { name: t`General`, testId: "general", panel: () => generalPanel(this.config, () => this.askNoteTypes()) },
+      { name: t`General`, testId: "general", panel: () => (this.general = new General(this.config, JSON.parse(this.before).interface_size_percent, () => this.askNoteTypes())).node },
       { name: t`Presets`, testId: "presets", panel: () => new PresetsTab(this.config).node },
       { name: t`Triggers`, testId: "triggers", panel: () => this.triggersPanel() },
       { name: t`Shortcuts`, testId: "shortcuts", panel: () => new ShortcutsTab(this.config, view.shortcuts as Record<string, string>).node },
@@ -67,6 +70,7 @@ export class SettingsDialog {
       this.panel,
       this.footer(),
     );
+    this.apply.addEventListener("click", () => this.save(true));
     // After whatever control it was has written its value.
     for (const type of ["input", "change", "click", "keydown", "pointerup"]) page.addEventListener(type, () => this.compare());
     // Sent again after a default was saved in an editor: the user stays on the tab they are reading.
@@ -84,6 +88,11 @@ export class SettingsDialog {
     if (event.type === "note-types") {
       this.noteTypes = event.note_types;
       if (this.triggers?.node.isConnected) this.triggers.know(this.noteTypes);
+    }
+    if (event.type === "settings-applied") {
+      this.before = this.sent;
+      this.compare();
+      this.general?.resized();
     }
     if (event.type === "engine-status") this.about.engine_status = event.text;
     this.diagnostics?.receive(event);
@@ -120,6 +129,7 @@ export class SettingsDialog {
           "div",
           { class: "sae-actions" },
           action(t`Cancel`, "settings-cancel", () => this.send({ cmd: "close" })),
+          this.apply,
           action(t`Save`, "settings-save", () => this.save(), " sae-primary"),
         ),
       ),
@@ -148,12 +158,14 @@ export class SettingsDialog {
   // Python asks before it closes the window over unsaved changes (SPEC C25).
   private compare(): void {
     const unsaved = JSON.stringify(this.config) !== this.before;
+    this.apply.disabled = !unsaved;
     if (unsaved !== this.unsaved) this.send({ cmd: "settings-changed", unsaved: (this.unsaved = unsaved) });
   }
 
-  save(): void {
+  save(apply = false): void {
     this.error.remove();
     settleRules(this.config);
-    this.send({ cmd: "settings-save", config: this.config });
+    this.sent = JSON.stringify(this.config);
+    this.send({ cmd: "settings-save", config: this.config, ...(apply && { apply }) });
   }
 }

@@ -166,7 +166,6 @@
  "Draw": "描画",
  "Draw a pitch/intensity graph": "ピッチ/強度グラフを描画",
  "Draw the graph before moving between markers.": "長い語尾へ移動する前にグラフを描画してください。",
- "Draw the graph before recording your voice": "自分の声を録音する前にグラフを描画してください",
  "Duplicate": "複製",
  "Edit": "編集",
  "Editor toolbar buttons": "エディターツールバーのボタン",
@@ -551,5 +550,7 @@
  "{0} needs at least one step or graph output.": "{0} には少なくとも 1 つの手順またはグラフ出力が必要です。",
  "{0} quick settings": "{0} のクイック設定",
  "{0} source field is unavailable.": "{0}: 入力フィールドは利用できません。",
- "{0}s": "{0}秒"
+ "{0}s": "{0}秒",
+ "Apply": "適用",
+ "Save the changes and keep this window open": "変更を保存し、このウィンドウを開いたままにします"
 }

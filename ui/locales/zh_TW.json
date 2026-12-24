@@ -166,7 +166,6 @@
  "Draw": "繪製",
  "Draw a pitch/intensity graph": "繪製音高/強度圖表",
  "Draw the graph before moving between markers.": "移動到更長後綴前，請先繪製圖表。",
- "Draw the graph before recording your voice": "錄製自己的聲音前，請先繪製圖表",
  "Duplicate": "複製",
  "Edit": "編輯",
  "Editor toolbar buttons": "編輯器工具列按鈕",
@@ -551,5 +550,7 @@
  "{0} needs at least one step or graph output.": "{0} 至少需要一個步驟或圖表輸出。",
  "{0} quick settings": "{0} 的快速設定",
  "{0} source field is unavailable.": "{0}：來源欄位無法使用。",
- "{0}s": "{0} 秒"
+ "{0}s": "{0} 秒",
+ "Apply": "套用",
+ "Save the changes and keep this window open": "儲存變更並讓此視窗保持開啟"
 }

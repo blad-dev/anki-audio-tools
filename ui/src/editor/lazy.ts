@@ -358,6 +358,7 @@ class SplitMenus implements Menus {
     }
     this.voices.redrawn(field);
     this.made.set(field, [this.look(), JSON.stringify(this.host.graphSettings(field.ord))]);
+    field.root.toggleAttribute("data-sae-drawn", field.track !== null); // Record is red once it records at a press
     if (field.track) graph.show(field.track);
     else graph.clear();
   }
@@ -381,6 +382,7 @@ class SplitMenus implements Menus {
     if (this.prepared?.field === field) this.prepared = null;
     const graph = this.graphs.get(field);
     if (!graph) return false;
+    field.root.removeAttribute("data-sae-drawn");
     this.graphs.delete(field);
     this.resized?.unobserve(graph.node);
     graph.node.remove();

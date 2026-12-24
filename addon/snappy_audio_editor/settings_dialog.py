@@ -17,6 +17,8 @@ from .errors import AQE_FILE_REVEAL_FAILED, AQE_RUNTIME_ASSET_MISSING, AQE_SETTI
 from .l10n import tr
 from .settings import changes, checked, settings_config
 from .shortcuts import default_shortcuts
+from .text_size import KEY as SIZE_KEY
+from .text_size import size_percent
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -83,7 +85,7 @@ class SettingsController:
     def on_command(self, dialog: HostDialog, command: Any) -> None:
         name = command["cmd"]
         if name == "settings-save":
-            self._save(dialog, command.get("config"))
+            self._save(dialog, command.get("config"), stay=bool(command.get("apply")))
         elif name == "note-types":
             self.note_types(dialog)
         elif name in ("health-check", "repair-engine", "support-report", "show-log"):
@@ -158,7 +160,7 @@ class SettingsController:
             except Exception:  # the window closes all the same, and the other editors hear of it
                 logger.exception("an editor does not show the new settings")
 
-    def _save(self, dialog: HostDialog, sent: object) -> None:
+    def _save(self, dialog: HostDialog, sent: object, stay: bool) -> None:
         try:
             changed = changes(self.shown, checked(sent))
         except ValueError as error:
@@ -166,7 +168,12 @@ class SettingsController:
             dialog.send({"type": "settings-error", "text": str(error), "code": AQE_SETTINGS_INVALID_PAYLOAD})
             return
         self._write({**runtime.config(), **changed})
-        dialog.accept()
+        if not stay:
+            dialog.accept()
+            return
+        if SIZE_KEY in changed:
+            dialog.enlarge(size_percent(runtime.config()), SIZE)
+        dialog.send({"type": "settings-applied"})
 
     def may_close(self, dialog: HostDialog) -> bool:
         """Changes are not lost without a word (SPEC C25)."""
@@ -197,6 +204,7 @@ class SettingsController:
 
     def _write(self, config: dict[str, Any]) -> None:
         self.saved = True
+        self.shown = settings_config(config)
         runtime.save_config(config)
 
 
@@ -214,7 +222,7 @@ def on_settings_saved() -> None:
         return
     dialog, controller = _open
     now = settings_config(runtime.config())
-    if now != controller.shown and not controller.unsaved and not controller.saved:
+    if now != controller.shown and not controller.unsaved:
         controller.shown = now
         dialog.send(controller.view())
 

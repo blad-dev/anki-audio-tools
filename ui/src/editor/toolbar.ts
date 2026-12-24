@@ -16,7 +16,7 @@ export const COPY = "copy-file";
 export const isStep = (command: string | undefined): command is typeof BACK | typeof FORWARD => command === BACK || command === FORWARD;
 export const isTake = (command: string | undefined): command is TakeCommand => command !== undefined && command.includes("record");
 export const isHistory = (command: string | undefined): command is HistoryDirection => command === "undo" || command === "redo";
-export const isOwn = (command: string | undefined): boolean => isHistory(command) || isStep(command) || isTake(command);
+export const isOwn = (command: string | undefined): boolean => isHistory(command) || isStep(command) || (isTake(command) && command !== RECORD);
 
 // Every element is cloned and laid out on each note switch (P1), so a button holds just its text, or just its
 // icon with the label as its accessible name.

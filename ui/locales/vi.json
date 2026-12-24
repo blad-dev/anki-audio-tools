@@ -166,7 +166,6 @@
  "Draw": "Vẽ",
  "Draw a pitch/intensity graph": "Vẽ biểu đồ cao độ/cường độ",
  "Draw the graph before moving between markers.": "Vẽ đồ thị trước khi chuyển tới đoạn dài hơn.",
- "Draw the graph before recording your voice": "Vẽ đồ thị trước khi ghi giọng nói của bạn",
  "Duplicate": "Nhân đôi",
  "Edit": "Sửa",
  "Editor toolbar buttons": "Nút thanh công cụ trình soạn thảo",
@@ -551,5 +550,7 @@
  "{0} needs at least one step or graph output.": "{0} cần ít nhất một bước hoặc đầu ra biểu đồ.",
  "{0} quick settings": "Thiết lập nhanh cho {0}",
  "{0} source field is unavailable.": "{0}: trường nguồn không khả dụng.",
- "{0}s": "{0} giây"
+ "{0}s": "{0} giây",
+ "Apply": "Áp dụng",
+ "Save the changes and keep this window open": "Lưu thay đổi và giữ cửa sổ này mở"
 }

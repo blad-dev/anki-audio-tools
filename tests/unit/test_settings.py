@@ -203,4 +203,4 @@ def test_what_the_user_chose_is_shown() -> None:
 
 def test_a_size_that_is_none_of_the_choices_is_not_saved() -> None:
     with pytest.raises(ValueError, match="interface_size_percent"):
-        checked({**shown(), "interface_size_percent": 130})
+        checked({**shown(), "interface_size_percent": 205})

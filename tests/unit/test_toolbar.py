@@ -46,7 +46,8 @@ PAUSE_DEFAULTS = {
 
 
 def test_defaults_are_the_originals_17_visible_commands_and_our_three_and_per_command_modes() -> None:
-    assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 20
+    assert len(DEFAULT_VISIBLE_EDITOR_BUTTONS) == 24
+    assert "aqe:record-voice" in DEFAULT_VISIBLE_EDITOR_BUTTONS
     assert "aqe:volume-up" not in DEFAULT_VISIBLE_EDITOR_BUTTONS
     assert DEFAULT_EDITOR_BUTTON_MODES["aqe:slower"] == "icon"
     assert DEFAULT_EDITOR_BUTTON_MODES["aqe:preset"] == "text"
@@ -68,6 +69,10 @@ def test_the_default_toolbar_shows_the_built_commands_as_icons_and_hides_volume(
         {"command": "loudness", "mode": "icon"},
         {"command": "chorusing-back", "mode": "icon"},
         {"command": "chorusing-forward", "mode": "icon"},
+        {"command": "record-voice", "mode": "icon"},
+        {"command": "play-recording", "mode": "icon"},
+        {"command": "share-recording", "mode": "icon"},
+        {"command": "show-recording-file", "mode": "icon"},
         {"command": "reduce-size", "mode": "text"},
         {"command": "undo", "mode": "icon"},
         {"command": "redo", "mode": "icon"},
