@@ -491,7 +491,9 @@ def test_a_line_cut_off_by_a_crash_costs_only_itself(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("locked", ["replace", "unlink", "open"])
-def test_a_locked_record_stops_no_rule(world: World, monkeypatch: pytest.MonkeyPatch, locked: str) -> None:
+def test_a_locked_record_stops_no_rule(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, locked: str
+) -> None:
     """A virus scanner on Windows may hold a file for a moment. The lines stay for the next start then."""
     world.config["audio_trigger_rules"] = [rule()]
     world.save()
@@ -513,6 +515,8 @@ def test_a_locked_record_stops_no_rule(world: World, monkeypatch: pytest.MonkeyP
     world.work()
     assert audio_of(world.saved["Front"]) not in (audio_of(first), "b.wav")
     assert len(world.published) == 2, "the editor hears of the change"
+    problem = "what a trigger did is not recorded" if locked == "open" else "the triggers' record stays as it is"
+    assert f"{problem}: [Errno 13] held by another program" in caplog.messages
     monkeypatch.undo()
     assert State(world.artifacts, "/c.anki2").entries
 
@@ -573,6 +577,35 @@ def test_a_result_put_back_later_is_not_worked_on_again(world: World) -> None:
     assert len(world.calls) == calls + 1
 
 
+def test_a_changed_rule_forgets_what_it_did_before(world: World) -> None:
+    faster = rule(operation="faster", parameters={"speed_step": 1.5})
+    world.config["audio_trigger_rules"] = [faster]
+    world.save()
+    world.work()
+    world.config["audio_trigger_rules"] = [{**faster, "parameters": {"speed_step": 2.0}}]
+    for name in ("b.wav", "a.wav"):
+        world.saved["Front"] = world.clip(name)
+        world.save()
+        world.work()
+    assert len(world.calls) == 3
+
+
+@pytest.mark.parametrize("by_preset", [False, True])
+def test_a_graph_is_drawn_again_for_a_sound_that_comes_back(world: World, by_preset: bool) -> None:
+    """It shows the other sound meanwhile. A rule that changes the sound itself leaves such a one alone."""
+    made = graph_rule()
+    if by_preset:
+        preset = {"id": "p", "name": "P", "steps": [], "graph": {"enabled": True, "parameters": GRAPH}}
+        world.config["audio_processing_presets"] = [preset]
+        made = rule(action_type="preset", operation=None, preset_id="p", target_field="Back", parameters={})
+    world.config["audio_trigger_rules"] = [made]
+    for name in ("a.wav", "b.wav", "a.wav"):
+        world.saved["Front"] = world.clip(name)
+        world.save()
+        world.work()
+    assert [Path(params["path"]).name for _method, params in world.calls] == ["a.wav", "b.wav", "a.wav"]
+
+
 def test_a_graph_follows_the_rule_that_changes_its_sound(world: World) -> None:
     faster = rule("two", operation="faster", parameters={"speed_step": 1.5})
     world.config["audio_trigger_rules"] = [graph_rule("one"), faster]
@@ -602,6 +635,18 @@ def test_what_the_toolbar_made_is_left_alone_also_later(world: World) -> None:
     world.save(by_toolbar=("louder.wav",))
     world.work()
     assert len(world.calls) == 2, "a sound from elsewhere is worked on"
+
+
+def test_an_earlier_file_of_the_toolbar_put_back_by_hand_is_left_alone(world: World) -> None:
+    world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 1.5})]
+    for name in ("one.wav", "two.wav"):
+        world.saved["Front"] = world.clip(name)
+        world.save(by_toolbar=(name,))
+        world.work()
+    world.saved["Front"] = "[sound:one.wav]"
+    world.save()
+    world.work()
+    assert (audio_of(world.saved["Front"]), world.calls) == ("one.wav", [])
 
 
 def test_a_click_in_the_toolbar_ends_the_work_on_the_sound_before(world: World) -> None:
@@ -691,6 +736,7 @@ def test_formats_chosen_by_hand_are_known_after_a_restart(tmp_path: Path) -> Non
     folder = tmp_path / "user_files"  # not there yet
     chosen = ChosenFormats(folder)
     chosen.add("a.wav", "mp3")
+    assert [path.name for path in folder.iterdir()] == ["chosen_formats.jsonl"]  # an update must find it again
     for known in (chosen, ChosenFormats(folder)):
         assert known.keeps("a.wav", "mp3")
         assert not known.keeps("a.wav", "flac")  # the rule was changed since
@@ -701,8 +747,8 @@ def test_the_list_of_chosen_formats_survives_damage_and_stays_short(tmp_path: Pa
     chosen = ChosenFormats(tmp_path)
     for i in range(ChosenFormats.KNOWN * 2 + 1):
         chosen.add(f"{i}.wav", "mp3")
-    with chosen.path.open("a", encoding="utf-8") as file:
-        file.write('["half')
+    lines = chosen.path.read_bytes().splitlines()
+    chosen.path.write_bytes(b"\n".join([b"\xff", b'["half', *lines, b'["half']))
     again = ChosenFormats(tmp_path)
     last = ChosenFormats.KNOWN * 2
     assert again.keeps(f"{last}.wav", "mp3") and not again.keeps("0.wav", "mp3")
@@ -711,8 +757,10 @@ def test_the_list_of_chosen_formats_survives_damage_and_stays_short(tmp_path: Pa
     assert len(chosen.path.read_text(encoding="utf-8").splitlines()) <= ChosenFormats.KNOWN + 1
 
 
-def test_a_full_disk_does_not_stop_the_edit(tmp_path: Path) -> None:
+def test_a_full_disk_does_not_stop_the_edit(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     (tmp_path / "file").write_text("")
     chosen = ChosenFormats(tmp_path / "file")  # no folder can be made there
     chosen.add("a.wav", "mp3")
     assert chosen.keeps("a.wav", "mp3")
+    [message] = caplog.messages
+    assert message.startswith("a chosen format is not recorded: [Errno")

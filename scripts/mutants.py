@@ -65,7 +65,7 @@ UI: dict[str, tuple[str, ...]] = {
     "editor/menu-specs.ts": ("numberKey", "clampNumber", "isNumberKind"),
     "dialogs/operations.ts": ("operationLabel", "stepParameters"),
     "dialogs/settings-presets.ts": ("graphParameters", "withOwn"),
-    "dialogs/settings-triggers.ts": ("presetOf", "draws", "settleRules", "sameType"),
+    "dialogs/settings-triggers.ts": ("presetOf", "writes", "draws", "settleRules", "sameType"),
 }
 
 
@@ -123,6 +123,7 @@ def python(jobs: int) -> list[Mutant]:
     (work / "snappy_audio_editor").symlink_to(ROOT / "addon" / "snappy_audio_editor")
     (work / "tests" / "unit").symlink_to(ROOT / "tests" / "unit")
     (work / "mutants" / "addon").symlink_to(".")
+    (work / "mutants" / "ui").symlink_to(ROOT / "ui")  # a test compares a list with the page's
     shutil.copy(CONFIG / "mutmut.toml", work / "pyproject.toml")
     log = WORK / "python.log"
     print("+ mutmut run", f"(log: {log})", flush=True)

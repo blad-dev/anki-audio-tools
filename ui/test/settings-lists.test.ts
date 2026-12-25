@@ -262,6 +262,22 @@ describe("The Triggers tab (F-SET-04)", () => {
     expect(find("trigger-format-note").textContent).toContain("WAV");
   });
 
+  it.each([
+    ["the last step that makes a format", [["convert", { target_format: "flac" }], ["reduce_size", {}]], "MP3"],
+    ["the default format, not given", [["convert", {}], ["faster", {}]], "WAV"],
+    ["no step to convert", [["faster", {}], ["reduce_size", {}]], null],
+    ["a step that keeps the format", [["convert", { target_format: "source" }]], null],
+    ["a preset that is gone", null, null],
+  ] as const)("names the format of a preset: %s", (_what, steps, format) => {
+    const own = (steps ?? []).map(([operation, parameters], i) => ({ id: `s${i}`, operation, parameters }));
+    const presets = steps ? [{ ...FASTER, id: "own", steps: own as PresetConfig["steps"] }] : [];
+    show("triggers", { output_format: "wav", audio_trigger_rules: [{ ...RULE, action_type: "preset", operation: null, preset_id: "own", parameters: {} }], audio_processing_presets: presets });
+    expect(find("trigger-action-type")).not.toBeNull();
+    const note = find("trigger-format-note");
+    if (format) expect(note.textContent).toContain(` ${format},`);
+    else expect(note).toBeNull();
+  });
+
   it("runs a preset instead", () => {
     show("triggers", { audio_trigger_rules: [RULE], audio_processing_presets: [FASTER, DRAWN] });
     pick("trigger-action-type", "preset");

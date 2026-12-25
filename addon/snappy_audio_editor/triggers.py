@@ -214,7 +214,7 @@ class ChosenFormats:
 
     def _write(self, mode: str, files: dict[str, str]) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.parent.mkdir(exist_ok=True)
             with self.path.open(mode, encoding="utf-8") as file:
                 file.writelines(json.dumps(each) + "\n" for each in files.items())
         except OSError as error:  # until Anki closes, it is known here
@@ -374,7 +374,7 @@ class Triggers:
             self._state.done(job, job.audio, None, beside)
             return
         if job.by_toolbar and beside is not None and request.preset is not None:  # only the graph is to follow
-            request = request._replace(preset=request.preset._replace(steps=()), audio_target_field=None)
+            request = request._replace(preset=request.preset._replace(steps=()))
         result = process_note(job.note_id, fields, request, _tools_of(job), replaced_by_image)
         if self.obsolete(job):
             return

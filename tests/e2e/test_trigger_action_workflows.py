@@ -406,6 +406,7 @@ def test_a_format_chosen_with_convert_stays_also_in_later_edits_and_after_a_rest
         parent.close()
 
     hooks.shutdown()  # what is only in memory goes with Anki
+    assert hooks._chosen is None
     editor, parent = open_editor(anki_mw, anki_mw.col.get_note(note.id))
     try:
         wait_for_single_controls(editor, louder)
@@ -462,6 +463,45 @@ def test_every_edit_of_the_toolbar_writes_the_rules_format(anki_mw, command: str
         made = click_and_wait_for_new_file(editor, editor.note, media, command, source.name)
         assert made.endswith(".flac")
         assert (media / made).read_bytes()[:4] == b"fLaC"
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_preset_that_converts_is_a_choice_of_format(anki_mw) -> None:
+    media = Path(anki_mw.col.media.dir())
+    source = media / "format-own-preset.mp3"
+    generate_tone(source, 0.6)
+    steps = ("convert", {"target_format": "wav"}), ("faster", {"speed_step": 1.25})
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "edit")], audio_processing_presets=[preset("Own", *steps)])
+    editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, source.name))
+    try:
+        wait_for_single_controls(editor, source.name)
+        made = click_and_wait_for_new_file(editor, editor.note, media, "preset", source.name)
+        assert made.endswith(".wav")
+        assert click_and_wait_for_new_file(editor, editor.note, media, "volume-up", made).endswith(".wav")
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_copied_region_is_not_the_rules_sound(anki_mw) -> None:
+    """Rules work on a field's first sound; the copy stands behind it."""
+    source = real_clip(anki_mw, SPEECH, "format-copy.ogg")
+    config_id = import_runtime_addon_module(".toolbar").config_id
+    configure(
+        anki_mw,
+        audio_trigger_rules=[convert(anki_mw, "edit")],
+        visible_editor_buttons=[config_id("graph"), "aqe:copy-selection"],
+    )
+    editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, source.name))
+    note = editor.note
+    try:
+        click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
+        shift_drag(editor, 0.2, 0.5)
+        click_selector(editor.web, button_selector("copy-selection"), timeout=5.0)
+        wait_for_condition(lambda: note.fields[0].count("[sound:") == 2, timeout=20.0, message="no copy")
+        assert note.fields[0].count(".ogg]") == 2
     finally:
         editor.set_note(None)
         parent.close()

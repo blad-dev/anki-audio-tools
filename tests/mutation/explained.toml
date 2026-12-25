@@ -28,6 +28,16 @@ why = "A flag that is only asked whether it is true."
 # --- Python: single places
 
 [[python]]
+where = "presets.run_steps"
+like = '⟦source → XXsourceXX⟧'
+why = "A format that nobody knows counts as the clip's own."
+
+[[python]]
+where = "triggers._files"
+like = 'or True⟧ else \[\]'
+why = "A rule that failed has handled no file: the list only gets a None, which is no file's name."
+
+[[python]]
 where = "triggers.Triggers._store"
 like = 'source_field, "⟦ → XXXX⟧"'
 why = "Neither is the name of an audio file, so a note without the field is never written to."
