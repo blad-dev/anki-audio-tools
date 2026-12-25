@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -73,13 +74,17 @@ def test_switching_notes_faster_than_the_dwell_analyzes_only_the_last(anki_mw, m
     names, notes = _notes(anki_mw, "switch", 6)
     requests = Requests(monkeypatch)
     editor, parent = open_editor(anki_mw, notes[0])
+    stayed = set()  # a busy computer can take longer over a step than the dwell: then the note did stay shown
     try:
-        for note in notes[1:]:
+        for name, note in zip(names[1:], notes[1:], strict=True):
+            since = time.monotonic()
             editor.set_note(note, hide=False, focusTo=0)
             QTest.qWait(50)
+            if time.monotonic() - since >= _DWELL_MS / 1000:
+                stayed.add(name)
         requests.wait_for_background_analyses(1)
         QTest.qWait(_DWELL_MS * 2)
-        assert {name for _, _, name in requests.sent} == {names[-1]}
+        assert {names[-1]} <= {name for _, _, name in requests.sent} <= {names[-1], *stayed}
     finally:
         editor.set_note(None)
         parent.close()

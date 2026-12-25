@@ -109,7 +109,8 @@ def browser_dialog(anki_mw, *notes: Any, action: str = BATCH, ready: str = "batc
     dialog, others = None, _shown()  # Settings may be open
     try:
         trigger_cards_menu(browser, action)
-        wait_for_condition(lambda: len(_shown()) > len(others), timeout=10.0, message="the menu opened no dialog")
+        # It waits for the page of the browser's editor, which took a slow Mac of GitHub's more than 10 s to load.
+        wait_for_condition(lambda: len(_shown()) > len(others), timeout=30.0, message="the menu opened no dialog")
         dialog = next(window for window in _shown() if window not in others)
         wait_for_js_condition(
             dialog, f"Boolean(document.querySelector('{test_id(ready)}'))", lambda value: value is True, timeout=10.0

@@ -197,7 +197,13 @@ def _install_script(ord_: int, max_duration_ms: int) -> str:
           attach();
           controller.observer = new MutationObserver(attach);
           controller.observer.observe(document.body, {{ childList: true, subtree: true }});
-          document.addEventListener('click', () => {{ void context.resume(); }}, {{ capture: true, once: true }});
+          document.addEventListener('click', () => {{
+            void context.resume();
+            // The silence before the sound counts from the click, however late a slow machine lets the test click.
+            if (controller.chunks.some((chunk) => chunk.some((value) => Math.abs(value) > 1e-4))) return;
+            controller.chunks = [];
+            controller.totalFrames = 0;
+          }}, {{ capture: true, once: true }});
           controller.ready = true;
         }} catch (error) {{ controller.error = String(error?.stack || error); }}
       }})();

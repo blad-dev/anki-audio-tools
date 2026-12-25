@@ -159,10 +159,11 @@ def test_audible_pause_reposition_resume_emits_silence_then_new_cursor(anki_mw) 
         wait_for_frames(editor, audible_capture_status(editor)["totalFrames"], 0.2)
         trusted_click(editor, SELECTION_PLAY)
         wait_for_audio(editor, lambda value: value["playCalls"] == 2 and value["currentTimeMs"] >= 4400)
-        stop_audio(editor)
+        stop_audio(editor)  # late, too
+        stopped = wait_for_audio(editor, lambda value: value["state"]["state"] == "paused")["currentTimeMs"]
         expect_heard(
             finish_audible_capture(editor),
-            [segment(2000, round(paused), 80, 160), silence(150, 800), segment(4000, 4400, 90, 160)],
+            [segment(2000, round(paused), 80, 160), silence(150, 800), segment(4000, round(stopped), 90, 160)],
             durationToleranceMs=170,
             sourcePositionToleranceMs=80,
         )
