@@ -138,6 +138,12 @@ function samplesAreContinuous(
   return Math.abs(sourceDelta - captureDelta) <= Math.max(20, intervalMs * 2);
 }
 
+/** Two sounds at once are in windows that follow one another. A window here and there also sounds like two where only one
+ *  is: across a cut, and where the clip resembles another part of itself. */
+function overlapLasts(samples: readonly SourcePositionTraceSample[]): boolean {
+  return samples.some((_, index) => index >= 2 && samples.slice(index - 2, index + 1).every((sample) => sample.overlap));
+}
+
 function materializeSegment(
   trace: readonly SourcePositionTraceSample[],
   startIndex: number,
@@ -164,7 +170,7 @@ function materializeSegment(
     meanConfidence: mean(samples.map((sample) => sample.confidence)),
     meanRms: mean(samples.map((sample) => sample.rms)),
     meanSecondaryConfidence: mean(samples.map((sample) => sample.secondaryConfidence)),
-    overlap: samples.filter((sample) => sample.overlap).length >= 3,
+    overlap: overlapLasts(samples),
     source: first.source,
     sourceEndMs: sourceOffset === null ? null : sourceOffset + captureEndMs,
     sourceStartMs: sourceOffset === null ? null : sourceOffset + captureStartMs,

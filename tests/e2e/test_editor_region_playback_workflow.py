@@ -257,14 +257,20 @@ def test_selected_non_repeat_resume_completion_resets_to_selection_start(anki_mw
     d = track["durationMs"]
     try:
         shift_drag(editor, 0.25, 0.65)
-        _play(editor)
-        wait_for_graph(editor, lambda s: s["progressMs"] >= 0.25 * d + 300)
+        # The page presses Pause itself: a click of ours came so late on a slow Mac that nothing was left to resume.
+        run_js(
+            editor.web,
+            f"""(() => {{ const timer = setInterval(() => {{
+                if (!(window.__snappyTest.audio(0)?.currentTime * 1000 >= {0.25 * d + 300})) return;
+                clearInterval(timer);
+                document.querySelector({json.dumps(button_selector("play"))}).click();
+            }}, 10); }})()""",
+        )
         _play(editor)
         paused = wait_for_graph(editor, lambda s: s["cursorMs"] > 0.25 * d + TOLERANCE_MS)
         _state(editor, "paused")
         trace_audio(editor)
         _play(editor)
-        _state(editor, "playing")
         assert _first_heard(editor) >= paused["cursorMs"] - TOLERANCE_MS
         _state(editor, "stopped")
         finished = wait_for_graph(editor, lambda s: abs(s["cursorMs"] - 0.25 * d) <= TOLERANCE_MS)

@@ -312,6 +312,25 @@ function kinds(trace: SourcePositionTraceSample[], transitionMaxMs: number): str
   return segmentSourcePositionTrace(trace, trace.length * 10, options).map((segment) => segment.kind);
 }
 
+describe("two sounds at once", () => {
+  // Now and then a window of one sound alone resembles another place: at a cut, and where the clip resembles itself.
+  function flagged(...frames: number[]): boolean {
+    const trace = heard(...Array.from({ length: 40 }, (_, index) => 6_000 + index * 10)).map((sample, index) => ({
+      ...sample,
+      overlap: frames.includes(index),
+    }));
+    const options = { traceIntervalMs: 10, transitionMaxMs: 20 } as Parameters<typeof segmentSourcePositionTrace>[2];
+    return segmentSourcePositionTrace(trace, trace.length * 10, options).some((segment) => segment.overlap);
+  }
+
+  it("are heard in windows that follow one another, not in a few here and there", () => {
+    expect(flagged(0, 1, 24, 25)).toBe(false);
+    expect(flagged(3, 5, 7, 9)).toBe(false);
+    expect(flagged(20, 21, 22)).toBe(true);
+    expect(flagged(37, 38, 39)).toBe(true);
+  });
+});
+
 describe("the first windows of a sound after silence", () => {
   // The windows that are part silence: the oracle guessed a wrong place, then none, then heard the start.
   const start = [200, null, null, 430, "?", 160, 170, 180, 190, 200, 210] as const;

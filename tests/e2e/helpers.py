@@ -146,6 +146,7 @@ PAGE_BOX = """((node) => {
 
 
 def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) -> None:
+    wait_for_js(target, "1", timeout=20.0)  # a slow Mac of GitHub's took more than 5 s to open an editor's page
     deadline = time.time() + timeout
     result: list[str | None] = [None]
 
