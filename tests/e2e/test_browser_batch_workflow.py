@@ -350,6 +350,23 @@ def test_a_run_that_replaces_words_waits_for_a_yes(anki_mw) -> None:
         assert not word or word not in back
 
 
+def test_the_warning_still_works_when_cancel_was_pressed_as_it_came(anki_mw, monkeypatch) -> None:
+    notes = notes_with_words(anki_mw, "der Vertrag")
+    run = import_runtime_addon_module(".batch_dialog").BatchController
+    asks = run.asks
+
+    def just_canceled(self, result) -> bool:
+        monkeypatch.setattr(run, "asks", asks)
+        self._cancel()
+        return asks(self, result)
+
+    monkeypatch.setattr(run, "asks", just_canceled)
+    with browser_dialog(anki_mw, *notes) as dialog:
+        ask_for_back(dialog)
+        press(dialog, "batch-warning-replace")
+        assert finish(dialog)[-1].startswith("Completed: 1/1 notes processed, 1 written")
+
+
 def test_a_run_that_replaces_nothing_starts_at_once(anki_mw) -> None:
     notes = notes_with_words(anki_mw, "", "<br>")
     with browser_dialog(anki_mw, *notes) as dialog:

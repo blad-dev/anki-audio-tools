@@ -83,6 +83,7 @@ class RunController:
 
     def _start(self, command: Any) -> None:
         self.lines.clear()
+        self._canceled.clear()  # by a click that came as the run asked its question
         try:
             work = self.begin(command)
         except ValueError as error:
