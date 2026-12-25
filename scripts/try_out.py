@@ -1,7 +1,8 @@
 """`dev.py try`: a real Anki of its own with the add-on as it is now, to use by hand.
 
 Everything lives in dist/try: profile, notes, media, the add-on's settings. The user's Anki may run beside it, and
-nothing of theirs is touched. The folder is kept from one run to the next; `--fresh` starts over.
+nothing of theirs is touched. The folder is kept from one run to the next; `--fresh` starts over. `--packed` takes a
+folder with the add-on and the engines as GitHub packed them for a release.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import release
@@ -48,21 +50,39 @@ aqt._run(argv=["anki", "-b", sys.argv[1]])
 """
 
 
-def main(python: str, target: str, fresh: bool) -> None:
+def _copy_built(addon: Path, packs: Path, target: str) -> None:
     exe = ".exe" if sys.platform == "win32" else ""
     engine = ROOT / "engine" / "target" / "release" / f"snappy-engine{exe}"
     if not engine.exists():
         raise SystemExit("build the engine first: dev.py build")
-    if fresh:
-        shutil.rmtree(BASE, ignore_errors=True)
-    addon = BASE / "addons21" / PACKAGE
     for name, path in release.addon_files().items():
         (addon / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, addon / name)
-    packs = addon / "user_files" / "engine" / f"{release.constant('ENGINE_VERSION')}-{target}"
-    packs.mkdir(parents=True, exist_ok=True)
     for path in (engine, *release.libraries(target)):
         shutil.copy2(path, packs / path.name)
+
+
+def _unpack(packed: Path, addon: Path, packs: Path, target: str) -> None:
+    for pattern, folder in (("*.ankiaddon", addon), (f"snappy-engine-*-{target}.zip", packs)):
+        files = list(packed.glob(pattern))
+        if len(files) != 1:
+            raise SystemExit(f"{packed} should have one {pattern}")
+        with zipfile.ZipFile(files[0]) as pack:
+            pack.extractall(folder)
+    for program in packs.glob("snappy-engine*"):
+        program.chmod(0o755)
+
+
+def main(python: str, target: str, fresh: bool, packed: Path | None) -> None:
+    if fresh:
+        shutil.rmtree(BASE, ignore_errors=True)
+    addon = BASE / "addons21" / PACKAGE
+    packs = addon / "user_files" / "engine" / f"{release.constant('ENGINE_VERSION')}-{target}"
+    packs.mkdir(parents=True, exist_ok=True)
+    if packed:
+        _unpack(packed, addon, packs, target)
+    else:
+        _copy_built(addon, packs, target)
     env = {
         **os.environ,
         "ANKI_SINGLE_INSTANCE_KEY": "snappy-try",

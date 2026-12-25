@@ -294,7 +294,7 @@ def mutants(args: argparse.Namespace) -> None:
 def try_out(args: argparse.Namespace) -> None:
     import try_out
 
-    try_out.main(anki_python(), this_target(), args.fresh)
+    try_out.main(anki_python(), this_target(), args.fresh, args.packed)
 
 
 def this_target() -> str:
@@ -385,6 +385,7 @@ def main() -> None:
     sub.set_defaults(func=perf)
     sub = commands.add_parser("try")
     sub.add_argument("--fresh", action="store_true", help="forget the last one's profile, notes and settings")
+    sub.add_argument("--packed", type=Path, metavar="FOLDER", help="the release that GitHub packed")
     sub.set_defaults(func=try_out)
     sub = commands.add_parser("readme-pictures")
     sub.add_argument("rest", nargs=argparse.REMAINDER)
