@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aqt import mw
 
-from . import recording, recordings_offer, runtime
+from . import media_trash, recording, recordings_offer, runtime
 from .contracts import NEURAL_MODEL_VALUES
 from .field_session import FieldSession
 from .graph_prefetch import GraphPrefetch
@@ -287,6 +287,5 @@ def send_aside(editor: Any, token: str, ord_: int, text: str, code: str | None =
 
 
 def trash(name: str | None) -> None:
-    if name is not None and mw is not None and mw.col is not None:
-        media = mw.col.media
-        mw.taskman.run_in_background(lambda: media.trash_files([name]))
+    if name is not None:
+        media_trash.move([name])

@@ -12,7 +12,7 @@ from typing import Any
 from aqt import mw
 from aqt.qt import QFrame, QHBoxLayout, QLabel, QPushButton, QTimer, QWidget, qconnect
 
-from . import runtime
+from . import media_trash, runtime
 from .l10n import tr
 from .toolbar import AFTER_NOTE, after_note
 
@@ -123,20 +123,22 @@ def _show(names: set[str], window: Any) -> None:
 
 def trash(names: set[str], window: QWidget, *, quietly: bool = False) -> None:
     """Move the files to the trash of Anki's media, but none that a note uses."""
-    from aqt.operations import QueryOp
+    from aqt.errors import show_exception
     from aqt.utils import tooltip
+    from PyQt6 import sip
 
-    def move(col: Any) -> int:
-        unused = [name for name in sorted(names) if not col.find_notes(f'"{name}"')]
-        if unused:
-            col.media.trash_files(unused)
-        return len(unused)
+    def parent() -> Any:
+        """``window``, or Anki's own if it closed meanwhile."""
+        return mw if sip.isdeleted(window) else window
 
     def done(count: int) -> None:
         logger.debug("%s of %s recordings moved to the trash", count, len(names))
         if quietly:
             return
         text = tr("Moved to Anki's trash: {0}. {1} brings them back.", count, _check_media())
-        tooltip(text, parent=window)
+        tooltip(text, parent=parent())
 
-    QueryOp(parent=window, op=move, success=done).run_in_background()
+    def failed(error: Exception) -> None:
+        show_exception(parent=parent(), exception=error)
+
+    media_trash.move(sorted(names), used_stay=True, done=done, failed=failed)

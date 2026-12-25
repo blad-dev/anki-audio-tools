@@ -939,6 +939,51 @@ def test_always_moves_recordings_to_the_trash_without_asking_again(anki_mw, micr
         configure(anki_mw, recordings_after_note="ask")
 
 
+def test_a_recording_that_is_still_read_goes_to_the_trash_a_moment_later(anki_mw, microphone, monkeypatch) -> None:
+    """SPEC C24, C27: Windows moves no file that Anki's media server still sends to the page."""
+    from anki.errors import BackendIOError
+    from aqt.utils import closeTooltip
+
+    offers = import_runtime_addon_module(".recordings_offer")
+    media = anki_mw.col.media
+    trash_files, held = media.trash_files, []
+
+    def still_read(names: list[str]) -> None:
+        if len(held) < 2:
+            held.append(names)
+            raise BackendIOError("still read", None, None, None)
+        trash_files(names)
+
+    monkeypatch.setattr(media, "trash_files", still_read)
+    stem = "editor_voice_recording_held"
+    editor, parent = open_target(anki_mw, f"{stem}.wav")
+    try:
+        activate(editor)
+        record_from(editor, 0)
+        finish(editor)
+        first = microphone.path
+        trusted_click(editor, '[data-testid="sae-attempt-remove-0"]')
+        wait_for_condition(lambda: not first.exists(), timeout=5.0, message="the attempt taken away is still there")
+        assert len(held) == 2
+
+        record_from(editor, 0)
+        finish(editor)
+        second = microphone.path
+        held.clear()
+        editor.set_note(None)
+    finally:
+        parent.close()
+    try:
+        wait_for_condition(lambda: offered(stem), timeout=5.0, message="nothing was offered")
+        offers._shown.trash.click()
+        wait_for_condition(lambda: not second.exists(), timeout=5.0, message="the recording is still there")
+        assert len(held) == 2
+    finally:
+        settle()  # Anki's own line, with what was moved, comes after the file has gone
+        closeTooltip()
+        settle()
+
+
 def test_practice_with_the_keyboard_alone(anki_mw, microphone) -> None:
     """SPEC C31, C34, C35: the shortcut starts and ends a recording, then both voices play by themselves."""
     editor, parent = open_target(anki_mw, "editor_voice_recording_keys.wav", 2.0, compare_after_recording=True)
