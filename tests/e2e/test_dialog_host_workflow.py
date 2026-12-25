@@ -70,6 +70,9 @@ def test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view(ank
     client = import_runtime_addon_module(".runtime").client()
     # Its own news come first: "Ready" would replace what this test says.
     wait_for_condition(lambda: client.state == "ready", timeout=20.0, message="the engine did not start")
+    told: list[bool] = []  # the state is there a moment before its news, which wait for this thread
+    anki_mw.taskman.run_on_main(lambda: told.append(True))
+    wait_for_condition(lambda: bool(told), timeout=5.0, message="the main thread's queue stands still")
     host.discard()  # so the window is built while it is open
     tools_menu_action(anki_mw, "Settings").trigger()
     dialog = settings_dialog()
