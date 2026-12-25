@@ -113,7 +113,7 @@ It needs Anki 25.09 or newer, on Linux (x86-64), Windows (x86-64) or macOS (Appl
 1. Get the `.ankiaddon` file from the [releases](https://github.com/blad-dev/snappy-audio-editor/releases) and open it with Anki, or choose it in Tools → Add-ons → Install from file.
 2. Restart Anki. The audio engine for your system downloads in the background once; the editor says when it is ready.
 
-Install it from one place only: a second copy, from AnkiWeb for example, would run beside the first with settings of its own. To remove it, choose Tools → Add-ons → Delete; your cards and sounds stay as they are.
+Install it from one place only: a second copy, from AnkiWeb for example, would run beside the first with settings of its own; the add-on then asks which one to turn off. To remove it, choose Tools → Add-ons → Delete; your cards and sounds stay as they are.
 
 <details>
 <summary>Without a connection</summary>
@@ -124,7 +124,7 @@ Get your system's engine pack (`snappy-engine-….zip`) from the newest `engine-
 <details>
 <summary>You use Anki Audio Quick Editor</summary>
 
-The first start offers to take over its settings, presets, triggers and undo history, and to turn it off.
+The first start offers to take over its settings, presets, triggers and undo history, and to turn it off. Later, Settings → Import old settings… does the same.
 </details>
 
 ## Privacy

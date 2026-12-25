@@ -1083,9 +1083,9 @@ if TYPE_CHECKING:
 
 
     class SettingsActionCommand(TypedDict):
-        """note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons."""
+        """note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults, and the import from the original (they ask first). The Diagnostics tab's buttons."""
 
-        cmd: Literal["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "install-engine", "support-report", "show-log"]
+        cmd: Literal["note-types", "settings-reset", "settings-import", "check-media", "health-check", "repair-engine", "install-engine", "support-report", "show-log"]
 
 
     class PageErrorCommand(TypedDict):
@@ -1146,6 +1146,12 @@ if TYPE_CHECKING:
         type: Literal["settings-applied"]
 
 
+    class OriginalFoundEvent(TypedDict):
+        """The original add-on is installed: its settings can be imported (SPEC C51)."""
+
+        type: Literal["original-found"]
+
+
     class EngineStatusEvent(TypedDict):
         """The engine's state in a few words, for Runtime status."""
 
@@ -1164,7 +1170,7 @@ if TYPE_CHECKING:
         report: NotRequired[dict[str, Any]]
 
 
-    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | EngineStatusEvent | DiagnosticsEvent'
+    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | OriginalFoundEvent | EngineStatusEvent | DiagnosticsEvent'
 
 
     class MountData(TypedDict):

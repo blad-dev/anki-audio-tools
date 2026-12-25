@@ -393,8 +393,10 @@ def _import_editor() -> None:
 @main_thread_work("look_for_original")
 def _look_for_original() -> None:
     from .first_start import look_for_original
+    from .second_copy import look_for_second_copy
 
     look_for_original()
+    look_for_second_copy()
 
 
 def _add_tools_menu() -> None:

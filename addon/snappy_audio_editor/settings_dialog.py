@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import aqt
 from aqt import mw
-from aqt.utils import supportText
+from aqt.utils import supportText, tooltip
 
 from . import runtime
 from .errors import AQE_FILE_REVEAL_FAILED, AQE_RUNTIME_ASSET_MISSING, AQE_SETTINGS_INVALID_PAYLOAD
@@ -33,6 +33,13 @@ UNSAVED_QUESTION = tr("Save your changes to the settings?")
 RESET = tr("Reset Defaults")
 RESET_QUESTION = tr(
     "Reset all Snappy Audio Editor settings to their defaults? Your presets and triggers are deleted, too."
+)
+IMPORT_QUESTION = (
+    tr("Import settings, presets, triggers and undo history from Anki Audio Quick Editor?")
+    + "\n\n"
+    + tr("Settings you changed there replace the ones here. Presets and triggers you made here stay.")
+    + " "
+    + tr("Nothing is changed or deleted there.")
 )
 logger = logging.getLogger(__name__)
 
@@ -73,6 +80,7 @@ class SettingsController:
         self.unsaved = False  # the page shows changes that are not saved
         self.waiting: list[Closed] = []
         self._running: set[str] = set()
+        self._original: Path | None = None  # its folder, once it was found
 
     def view(self) -> DialogView:
         return {"view": "settings", "config": self.shown, "about": about(), "shortcuts": default_shortcuts()}
@@ -87,12 +95,48 @@ class SettingsController:
         if mw is not None and mw.col is not None:
             QueryOp(parent=dialog, op=note_types, success=tell).run_in_background()
 
+    def look_for_original(self, dialog: HostDialog) -> None:
+        """It reads every add-on's folder: off the main thread."""
+        from .original_import import find_original
+
+        assert mw is not None
+        addons = Path(mw.addonManager.addonsFolder())
+
+        def found(future: Future[Path | None]) -> None:
+            self._original = future.result()
+            if self._original is not None and dialog.controller is self:
+                dialog.send({"type": "original-found"})
+
+        mw.taskman.run_in_background(lambda: find_original(addons), found, uses_collection=False)
+
+    def _import(self, dialog: HostDialog) -> None:
+        from .first_start import ask, import_original
+
+        original = self._original
+        if original is None or self.unsaved:
+            return
+
+        def answered(yes: bool) -> None:
+            if yes and dialog.controller is self and not self.unsaved:
+                try:
+                    import_original(original)
+                except OSError as error:
+                    logger.warning("the original's settings could not be written", exc_info=True)
+                    _refuse(dialog, tr("The settings could not be saved: {0}", error.strerror or error))
+                else:
+                    tooltip(tr("The old settings were imported."), period=5000, parent=dialog)
+
+        ask(IMPORT_QUESTION, answered, dialog)
+
     def on_command(self, dialog: HostDialog, command: Any) -> None:
         name = command["cmd"]
         if name == "settings-save":
             self._save(dialog, command.get("config"), stay=bool(command.get("apply")))
         elif name == "note-types":
             self.note_types(dialog)
+            self.look_for_original(dialog)
+        elif name == "settings-import":
+            self._import(dialog)
         elif name in ("health-check", "repair-engine", "support-report", "show-log"):
             self._run(dialog, name)
         elif name == "settings-changed":
@@ -222,6 +266,8 @@ class SettingsController:
         if now != self.shown and not self.unsaved:
             self.shown = now
             dialog.send(self.view())
+            if self._original is not None:
+                dialog.send({"type": "original-found"})
 
     def _write(self, dialog: HostDialog, config: dict[str, Any]) -> bool:
         """False when the disk is full, say: the window then stays, with all that was changed in it."""

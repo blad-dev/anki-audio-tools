@@ -971,11 +971,11 @@
     },
     "SettingsActionCommand": {
       "type": "object",
-      "description": "note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons.",
+      "description": "note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults, and the import from the original (they ask first). The Diagnostics tab's buttons.",
       "required": ["cmd"],
       "additionalProperties": false,
       "properties": {
-        "cmd": { "enum": ["note-types", "settings-reset", "check-media", "health-check", "repair-engine", "install-engine", "support-report", "show-log"] }
+        "cmd": { "enum": ["note-types", "settings-reset", "settings-import", "check-media", "health-check", "repair-engine", "install-engine", "support-report", "show-log"] }
       }
     },
     "PageErrorCommand": {
@@ -1065,6 +1065,13 @@
       "additionalProperties": false,
       "properties": { "type": { "const": "settings-applied" } }
     },
+    "OriginalFoundEvent": {
+      "type": "object",
+      "description": "The original add-on is installed: its settings can be imported (SPEC C51).",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": { "type": { "const": "original-found" } }
+    },
     "EngineStatusEvent": {
       "type": "object",
       "description": "The engine's state in a few words, for Runtime status.",
@@ -1097,6 +1104,7 @@
         { "$ref": "#/$defs/NoteTypesEvent" },
         { "$ref": "#/$defs/SettingsErrorEvent" },
         { "$ref": "#/$defs/SettingsAppliedEvent" },
+        { "$ref": "#/$defs/OriginalFoundEvent" },
         { "$ref": "#/$defs/EngineStatusEvent" },
         { "$ref": "#/$defs/DiagnosticsEvent" }
       ]

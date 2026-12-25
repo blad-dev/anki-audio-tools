@@ -107,6 +107,9 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C47 | **What others did is left alone (audit, 2026-12-24).** A change by another add-on during a batch run is not merged into the run's undo entry; the run goes on with a new entry. Several rules on one field know each other's results, and a rule does not repeat what the user undid. | F-BAT-05, F-TRG-03 |
 | C48 | **Batch writes a preset's audio back to the source field (owner, 2026-12-25).** "Audio target field" follows "Source field" until the user chooses another. The original starts on the first field, whose content, often the headword, is then lost under the audio. | F-BAT-02 |
 | C49 | **Rules leave the toolbar's results alone (owner, 2026-12-25).** A rule that changes a sound does not work on what an edit, Undo or Redo in the toolbar has put into the field, neither then nor at later edits of the note. A graph that a rule draws still follows. In the original "Faster" was applied once more after each click, and Undo was empty. | F-TRG-02, F-TRG-03 |
+| C50 | **Two copies (owner, 2026-12-25).** With this add-on installed and on twice, from AnkiWeb and from a file, one of them asks at the start which one to turn off. "Keep both" is not asked again. | new |
+| C51 | **Import later (owner, 2026-12-25).** While the original is installed, Settings has "Import old settings…" beside Reset Defaults. It asks first, and works as at the first start (D14): the original's changed settings replace those here, presets and triggers made here stay, and no undo entry comes twice. It waits while there are unsaved changes. | F-SET-01 |
+| C52 | **The Help is complete (owner, 2026-12-25).** It also has Preset, Markers, the record buttons and Settings, and two parts of their own: the user's voice, and what is good to know. | F-STA-03 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);
@@ -280,7 +283,7 @@ Each module hides a lot behind a small interface.
 | `card_templates` | The Card Templates window's hint and button (F-ENT-07). |
 | `dialog_host` | The pre-warmed hidden window (D12, P10). |
 | `settings`, `settings_dialog` | F-SET: every setting checked, only what was changed saved; pure. The window over it. |
-| `original_import`, `first_start` | What comes over from the original (§6, D14); pure. The two questions about it. |
+| `original_import`, `first_start`, `second_copy` | What comes over from the original (§6, D14); pure. The two questions about it. The question about a second copy (C50). |
 | `recording` | Qt and macOS recorder (F-REC-02). |
 | `share`, `reveal` | F-TB-09 and F-TB-08. |
 | `diagnostics`, `support_report` | Logs, events, crash data and failed jobs, all from the package's loggers (F-RUN-02); pure. The report over them (F-RUN-03). A crash of the process is in Anki's own `crash.log`: Python can write to one file only, so the add-on does not take it over. |

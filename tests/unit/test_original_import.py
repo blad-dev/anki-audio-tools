@@ -211,6 +211,23 @@ def test_its_undo_history_is_older_than_ours(tmp_path: Path) -> None:
     ours.close()
 
 
+def test_its_undo_history_can_come_over_again(tmp_path: Path) -> None:
+    """From Settings, after the user worked with both: nothing twice, and the latest edit first."""
+    theirs, ours = Journal(tmp_path / "theirs.sqlite3"), Journal(tmp_path / "ours.sqlite3")
+    theirs.append({**row(1, "a", "b"), "created_at_ms": 1})
+    ours.copy_from(tmp_path / "theirs.sqlite3")
+    ours.append({**row(1, "b", "c"), "created_at_ms": 2})
+    theirs.append({**row(1, "c", "d"), "created_at_ms": 3})
+    theirs.close()
+    for _ in range(2):
+        ours.copy_from(tmp_path / "theirs.sqlite3")
+        found = ours.recent_undoable("x", 1, 0, limit=100)
+        assert [(r.old_filename, r.new_filename) for r in found] == [("c", "d"), ("b", "c"), ("a", "b")]
+    ours.append({**row(1, "d", "e"), "created_at_ms": 4})
+    assert ours.recent_undoable("x", 1, 0, limit=1)[0].new_filename == "e"
+    ours.close()
+
+
 def test_a_broken_undo_history_leaves_ours_alone(tmp_path: Path) -> None:
     (tmp_path / "theirs.sqlite3").write_text("no database, but long enough to be looked at" * 40, encoding="utf-8")
     ours = Journal(tmp_path / "ours.sqlite3")

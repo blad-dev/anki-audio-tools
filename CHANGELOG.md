@@ -37,3 +37,5 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 - The toolbar also works in the new editor that Anki 26 offers to try.
 - A batch run with a preset puts the audio back where it was, unless you choose another field.
 - Triggers leave alone what you did with the toolbar.
+- The Help explains every button, your own recordings, and what is good to know.
+- The settings of Anki Audio Quick Editor can also be imported later, in Settings.

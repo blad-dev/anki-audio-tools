@@ -151,6 +151,8 @@ def test_toolbar(anki_mw, camera) -> None:
         receive(editor, type="engine", text="")
         click(editor.web, ".sae-help")
         wait_for_selector(editor.web, ".sae-help-body", timeout=5.0)
+        editor.web.setMinimumHeight(1200)  # all of it at once
+        wait_for_js_condition(editor.web, "innerHeight === 1200", timeout=5.0)
         camera.elements(editor.web, "help")
 
 
@@ -331,11 +333,17 @@ def test_templates(anki_mw, camera, monkeypatch) -> None:
 
 
 def test_first_start(anki_mw, camera) -> None:
-    first_start = import_runtime_addon_module(".first_start")
-    for name, text in (("import", first_start.IMPORT), ("turn-off", first_start.TURN_OFF)):
-        first_start._ask(text, lambda _yes: None)
+    first_start, second_copy = import_runtime_addon_module(".first_start"), import_runtime_addon_module(".second_copy")
+    later = import_runtime_addon_module(".settings_dialog").IMPORT_QUESTION
+    for name, ask in (
+        ("first-start-import", lambda: first_start.ask(first_start.IMPORT, lambda _yes: None)),
+        ("first-start-turn-off", lambda: first_start.ask(first_start.TURN_OFF, lambda _yes: None)),
+        ("settings-import-question", lambda: first_start.ask(later, lambda _yes: None)),
+        ("second-copy", lambda: second_copy._ask(["1234567890", "snappy_audio_editor"])),
+    ):
+        ask()
         box = next(w for w in QApplication.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible())
-        camera.widget(box, f"first-start-{name}")
+        camera.widget(box, name)
         box.close()
 
 
@@ -445,6 +453,10 @@ def test_settings_triggers(anki_mw, camera, monkeypatch) -> None:
         tab(dialog, "triggers")
         wait_for_selector(dialog, f"{test_id('trigger-add')}:not(:disabled)", timeout=5.0)
         shoot(camera, dialog, "settings-triggers-none")
+        dialog.send({"type": "original-found"})
+        wait_for_selector(dialog, f"{test_id('settings-import')}:not([hidden])")
+        shoot(camera, dialog, "settings-import")
+        run_js(dialog, f"document.querySelector('{test_id('settings-import')}').hidden = true")
         click(dialog, test_id("trigger-add"))
         shoot(camera, dialog, "settings-triggers")
         choose(dialog, "trigger-action-type", "preset")

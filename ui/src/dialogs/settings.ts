@@ -32,6 +32,8 @@ export class SettingsDialog {
   private unsaved = false;
   private sent = ""; // what the last Save or Apply sent
   private general: General | null = null;
+  // Python looks for the original once the window is there, and says so each time it sends the settings.
+  private imports = button({ class: "sae-button", hidden: "", title: t`Take over the settings, presets, triggers and undo history of Anki Audio Quick Editor`, "data-testid": "settings-import" }, t`Import old settings…`);
   private apply = button({ class: "sae-button", disabled: "", title: t`Save the changes and keep this window open`, "data-testid": "settings-apply" }, t`Apply`);
 
   constructor(
@@ -72,6 +74,7 @@ export class SettingsDialog {
       this.footer(),
     );
     this.apply.addEventListener("click", () => this.save(true));
+    this.imports.addEventListener("click", () => this.send({ cmd: "settings-import" }));
     // After whatever control it was has written its value.
     for (const type of ["input", "change", "click", "keydown", "pointerup"]) page.addEventListener(type, () => this.compare());
     // Sent again after a default was saved in an editor: the user stays on the tab they are reading.
@@ -103,6 +106,7 @@ export class SettingsDialog {
       this.compare();
       this.general?.resized(this.savedSize());
     }
+    if (event.type === "original-found") this.imports.hidden = false;
     if (event.type === "engine-status") this.about.engine_status = event.text;
     this.diagnostics?.receive(event);
     if (event.type !== "settings-error") return;
@@ -133,7 +137,7 @@ export class SettingsDialog {
       h(
         "div",
         {},
-        action(t`Reset Defaults`, "settings-reset-defaults", () => this.send({ cmd: "settings-reset" })),
+        h("div", { class: "sae-actions" }, action(t`Reset Defaults`, "settings-reset-defaults", () => this.send({ cmd: "settings-reset" })), this.imports),
         h(
           "div",
           { class: "sae-actions" },
@@ -168,6 +172,7 @@ export class SettingsDialog {
   private compare(): void {
     const unsaved = JSON.stringify(this.config) !== this.before;
     this.apply.disabled = !unsaved;
+    this.imports.disabled = unsaved; // it replaces what the window shows
     if (unsaved !== this.unsaved) this.send({ cmd: "settings-changed", unsaved: (this.unsaved = unsaved) });
   }
 

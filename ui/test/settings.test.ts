@@ -156,6 +156,21 @@ describe("The Settings window (F-SET-01)", () => {
     expect(sent).toEqual([{ cmd: "close" }, { cmd: "settings-reset" }]);
   });
 
+  it("offers the original's settings only when it is installed, and not over unsaved changes", async () => {
+    await show();
+    const offer = () => find<HTMLButtonElement>("settings-import");
+    expect(offer().hidden).toBe(true);
+    receive({ type: "original-found" });
+    expect(offer().hidden).toBe(false);
+    offer().click();
+    expect(sent).toEqual([{ cmd: "settings-import" }]);
+    find("settings-tab-diagnostics").click();
+    box("debug-logging").click();
+    expect(offer().disabled).toBe(true);
+    box("debug-logging").click();
+    expect(offer().disabled).toBe(false);
+  });
+
   it("says why the settings were not saved, until the next try", async () => {
     await show();
     receive({ type: "settings-error", text: "Preset name must not be empty", code: "AQE-SETTINGS-001" });

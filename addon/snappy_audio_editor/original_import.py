@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,13 +26,16 @@ logger = logging.getLogger(__name__)
 
 
 def find_original(addons: Path) -> Path | None:
-    """The original's folder; installed from AnkiWeb, a number is its name."""
+    return next(folders_of(PACKAGE, addons), None)
+
+
+def folders_of(package: str, addons: Path) -> Iterator[Path]:
+    """Where the add-on ``package`` is installed; from AnkiWeb, a number is the folder's name."""
     for folder in sorted(addons.iterdir()):
         if not (folder / "__init__.py").is_file():
             continue
-        if folder.name == PACKAGE or _read(folder / "manifest.json").get("package") == PACKAGE:
-            return folder
-    return None
+        if folder.name == package or _read(folder / "manifest.json").get("package") == package:
+            yield folder
 
 
 def merged_config(

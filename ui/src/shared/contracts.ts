@@ -1005,9 +1005,9 @@ export interface SettingsChangedCommand {
   unsaved: boolean;
 }
 
-/** note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults (it asks first). The Diagnostics tab's buttons. */
+/** note-types: the page has shown everything and can take the note types for its Triggers tab. Reset Defaults, and the import from the original (they ask first). The Diagnostics tab's buttons. */
 export interface SettingsActionCommand {
-  cmd: "note-types" | "settings-reset" | "check-media" | "health-check" | "repair-engine" | "install-engine" | "support-report" | "show-log";
+  cmd: "note-types" | "settings-reset" | "settings-import" | "check-media" | "health-check" | "repair-engine" | "install-engine" | "support-report" | "show-log";
 }
 
 /** An error of our page's own that nothing caught, for the log (F-RUN-02). */
@@ -1061,6 +1061,11 @@ export interface SettingsAppliedEvent {
   type: "settings-applied";
 }
 
+/** The original add-on is installed: its settings can be imported (SPEC C51). */
+export interface OriginalFoundEvent {
+  type: "original-found";
+}
+
 /** The engine's state in a few words, for Runtime status. */
 export interface EngineStatusEvent {
   type: "engine-status";
@@ -1077,7 +1082,7 @@ export interface DiagnosticsEvent {
   report?: Record<string, unknown>;
 }
 
-export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | EngineStatusEvent | DiagnosticsEvent;
+export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | OriginalFoundEvent | EngineStatusEvent | DiagnosticsEvent;
 
 export interface MountData {
   note: string;

@@ -1,4 +1,4 @@
-"""The first start next to the original add-on (D14)."""
+"""The original add-on beside this one (D14), and this one twice (SPEC C50, C51)."""
 
 from __future__ import annotations
 
@@ -10,13 +10,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from tests.e2e.conftest import import_runtime_addon_module
-from tests.e2e.helpers import _run_event_loop_step, wait_for_condition
+from tests.e2e.dialog_helpers import open_settings_dialog
+from tests.e2e.helpers import _run_event_loop_step, click_selector, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 
 FOLDER = "1234567890"
+SECOND = "snappy_audio_editor"
 
 
 def boxes() -> list[QMessageBox]:
@@ -112,3 +114,90 @@ def test_without_the_original_nothing_is_asked(anki_mw) -> None:
     wait_a_little()
     assert not boxes()
     assert not first_start._asked().exists()
+
+
+def test_settings_take_the_originals_data_over_later(anki_mw, original: Path) -> None:
+    """After a No at the first start; what was made here since stays (SPEC C51)."""
+    first_start = import_runtime_addon_module(".first_start")
+    from aqt.utils import closeTooltip
+
+    first_start._asked().touch()
+    configure(anki_mw, speed_step=1.5, volume_step_db=7)
+    dialog = open_settings_dialog(anki_mw)
+    offer = '[data-testid="settings-import"]'
+    try:
+        wait_for_js_condition(dialog.web, f"!document.querySelector('{offer}').hidden", lambda shown: shown is True)
+        click_selector(dialog.web, offer)
+        answer("Import settings, presets", QMessageBox.StandardButton.No)
+        wait_a_little()
+        assert config(anki_mw)["speed_step"] == 1.5
+        click_selector(dialog.web, offer)
+        answer("Import settings, presets", QMessageBox.StandardButton.Yes)
+        labels = [w for w in QApplication.topLevelWidgets() if isinstance(w, QLabel) and w.isVisible()]
+        assert any("were imported" in label.text() for label in labels), "nothing says that it worked"
+        closeTooltip()
+        answer("Turn Anki Audio Quick Editor off?", QMessageBox.StandardButton.No)
+        assert (config(anki_mw)["speed_step"], config(anki_mw)["volume_step_db"]) == (1.3, 7)
+        shown = "document.querySelector('[data-testid=\"speed-step\"]')?.value"
+        wait_for_js_condition(dialog.web, shown, lambda value: value == "1.3")
+    finally:
+        dialog.reject()
+
+
+@pytest.fixture
+def second_copy(anki_mw) -> Iterator[Path]:
+    """This add-on, whose folder has a number here as from AnkiWeb, once more from a file."""
+    second = import_runtime_addon_module(".second_copy")
+    folder = Path(anki_mw.addonManager.addonsFolder(SECOND))
+    folder.mkdir()
+    (folder / "__init__.py").touch()
+    (folder / "manifest.json").write_text('{"package": "snappy_audio_editor"}', encoding="utf-8")
+    kept = second.kept(import_runtime_addon_module(".runtime").ADDON_DIR)
+    kept.unlink(missing_ok=True)
+    anki_mw.__dict__.pop(second.LOOKED, None)
+    yield folder
+    for box in boxes():
+        box.close()
+    kept.unlink(missing_ok=True)
+    anki_mw.__dict__.pop(second.LOOKED, None)
+    shutil.rmtree(folder)
+
+
+def look_again(anki_mw) -> None:
+    second = import_runtime_addon_module(".second_copy")
+    anki_mw.__dict__.pop(second.LOOKED, None)  # Anki was started again
+    second.look_for_second_copy()
+
+
+def press(text: str) -> None:
+    wait_for_condition(lambda: len(boxes()) == 1, timeout=10.0, message="no question")
+    next(button for button in boxes()[0].buttons() if text in button.text()).click()
+
+
+def test_of_two_copies_the_chosen_one_is_turned_off(anki_mw, second_copy: Path) -> None:
+    del second_copy
+    look_again(anki_mw)
+    import_runtime_addon_module(".second_copy").look_for_second_copy()  # the other copy looks as well
+    press("from a file")
+    wait_a_little()
+    assert not boxes(), "it was asked twice"
+    assert not anki_mw.addonManager.isEnabled(SECOND)
+    look_again(anki_mw)
+    wait_a_little()
+    assert not boxes(), "one of them is off"
+
+
+def test_two_copies_can_be_kept(anki_mw, second_copy: Path) -> None:
+    look_again(anki_mw)
+    press("Keep both")
+    assert anki_mw.addonManager.isEnabled(SECOND)
+    look_again(anki_mw)
+    wait_a_little()
+    assert not boxes()
+    second = import_runtime_addon_module(".second_copy")
+    second.kept(import_runtime_addon_module(".runtime").ADDON_DIR).unlink()
+    second.kept(second_copy).parent.mkdir()
+    second.kept(second_copy).touch()  # the other copy asked then
+    look_again(anki_mw)
+    wait_a_little()
+    assert not boxes()

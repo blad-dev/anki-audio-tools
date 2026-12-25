@@ -50,6 +50,8 @@ _COLUMNS = (
     "expired_at_ms",
 )
 
+_SAME = ("collection_id", "note_id", "field_index", "old_filename", "new_filename", "created_at_ms")
+
 _SCHEMA = (
     """
     create table if not exists persistent_undo_meta (
@@ -279,7 +281,8 @@ class Journal:
             )
 
     def copy_from(self, other: Path) -> None:
-        """Take over every row of ``other``, a journal of the original's (D14), as older than those here."""
+        """Take over the rows of ``other``, a journal of the original's (D14), that are not here yet. All are in the
+        order they were made in; of the same time, those here are the newer ones."""
         connection = self._connect()
         table, names = "persistent_undo_operations", ", ".join(_COLUMNS)
         connection.execute("attach database ? as original", (str(other),))
@@ -289,7 +292,18 @@ class Journal:
                 # In two steps, for no two rows may have one id in between.
                 connection.execute(f"update main.{table} set id = -id - ?", (newest,))
                 connection.execute(f"update main.{table} set id = -id")
-                connection.execute(f"insert into main.{table} ({names}) select {names} from original.{table}")
+                same = " and ".join(f"ours.{name} is theirs.{name}" for name in _SAME)
+                connection.execute(
+                    f"insert into main.{table} ({names}) select {names} from original.{table} as theirs"
+                    f" where not exists (select 1 from main.{table} as ours where {same})"
+                )
+                order = f"select id, row_number() over (order by created_at_ms, id) as place from main.{table}"
+                connection.execute(f"create temp table places as {order}")
+                connection.execute("create unique index temp.places_id on places (id)")
+                place = "(select place from places where places.id = "
+                connection.execute(f"update main.{table} set id = -{place}main.{table}.id)")
+                connection.execute(f"update main.{table} set id = -id")
+                connection.execute("drop table temp.places")
         finally:
             connection.execute("detach database original")
 

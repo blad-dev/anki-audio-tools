@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from aqt import mw
-from aqt.qt import QMessageBox
+from aqt.qt import QMessageBox, QWidget
 
-from . import original_import, runtime
+from . import original_import, runtime, trigger_hooks
 from .l10n import tr
 
 if TYPE_CHECKING:
@@ -60,14 +60,15 @@ def _found(future: Future[Path | None]) -> None:
         _asked().parent.mkdir(exist_ok=True)
         _asked().touch()  # not before: Anki may be closed over the question
         if yes:
-            _import(original)
+            import_original(original)
         else:
             _offer_to_turn_off(original)
 
-    _ask(IMPORT, answered)
+    ask(IMPORT, answered)
 
 
-def _import(original: Path) -> None:
+def import_original(original: Path) -> None:
+    """Its data beside what was made here; also later, from Settings (SPEC C51)."""
     assert mw is not None
     theirs = mw.addonManager.addonMeta(original.name).get("config")
     defaults = mw.addonManager.addonConfigDefaults(mw.addonManager.addonFromModule(__name__))
@@ -77,6 +78,8 @@ def _import(original: Path) -> None:
     history = original_import.undo_history(original)
     if history is not None:
         runtime.persistent_undo().copy_from(history)
+
+    trigger_hooks.shutdown()  # what the rules have done is read anew, with the original's
 
     def done(future: Future[None]) -> None:
         if (error := future.exception()) is not None:
@@ -94,13 +97,13 @@ def _offer_to_turn_off(original: Path) -> None:
     assert mw is not None
     manager = mw.addonManager
     if manager.isEnabled(original.name):
-        _ask(TURN_OFF, lambda yes: manager.toggleEnabled(original.name, enable=False) if yes else None)
+        ask(TURN_OFF, lambda yes: manager.toggleEnabled(original.name, enable=False) if yes else None)
 
 
-def _ask(question: str, answered: Callable[[bool], Any]) -> None:
+def ask(question: str, answered: Callable[[bool], Any], parent: QWidget | None = None) -> None:
     """Without a loop of its own: Anki goes on starting behind it."""
     yes = QMessageBox.StandardButton.Yes
-    box = QMessageBox(QMessageBox.Icon.Question, TITLE, question, yes | QMessageBox.StandardButton.No, mw)
+    box = QMessageBox(QMessageBox.Icon.Question, TITLE, question, yes | QMessageBox.StandardButton.No, parent or mw)
     box.setDefaultButton(yes)
     box.finished.connect(lambda result: answered(result == yes.value))
     box.finished.connect(box.deleteLater)
