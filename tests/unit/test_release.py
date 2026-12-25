@@ -105,3 +105,12 @@ def test_an_add_on_over_2_mb_is_refused(addon, pack, tmp_path, monkeypatch):
     monkeypatch.setattr(release, "MAX_ADDON_BYTES", 100)
     with pytest.raises(release.ReleaseError, match="over 100"):
         release.pack_addon(lock_file, tmp_path)
+
+
+def test_a_library_of_an_older_build_is_not_named(tmp_path: Path) -> None:
+    """GitHub's cache keeps the sources of every version that was ever built there."""
+    for name in ("ffmpeg-0.0.1", *(path.name for path in release.library_sources(tmp_path))):
+        (tmp_path / name).mkdir()
+    named = [path.name.rpartition("-")[0] for path in release.library_sources(tmp_path) if path.is_dir()]
+    assert named == ["ffmpeg", "lame", "libogg", "libvorbis", "nasm", "opus", "praat_parselmouth", "rnnoise"]
+    assert not any(path.name == "ffmpeg-0.0.1" for path in release.library_sources(tmp_path))

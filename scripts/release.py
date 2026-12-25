@@ -114,7 +114,7 @@ def licenses(target: str) -> Files:
     for name in git("ls-files", str(THIRD_PARTY)).splitlines():
         found[f"source/{Path(name).relative_to('engine/third_party').as_posix()}"] = (ROOT / name).read_bytes()
     build = build_folder(target)
-    for folder in sorted((build / "src").iterdir()):
+    for folder in library_sources(build / "src"):
         for path in _texts(folder.rglob("*")):  # parselmouth has its libraries' below its own
             found[f"{folder.name}/{path.relative_to(folder).as_posix()}"] = path.read_bytes()
     litert = build / "litert" / "licenses"
@@ -127,6 +127,13 @@ def licenses(target: str) -> Files:
         if not any(name.startswith(part) for name in found):
             raise ReleaseError(f"no license text of {part}: build engine/third_party first")
     return found
+
+
+def library_sources(unpacked: Path) -> list[Path]:
+    """The folders in ``unpacked`` of what sources.lock names: an older version of a library may lie beside them."""
+    lines = (THIRD_PARTY / "sources.lock").read_text(encoding="utf-8").splitlines()
+    archives = [line.split()[2].rpartition("/")[2] for line in lines if line and not line.startswith("#")]
+    return sorted(unpacked / name.rpartition(".tar.")[0] for name in archives if name.endswith((".tar.gz", ".tar.xz")))
 
 
 def _texts(paths: Iterable[Path]) -> list[Path]:
