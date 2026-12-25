@@ -29,6 +29,7 @@ export class NotePage {
   private writes = 0;
   private unsaved = false; // the user has typed since Anki's page last stored something for us
   private touched = false; // the user has typed into this note
+  private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
 
   constructor(
@@ -47,6 +48,7 @@ export class NotePage {
     const before = this.shown;
     // Anki changes the fields of a note in place; the next note in the Add window, which has the same id, brings its own.
     const other = !before || before.id !== now.id || before.mid !== now.mid || (now.id === NEW && before.fields !== now.fields);
+    if (!other && this.late?.(now.fields)) return; // we change it again
     const same = now.fields.length === this.said.length && now.fields.every((text, ord) => text === this.said[ord]);
     if (!other && answers === undefined && same) return;
     this.shown = now;
@@ -80,14 +82,20 @@ export class NotePage {
       this.writes = writes;
       if (load !== this.load) return; // the user has gone on to another note
       const changed = (fields: string[]) => fields.map((text, ord) => changes[ord] ?? text);
-      for (let tries = 0; tries < TRIES; tries += 1) {
-        this.anki.setFields(names, changed(this.anki.getNoteInfo().fields));
-        await this.anki.saveNow();
-        this.said = []; // tell it anyway: what the user typed just before our change, Python took for old
-        this.look(); // Anki may store it a little differently, and the user may have typed elsewhere
-        await new Promise((done) => setTimeout(done, RELOAD_MS));
-        this.look();
-        if (load !== this.load || !this.said.some((text, ord) => text === known[ord] && text !== (changes[ord] ?? text))) return;
+      const late = (fields: string[]) => fields.some((text, ord) => text === known[ord] && text !== (changes[ord] ?? text));
+      try {
+        for (let left = TRIES; left > 0; left -= 1) {
+          this.late = left > 1 ? late : null;
+          this.anki.setFields(names, changed(this.anki.getNoteInfo().fields));
+          await this.anki.saveNow();
+          this.said = []; // tell it anyway: what the user typed just before our change, Python took for old
+          this.look(); // Anki may store it a little differently, and the user may have typed elsewhere
+          await new Promise((done) => setTimeout(done, RELOAD_MS));
+          this.look();
+          if (load !== this.load || !late(this.anki.getNoteInfo().fields)) return;
+        }
+      } finally {
+        this.late = null;
       }
     });
   }

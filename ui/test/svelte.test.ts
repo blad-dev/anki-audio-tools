@@ -130,6 +130,31 @@ describe("our change", () => {
     expect(page.note.fields).toEqual(["[sound:b.mp3]", "back"]);
   });
 
+  it("does not look like the user's change while Anki's page shows the note as it was before", async () => {
+    const { saveNow } = page;
+    let late = 2;
+    page.saveNow = async () => {
+      await saveNow.call(page);
+      if (late > 0) page.note = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] };
+      late -= 1;
+    };
+    start(page, (message) => said.push(message as Said));
+    page.__snappyN!.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    for (let ms = 0; ms < 3 * LOOK_MS; ms += 10) {
+      await vi.advanceTimersByTimeAsync(10);
+      page.__snappyN!.look(); // as when Anki has loaded it
+    }
+    expect(said.map(({ writes, fields }) => [writes, fields[0]])).toEqual([[0, "[sound:a.mp3]"], [1, "[sound:b.mp3]"]]);
+  });
+
+  it("that Anki takes back again and again is told as it is in the end", async () => {
+    notes.look();
+    page.saveNow = async () => void (page.note = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] });
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect(said[said.length - 1]).toMatchObject({ writes: 1, fields: ["[sound:a.mp3]", "back"] });
+  });
+
   it("does not take away what the user does to the field afterwards", async () => {
     notes.look();
     notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });

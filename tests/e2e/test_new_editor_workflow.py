@@ -126,6 +126,27 @@ def test_edits_are_stored_and_undone(anki_mw, new_editor) -> None:
     assert edit(anki_mw, new_editor, note, "redo") == louder
 
 
+def test_undo_goes_on_when_the_page_reads_the_note_slowly(anki_mw, new_editor) -> None:
+    """For a moment it then has the text from before our change: that is not the user's, and ends no history."""
+    name = tone(anki_mw, "new_editor_slow.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    slow = """(() => { const { fetch } = window; window.fetch = async (...asked) => {
+        const answer = await fetch(...asked);
+        if (!String(asked[0].url ?? asked[0]).endsWith('/getNote')) return answer;
+        const body = await answer.arrayBuffer();
+        await new Promise((done) => setTimeout(done, 150));
+        (asked[1]?.signal ?? asked[0].signal)?.throwIfAborted();
+        return new Response(body, { status: answer.status, headers: answer.headers }); } })()"""
+    run_js(new_editor.web, slow)
+    louder = edit(anki_mw, new_editor, note, "volume-up")
+    twice = edit(anki_mw, new_editor, note, "volume-up")
+    made = [edit(anki_mw, new_editor, note, command) for command in ("undo", "undo", "redo", "redo")]
+    assert made == [louder, name, louder, twice]
+
+
 def test_what_was_just_typed_stays(anki_mw, new_editor) -> None:
     name = tone(anki_mw, "new_editor_typing.wav")
     note = basic_audio_note(anki_mw, name)
