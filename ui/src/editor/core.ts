@@ -81,6 +81,7 @@ const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), ..
 const SHOW_ANALYZING_MS = 20;
 // Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
 const BY_ITSELF_MS = 50;
+const FREE_MS = 200;
 const TYPING_EVERY_MS = 500;
 
 export interface MountTiming {
@@ -472,13 +473,17 @@ class Runtime extends Playback implements MenuHost {
   }
 
   private release(field: FieldControls): void {
+    this.menus?.dropGraph(field); // first, so that nothing is brought up to date in it any more
     this.stopPlayback(field);
-    this.menus?.dropGraph(field);
     this.dropCopy(field);
-    if (!field.audio) return;
-    field.audio.removeAttribute("src"); // frees the media player now, not at the next collection
-    field.audio.load?.();
-    field.audio.remove();
+    const { audio } = field;
+    if (!audio) return;
+    audio.remove();
+    // Frees the media player soon, not at the next collection, but not within the card switch (SPEC P1).
+    setTimeout(() => {
+      audio.removeAttribute("src");
+      audio.load?.();
+    }, FREE_MS);
   }
 
   private dispose(): void {

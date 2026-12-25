@@ -269,10 +269,12 @@ HEARTBEAT = """(() => {
 })()"""
 
 
-@pytest.mark.parametrize("files", ["one file each", "file count changes"])
+@pytest.mark.parametrize("files", ["one file each", "file count changes", "heard and drawn"])
 def test_p1_p2_browser_card_switch(anki_mw, load_probe, files: str) -> None:
     del load_probe
     chips = files == "file count changes"
+    if files == "heard and drawn":  # as a new user has it (SPEC C56, C57)
+        configure(anki_mw, show_graph_by_default=True, play_on_open=True, repeat_playback_by_default=False)
     notes = _audio_notes(anki_mw, f"switch{int(chips)}", 6, 2.0)
     # With chips, every other note has two files: each switch adds or drops the file chip (C8).
     for index in range(1, len(notes), 2) if chips else ():
@@ -300,6 +302,7 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe, files: str) -> None:
                 timing = _value(web, "__snappyTest.timings[__snappyTest.timings.length - 1]")
                 python_ms = sum(item[1] for item in work[before:] if item[0] == "editor_will_load_note")
                 row["own"] = python_ms + timing["mountMs"]
+                row["python"] = python_ms
                 row["controls"] = load["controlsAt"] - max(load["containersAt"], load["fieldsSetAt"] or 0)
             rows.append(row)
         return rows[3:]
@@ -321,10 +324,14 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe, files: str) -> None:
     blocked_without = statistics.median(row["blocked"] for row in without)
     blocked_with = statistics.median(row["blocked"] for row in with_addon)
     noise = statistics.median(abs(row["blocked"] - blocked_without) for row in without)
-    record("P1", f"add-on code per switch, {files} (median)", statistics.median(r["own"] for r in with_addon), 1)
+    own = statistics.median(r["own"] for r in with_addon)
+    heard = files == "heard and drawn"  # P1's limits are for a card without them; the owner has not set these yet
+    record("P1", f"add-on code per switch, {files} (median)", own, float("inf") if heard else 1)
+    python = statistics.median(r["python"] for r in with_addon)
+    record("P1", f"of that in Python, {files} (info)", python, float("inf"))
     record("P1", f"longest page freeze per switch, {files}, Anki alone (info)", blocked_without, float("inf"))
     extra = blocked_with - blocked_without
-    limit = 2.5 if chips else round(1 + noise, 2)  # the owner's, 2026-12-21
+    limit = float("inf") if heard else 2.5 if chips else round(1 + noise, 2)  # the owner's, 2026-12-21
     record("P1", f"longest page freeze per switch, {files}, with add-on minus alone", extra, limit)
     record(
         "P2",

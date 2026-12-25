@@ -705,15 +705,22 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     expect(seeks()).toBe(0); // a fresh or reloaded source starts at 0: seeking before metadata breaks Ogg
   });
 
-  it("a note change frees each field's media at once", async () => {
+  it("a note change silences each field's media at once and frees it right after the new card is there", async () => {
     fakeAudio();
     const runtime = await mounted(false);
     button(0, "play").click();
     const old = audio(0);
-    runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.mp3"] }] });
-    expect(old.paused).toBe(true);
-    expect(old.hasAttribute("src")).toBe(false);
-    expect(old.isConnected).toBe(false);
+    vi.useFakeTimers();
+    try {
+      runtime.mount({ note: "n2", fields: [{ ord: 0, files: ["c.mp3"] }] });
+      expect(old.paused).toBe(true);
+      expect(old.isConnected).toBe(false);
+      expect(old.hasAttribute("src")).toBe(true); // freeing it costs time that the switch does not have (SPEC P1)
+      vi.advanceTimersByTime(300);
+      expect(old.hasAttribute("src")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Play after a stop rewinds a clip that is part-way through", async () => {
