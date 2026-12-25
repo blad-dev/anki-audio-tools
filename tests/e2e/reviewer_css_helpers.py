@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from tests.e2e.helpers import wait_for_js
+from tests.e2e.helpers import run_js, wait_for_js
 
 # The original's hostile card, with our class names, and what else a card's rules may do to every element.
 HOSTILE_CSS = """
@@ -58,7 +58,9 @@ _DIFFERENCES = """
 
 def differences_on_hostile_card(web) -> list[str]:
     """What the hostile CSS changes of the controls now on the page: "part: property plain -> hostile"."""
-    result = wait_for_js(web, f"{_DIFFERENCES.strip()}({json.dumps(HOSTILE_CSS)})", timeout=60.0)
+    # Once: a slow Mac takes seconds for it, and a question asked again and again has it done as often.
+    found = f"{_DIFFERENCES.strip()}({json.dumps(HOSTILE_CSS)})"
+    run_js(web, f"window.__differences = null; window.__differences = {found}")
+    result = wait_for_js(web, "window.__differences", timeout=90.0)
     assert result["nodes"] > 50
-    wait_for_js(web, "1", timeout=30.0)  # the page has got over it
     return result["found"]

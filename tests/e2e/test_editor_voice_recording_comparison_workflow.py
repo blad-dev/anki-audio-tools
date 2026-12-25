@@ -820,7 +820,9 @@ def test_a_change_of_the_note_from_elsewhere_ends_no_recording(anki_mw, micropho
     def change(tag: str) -> None:
         done: list[bool] = []
         operation = add_tags_to_notes(parent=anki_mw, note_ids=[note.id], space_separated_tags=tag)
-        operation.success(lambda _out: done.append(True)).run_in_background()
+        operation.success(lambda _out: done.append(True))
+        # As Anki's browser does. Its page stores each note 600 ms after loading it, over a tag that comes just then.
+        browser.editor.call_after_note_saved(operation.run_in_background)
         wait_for_condition(lambda: bool(done), timeout=10.0)
         settle()
 

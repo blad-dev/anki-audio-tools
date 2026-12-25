@@ -106,7 +106,9 @@ def test_typing_on_in_the_audio_field_keeps_the_new_file(anki_mw, view: str) -> 
         activate(editor)
         if view == "HTML":
             run_js(editor.web, "document.querySelector('.field-container[data-index=\"0\"] .plain-text-badge').click()")
-            wait_for_js_condition(editor.web, f"!!{cm}?.getValue()")  # Anki fills it in later, caret at the start
+            # Anki fills it in later, and then puts the caret at the end.
+            at_the_end = f"{cm}.getValue() && {cm}.getCursor().ch === {cm}.getValue().length"
+            wait_for_js_condition(editor.web, f"{cm}?.hasFocus() && {at_the_end}")
             run_js(editor.web, f"{cm}.focus(); {cm}.setCursor({{ line: 0, ch: 3 }})")
             wait_for_js_condition(editor.web, f"{cm}.hasFocus()")
             shown, write = f"{cm}.getValue()", f"{cm}.replaceSelection(' typed')"

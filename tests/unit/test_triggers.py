@@ -763,4 +763,4 @@ def test_a_full_disk_does_not_stop_the_edit(tmp_path: Path, caplog: pytest.LogCa
     chosen.add("a.wav", "mp3")
     assert chosen.keeps("a.wav", "mp3")
     [message] = caplog.messages
-    assert message.startswith("a chosen format is not recorded: [Errno")
+    assert message.startswith("a chosen format is not recorded: [")  # Errno, or WinError
