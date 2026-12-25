@@ -283,9 +283,9 @@ like = '⟦lower → upper⟧'
 why = "Either makes the spellings equal."
 
 [[python]]
-where = "presets.run_steps"
-like = '"output_format"\] = "?⟦"?source'
-why = "What is no format is taken as the clip's own."
+where = "triggers.Triggers.__init__"
+like = 'lambda _name, _wanted: ⟦None → 0⟧'
+why = "Nobody looks at what the listener returns."
 
 [[python]]
 where = "field_session.FieldSession.__init__"

@@ -768,6 +768,45 @@ def test_what_the_toolbar_made_is_known_although_anki_closes_first(world: World,
     assert audio_of(world.saved["Front"]) == "a.wav"
 
 
+def test_every_sound_of_the_toolbar_that_waits_is_known_when_anki_closes(world: World) -> None:
+    """Also one that the user went on from: they can take it back later."""
+    world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 1.5})]
+    for name in ("one.wav", "two.wav"):
+        world.saved["Front"] = world.clip(name)
+        world.save(by_toolbar=(name,))
+    world.triggers.stop()
+    world.work()
+    world.restart()
+    for name in ("two.wav", "one.wav"):
+        world.saved["Front"] = f"[sound:{name}]"
+        world.save()
+        world.work()
+    assert (audio_of(world.saved["Front"]), world.calls) == ("one.wav", [])
+    world.triggers.stop()  # with nothing left to do
+
+
+def test_a_graph_that_waited_when_anki_closed_says_so(world: World) -> None:
+    raw, preset = preset_rule(("faster", {"speed_step": 1.5}), target_field="Back")
+    preset["graph"]["enabled"] = True
+    world.config |= {"audio_trigger_rules": [raw], "audio_processing_presets": [preset]}
+    world.save(by_toolbar=("a.wav",))
+    world.triggers.stop()
+    (entry,) = world.state.values()
+    assert (entry["status"], entry["last_error"], entry["only_drawn"]) == ("failed", "Anki was closed", "a.wav")
+
+
+def test_nobody_has_to_listen_for_kept_formats(world: World) -> None:
+    col = SimpleNamespace(path="/c.anki2", get_note=world.note, update_note=world.update)
+    world.triggers = Triggers(col, world.artifacts, world.threads.append)
+    world.config["audio_trigger_rules"] = [
+        rule("one", event="add"),
+        rule("two", event="add", operation="volume_up", parameters={"volume_step_db": 3}),
+    ]
+    world.save("add", chosen=("a.wav",))
+    world.work()
+    assert audio_of(world.saved["Front"]) != "a.wav"
+
+
 def test_of_two_rules_the_last_one_says_what_the_user_chose_against(world: World) -> None:
     """The toolbar's note is about the format that would come out in the end."""
     last = rule("edit", parameters={"target_format": "mp3"})
@@ -809,7 +848,7 @@ def test_a_record_that_cannot_be_changed_stops_no_rule(world: World, caplog: pyt
     world.save()
     world.work()
     assert len(world.calls) == 1
-    assert [line for line in caplog.messages if "full" in line or "record" in line]
+    assert "the change of the triggers' record failed" in caplog.messages
     caplog.clear()
 
 
