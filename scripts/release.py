@@ -7,6 +7,8 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -22,6 +24,7 @@ LICENSE_NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
 CODE = (".c", ".cc", ".cpp", ".go", ".h", ".html", ".py", ".rs", ".sh")
 EXPECTED = ("ffmpeg", "lame", "libogg", "libvorbis", "opus", "rnnoise", "praat", "litert/litert", "litert/tensorflow")
 NOT_SHIPPED = ("__pycache__", "user_files", "aqe_artifacts", "meta.json", "editor-test.js")
+WAITS = (5, 15, 30, 60)  # seconds before a download is tried again
 NEEDED = (
     "__init__.py",
     "manifest.json",
@@ -144,6 +147,21 @@ def _texts(paths: Iterable[Path]) -> list[Path]:
     )
 
 
+def download(url: str) -> bytes:
+    """What is at ``url``. A server that is busy or does not answer is asked again: a build takes half an hour."""
+    for wait in (*WAITS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as answer:
+                return answer.read()
+        except OSError as error:  # HTTPError is one, too
+            gone = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code not in (408, 429)
+            if wait is None or gone:
+                raise
+            print(f"{url}: {error}; again in {wait} s")
+            time.sleep(wait)
+    raise AssertionError
+
+
 def _pinned() -> Files:
     """The texts of what is linked prebuilt and of the models, from their projects."""
     cache = THIRD_PARTY / "build" / "downloads" / "licenses"
@@ -155,8 +173,7 @@ def _pinned() -> Files:
         name, url, wanted = line.split()
         path = cache / name
         if not path.exists():
-            with urllib.request.urlopen(url, timeout=60) as answer:
-                path.write_bytes(answer.read())
+            path.write_bytes(download(url))
         found[name] = path.read_bytes()
         if hashlib.sha256(found[name]).hexdigest() != wanted:
             path.unlink()

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import sys
 import zipfile
+from email.message import Message
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 import pytest
 from snappy_audio_editor import engine_install
@@ -114,3 +117,42 @@ def test_a_library_of_an_older_build_is_not_named(tmp_path: Path) -> None:
     named = [path.name.rpartition("-")[0] for path in release.library_sources(tmp_path) if path.is_dir()]
     assert named == ["ffmpeg", "lame", "libogg", "libvorbis", "nasm", "opus", "praat_parselmouth", "rnnoise"]
     assert not any(path.name == "ffmpeg-0.0.1" for path in release.library_sources(tmp_path))
+
+
+def server(monkeypatch: pytest.MonkeyPatch, *answers: bytes | Exception) -> list[float]:
+    """Answers one request after another; the returned list gets each wait between them."""
+    left, waits = list(answers), []
+
+    def urlopen(_url: str, timeout: float) -> io.BytesIO:
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(answer)
+
+    monkeypatch.setattr(release.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(release.time, "sleep", waits.append)
+    return waits
+
+
+def http(code: int) -> HTTPError:
+    return HTTPError("https://x", code, "no", Message(), None)
+
+
+def test_a_busy_server_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits = server(monkeypatch, http(503), http(429), URLError("reset"), TimeoutError(), b"text")
+    assert release.download("https://x") == b"text"
+    assert waits == list(release.WAITS)
+
+
+def test_a_server_that_stays_busy_fails_the_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits = server(monkeypatch, *[http(503)] * (len(release.WAITS) + 1))
+    with pytest.raises(HTTPError):
+        release.download("https://x")
+    assert waits == list(release.WAITS)
+
+
+def test_a_page_that_is_gone_fails_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits = server(monkeypatch, http(404))
+    with pytest.raises(HTTPError):
+        release.download("https://x")
+    assert waits == []
