@@ -145,7 +145,10 @@ PAGE_BOX = """((node) => {
 })"""
 
 
-def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) -> None:
+def click_selector(
+    target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT, *, closed: Callable[[], bool] = lambda: False
+) -> None:
+    """``closed``: whether the click has closed the page's window. If that destroys the page, no answer comes."""
     wait_for_js(target, "1", timeout=20.0)  # a slow Mac of GitHub's took more than 5 s to open an editor's page
     deadline = time.time() + timeout
     result: list[str | None] = [None]
@@ -248,9 +251,9 @@ def click_selector(target, selector: str, timeout: float = DEFAULT_E2E_TIMEOUT) 
             """,
             _capture,
         )
-        while result[0] is None and time.time() < deadline:
+        while result[0] is None and time.time() < deadline and not closed():
             _run_event_loop_step()
-        if result[0] == "clicked":
+        if result[0] == "clicked" or closed():
             _run_event_loop_step()
             return
         _run_event_loop_step()

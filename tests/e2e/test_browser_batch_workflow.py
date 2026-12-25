@@ -369,7 +369,7 @@ def test_the_warning_is_turned_off_and_settings_shows_where(anki_mw) -> None:
         assert runtime.config()["batch_warn_before_replacing"] is False
         assert QApplication.activeModalWidget() is window  # it is not frozen under the Batch window
         wait_for_js_condition(window, POINTED, lambda state: state[1] is False, timeout=10.0)
-        press(window, "settings-cancel")
+        press(window, "settings-cancel", closed=lambda: settings._open is None)
         wait_for_condition(lambda: settings._open is None, timeout=10.0, message="Settings did not close")
 
         assert backs(anki_mw, notes) == ["der Vertrag"]  # still waiting

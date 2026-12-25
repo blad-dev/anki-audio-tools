@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -141,8 +141,8 @@ def choose(dialog: Any, name: str, value: str) -> None:
     )
 
 
-def press(dialog: Any, name: str) -> None:
-    click_selector(dialog, test_id(name), timeout=5.0)
+def press(dialog: Any, name: str, closed: Callable[[], bool] = lambda: False) -> None:
+    click_selector(dialog, test_id(name), timeout=5.0, closed=closed)
 
 
 def finish(dialog: Any, *, timeout: float = 45.0) -> list[str]:
