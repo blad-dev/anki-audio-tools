@@ -218,6 +218,21 @@ def test_a_note_told_with_the_text_of_the_one_before_has_no_toolbar_left_over(an
         wait_for_js_condition(new_editor.web, SOURCES, lambda names, left=left: names == left, timeout=5.0)
 
 
+def test_a_sound_that_was_gone_for_a_moment_has_its_toolbar_again(anki_mw, new_editor) -> None:
+    """Anki's page can have the text of the note before, without a sound, and correct it. The toolbar stayed empty."""
+    note = basic_audio_note(anki_mw, name := tone(anki_mw, "new_editor_gone.wav"))
+    configure(anki_mw)
+    show(new_editor, note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    ours = import_runtime_addon_module(".new_editor").of(new_editor)
+    said = {"load": ours._load, "writes": ours._writes, "id": str(note.id), "mid": str(note.mid)}
+    ours.told({**said, "fields": ["Prompt", *note.fields[1:]]})
+    wait_for_js_condition(new_editor.web, SOURCES, lambda names: names == [None], timeout=5.0)
+    ours.told({**said, "fields": list(note.fields)})
+    wait_for_single_controls(new_editor, name, timeout=5.0)
+    edit(anki_mw, new_editor, note, "volume-up")
+
+
 def test_a_field_of_the_note_before_that_comes_late_ends_the_toolbar_until_it_is_gone(anki_mw, new_editor) -> None:
     """Anki's page can give the note a field too many also after it was shown. Anki cannot store it then, nor can we."""
     note = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_late_field.wav"))
@@ -332,6 +347,10 @@ def test_an_answer_for_a_window_that_has_closed_is_dropped(anki_mw, new_editor) 
     assert note.web is None
     note.when_current(lambda: done.append(True), typed=False)
     assert done == []
+    # Nor does a last word of its page about a note matter any more.
+    shown = basic_audio_note(anki_mw, tone(anki_mw, "new_editor_closed.wav"))
+    note.told({"load": 1, "writes": 0, "id": str(shown.id), "mid": str(shown.mid), "fields": list(shown.fields)})
+    assert note.note is None
 
 
 def test_a_field_gets_its_toolbar_when_audio_comes_and_loses_it_when_it_goes(anki_mw, new_editor) -> None:

@@ -176,7 +176,7 @@ def _goes_on(editor: Any, note: Any, found: list[MountField]) -> bool:
     """Whether Anki only loads the shown note once more, with the same sounds: something else has changed it (a tag, a
     trigger, another window). What runs goes on then, a recording above all, and the graphs and attempts stay."""
     session = SESSIONS.get(editor)
-    if session is None or session.missed or not found or any(session.unseen.values()):
+    if session is None or session.missed or session.lost or not found or any(session.unseen.values()):
         return False
     if not _same_note(session.note, note):
         return False

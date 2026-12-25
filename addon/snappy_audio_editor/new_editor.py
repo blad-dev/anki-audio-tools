@@ -78,6 +78,8 @@ class NewEditorNote(StandIn):
         """The page has another note, other fields, or answers a question."""
         from . import editor as editor_glue
 
+        if self.web is None:
+            return  # its window has closed
         fields = [str(text) for text in said["fields"]]
         # Anki's page can have the text of the note before in this one, and correct it a moment later: the note begins
         # anew then. What the user has typed or taken out is no such correction.
