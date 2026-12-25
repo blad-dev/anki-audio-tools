@@ -106,6 +106,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C46 | **No minimum above its maximum (owner, 2026-12-24).** Settings do not save a minimum speed or volume above the maximum, and say so. The original saved it. | F-SET-01 |
 | C47 | **What others did is left alone (audit, 2026-12-24).** A change by another add-on during a batch run is not merged into the run's undo entry; the run goes on with a new entry. Several rules on one field know each other's results, and a rule does not repeat what the user undid. | F-BAT-05, F-TRG-03 |
 | C48 | **Batch writes a preset's audio back to the source field (owner, 2026-12-25).** "Audio target field" follows "Source field" until the user chooses another. The original starts on the first field, whose content, often the headword, is then lost under the audio. | F-BAT-02 |
+| C49 | **Rules leave the toolbar's results alone (owner, 2026-12-25).** A rule that changes a sound does not work on what an edit, Undo or Redo in the toolbar has put into the field, neither then nor at later edits of the note. A graph that a rule draws still follows. In the original "Faster" was applied once more after each click, and Undo was empty. | F-TRG-02, F-TRG-03 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);

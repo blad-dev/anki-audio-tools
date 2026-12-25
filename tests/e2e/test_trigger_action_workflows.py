@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,16 @@ from PyQt6.QtWidgets import QApplication
 
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
-from tests.e2e.editor_helpers import basic_audio_note, open_editor, sound_filename, type_into_field
-from tests.e2e.helpers import generate_tone, wait_for_condition, wait_for_js_condition
+from tests.e2e.editor_helpers import (
+    basic_audio_note,
+    button_selector,
+    click_and_wait_for_new_file,
+    open_editor,
+    sound_filename,
+    type_into_field,
+    wait_for_single_controls,
+)
+from tests.e2e.helpers import click_selector, generate_tone, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 from tests.e2e.test_editor_processing_presets import preset
 
@@ -72,7 +81,7 @@ def converted(anki_mw, note_id: int, previous: str) -> str:
     return sound_filename(anki_mw.col.get_note(note_id)["Front"])
 
 
-def add_note_in_add_window(anki_mw, audio: str) -> int:
+def add_note_in_add_window(anki_mw, audio: str, first: Callable[[Any], None] = lambda _editor: None) -> int:
     from aqt.addcards import AddCards
 
     window = AddCards(anki_mw)
@@ -83,6 +92,7 @@ def add_note_in_add_window(anki_mw, audio: str) -> int:
         window.set_note(note, anki_mw.col.decks.id("Default"))
         web = window.editor.web
         wait_for_js_condition(web, 'typeof saveNow === "function"', lambda ready: ready is True, timeout=10.0)
+        first(window.editor)
         window.addButton.click()
         wait_for_condition(lambda: window._last_added_note is not None, timeout=10.0, message="no note was added")
         wait_for_condition(
@@ -149,6 +159,46 @@ def test_the_rule_runs_for_the_note_that_was_edited_not_for_the_next_one(anki_mw
         converted(anki_mw, int(edited.id), sources[0].name)
         QTest.qWait(750)
         assert anki_mw.col.get_note(following.id)["Front"] == f"Prompt [sound:{sources[1].name}]"
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_rule_leaves_the_toolbars_results_alone_and_undo_goes_back(anki_mw) -> None:
+    """After Volume + the rule made the clip faster once more, and Undo was empty (owner, 2026-12-25)."""
+    media = Path(anki_mw.col.media.dir())
+    source = media / "trigger-toolbar.wav"
+    generate_tone(source, 0.5)
+    faster = rule(anki_mw, "e2e-faster", "edit", operation="faster", parameters={"speed_step": 1.5})
+    configure(anki_mw, audio_trigger_rules=[faster])
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+
+    def stays(name: str) -> None:
+        wait_for_condition(
+            lambda: sound_filename(anki_mw.col.get_note(note.id)["Front"]) == name, message="the toolbar's file"
+        )
+        QTest.qWait(1500)
+        assert sound_filename(anki_mw.col.get_note(note.id)["Front"]) == name
+        assert len(list(media.glob("trigger-toolbar_*"))) == 1, "the rule made a file"
+
+    try:
+        wait_for_single_controls(editor, source.name)
+        louder = click_and_wait_for_new_file(editor, editor.note, media, "volume-up", source.name)
+        stays(louder)
+        type_into_field(editor, "typed", 1, leave=True)
+        wait_for_condition(lambda: "typed" in anki_mw.col.get_note(note.id)["Back"], message="the text was not saved")
+        stays(louder)
+        click_selector(editor.web, button_selector("undo"))
+        stays(source.name)
+        other = media / "trigger-other.wav"
+        generate_tone(other, 0.6)
+        editor.note["Front"] = f"[sound:{other.name}]"
+        editor._save_current_note()
+        wait_for_condition(
+            lambda: sound_filename(anki_mw.col.get_note(note.id)["Front"]) not in (other.name, source.name, louder),
+            message="the rule did not work on a sound from elsewhere",
+        )
     finally:
         editor.set_note(None)
         parent.close()
@@ -266,3 +316,25 @@ def test_anki_does_not_wait_for_a_triggers_engine(anki_mw, monkeypatch) -> None:
     finally:
         go_on.set()
     wait_for_condition(lambda: ".mp3" in anki_mw.col.get_note(note_id).fields[0], message="the trigger's file")
+
+
+@pytest.mark.allow_native_playback("stop")
+def test_a_rule_for_edits_leaves_what_the_toolbar_made_in_the_add_window(anki_mw) -> None:
+    media = Path(anki_mw.col.media.dir())
+    source = media / "trigger-adding.wav"
+    generate_tone(source, 0.5)
+    faster = rule(anki_mw, "e2e-faster", "edit", operation="faster", parameters={"speed_step": 1.5})
+    configure(anki_mw, audio_trigger_rules=[faster])
+    made: list[str] = []
+
+    def louder(editor: Any) -> None:
+        wait_for_single_controls(editor, source.name)
+        made.append(click_and_wait_for_new_file(editor, editor.note, media, "volume-up", source.name))
+
+    note_id = add_note_in_add_window(anki_mw, source.name, louder)
+    wait_for_condition(
+        lambda: state_entry(anki_mw, note_id, "e2e-faster").get("last_handled_field_filename") == made[0],
+        message="the rule does not know the sound",
+    )
+    assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == made[0]
+    assert len(list(media.glob("trigger-adding_*"))) == 1, "the rule made a file"

@@ -98,10 +98,10 @@ class World:
         (self.media / path.name).write_bytes(path.read_bytes())
         return path.name
 
-    def save(self, event: str = "edit") -> int:
-        """The note was saved: how many jobs that makes."""
+    def save(self, event: str = "edit", by_toolbar: tuple[str, ...] = ()) -> int:
+        """The note was saved: how many jobs that makes. ``by_toolbar``: the files our toolbar put into it."""
         tools = Tools(self.config, self.media, self.out, lambda n: self.folder / n, self.call, self.add_media)
-        jobs = jobs_for(event, Note(self.saved), self.config, lambda: tools)
+        jobs = jobs_for(event, Note(self.saved), self.config, lambda: tools, by_toolbar)
         self.triggers.add(jobs)
         return len(jobs)
 
@@ -572,3 +572,54 @@ def test_a_graph_follows_the_rule_that_changes_its_sound(world: World) -> None:
     world.work()
     methods = [method for method, _params in world.calls]
     assert methods == ["svg", "render", "svg"] and world.calls[-1][1]["path"].endswith(audio_of(world.saved["Front"]))
+
+
+def test_what_the_toolbar_made_is_left_alone_also_later(world: World) -> None:
+    """A click on Volume + made the clip faster once more, and the toolbar's Undo was empty."""
+    world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 1.5})]
+    world.save()
+    world.work()
+    world.saved["Front"] = world.clip("louder.wav")
+    world.save(by_toolbar=("louder.wav",))
+    world.work()
+    assert (audio_of(world.saved["Front"]), len(world.calls)) == ("louder.wav", 1)
+    world.restart()
+    world.saved["Back"] = "new text"
+    world.save()
+    world.work()
+    assert (audio_of(world.saved["Front"]), len(world.calls)) == ("louder.wav", 1)
+    world.saved["Front"] = world.clip("other.wav")
+    world.save(by_toolbar=("louder.wav",))
+    world.work()
+    assert len(world.calls) == 2, "a sound from elsewhere is worked on"
+
+
+def test_a_click_in_the_toolbar_ends_the_work_on_the_sound_before(world: World) -> None:
+    world.config["audio_trigger_rules"] = [rule(operation="faster", parameters={"speed_step": 1.5})]
+
+    def click() -> None:
+        world.saved["Front"] = world.clip("louder.wav")
+        world.save(by_toolbar=("louder.wav",))
+
+    world.during = click
+    world.save()
+    world.work()
+    assert (audio_of(world.saved["Front"]), len(world.calls)) == ("louder.wav", 1)
+
+
+@pytest.mark.parametrize("with_steps", [False, True])
+def test_a_graph_follows_what_the_toolbar_made(world: World, with_steps: bool) -> None:
+    """Else it shows the sound before. A preset that also changes the sound only draws then."""
+    if with_steps:
+        steps = [{"id": "s", "operation": "faster", "parameters": {"speed_step": 1.5}}]
+        preset = {"id": "p", "name": "P", "steps": steps, "graph": {"enabled": True, "parameters": GRAPH}}
+        world.config["audio_processing_presets"] = [preset]
+        made = rule(action_type="preset", operation=None, preset_id="p", target_field="Back", parameters={})
+    else:
+        made = graph_rule()
+    world.config["audio_trigger_rules"] = [made]
+    for _ in range(2):
+        world.save(by_toolbar=("a.wav",))
+        world.work()
+        assert [method for method, _params in world.calls] == ["svg"]
+        assert audio_of(world.saved["Front"]) == "a.wav" and world.saved["Back"].startswith("<img")

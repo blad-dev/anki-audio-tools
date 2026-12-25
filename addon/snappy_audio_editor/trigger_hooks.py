@@ -17,6 +17,7 @@ BY_A_TRIGGER = object()  # who made a change, for Anki's operation_did_execute
 
 _triggers: Triggers | None = None
 _changed: dict[int, Any] = {}  # what editors were given since the last operation
+_by_toolbar: dict[int, dict[str, Any]] = {}  # files by note, 0 in Add windows, with the rules there were then
 
 
 def on_note_added(note: Any) -> None:
@@ -47,6 +48,11 @@ def on_operation(initiator: Any) -> None:
         _run("edit", note)
 
 
+def on_toolbar_edit(note: Any, name: str) -> None:
+    """The toolbar puts ``name`` into the note, by an edit, Undo or Redo: no rule changes that sound (SPEC C48)."""
+    _by_toolbar.setdefault(note.id, {})[name] = runtime.config().get(KEY)
+
+
 def on_note_edited(note: Any) -> None:
     _run("edit", note)
 
@@ -55,13 +61,22 @@ def _run(event: str, note: Any) -> None:
     global _triggers
     assert mw is not None
     config = runtime.config()
+    if event == "add" and 0 in _by_toolbar:
+        _by_toolbar[note.id] = dict(_by_toolbar[0])
+    made = [name for name, rules in _by_toolbar.get(note.id, {}).items() if rules == config.get(KEY)]
     if mw.col is None or not config.get(KEY):
         return
     if _triggers is None or _triggers.col is not mw.col:
         _triggers = Triggers(mw.col, runtime.USER_FILES, _start, _alone)
         _triggers.on_changes = lambda changes: runtime.run_on_main(lambda: _publish(changes))
     triggers = _triggers
-    jobs = jobs_for(event, note, config, lambda: runtime.batch_tools(config))
+
+    def tools() -> Any:
+        return runtime.batch_tools(config)
+
+    jobs = jobs_for(event, note, config, tools, made if event == "edit" else ())
+    if event == "add" and made:  # the rules for edits know them from now on
+        jobs = [job for job in jobs_for("edit", note, config, tools, made) if job.leaves] + jobs
     if jobs:
         from .editor_session import model_keeper
 
@@ -140,3 +155,4 @@ def shutdown() -> None:
         _triggers.stop()
         _triggers = None
     _changed.clear()
+    _by_toolbar.clear()

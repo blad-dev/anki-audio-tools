@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from anki.utils import int_version
 from aqt import mw
 
-from . import reviewer, runtime
+from . import reviewer, runtime, trigger_hooks
 from .errors import (
     AQE_MEDIA_CURRENT_FIELD_AUDIO_MISSING,
     AQE_MEDIA_REFERENCED_AUDIO_MISSING,
@@ -369,6 +369,7 @@ def write_field(editor: Any, ord_: int, new_html: str) -> None:
 
 def show_file(editor: Any, fs: FieldSession, token: str, new_html: str, text: str) -> None:
     """Put ``fs.current_filename`` in the field and the page, with ``text`` as status and the new history."""
+    trigger_hooks.on_toolbar_edit(editor.note, fs.current_filename)
     write_field(editor, fs.ord, new_html)
     name = fs.current_filename
     fs.mtime_ns = mtime_ns(name)  # one stat: a later change on disk resets the history (F-HIS-01)

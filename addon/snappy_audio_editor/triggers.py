@@ -24,7 +24,7 @@ from .sound_refs import select_first_sound_reference
 from .toolbar import GRAPH_DEFAULTS, quick_value
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Container, Iterable, Mapping
 
     from .batch import Result, Tools
 
@@ -129,6 +129,13 @@ class Job(NamedTuple):
     rule: Rule
     audio: str  # the source field's file when the note was saved
     tools: Tools
+    by_toolbar: bool = False  # the user made ``audio`` with the toolbar
+
+    @property
+    def leaves(self) -> bool:
+        """Whether there is nothing to do but remember the sound: the user chose it, and can undo it (SPEC C48)."""
+        preset = self.rule.request.preset
+        return self.by_toolbar and _changes_its_sound(self.rule) and (preset is None or preset.graph is None)
 
     @property
     def key(self) -> str:
@@ -136,8 +143,10 @@ class Job(NamedTuple):
         return json.dumps([self.note_id, self.rule.id, self.rule.request.source_field], separators=(",", ":"))
 
 
-def jobs_for(event: str, note: Any, config: dict[str, Any], tools: Callable[[], Tools]) -> list[Job]:
-    """What the rules want done with a note that was added or edited."""
+def jobs_for(
+    event: str, note: Any, config: dict[str, Any], tools: Callable[[], Tools], by_toolbar: Container[str] = ()
+) -> list[Job]:
+    """What the rules want done with a note that was added or edited. ``by_toolbar``: files the toolbar put into it."""
     if not config.get(KEY):
         return []
     kind = note.note_type() or {}
@@ -148,7 +157,7 @@ def jobs_for(event: str, note: Any, config: dict[str, Any], tools: Callable[[], 
             continue
         audio = audio_of(note[rule.request.source_field]) if rule.request.source_field in note else None
         if audio is not None:
-            jobs.append(Job(int(note.id), rule, audio, tools()))
+            jobs.append(Job(int(note.id), rule, audio, tools(), audio in by_toolbar))
     return jobs
 
 
@@ -300,7 +309,13 @@ class Triggers:
         fields = dict(self.col.get_note(job.note_id).items())
         if audio_of(fields.get(job.rule.request.source_field, "")) != job.audio or self._state.handled(job):
             return
-        result = process_note(job.note_id, fields, job.rule.request, _tools_of(job), replaced_by_image)
+        beside, request = self._beside(job) if _changes_its_sound(job.rule) else None, job.rule.request
+        if job.leaves:
+            self._state.done(job, job.audio, None, beside)
+            return
+        if job.by_toolbar and beside is not None and request.preset is not None:  # only the graph is to follow
+            request = request._replace(preset=request.preset._replace(steps=()), audio_target_field=None)
+        result = process_note(job.note_id, fields, request, _tools_of(job), replaced_by_image)
         if self.obsolete(job):
             return
         changes = None
@@ -310,15 +325,16 @@ class Triggers:
                 return  # the note has other audio now: this result is not about it
             result, changes = written
         handled = self._handled(job, result)
-        beside = None
-        if _changes_its_sound(job.rule):
-            field = job.rule.request.source_field
-            rules = (rule for rule in read_rules(job.tools.config) if rule.request.source_field == field)
-            beside = [job._replace(rule=rule).key for rule in rules if _changes_its_sound(rule)]
         self._state.done(job, handled, None if handled is not None else result.message, beside)
         logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
         if changes is not None:
             self.on_changes(changes)
+
+    def _beside(self, job: Job) -> list[str]:
+        """The keys of all rules that change the sound of the job's field."""
+        field = job.rule.request.source_field
+        rules = (rule for rule in read_rules(job.tools.config) if rule.request.source_field == field)
+        return [job._replace(rule=rule).key for rule in rules if _changes_its_sound(rule)]
 
     def _store(self, job: Job, result: Result) -> tuple[Result, Any] | None:
         """The user may have saved the note meanwhile, so it is read and written in one go."""
