@@ -87,6 +87,38 @@ function titleOf(node: HTMLElement): string {
   return node.title;
 }
 
+describe("the graph's Play button while a sound plays (F-GRA-03)", () => {
+  const looks = () => {
+    const [bar, graph] = Array.from(root().querySelectorAll<HTMLElement>('[data-sae-command="play"]:not(.sae-selection-toolbar *)'));
+    return [bar.textContent, graph.getAttribute("aria-label"), graph.innerHTML];
+  };
+
+  it("shows what goes on when the graph appears, not when it was prepared", async () => {
+    vi.spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], test: true, graph: true } as unknown as MountData);
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(1));
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    runtime.receive(track("a.wav"));
+    const [bar, label, playing] = looks();
+    expect([bar, label]).toEqual(["Pause", "Pause"]);
+    root().querySelector<HTMLButtonElement>('[data-sae-command="play"]')!.click();
+    expect(looks()[1]).not.toBe("Pause");
+    expect(looks()[2]).not.toBe(playing);
+  });
+
+  it("does not go on showing Pause when the sound ended before the graph appeared", async () => {
+    vi.spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const runtime = await loadRuntime();
+    runtime.mount({ note: "n1", fields: [{ ord: 0, files: ["a.wav"] }], play: { repeat: false, pause: 0 }, hear: true, test: true, graph: true } as unknown as MountData);
+    await vi.waitFor(() => expect(analyzeCommands()).toHaveLength(1));
+    expect(root().querySelector('[data-sae-command="play"]')!.textContent).toBe("Pause");
+    root().querySelector("audio")!.dispatchEvent(new Event("ended"));
+    runtime.receive(track("a.wav"));
+    expect(looks().slice(0, 2)).toEqual(["Play", "Play"]);
+  });
+});
+
 describe("the series the graph draws", () => {
   it("formats times as the original did: ms below 2 s, seconds with two decimals above", () => {
     expect(formatTime(0, 1999)).toBe("0 ms");

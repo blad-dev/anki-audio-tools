@@ -116,12 +116,7 @@ export class FieldGraph {
       play.className = "sae-graph-play";
       play.dataset.saeCommand = "play";
       play.dataset.testid = `sae-graph-play-${ord}`;
-      play.setAttribute(
-        "aria-label",
-        field.state === "playing" ? t`Pause` : GRAPH_TEXT.play,
-      );
       play.title = toolbarPlay.title;
-      play.innerHTML = icon(field.state === "playing" ? "pause" : "play");
       actions.append(play);
     }
     const plot = (this.plot = document.createElement("div"));
@@ -180,10 +175,16 @@ export class FieldGraph {
     this.syncSelection();
   }
 
-  /** Puts the area into the page, locked if the toolbar is: it may have locked since the area was built. */
+  /** Puts the area into the page. Its Play is locked if the toolbar is, and says whether the sound plays: both may
+   * have changed since the area was built. */
   attach(): void {
     const play = this.node.querySelector<HTMLButtonElement>(".sae-graph-play");
-    if (play) play.disabled = this.field.root.dataset.busy === "true";
+    if (play) {
+      const playing = this.field.state === "playing";
+      play.disabled = this.field.root.dataset.busy === "true";
+      play.setAttribute("aria-label", playing ? t`Pause` : GRAPH_TEXT.play);
+      play.innerHTML = icon(playing ? "pause" : "play");
+    }
     this.field.status.before(this.node);
   }
 
