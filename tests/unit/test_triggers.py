@@ -734,7 +734,38 @@ def test_the_other_rules_and_steps_keep_the_format_the_user_chose(world: World) 
     world.work()
     made = [params["output_stem"] + ".wav" for _method, params in world.calls]
     assert len(made) == 2 and audio_of(world.saved["Front"]) == made[-1]
-    assert world.kept == [(made[0], "mp3")]
+    assert world.kept == [(name, "mp3") for name in made]
+
+
+def test_a_rule_that_makes_an_mp3_itself_keeps_no_other_format(world: World) -> None:
+    """Reduce Size does not convert for the format's sake, so it works on a chosen WAV as on every other."""
+    world.config["audio_trigger_rules"] = [rule("one", event="add"), rule("two", event="add", operation="reduce_size")]
+    world.save("add", chosen=("a.wav",))
+    world.work()
+    assert [params["format"] for _method, params in world.calls] == ["mp3"] and world.kept == []
+
+
+@pytest.mark.parametrize("graph", [False, True])
+@pytest.mark.parametrize("when", ["waiting", "working"])
+def test_what_the_toolbar_made_is_known_although_anki_closes_first(world: World, graph: bool, when: str) -> None:
+    """The rule's job still waited behind a slow one, and only this Anki knew whose sound it was (SPEC C49)."""
+    raw, preset = preset_rule(("faster", {"speed_step": 1.5}), target_field="Back" if graph else None)
+    preset["graph"]["enabled"] = graph
+    world.config |= {"audio_trigger_rules": [raw], "audio_processing_presets": [preset]}
+    world.save(by_toolbar=("a.wav",))
+    if when == "working":
+        world.during = world.triggers.stop
+        world.work()
+        world.during = lambda: None
+    else:
+        world.triggers.stop()
+        world.work()
+    world.restart()
+    world.calls.clear()
+    world.save()
+    world.work()
+    assert [method for method, _params in world.calls] == (["svg"] if graph else [])
+    assert audio_of(world.saved["Front"]) == "a.wav"
 
 
 def test_of_two_rules_the_last_one_says_what_the_user_chose_against(world: World) -> None:

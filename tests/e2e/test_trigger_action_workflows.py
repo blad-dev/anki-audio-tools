@@ -469,6 +469,7 @@ def test_a_format_chosen_in_the_add_window_stays_when_the_note_is_added(anki_mw)
         type_into_field(editor, "typed", 1, leave=True)
         QTest.qWait(1200)
         assert shown() == by_rule
+        assert click_and_wait_for_new_file(editor, editor.note, media, "faster", by_rule).endswith(".wav")
     finally:
         editor.set_note(None)
         parent.close()

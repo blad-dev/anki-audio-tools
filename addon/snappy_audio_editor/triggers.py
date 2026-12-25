@@ -134,7 +134,7 @@ class Job(NamedTuple):
     audio: str  # the source field's file when the note was saved
     tools: Tools
     by_toolbar: bool = False  # the user made ``audio`` with the toolbar
-    chosen_over: str | None = None  # the format this rule wants, when the user chose the one of ``audio``
+    chosen_over: str | None = None  # the format that the rules want, when the user chose the one of ``audio``
 
     @property
     def steps(self) -> tuple[Step, ...]:
@@ -143,7 +143,9 @@ class Job(NamedTuple):
         if self.by_toolbar:
             return ()
         steps = _steps(self.rule.request)
-        return steps if self.chosen_over is None else tuple(step for step in steps if step.operation not in FORMATS)
+        if self.chosen_over is None or chosen_format(steps, self.tools.config) is None:
+            return steps
+        return tuple(step for step in steps if step.operation not in FORMATS)
 
     @property
     def leaves(self) -> bool:
@@ -177,10 +179,8 @@ def jobs_for(
         field = rule.request.source_field
         audio = audio_of(note[field]) if field in note else None
         if audio is not None:
-            over = None
-            if chosen_format(_steps(rule.request), config) is not None:
-                wanted = wanted_format(note, field, audio, config, new=event == "add")
-                over = wanted if wanted is not None and keeps(audio, wanted) else None
+            wanted = wanted_format(note, field, audio, config, new=event == "add")
+            over = wanted if wanted is not None and keeps(audio, wanted) else None
             jobs.append(Job(int(note.id), rule, audio, tools(), audio in by_toolbar, over))
     return jobs
 
@@ -359,6 +359,8 @@ class Triggers:
         self._state: State | None = None
         self._queue: deque[Job] = deque()
         self._lock = threading.Lock()
+        self._current: Job | None = None
+        self._recording = threading.RLock()  # for the state, which the end of Anki uses on the main thread
         self._running = False
         self._stopped = False
         self._first: deque[Callable[[], None]] = deque()
@@ -376,8 +378,9 @@ class Triggers:
         anew; the jobs that wait stay."""
 
         def change() -> None:
-            self._state = None
-            work()
+            with self._recording:
+                self._state = None
+                work()
 
         with self._lock:
             self._first.append(change)
@@ -391,10 +394,24 @@ class Triggers:
             self._start(self._work)
 
     def stop(self) -> None:
-        """Anki is closing the collection."""
+        """Anki is closing the collection. Only it knows which sounds the toolbar made, so that is recorded now."""
         with self._lock:
             self._stopped = True
+            left = [job for job in (self._current, *self._queue) if job is not None and job.by_toolbar]
             self._queue.clear()
+        for job in left:
+            if _changes_its_sound(job.rule):
+                self._record(job, job.audio if job.leaves else None, "Anki was closed", self._beside(job))
+
+    def _record(self, job: Job, handled: str | None, error: str | None, beside: Iterable[str] | None) -> None:
+        with self._recording:
+            self._known().done(job, handled, None if handled is not None else error, beside)
+
+    def _known(self) -> State:
+        with self._recording:
+            if self._state is None:
+                self._state = State(self._folder, str(self.col.path))
+            return self._state
 
     def obsolete(self, job: Job) -> bool:
         """Whether the note was saved with other audio, or the rule changed, since ``job`` was made: the latest wins."""
@@ -408,10 +425,11 @@ class Triggers:
     def _work(self) -> None:
         while True:
             with self._lock:
+                self._current = None
                 if not self._first and not self._queue:
                     self._running = False
                     return
-                job = None if self._first else self._queue.popleft()
+                job = self._current = None if self._first else self._queue.popleft()
                 work = self._first.popleft() if job is None else partial(self._run, job)
             what = (
                 "the change of the triggers' record" if job is None else f"trigger {job.rule.id} on note {job.note_id}"
@@ -422,16 +440,15 @@ class Triggers:
                 logger.exception("%s failed", what)
 
     def _run(self, job: Job) -> None:
-        if self._state is None:
-            self._state = State(self._folder, str(self.col.path))
+        state = self._known()
         fields = dict(self.col.get_note(job.note_id).items())
-        if audio_of(fields.get(job.rule.request.source_field, "")) != job.audio or self._state.handled(job):
+        if audio_of(fields.get(job.rule.request.source_field, "")) != job.audio or state.handled(job):
             return
-        if self._state.only_drawn(job):
+        if state.only_drawn(job):
             job = job._replace(by_toolbar=True)
         beside, request = self._beside(job) if _changes_its_sound(job.rule) else None, job.rule.request
         if job.leaves:
-            self._state.done(job, job.audio, None, beside)
+            self._record(job, job.audio, None, beside)
             return
         if beside is not None and request.preset is not None:
             request = request._replace(preset=request.preset._replace(steps=job.steps))
@@ -445,7 +462,7 @@ class Triggers:
                 return  # the note has other audio now: this result is not about it
             result, changes = written
         handled = self._handled(job, result)
-        self._state.done(job, handled, None if handled is not None else result.message, beside)
+        self._record(job, handled, result.message, beside)
         logger.info("trigger %s: %s note %s: %s", job.rule.id, result.status, job.note_id, result.message)
         if changes is not None:
             self.on_changes(changes)
@@ -481,7 +498,7 @@ class Triggers:
         if result.status != "written" or source not in result.fields:
             return job.audio
         made = audio_of(result.fields[source][1])
-        if made is not None and job.chosen_over is not None:
+        if made is not None and job.chosen_over is not None and not made.lower().endswith(f".{job.chosen_over}"):
             self.on_format_kept(made, job.chosen_over)
         if made is not None:
             with self._lock:  # the rules after this one go on with the new file
