@@ -8,6 +8,7 @@ import shutil
 import sys
 import zipfile
 from email.message import Message
+from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
@@ -139,7 +140,7 @@ def http(code: int) -> HTTPError:
 
 
 def test_a_busy_server_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    waits = server(monkeypatch, http(503), http(429), URLError("reset"), TimeoutError(), b"text")
+    waits = server(monkeypatch, http(503), http(429), URLError("reset"), IncompleteRead(b"te"), b"text")
     assert release.download("https://x") == b"text"
     assert waits == list(release.WAITS)
 

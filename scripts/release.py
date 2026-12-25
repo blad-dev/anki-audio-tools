@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Iterable, Iterator
+from http.client import HTTPException
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,7 +154,7 @@ def download(url: str) -> bytes:
         try:
             with urllib.request.urlopen(url, timeout=60) as answer:
                 return answer.read()
-        except OSError as error:  # HTTPError is one, too
+        except (OSError, HTTPException) as error:  # HTTPError is an OSError, an answer that breaks off is none
             gone = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code not in (408, 429)
             if wait is None or gone:
                 raise
