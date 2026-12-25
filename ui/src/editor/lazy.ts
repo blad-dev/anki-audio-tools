@@ -78,7 +78,7 @@ import {
 import { BUTTON_TITLES, HUM_TITLE, PAUSES_TITLE, SHARE_TITLE, addTitles, compressTitle, convertTitle, denoiseTitle, syncTitles } from "./titles";
 import { keyText } from "../shared/keys";
 import { t } from "../shared/t";
-import { TEXT, SAVED_MS, GRAPH_KEYS, CHOICES, NumberKind, NUMBERS, COUNTDOWN, numberKey, COMPARE, STOPPABLE_MS, ADVANCE, AFTER, PACE, QUICK, clampNumber, isNumberKind, STYLE, OpenMenu, SourceInfo, LISTS, pageConfig } from "./menu-specs";
+import { TEXT, SAVED_MS, GRAPH_KEYS, CHOICES, NumberKind, NUMBERS, COUNTDOWN, numberKey, COMPARE, STOPPABLE_MS, ADVANCE, AFTER, PACE, PACES, QUICK, clampNumber, isNumberKind, STYLE, OpenMenu, SourceInfo, LISTS, pageConfig } from "./menu-specs";
 
 class SplitMenus implements Menus {
   readonly commands: Commands;
@@ -532,6 +532,11 @@ class SplitMenus implements Menus {
     const fields = Array.from(document.querySelectorAll(".sae-controls"), (root) => this.host.fieldFor(root)).filter((field) => field?.filename);
     const field = fields.find((each) => each!.root.contains(active) || each!.root.previousElementSibling?.contains(active)) ?? fields[0];
     if (!field) return;
+    if (command === "play-from-start") {
+      const heard = fields.find((each) => each!.state === "playing") ?? fields.find((each) => each!.state === "paused");
+      this.host.playFromStart(heard ?? field); // before what one types in
+      return;
+    }
     if (command === "compare-recording" || command === "copy-recording" || command === "record-voice") {
       this.voices.key(field, command);
       return;
@@ -746,7 +751,7 @@ class SplitMenus implements Menus {
       "data-sae-after": "",
       "data-testid": `sae-split-${ord}-play-auto-advance-repeats`,
     });
-    const pace = h("input", { type: "range", min: "50", max: "100", step: "5", "aria-label": TEXT.pace, "data-sae-pace": "", "data-testid": `sae-split-${ord}-play-speed` });
+    const pace = h("input", { type: "range", min: "0", max: String(PACES.length - 1), step: "1", "aria-label": TEXT.pace, "data-sae-pace": "", "data-testid": `sae-split-${ord}-play-speed` });
     menu.node.replaceChildren(
       this.head(t`Play`, `sae-split-${ord}-play-save-default`),
       this.description(TEXT.playDescription, VIDEOS.play),
@@ -764,12 +769,13 @@ class SplitMenus implements Menus {
     this.syncPace(menu);
   }
 
-  // Slower playback of the file as it is (SPEC C19).
+  // Slower or faster playback of the file as it is (SPEC C19). A value from Settings between two stops shows at the next one.
   private syncPace(menu: OpenMenu): void {
     const input = menu.node.querySelector<HTMLInputElement>("[data-sae-pace]");
     if (!input) return;
     const value = this.host.quickValue(menu.field.ord, PACE);
-    input.value = String(value);
+    input.value = String(PACES.findIndex((stop) => stop >= value));
+    input.setAttribute("aria-valuetext", `${value} %`);
     syncPin(input, `${value} %`);
   }
 
@@ -1111,7 +1117,7 @@ class SplitMenus implements Menus {
       return;
     }
     if (input?.dataset.saePace !== undefined && menu?.node.contains(input)) {
-      this.setPace(menu, Number(input.value));
+      this.setPace(menu, PACES[Number(input.value)]);
       return;
     }
     if (input?.dataset.saeAfter !== undefined && menu?.node.contains(input)) {

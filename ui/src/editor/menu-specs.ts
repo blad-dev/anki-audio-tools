@@ -40,7 +40,7 @@ export const TEXT = {
   pausePart: t`Pause selection`,
   busy: t`Wait for the current audio operation to finish.`,
   pace: t`Playback speed`,
-  paceTitle: t`Plays the audio slower, at the same pitch. The file stays as it is.`,
+  paceTitle: t`Plays the audio slower or faster, at the same pitch. The file stays as it is.`,
   repeat: t`Repeat`,
   repeatTitle: t`Repeat selected region, or the whole graph when no region is selected.`,
   repeatPause: t`Pause between repeats`,
@@ -134,6 +134,8 @@ export const STOPPABLE_MS = 800; // what ends sooner needs no Stop
 export const ADVANCE = "chorusing_auto_advance_by_default";
 export const AFTER = "chorusing_auto_advance_repeats";
 export const PACE = "playback_speed_percent";
+// The slider's stops: close together where one listens, far apart towards what Chromium can just play. 100 is the middle.
+export const PACES = [7, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 175, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1600];
 export interface QuickSpec {
   description: string;
   video: string;

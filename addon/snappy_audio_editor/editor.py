@@ -115,6 +115,7 @@ COMMANDS = frozenset(
 # The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
+_PLAYS: weakref.WeakSet[Any] = weakref.WeakSet()  # the browsers whose editor may play without a click
 _CARDS: weakref.WeakKeyDictionary[Any, int | None] = weakref.WeakKeyDictionary()  # what each browser shows
 _COMING: weakref.WeakSet[Any] = weakref.WeakSet()  # editors whose page starts to load only now
 # The editors whose page knows that the engine cannot work yet.
@@ -186,7 +187,9 @@ def _plays_by_itself(editor: Any) -> bool:
         return False
     if current_config().get("play_on_open", True) is not True:
         return False
-    editor.web.setPlaybackRequiresGesture(False)  # else Chromium plays nothing before the first click on the page
+    if browser not in _PLAYS:
+        _PLAYS.add(browser)
+        editor.web.setPlaybackRequiresGesture(False)  # else Chromium plays nothing before the first click on the page
     return True
 
 

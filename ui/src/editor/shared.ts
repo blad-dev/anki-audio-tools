@@ -123,6 +123,7 @@ export interface MenuHost {
   setPause(field: FieldControls, seconds: number): void;
   /** What a press on the toolbar's Play does. */
   playPause(field: FieldControls): void;
+  playFromStart(field: FieldControls): void;
   /** The page still has the field. */
   shows(field: FieldControls): boolean;
   /** The field whose toolbar holds ``target``. */

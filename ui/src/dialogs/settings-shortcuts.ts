@@ -23,15 +23,16 @@ const TAKEN = new Set(
 
 type Command = ToolbarCommand | KeyCommand;
 // Those without a button in the toolbar stand where they belong (SPEC C31).
-const COMMANDS: readonly Command[] = [...TOOLBAR_COMMAND_VALUES.flatMap((command): Command[] => (command === "show-recording-file" ? [command, "compare-recording", "copy-recording"] : [command])), "stop"];
+const COMMANDS: readonly Command[] = [...TOOLBAR_COMMAND_VALUES.flatMap((command): Command[] => (command === "play" ? [command, "play-from-start"] : command === "show-recording-file" ? [command, "compare-recording", "copy-recording"] : [command])), "stop"];
 const OTHERS: Readonly<Record<KeyCommand, readonly [string, string]>> = {
+  "play-from-start": [t`Play from the beginning`, svgIcon("rotate-ccw", '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>')],
   "compare-recording": [t`Compare`, icon("play")],
   "copy-recording": [t`Copy yours to field`, icon("copy")],
   stop: [t`Stop what runs`, svgIcon("square", '<rect width="18" height="18" x="3" y="3" rx="2" fill="currentColor"/>')],
 };
 
 const named = (command: Command): readonly [string, string] => {
-  if (command === "compare-recording" || command === "copy-recording" || command === "stop") return OTHERS[command];
+  if (command === "play-from-start" || command === "compare-recording" || command === "copy-recording" || command === "stop") return OTHERS[command];
   if (command === "copy-selection" || command === "delete-selection" || command === "delete-rest") return [REGION_BUTTONS[command][0], REGION_BUTTONS[command][2]];
   return [BUTTONS[command][0], icon(BUTTONS[command][1])];
 };

@@ -48,7 +48,7 @@ Play the word, select a part of it, and copy that part beside it:
 
 ### Hear and see the pitch
 
-The graph shows pitch and loudness, measured by [Praat](https://www.praat.org), the tool phoneticians use. Click to place the cursor, drag with Shift to select, repeat a part, or set markers and go through a sentence piece by piece. The Play menu slows playback down without changing the file.
+The graph shows pitch and loudness, measured by [Praat](https://www.praat.org), the tool phoneticians use. Click to place the cursor, drag with Shift to select, repeat a part, or set markers and go through a sentence piece by piece. The Play menu plays slower or faster without changing the file.
 
 ### Compare your own voice
 
@@ -93,6 +93,7 @@ Show only the buttons you use, as text or icons, with a preview of your toolbar.
 | | Linux, Windows | macOS |
 |---|---|---|
 | Play, pause | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> |
+| Play from the beginning | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>U</kbd> |
 | Graph | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> |
 | Record, stop | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> |
 | Compare | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>L</kbd> |

@@ -161,24 +161,59 @@ def test_a_right_click_on_the_selection_copies_it_into_another_field(anki_mw) ->
         parent.close()
 
 
-def test_slower_playback_keeps_the_file_and_takes_longer(anki_mw) -> None:
+@pytest.mark.parametrize("percent", [7, 50, 200])
+def test_playback_at_another_speed_keeps_the_file_and_takes_that_much_longer(anki_mw, percent: int) -> None:
     source = real_clip(anki_mw)
     note = basic_audio_note(anki_mw, source.name)
-    configure(anki_mw, repeat_playback_by_default=False, playback_speed_percent=50)
+    configure(anki_mw, repeat_playback_by_default=False, playback_speed_percent=percent)
     editor, parent = open_editor(anki_mw, note)
     try:
         wait_for_single_controls(editor, source.name)
         trusted_click(editor, button_selector("play"))
         wait_for_playback(editor, lambda state: state["state"] == "playing")
         rate = "(() => { const a = window.__snappyTest.audio(0); return [a.playbackRate, a.preservesPitch]; })()"
-        wait_for_js_condition(editor.web, rate, lambda value: value == [0.5, True])
+        wait_for_js_condition(editor.web, rate, lambda value: value == [percent / 100, True])
         clock = "(() => [performance.now(), window.__snappyTest.audio(0).currentTime * 1000])()"
-        before = wait_for_js_condition(editor.web, clock, lambda value: value[1] > 100)
-        after = wait_for_js_condition(editor.web, clock, lambda value: value[1] > before[1] + 500)
-        assert (after[1] - before[1]) / (after[0] - before[0]) == pytest.approx(0.5, abs=0.1)
+        before = wait_for_js_condition(editor.web, clock, lambda value: value[1] > 10)
+        after = wait_for_js_condition(editor.web, clock, lambda value: value[1] > before[1] + 5 * percent)
+        assert (after[1] - before[1]) / (after[0] - before[0]) == pytest.approx(percent / 100, rel=0.2)
         assert sound_filename(note.fields[0]) == source.name
     finally:
         stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_shortcut_plays_from_the_beginning_while_it_plays(anki_mw) -> None:
+    source = real_clip(anki_mw)
+    configure(anki_mw, repeat_playback_by_default=False, playback_speed_percent=25)
+    editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, source.name))
+    try:
+        wait_for_single_controls(editor, source.name)
+        trusted_click(editor, button_selector("play"))
+        at = "window.__snappyTest.audio(0)?.currentTime ?? 0"
+        before = wait_for_js_condition(editor.web, at, lambda seconds: seconds > 0.25)
+        press_shortcut(editor, "W")
+        wait_for_js_condition(editor.web, at, lambda seconds: 0 < seconds < before)
+        wait_for_playback(editor, lambda state: state["state"] == "playing")
+    finally:
+        stop_audio(editor)
+        editor.set_note(None)
+        parent.close()
+
+
+def test_the_fastest_playback_reaches_the_end(anki_mw) -> None:
+    """Chromium plays up to 16 times as fast, and refuses anything beyond."""
+    source = real_clip(anki_mw)
+    configure(anki_mw, repeat_playback_by_default=False, playback_speed_percent=1600)
+    editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, source.name))
+    try:
+        wait_for_single_controls(editor, source.name)
+        trusted_click(editor, button_selector("play"))
+        ended = "(() => { const a = window.__snappyTest.audio(0); return a && [a.playbackRate, a.ended]; })()"
+        wait_for_js_condition(editor.web, ended, lambda value: value == [16, True])
+        wait_for_playback(editor, lambda state: state["state"] == "stopped")
+    finally:
         editor.set_note(None)
         parent.close()
 

@@ -15,7 +15,7 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 
 - Same Loudness: no card is louder than the next.
 - Copy the selected region or the whole file beside the clip or into another field, also with a right-click, and remove the copy again.
-- Slower playback at the same pitch, without changing the file.
+- Slower and faster playback at the same pitch, from 7 to 1600 %, without changing the file.
 
 **New for practising**
 
@@ -34,7 +34,7 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 **New to set up**
 
 - Saved settings show at once in everything that is open, also during a review.
-- Shortcuts for every button, of your own choice.
+- Shortcuts for every button, of your own choice, and one that plays from the beginning again.
 - Smaller or larger text and buttons with a slider, a preview of your toolbar, and the language.
 - Apply saves the settings and leaves the window open.
 - The toolbar also works in the new editor that Anki 26 offers to try.

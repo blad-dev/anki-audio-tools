@@ -587,6 +587,27 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
   }
 
+  it("a shortcut plays from the beginning again: what plays, before the field one types in (SPEC C58)", async () => {
+    const { calls, setTime } = fakeAudio();
+    const runtime = await mounted(false);
+    button(1, "play").click();
+    setTime(0.6);
+    runtime.key("play-from-start");
+    expect(calls).toEqual(["play b.mp3 at 0", "play b.mp3 at 0"]);
+    button(1, "play").click();
+    expect(api().playback(1).state).toBe("paused");
+    setTime(0.6);
+    runtime.key("play-from-start");
+    expect(calls[calls.length - 1]).toBe("play b.mp3 at 0");
+    audio(1).dispatchEvent(new Event("ended"));
+    runtime.key("play-from-start");
+    expect(calls[calls.length - 1]).toBe("play a.mp3 at 0"); // nothing plays: the first field, as for the other keys
+    button(1, "faster").click();
+    const before = calls.length;
+    runtime.key("play-from-start");
+    expect(calls).toHaveLength(before); // not during an edit
+  });
+
   describe("a card was opened (SPEC C57)", () => {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const open = (runtime: Runtime, note: string, files: string[][], more = {}) =>
@@ -991,10 +1012,17 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     const audio = controls()[0].querySelector("audio")!;
     expect(audio.playbackRate).toBe(1);
     const speed = playMenu(0).querySelector<HTMLInputElement>('[data-testid="sae-split-0-play-speed"]')!;
-    expect([speed.value, speed.min, speed.max]).toEqual(["100", "50", "100"]);
-    speed.value = "75";
-    speed.dispatchEvent(new Event("input", { bubbles: true }));
-    expect([audio.playbackRate, speed.parentElement!.querySelector(".sae-pin")!.textContent]).toEqual([0.75, "75 %"]);
+    const pin = () => speed.parentElement!.querySelector(".sae-pin")!.textContent;
+    const move = (to: number) => {
+      speed.value = String(to);
+      speed.dispatchEvent(new Event("input", { bubbles: true }));
+      return [audio.playbackRate, pin(), speed.getAttribute("aria-valuetext")];
+    };
+    const middle = Number(speed.value);
+    expect([pin(), middle * 2]).toEqual(["100 %", Number(speed.max)]);
+    expect(move(0)).toEqual([0.07, "7 %", "7 %"]);
+    expect(move(Number(speed.max))).toEqual([16, "1600 %", "1600 %"]);
+    expect(move(middle - 5)).toEqual([0.75, "75 %", "75 %"]);
     audio.playbackRate = 1; // what loading the clip anew does
     button(0, "play").click();
     button(0, "play").click();

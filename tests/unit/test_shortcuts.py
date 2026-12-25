@@ -7,6 +7,7 @@ from snappy_audio_editor.shortcuts import chosen_shortcuts, default_shortcuts, l
 
 DEFAULTS = {
     "play": "Ctrl+Shift+Space",
+    "play-from-start": "Ctrl+Shift+W",
     "graph": "Ctrl+Shift+G",
     "record-voice": "Ctrl+Shift+S",
     "compare-recording": "Ctrl+Shift+L",
@@ -26,6 +27,7 @@ def test_the_most_used_have_a_key_and_a_mac_other_ones_for_undo_and_redo(monkeyp
     assert shortcuts({}) == default_shortcuts() == DEFAULTS
     monkeypatch.setattr("sys.platform", "darwin")
     on_a_mac = {"undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K", "copy-recording": "Ctrl+Shift+E"}
+    on_a_mac["play-from-start"] = "Ctrl+Shift+U"
     assert shortcuts({}) == DEFAULTS | on_a_mac
 
 
@@ -33,6 +35,7 @@ def test_the_users_own_keys_go_before_the_defaults() -> None:
     config = {"keyboard_shortcuts": {"play": "", "faster": "F6", "slower": "Ctrl+Shift+G"}}
     assert shortcuts(config) == {
         "faster": "F6",
+        "play-from-start": "Ctrl+Shift+W",
         "slower": "Ctrl+Shift+G",  # and no longer Graph's
         "record-voice": "Ctrl+Shift+S",
         "compare-recording": "Ctrl+Shift+L",
@@ -53,7 +56,7 @@ def test_a_broken_setting_leaves_the_defaults(broken: object) -> None:
 
 def test_commands_without_a_toolbar_button_can_have_a_key() -> None:
     """SPEC C31: Compare, the copy of a recording, and Stop."""
-    chosen = {"compare-recording": "F6", "copy-recording": "F7", "stop": "Ctrl+Shift+W"}
+    chosen = {"compare-recording": "F6", "copy-recording": "F7", "stop": "Ctrl+Shift+Q"}
     assert chosen_shortcuts(chosen) == chosen
 
 

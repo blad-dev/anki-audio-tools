@@ -860,9 +860,9 @@ export interface TriggerConfig {
   parameters: Record<string, unknown>;
 }
 
-export type KeyCommand = "compare-recording" | "copy-recording" | "stop";
+export type KeyCommand = "play-from-start" | "compare-recording" | "copy-recording" | "stop";
 
-export const KEY_COMMAND_VALUES = ["compare-recording", "copy-recording", "stop"] as const;
+export const KEY_COMMAND_VALUES = ["play-from-start", "compare-recording", "copy-recording", "stop"] as const;
 
 export type RecordingsAfterNote = "ask" | "trash" | "keep";
 

@@ -419,7 +419,7 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `batch_files_at_once` | 0 | 0 (auto), 1, 2, 4, 8; v2's own, see C12 |
 | `batch_warn_before_replacing` | true | v2's own, see C53 |
 | `keyboard_shortcuts` | {} | command → Qt key combination, "" for none; v2's own, see C20 |
-| `playback_speed_percent` | 100 | 50..100; v2's own, see C19 |
+| `playback_speed_percent` | 100 | 7..1600; v2's own, see C19 |
 | `visible_editor_buttons` | 17 commands (F-TB-01), Copy Region, Copy to field, Same Loudness and the four of Record / Play yours (C42) | enum of 28 commands |
 | `editor_button_modes` | per command | text, icon |
 | `graph_voice_range` | general | bass, low, general, high, child |

@@ -170,7 +170,7 @@ AFTER_NOTE = "recordings_after_note"
 # Whole numbers: lowest, highest and default.
 _WHOLE = {
     "chorusing_auto_advance_repeats": (1, 20, 3),
-    "playback_speed_percent": (50, 100, 100),
+    "playback_speed_percent": (7, 1600, 100),
     "voice_recording_countdown_seconds": (0, 10, 0),
 }
 # Whether a detector hears a cleaned clip unless the config says otherwise.

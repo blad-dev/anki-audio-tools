@@ -284,7 +284,7 @@ export class General {
     switch (command) {
       case "play":
         return [
-          this.number("playback_speed_percent", t`Playback speed`, { range: [50, 100], step: 5, unit: "%" }),
+          this.number("playback_speed_percent", t`Playback speed`, { range: [7, 1600], step: 1, unit: "%" }),
           this.toggle("play_on_open", t`Play the sounds when a card is opened in the browser`),
           this.toggle("repeat_playback_by_default", t`Repeat playback by default`),
           this.number("repeat_pause_seconds", t`Pause between repeats (s)`, { range: [0, 10], step: 0.1, unit: "s" }),

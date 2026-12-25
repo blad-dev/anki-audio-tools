@@ -704,6 +704,11 @@ class Runtime extends Playback implements MenuHost {
     }
   }
 
+  // The clip or its selected part once more, wherever playback and the cursor are (SPEC C58).
+  playFromStart(field: FieldControls): void {
+    if (!this.busy) this.startPlayback(field, true, false, true);
+  }
+
   playPause(field: FieldControls): void {
     if (field.state === "playing") {
       this.pausePlayback(field);

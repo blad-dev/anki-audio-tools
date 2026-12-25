@@ -73,7 +73,7 @@ STATUS_KIND_VALUES = ("idle", "processing", "info", "error")
 TOOLBAR_COMMAND_VALUES = ("play", "graph", "show-file", "share", "copy-file", "preset", "denoise", "remove-pauses", "slower", "faster", "volume-down", "volume-up", "loudness", "chorusing-back", "chorusing-forward", "record-voice", "play-recording", "share-recording", "show-recording-file", "pitch-hum", "convert", "reduce-size", "undo", "redo", "settings", "copy-selection", "delete-selection", "delete-rest")
 BATCH_OPERATION_VALUES = ("graph", "convert", "reduce_size", "denoise", "remove_pauses", "slower", "faster", "volume_down", "volume_up", "loudness", "preset")
 EXPORT_MODE_VALUES = ("zip", "combined_mp3")
-KEY_COMMAND_VALUES = ("compare-recording", "copy-recording", "stop")
+KEY_COMMAND_VALUES = ("play-from-start", "compare-recording", "copy-recording", "stop")
 RECORDINGS_AFTER_NOTE_VALUES = ("ask", "trash", "keep")
 
 if TYPE_CHECKING:
@@ -930,7 +930,7 @@ if TYPE_CHECKING:
         parameters: dict[str, Any]
 
 
-    KeyCommand: TypeAlias = 'Literal["compare-recording", "copy-recording", "stop"]'
+    KeyCommand: TypeAlias = 'Literal["play-from-start", "compare-recording", "copy-recording", "stop"]'
 
 
     RecordingsAfterNote: TypeAlias = 'Literal["ask", "trash", "keep"]'

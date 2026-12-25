@@ -20,6 +20,7 @@ KEY = "keyboard_shortcuts"
 _COMMANDS = frozenset((*TOOLBAR_COMMAND_VALUES, *KEY_COMMAND_VALUES))
 _DEFAULTS = {
     "play": "Ctrl+Shift+Space",
+    "play-from-start": "Ctrl+Shift+W",  # wind back
     "graph": "Ctrl+Shift+G",
     "record-voice": "Ctrl+Shift+S",  # speak
     "compare-recording": "Ctrl+Shift+L",  # listen
@@ -28,8 +29,13 @@ _DEFAULTS = {
     "undo": "Ctrl+Shift+Z",
     "redo": "Ctrl+Shift+Y",
 }
-# Command+Shift+Z is Redo in every program there.
-_ON_A_MAC = {"undo": "Ctrl+Shift+J", "redo": "Ctrl+Shift+K", "copy-recording": "Ctrl+Shift+E"}
+# Command+Shift+Z is Redo in every program there, and Command+Shift+W closes windows.
+_ON_A_MAC = {
+    "undo": "Ctrl+Shift+J",
+    "redo": "Ctrl+Shift+K",
+    "copy-recording": "Ctrl+Shift+E",
+    "play-from-start": "Ctrl+Shift+U",
+}
 # With Ctrl, Alt or Meta, or a function key: any other key is typed text.
 _COMBINATION = re.compile(
     r"(?=.*(?:Ctrl|Alt|Meta)\+|(?:Shift\+)?F\d)(?:Meta\+)?(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?"

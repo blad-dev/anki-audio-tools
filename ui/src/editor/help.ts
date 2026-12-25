@@ -15,7 +15,7 @@ const LISTS = [
   t`In the editor, Space plays and pauses after a click on the graph.`,
   t`In the graph, grey is loudness and lines are pitch of the voice.`,
   t`If the pitch line has holes or jumps, say in the menu beside Graph who speaks and how noisy the recording is.`,
-  t`The menu beside Play slows the playback down; the file stays as it is.`,
+  t`The menu beside Play slows the playback down or speeds it up; the file stays as it is.`,
 ];
 const VOICE = [
   t`Compare plays the speaker and then you: with its button under the graph, or by itself after each recording.`,

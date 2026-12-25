@@ -662,7 +662,7 @@
         "pitch_hum_mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
         "chorusing_auto_advance_by_default": { "type": "boolean", "description": "A repeated selection moves to the marker before it by itself (F-CHO-04)." },
         "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
-        "playback_speed_percent": { "type": "integer", "minimum": 50, "maximum": 100, "description": "How fast Play plays, at the same pitch; no file is made (SPEC C19)." },
+        "playback_speed_percent": { "type": "integer", "minimum": 7, "maximum": 1600, "description": "How fast Play plays, at the same pitch; no file is made (SPEC C19). Chromium refuses less than 1/16 and more than 16." },
         "voice_recording_countdown_seconds": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Counted down before a recording starts (F-TB-21)." },
         "compare_after_recording": { "type": "boolean", "description": "Compare plays by itself once a recording is there (SPEC C34)." },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
@@ -795,7 +795,7 @@
     "KeyCommand": {
       "type": "string",
       "description": "What a shortcut can run besides the toolbar's buttons (SPEC C20, C31).",
-      "enum": ["compare-recording", "copy-recording", "stop"]
+      "enum": ["play-from-start", "compare-recording", "copy-recording", "stop"]
     },
     "RecordingsAfterNote": {
       "type": "string",
@@ -835,7 +835,7 @@
         "pitch_hum_mode": { "$ref": "common.schema.json#/$defs/PitchHumMode" },
         "chorusing_auto_advance_by_default": { "type": "boolean", "description": "A repeated selection moves to the marker before it by itself (F-CHO-04)." },
         "chorusing_auto_advance_repeats": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The passes before it moves." },
-        "playback_speed_percent": { "type": "integer", "minimum": 50, "maximum": 100, "description": "How fast Play plays, at the same pitch; no file is made (SPEC C19)." },
+        "playback_speed_percent": { "type": "integer", "minimum": 7, "maximum": 1600, "description": "How fast Play plays, at the same pitch; no file is made (SPEC C19). Chromium refuses less than 1/16 and more than 16." },
         "voice_recording_countdown_seconds": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Counted down before a recording starts (F-TB-21)." },
         "compare_after_recording": { "type": "boolean", "description": "Compare plays by itself once a recording is there (SPEC C34)." },
         "graph_voice_range": { "$ref": "common.schema.json#/$defs/GraphVoiceRange" },
