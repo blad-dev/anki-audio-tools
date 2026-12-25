@@ -215,7 +215,6 @@
  "Higher voices.\nExample: many adult female voices.": "高めの声。\n例: 多くの成人女性の声。",
  "Highest voices.\nExample: children, teens, or strong falsetto.": "最も高い声。\n例: 子ども、若者、または強いファルセット。",
  "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.": "Silero がその区間を音声だと判断する確信度です。背景音楽やノイズが音声として扱われる場合は、たとえば 0.50 から 0.80 に上げます。",
- "How many files Batch and Export work on at the same time.": "一括処理と書き出しで同時に処理するファイルの数です。",
  "How many times faster should the audio become?": "音声を何倍速くしますか？",
  "How many times slower should the audio become?": "音声を何倍遅くしますか？",
  "How much faster or slower to make the audio.": "音声をどれくらい速く、または遅くするかを指定します。",
@@ -575,5 +574,13 @@
  "{0} source field is unavailable.": "{0}: 入力フィールドは利用できません。",
  "{0}s": "{0}秒",
  "Apply": "適用",
- "Save the changes and keep this window open": "変更を保存し、このウィンドウを開いたままにします"
+ "Save the changes and keep this window open": "変更を保存し、このウィンドウを開いたままにします",
+ "How Batch and Export work.": "一括処理と書き出しの動作です。",
+ "Warn before a batch replaces the content of a field": "一括処理でフィールドの内容が置き換わる前に警告する",
+ "The batch replaces everything in “{0}”.": "一括処理により「{0}」の内容がすべて置き換わります。",
+ "Notes with content there: {0} of {1}": "内容があるノート：{1} 件中 {0} 件",
+ "Example: {0}": "例：{0}",
+ "Turn this warning off": "この警告をオフにする",
+ "Replace and Start": "置き換えて開始",
+ "The graph replaces everything in this field.": "グラフはこのフィールドの内容をすべて置き換えます。"
 }

@@ -1,6 +1,6 @@
 // What Batch and Export share: the window's frame around their form, and a run with its progress and log (F-BAT-06).
 // The look and the texts are the original's (settings_ui/src/batch).
-import type { DialogCommand, DialogEvent } from "../shared/contracts";
+import type { BatchWarningEvent, DialogCommand, DialogEvent } from "../shared/contracts";
 import { svgIcon } from "../editor/icons";
 import { VIDEOS } from "../editor/links";
 import { FIELD_STYLE, OPTION_STYLE, button, h, link } from "../editor/popover";
@@ -42,6 +42,7 @@ export class RunDialog {
   private log = h("pre", { "aria-label": t`Batch log` });
   private close = button({ class: "sae-button" }, t`Close`);
   private start: HTMLButtonElement;
+  private warning: HTMLElement | undefined;
 
   constructor(
     root: HTMLElement,
@@ -79,15 +80,19 @@ export class RunDialog {
     });
     this.close.addEventListener("click", () => this.send({ cmd: "close" }));
     copy.addEventListener("click", () => this.send({ cmd: "copy-log" }));
-    form.node.addEventListener("input", () => this.update());
-    form.node.addEventListener("change", () => this.update());
+    for (const type of ["input", "change"]) {
+      form.node.addEventListener(type, () => {
+        this.warning?.remove(); // it was about another choice
+        this.update();
+      });
+    }
     this.progress(0, form.total, 0);
     this.update();
   }
 
   /** What the tooltips say beside a control's own title (F-STA-02): why it is disabled. */
   reason(node: HTMLElement): string {
-    if (node === this.start) return { ready: this.form.missing(), running: RUNNING, finished: FINISHED }[this.state];
+    if (node === this.start) return { ready: this.waits(), running: RUNNING, finished: FINISHED }[this.state];
     return this.state === "running" && this.form.node.contains(node) ? RUNNING : "";
   }
 
@@ -102,6 +107,7 @@ export class RunDialog {
       if (event.text) this.status.textContent = event.text;
       return;
     }
+    if (event.type === "batch-warning") return this.warn(event);
     if (event.type !== "end") return;
     this.state = event.again ? "ready" : "finished";
     this.write(event.text);
@@ -109,14 +115,50 @@ export class RunDialog {
     this.update();
   }
 
-  private run(): void {
+  // The run would replace what a field holds (SPEC C53). It waits, and the form can be changed.
+  private warn({ field, notes, total, example, on }: BatchWarningEvent): void {
+    this.state = "ready";
+    this.status.textContent = this.texts.instructions;
+    const act = (name: string, id: string, does: () => void, look = ""): HTMLButtonElement => {
+      const node = button({ class: `sae-button${look}`, "data-testid": `batch-warning-${id}` }, name);
+      node.addEventListener("click", does);
+      return node;
+    };
+    const cancel = act(t`Cancel`, "cancel", () => {
+      this.warning?.remove();
+      this.update();
+      this.start.focus();
+    });
+    this.warning?.remove();
+    this.warning = h(
+      "aside",
+      { class: "sae-warning sae-replaces", role: "alert", "data-testid": "batch-warning" },
+      h("strong", {}, t`The batch replaces everything in “${field}”.`),
+      h("p", {}, t`Notes with content there: ${notes} of ${total}`),
+      h("p", {}, t`Example: ${example}`),
+      h(
+        "div",
+        { class: "sae-actions" },
+        on ? act(t`Turn this warning off`, "off", () => this.send({ cmd: "batch-warning-off" })) : null,
+        cancel,
+        act(t`Replace and Start`, "replace", () => this.run(true), " sae-primary"),
+      ),
+    );
+    this.form.node.after(this.warning);
+    this.update();
+    this.warning.scrollIntoView?.({ block: "nearest" });
+    cancel.focus({ preventScroll: true });
+  }
+
+  private run(replace = false): void {
     if (this.state !== "ready" || this.form.missing()) return;
+    this.warning?.remove();
     this.state = "running";
     this.log.replaceChildren();
     this.status.textContent = this.form.starting();
     this.progress(0, this.form.total, 0);
     this.update();
-    this.send(this.form.request());
+    this.send({ ...this.form.request(), ...(replace && { replace }) } as DialogCommand);
   }
 
   private write(...lines: string[]): void {
@@ -136,12 +178,17 @@ export class RunDialog {
   }
 
   /** The form may have new controls, so all of them are set again. */
+  /** Why Start does nothing now: something is to choose, or the warning is to answer. */
+  private waits(): string {
+    return this.form.missing() || (this.warning?.isConnected && this.warning.firstElementChild!.textContent) || "";
+  }
+
   update(): void {
     const running = this.state === "running";
     for (const node of this.form.node.querySelectorAll<HTMLButtonElement>("button,input,select")) node.disabled = running;
     this.cancel.hidden = !running;
     this.close.hidden = this.state !== "finished";
-    this.start.disabled = this.state !== "ready" || this.form.missing() !== "";
+    this.start.disabled = this.state !== "ready" || this.waits() !== "";
   }
 }
 

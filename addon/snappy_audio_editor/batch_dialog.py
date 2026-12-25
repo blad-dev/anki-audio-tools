@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from aqt import mw
 
 from . import runtime
-from .batch import Report, read_request, run
+from .batch import WARN, Replaced, Report, read_request, replaced_content, run
 from .editor_session import model_keeper
 from .l10n import tr
 from .presets import read_presets
@@ -18,7 +18,7 @@ from .run_dialog import RunController
 from .toolbar import quick_settings
 
 if TYPE_CHECKING:
-    from .contracts import BatchPreset, BatchView, DialogCommand, FieldGroup
+    from .contracts import BatchPreset, BatchView, BatchWarningEvent, DialogCommand, FieldGroup
     from .dialog_host import HostDialog
 
 TITLE = tr("Run Audio Batch Operation")
@@ -47,6 +47,10 @@ def view(config: dict[str, Any], notes: int, groups: list[FieldGroup]) -> BatchV
     return {"view": "batch", "notes": notes, "groups": groups, "presets": presets, "quick": quick_settings(config)}
 
 
+def _warns(config: dict[str, Any]) -> bool:
+    return config.get(WARN) is not False
+
+
 def open_batch(browser: Any, note_ids: list[int], groups: list[FieldGroup]) -> HostDialog:
     from .dialog_host import host
 
@@ -58,8 +62,39 @@ class BatchController(RunController):
     canceling = tr("Cancel requested; stopping after the current note.")
     failed = tr("Batch operation failed: {0}")
     report: Report | None = None  # once the run is over
+    _replaced: Replaced | None = None  # what the user was warned of last
 
-    def begin(self, command: DialogCommand) -> Callable[[], Report]:
+    def on_command(self, dialog: HostDialog, command: Any) -> None:
+        super().on_command(dialog, command)
+        if command["cmd"] == "batch-warning-off" and self._replaced is not None:
+            self._turn_off_warning(dialog, self._replaced)
+
+    def _turn_off_warning(self, dialog: HostDialog, replaced: Replaced) -> None:
+        """At once, and Settings then shows where it is turned on again (SPEC C53). The question stays."""
+        from .settings_dialog import show_setting
+
+        try:
+            runtime.save_config({**runtime.config(), WARN: False})
+        except OSError as error:
+            logger.warning("the warning could not be turned off", exc_info=True)
+            self._stop(tr("The settings could not be saved: {0}", error.strerror or error), again=True)
+            return
+        self._warn(replaced)
+        show_setting(WARN)
+
+    def _warn(self, replaced: Replaced) -> None:
+        event: BatchWarningEvent = {
+            "type": "batch-warning",
+            "field": replaced.field,
+            "notes": replaced.notes,
+            "total": len(self.note_ids),
+            "example": replaced.example,
+            "on": _warns(runtime.config()),
+        }
+        if self._dialog.controller is self:
+            self._dialog.send(event)
+
+    def begin(self, command: DialogCommand) -> Callable[[], Report | Replaced]:
         config = runtime.config()
         request = read_request(command, config)
         assert mw is not None and mw.col is not None
@@ -70,7 +105,23 @@ class BatchController(RunController):
             self.log(line, report.processed, report.total, report.failures, report.progress if report.processed else "")
 
         workers = runtime.background_workers()
-        return lambda: run(col, self.note_ids, request, tools, self.canceled, log, workers=workers)
+        asks = _warns(config) and not command.get("replace")
+
+        def work() -> Report | Replaced:
+            if asks:
+                replaced = replaced_content(col, self.note_ids, request, tools, self.canceled)
+                if replaced is not None and not self.canceled():
+                    return replaced
+            return run(col, self.note_ids, request, tools, self.canceled, log, workers=workers)
+
+        return work
+
+    def asks(self, result: Report | Replaced) -> bool:
+        if not isinstance(result, Replaced):
+            return False
+        self._replaced = result
+        self._warn(result)
+        return True
 
     def end(self, result: Report) -> str:
         self.report = result

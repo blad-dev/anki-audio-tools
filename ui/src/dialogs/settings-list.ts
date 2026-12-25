@@ -40,11 +40,13 @@ export function action(text: string, testId: string, tip: string, act: () => voi
 }
 
 /** A named choice. A value that is none of the options shows as nothing chosen. */
-export function chooser(name: string, testId: string, options: readonly Option[], value: string, tip: string, set: (value: string) => void): HTMLElement {
+export function chooser(name: string, testId: string, options: readonly Option[], value: string, tip: string, set: (value: string) => void, note = ""): HTMLElement {
   const node = select(name, testId, options, value);
   node.value = value;
   node.addEventListener("change", () => set(node.value));
-  return tipped(labelled(name, node), tip);
+  const field = labelled(name, node);
+  if (note) field.append(h("span", { class: "sae-note" }, note));
+  return tipped(field, tip);
 }
 
 export abstract class ListTab<T extends Item> {

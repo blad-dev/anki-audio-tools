@@ -215,7 +215,6 @@
  "Higher voices.\nExample: many adult female voices.": "Các giọng cao hơn.\nVí dụ: nhiều giọng nữ trưởng thành.",
  "Highest voices.\nExample: children, teens, or strong falsetto.": "Các giọng cao nhất.\nVí dụ: trẻ em, thiếu niên hoặc giọng giả thanh rõ.",
  "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.": "Silero cần chắc chắn đến mức nào rằng một đoạn là lời nói. Tăng giá trị, ví dụ từ 0,50 lên 0,80, khi nhạc nền hoặc nhiễu bị nhận nhầm là lời nói.",
- "How many files Batch and Export work on at the same time.": "Số tệp mà xử lý hàng loạt và xuất làm cùng lúc.",
  "How many times faster should the audio become?": "Âm thanh nên nhanh hơn bao nhiêu lần?",
  "How many times slower should the audio become?": "Âm thanh nên chậm đi bao nhiêu lần?",
  "How much faster or slower to make the audio.": "Mức làm âm thanh nhanh hơn hoặc chậm hơn.",
@@ -575,5 +574,13 @@
  "{0} source field is unavailable.": "{0}: trường nguồn không khả dụng.",
  "{0}s": "{0} giây",
  "Apply": "Áp dụng",
- "Save the changes and keep this window open": "Lưu thay đổi và giữ cửa sổ này mở"
+ "Save the changes and keep this window open": "Lưu thay đổi và giữ cửa sổ này mở",
+ "How Batch and Export work.": "Cách xử lý hàng loạt và xuất hoạt động.",
+ "Warn before a batch replaces the content of a field": "Cảnh báo trước khi xử lý hàng loạt thay thế nội dung của một trường",
+ "The batch replaces everything in “{0}”.": "Xử lý hàng loạt sẽ thay thế mọi thứ trong “{0}”.",
+ "Notes with content there: {0} of {1}": "Số ghi chú có nội dung ở đó: {0} / {1}",
+ "Example: {0}": "Ví dụ: {0}",
+ "Turn this warning off": "Tắt cảnh báo này",
+ "Replace and Start": "Thay thế và bắt đầu",
+ "The graph replaces everything in this field.": "Biểu đồ thay thế mọi thứ trong trường này."
 }

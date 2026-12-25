@@ -137,7 +137,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
           ? chooser(t`Operation`, "trigger-operation", SINGLE, rule.operation ?? "convert", t`Choose the one audio operation this rule should run.`, (operation) => change({ operation, parameters: {} }))
           : chooser(t`Preset`, "trigger-preset", presets.map(({ id, name }) => [id, name] as const), rule.preset_id ?? "", t`Choose the saved preset this trigger should run.`, (id) => change({ preset_id: id || null })),
         draws(rule, presets)
-          ? chooser(t`Target field`, "trigger-target-field", [["", t`Choose field`], ...fields], rule.target_field ?? "", t`Choose where to put the graph if this action creates one.`, (field) => change({ target_field: field || null }))
+          ? chooser(t`Target field`, "trigger-target-field", [["", t`Choose field`], ...fields], rule.target_field ?? "", t`Choose where to put the graph if this action creates one.`, (field) => change({ target_field: field || null }), t`The graph replaces everything in this field.`)
           : null,
       ),
     ];

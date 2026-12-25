@@ -215,7 +215,6 @@
  "Higher voices.\nExample: many adult female voices.": "較高的聲音。\n例如：許多成年女性聲音。",
  "Highest voices.\nExample: children, teens, or strong falsetto.": "最高的聲音。\n例如：兒童、青少年或明顯的假聲。",
  "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.": "Silero 需要多確定某一幀是語音。背景音樂或噪音被誤判為語音時，可以提高此值，例如從 0.50 提到 0.80。",
- "How many files Batch and Export work on at the same time.": "批次處理和匯出時同時處理多少個檔案。",
  "How many times faster should the audio become?": "音訊要變快多少倍？",
  "How many times slower should the audio become?": "音訊要變慢多少倍？",
  "How much faster or slower to make the audio.": "將音訊變快或變慢的程度。",
@@ -575,5 +574,13 @@
  "{0} source field is unavailable.": "{0}：來源欄位無法使用。",
  "{0}s": "{0} 秒",
  "Apply": "套用",
- "Save the changes and keep this window open": "儲存變更並讓此視窗保持開啟"
+ "Save the changes and keep this window open": "儲存變更並讓此視窗保持開啟",
+ "How Batch and Export work.": "批次處理和匯出的運作方式。",
+ "Warn before a batch replaces the content of a field": "批次處理取代欄位內容之前發出警告",
+ "The batch replaces everything in “{0}”.": "批次處理會取代「{0}」中的全部內容。",
+ "Notes with content there: {0} of {1}": "該欄位有內容的筆記：{0} / {1}",
+ "Example: {0}": "範例：{0}",
+ "Turn this warning off": "關閉此警告",
+ "Replace and Start": "取代並開始",
+ "The graph replaces everything in this field.": "圖表會取代此欄位中的全部內容。"
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, cast
 
+from .batch import WARN
 from .contracts import TOOLBAR_COMMAND_VALUES
 from .editor_mount import PLAY_KEYS, marker_interval, play_settings, play_value
 from .engine_client import FILES_AT_ONCE, files_at_once
@@ -42,6 +43,7 @@ _SWITCHES = {
     "debug_logging": True,
     "show_ffmpeg_commands": False,
     REMIND: True,
+    WARN: True,
 }
 # Lowest, highest and default.
 _LIMITS = {

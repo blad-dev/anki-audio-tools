@@ -215,7 +215,6 @@
  "Higher voices.\nExample: many adult female voices.": "Höhere Stimmen.\nBeispiel: viele erwachsene Frauenstimmen.",
  "Highest voices.\nExample: children, teens, or strong falsetto.": "Höchste Stimmen.\nBeispiel: Kinder, Jugendliche oder ausgeprägtes Falsett.",
  "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.": "Wie sicher Silero sein muss, dass ein Abschnitt Sprache ist. Erhöhe den Wert, z. B. von 0,50 auf 0,80, wenn Hintergrundmusik oder Rauschen als Sprache erkannt wird.",
- "How many files Batch and Export work on at the same time.": "Wie viele Dateien Stapelverarbeitung und Export gleichzeitig bearbeiten.",
  "How many times faster should the audio become?": "Um welchen Faktor soll das Audio schneller werden?",
  "How many times slower should the audio become?": "Um welchen Faktor soll das Audio langsamer werden?",
  "How much faster or slower to make the audio.": "Wie viel schneller oder langsamer das Audio werden soll.",
@@ -575,5 +574,13 @@
  "{0} source field is unavailable.": "{0}: Das Quellfeld ist nicht verfügbar.",
  "{0}s": "{0} Sek.",
  "Apply": "Übernehmen",
- "Save the changes and keep this window open": "Änderungen speichern und dieses Fenster offen lassen"
+ "Save the changes and keep this window open": "Änderungen speichern und dieses Fenster offen lassen",
+ "How Batch and Export work.": "Wie Stapelverarbeitung und Export arbeiten.",
+ "Warn before a batch replaces the content of a field": "Warnen, bevor eine Stapelverarbeitung den Inhalt eines Feldes ersetzt",
+ "The batch replaces everything in “{0}”.": "Die Stapelverarbeitung ersetzt alles in „{0}“.",
+ "Notes with content there: {0} of {1}": "Notizen mit Inhalt dort: {0} von {1}",
+ "Example: {0}": "Beispiel: {0}",
+ "Turn this warning off": "Diese Warnung ausschalten",
+ "Replace and Start": "Ersetzen und starten",
+ "The graph replaces everything in this field.": "Das Diagramm ersetzt alles in diesem Feld."
 }

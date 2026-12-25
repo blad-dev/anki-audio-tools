@@ -215,7 +215,6 @@
  "Higher voices.\nExample: many adult female voices.": "Высокие голоса.\nПример: многие взрослые женские голоса.",
  "Highest voices.\nExample: children, teens, or strong falsetto.": "Самые высокие голоса.\nПример: дети, подростки или выраженный фальцет.",
  "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.": "Насколько уверенным должен быть Silero, что фрагмент является речью. Повышайте значение, например с 0,50 до 0,80, если фоновая музыка или шум принимаются за речь.",
- "How many files Batch and Export work on at the same time.": "Сколько файлов пакетная обработка и экспорт обрабатывают одновременно.",
  "How many times faster should the audio become?": "Во сколько раз ускорить аудио?",
  "How many times slower should the audio become?": "Во сколько раз замедлить аудио?",
  "How much faster or slower to make the audio.": "Насколько быстрее или медленнее сделать аудио.",
@@ -575,5 +574,13 @@
  "{0} source field is unavailable.": "{0}: исходное поле недоступно.",
  "{0}s": "{0} с",
  "Apply": "Применить",
- "Save the changes and keep this window open": "Сохранить изменения и не закрывать окно"
+ "Save the changes and keep this window open": "Сохранить изменения и не закрывать окно",
+ "How Batch and Export work.": "Как работают пакетная обработка и экспорт.",
+ "Warn before a batch replaces the content of a field": "Предупреждать, прежде чем пакетная обработка заменит содержимое поля",
+ "The batch replaces everything in “{0}”.": "Пакетная обработка заменит всё в поле «{0}».",
+ "Notes with content there: {0} of {1}": "Заметок с содержимым в нём: {0} из {1}",
+ "Example: {0}": "Пример: {0}",
+ "Turn this warning off": "Отключить это предупреждение",
+ "Replace and Start": "Заменить и начать",
+ "The graph replaces everything in this field.": "График заменяет всё в этом поле."
 }

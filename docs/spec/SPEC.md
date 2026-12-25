@@ -110,6 +110,8 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 | C50 | **Two copies (owner, 2026-12-25).** With this add-on installed and on twice, from AnkiWeb and from a file, one of them asks at the start which one to turn off. "Keep both" is not asked again. | new |
 | C51 | **Import later (owner, 2026-12-25).** While the original is installed, Settings has "Import old settings…" beside Reset Defaults. It asks first, and works as at the first start (D14): the original's changed settings replace those here, presets and triggers made here stay, and no undo entry comes twice. It waits while there are unsaved changes. | F-SET-01 |
 | C52 | **The Help is complete (owner, 2026-12-25).** It also has Preset, Markers, the record buttons and Settings, and two parts of their own: the user's voice, and what is good to know. | F-STA-03 |
+| C53 | **Batch warns before it replaces a field's content (owner, 2026-12-25).** When the audio of a preset goes to another field than the source, and that field holds something in some of the notes, the run first says in how many and shows an example. "Replace and Start" goes on, "Cancel" leaves everything as it is. "Turn this warning off" does so at once, and Settings opens at its line in "Batch and Export" and points at it for some seconds; the question stays. | F-BAT-04 |
+| C54 | **A rule says that its graph replaces the field (owner, 2026-12-25).** Under a rule's target field stands that the graph replaces everything in it, as in the original. | F-TRG-01 |
 
 **Kept for compatibility with existing collections and files:**
 - generated file names (`__aqe_` in F-OPS-01, `__aqe_voice_`, `__aqe_viz_`);

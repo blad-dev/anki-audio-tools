@@ -5,10 +5,11 @@ them. No window here, and nothing for the main thread: everything waits for the 
 from __future__ import annotations
 
 import logging
+import re
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
-from html import escape
+from html import escape, unescape
 from os.path import isfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -39,6 +40,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 UNDO_LABEL = "Snappy Audio Editor batch operation"
 CANCELED = tr("Canceled before starting the next note.")
+WARN = "batch_warn_before_replacing"
+EXAMPLE_LENGTH = 60
+_IMAGE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>""", re.IGNORECASE)
+_LAYOUT = re.compile(r"(?i)</?(?:a|b|br|code|div|em|font|h[1-6]|i|li|ol|p|pre|s|span|strong|sub|sup|u|ul)\b[^>]*>")
+_LINE = re.compile(r"(?i)</?(?:br|div|h[1-6]|li|ol|p|pre|ul)\b[^>]*>")
 
 
 class Request(NamedTuple):
@@ -337,6 +343,52 @@ def _process(col: Any, note_id: int, request: Request, tools: Tools) -> Result:
     except Exception as error:
         return Result(note_id, "failed", coded(AQE_BATCH_INVALID_REQUEST, str(error) or "note load failed"))
     return process_note(note_id, fields, request, tools)
+
+
+class Replaced(NamedTuple):
+    """What a run would replace: a field's content in some of the notes, and one of them as an example."""
+
+    field: str
+    notes: int
+    example: str
+
+
+def replaced_content(
+    col: Any, note_ids: Sequence[int], request: Request, tools: Tools, canceled: Callable[[], bool]
+) -> Replaced | None:
+    """None when no note loses anything: a preset's audio takes the place of all that its target field holds
+    (F-BAT-04), everything else exchanges the sound or adds to the field."""
+    target = request.audio_target_field
+    if request.preset is None or not request.preset.steps or target is None or target == request.source_field:
+        return None
+    notes, example = 0, ""
+    for note_id in note_ids:
+        if canceled():
+            return None
+        try:
+            fields = dict(col.get_note(note_id).items())
+        except Exception:  # the run says what is wrong with it
+            continue
+        old = fields.get(target, "")
+        shown = _shown(old)
+        if shown and old != fields.get(request.source_field) and _has_audio(fields, request, tools):
+            notes, example = notes + 1, example or shown
+    return Replaced(target, notes, example) if notes else None
+
+
+def _has_audio(fields: Mapping[str, str], request: Request, tools: Tools) -> bool:
+    try:
+        reference = select_first_sound_reference(fields.get(request.source_field, "")).selected
+    except AudioEditorError:
+        return False
+    return reference is not None and isfile(tools.media_dir / safe_media_basename(reference.filename))
+
+
+def _shown(content: str) -> str:
+    """A field's content on one line, as the user knows it from the editor; empty when they see nothing there."""
+    named = _IMAGE.sub(lambda image: f" {image[1] or image[2] or image[3] or image[0]} ", content)
+    text = " ".join(unescape(_LAYOUT.sub("", _LINE.sub(" ", named))).split())
+    return text if len(text) <= EXAMPLE_LENGTH else text[: EXAMPLE_LENGTH - 1] + "…"
 
 
 class _UndoEntry:

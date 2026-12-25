@@ -237,3 +237,60 @@ describe("A run", () => {
     expect(target()).toBe("Text");
   });
 });
+
+describe("The warning before a field's content is replaced (SPEC C53)", () => {
+  const WARNING: DialogEvent = { type: "batch-warning", field: "Back", notes: 312, total: 500, example: "der <b>Vertrag</b>", on: true };
+  const warned = (event: Partial<typeof WARNING> = {}): HTMLElement => {
+    start();
+    show({ ...WARNING, ...event } as DialogEvent);
+    sent = [];
+    return find("batch-warning");
+  };
+
+  it("says which field, how many notes and an example, and the run waits", () => {
+    const text = warned().textContent;
+    for (const part of ["“Back”", "312", "500", "der <b>Vertrag</b>"]) expect(text).toContain(part);
+    expect(find("batch-warning").getAttribute("role")).toBe("alert");
+    expect(document.activeElement).toBe(find("batch-warning-cancel")); // Enter does no harm
+    expect(find<HTMLButtonElement>("batch-start").disabled).toBe(true); // one question, one place to answer it
+    expect(find<HTMLSelectElement>("batch-operation").disabled).toBe(false);
+    expect(status()).not.toContain("Starting");
+  });
+
+  it("Replace and Start sends the same request, with the user's yes", () => {
+    const first = start();
+    expect(first).not.toHaveProperty("replace");
+    show(WARNING);
+    find("batch-warning-replace").click();
+    expect(last()).toEqual({ ...first, replace: true });
+    expect(find("batch-warning")).toBeNull();
+    expect(find<HTMLSelectElement>("batch-operation").disabled).toBe(true);
+  });
+
+  it("Cancel leaves the form as it was", () => {
+    warned();
+    find("batch-warning-cancel").click();
+    expect(find("batch-warning")).toBeNull();
+    expect(sent).toEqual([]);
+    expect(find<HTMLButtonElement>("batch-start").disabled).toBe(false);
+    expect(document.activeElement).toBe(find("batch-start"));
+  });
+
+  it("goes when another choice makes it untrue", () => {
+    warned();
+    choose("batch-operation", "slower");
+    expect(find("batch-warning")).toBeNull();
+    expect(find<HTMLButtonElement>("batch-start").disabled).toBe(false);
+  });
+
+  it("can be turned off, and then still waits for an answer", () => {
+    warned();
+    find("batch-warning-off").click();
+    expect(sent).toEqual([{ cmd: "batch-warning-off" }]);
+    show({ ...WARNING, on: false } as DialogEvent);
+    expect(document.querySelectorAll('[data-testid="batch-warning"]')).toHaveLength(1);
+    expect(find("batch-warning-off")).toBeNull();
+    find("batch-warning-replace").click();
+    expect(last()).toHaveProperty("replace", true);
+  });
+});

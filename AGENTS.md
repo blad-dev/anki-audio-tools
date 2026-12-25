@@ -12,7 +12,7 @@ These are the repository instructions; CLAUDE.md points here.
 Linux comes first.
 
 The specification is the source of truth. Read the part you are working on before you change code:
-- [docs/spec/SPEC.md](docs/spec/SPEC.md): decisions D1–D16, changes C1–C52, speed limits P1–P12, architecture, tests, milestones.
+- [docs/spec/SPEC.md](docs/spec/SPEC.md): decisions D1–D16, changes C1–C54, speed limits P1–P12, architecture, tests, milestones.
 - [docs/spec/FEATURES.md](docs/spec/FEATURES.md): every feature of the original, with IDs.
 - [docs/spec/ACCEPTANCE.md](docs/spec/ACCEPTANCE.md): the e2e scenarios, all ported, and v2's own.
 - [docs/spec/BASELINE.md](docs/spec/BASELINE.md): measurements of the original.

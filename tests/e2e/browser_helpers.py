@@ -97,20 +97,20 @@ def trigger_cards_menu(browser: Any, label: str) -> None:
     next(action for action in browser.form.menu_Cards.actions() if action.text() == label).trigger()
 
 
-def _shown() -> Any:
+def _shown() -> list[Any]:
     host = import_runtime_addon_module(".dialog_host").HostDialog
-    return next((w for w in QApplication.topLevelWidgets() if isinstance(w, host) and w.isVisible()), None)
+    return [w for w in QApplication.topLevelWidgets() if isinstance(w, host) and w.isVisible()]
 
 
 @contextmanager
 def browser_dialog(anki_mw, *notes: Any, action: str = BATCH, ready: str = "batch-operation") -> Iterator[Any]:
     """The dialog that ``action`` opens over the browser with ``notes``; its ``controller`` knows of the run."""
     browser = open_browser(anki_mw, notes)
-    dialog = None
+    dialog, others = None, _shown()  # Settings may be open
     try:
         trigger_cards_menu(browser, action)
-        wait_for_condition(lambda: _shown() is not None, timeout=10.0, message="the menu opened no dialog")
-        dialog = _shown()
+        wait_for_condition(lambda: len(_shown()) > len(others), timeout=10.0, message="the menu opened no dialog")
+        dialog = next(window for window in _shown() if window not in others)
         wait_for_js_condition(
             dialog, f"Boolean(document.querySelector('{test_id(ready)}'))", lambda value: value is True, timeout=10.0
         )

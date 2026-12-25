@@ -293,3 +293,117 @@ def test_a_run_that_cannot_start_says_so_and_can_be_tried_again(anki_mw, monkeyp
         wait_for_js_condition(
             dialog, "document.querySelector('[data-testid=batch-start]').disabled", lambda off: not off
         )
+
+
+FASTER_PRESET = {
+    "id": "fast",
+    "name": "Fast",
+    "steps": [{"id": "s1", "operation": "faster", "parameters": {"speed_step": 1.5}}],
+    "graph": {"enabled": False, "parameters": {}},
+}
+WARNING = "document.querySelector('[data-testid=\"batch-warning\"]')?.textContent ?? ''"
+POINTED = """(() => { const box = document.querySelector('[data-testid="batch-warn-before-replacing"]');
+  const place = box?.getBoundingClientRect();
+  return box ? [box.checked, box.closest('label').classList.contains('sae-pointed'), document.activeElement === box,
+    place.top > 0 && place.bottom < innerHeight] : null; })()"""
+
+
+def notes_with_words(anki_mw, *words: str) -> list:
+    notes = []
+    for index, word in enumerate(words):
+        note = basic_audio_note(anki_mw, real_clip(anki_mw, name=f"browser_batch_words_{index}.ogg").name)
+        note["Back"] = word
+        anki_mw.col.update_note(note)
+        notes.append(note)
+    config = import_runtime_addon_module(".runtime").config()
+    graph = config["audio_processing_presets"][0]["graph"]["parameters"]
+    preset = {**FASTER_PRESET, "graph": {"enabled": False, "parameters": graph}}
+    configure(anki_mw, audio_processing_presets=[preset])
+    return notes
+
+
+def backs(anki_mw, notes) -> list[str]:
+    return [anki_mw.col.get_note(note.id)["Back"] for note in notes]
+
+
+def ask_for_back(dialog) -> None:
+    choose(dialog, "batch-operation", "preset")
+    choose(dialog, "batch-audio-target-field", "Back")
+    press(dialog, "batch-start")
+
+
+def test_a_run_that_replaces_words_waits_for_a_yes(anki_mw) -> None:
+    """SPEC C53."""
+    notes = notes_with_words(anki_mw, "", "der <b>Vertrag</b>", "die Tasse")
+    with browser_dialog(anki_mw, *notes) as dialog:
+        ask_for_back(dialog)
+        text = wait_for_js_condition(dialog, WARNING, bool, timeout=10.0)
+        assert "“Back”" in text and "2 of 3" in text and "der Vertrag" in text
+        assert backs(anki_mw, notes) == ["", "der <b>Vertrag</b>", "die Tasse"]
+        press(dialog, "batch-warning-cancel")
+        wait_for_js_condition(dialog, WARNING, lambda shown: shown == "", timeout=5.0)
+        press(dialog, "batch-start")
+        press(dialog, "batch-warning-replace")
+        assert finish(dialog)[-1].startswith("Completed: 3/3 notes processed, 3 written")
+    for back, word in zip(backs(anki_mw, notes), ("", "Vertrag", "Tasse"), strict=True):
+        assert sound_filename(back).startswith("browser_batch_words_")
+        assert not word or word not in back
+
+
+def test_a_run_that_replaces_nothing_starts_at_once(anki_mw) -> None:
+    notes = notes_with_words(anki_mw, "", "<br>")
+    with browser_dialog(anki_mw, *notes) as dialog:
+        ask_for_back(dialog)
+        assert finish(dialog)[-1].startswith("Completed: 2/2 notes processed, 2 written")
+
+
+def test_the_warning_is_turned_off_and_settings_shows_where(anki_mw) -> None:
+    runtime, settings = import_runtime_addon_module(".runtime"), import_runtime_addon_module(".settings_dialog")
+    notes = notes_with_words(anki_mw, "der Vertrag")
+    with browser_dialog(anki_mw, *notes) as dialog:
+        ask_for_back(dialog)
+        press(dialog, "batch-warning-off")
+        wait_for_condition(lambda: settings._open is not None, timeout=10.0, message="Settings did not open")
+        window = settings._open[0]
+        wait_for_js_condition(window, POINTED, lambda state: state == [False, True, True, True], timeout=15.0)
+        assert runtime.config()["batch_warn_before_replacing"] is False
+        assert QApplication.activeModalWidget() is window  # it is not frozen under the Batch window
+        wait_for_js_condition(window, POINTED, lambda state: state[1] is False, timeout=10.0)
+        press(window, "settings-cancel")
+        wait_for_condition(lambda: settings._open is None, timeout=10.0, message="Settings did not close")
+
+        assert backs(anki_mw, notes) == ["der Vertrag"]  # still waiting
+        assert QApplication.activeModalWidget() is dialog
+        assert wait_for_js_condition(dialog, WARNING, bool, timeout=5.0)
+        press(dialog, "batch-warning-replace")
+        finish(dialog)
+    with browser_dialog(anki_mw, *notes) as dialog:
+        ask_for_back(dialog)
+        assert finish(dialog)[-1].startswith("Completed: 1/1 notes processed, 1 written")
+
+
+def test_settings_that_is_open_keeps_its_changes_when_the_warning_is_turned_off(anki_mw) -> None:
+    runtime, settings = import_runtime_addon_module(".runtime"), import_runtime_addon_module(".settings_dialog")
+    notes = notes_with_words(anki_mw, "der Vertrag")
+    window = settings.open_settings()
+    size = test_id("editor-history-size")
+    try:
+        wait_for_js_condition(window, f"Boolean(document.querySelector('{size}'))", bool, timeout=15.0)
+        run_js(
+            window,
+            f"""(() => {{ const node = document.querySelector('{size}'); node.value = '7';
+              node.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()""",
+        )
+        wait_for_condition(lambda: settings._open[1].unsaved, timeout=5.0, message="the change was not noticed")
+        with browser_dialog(anki_mw, *notes) as dialog:
+            ask_for_back(dialog)
+            press(dialog, "batch-warning-off")
+            wait_for_js_condition(window, POINTED, lambda state: state[:2] == [False, True], timeout=15.0)
+            press(window, "settings-save")
+            wait_for_condition(lambda: settings._open is None, timeout=10.0, message="Settings did not close")
+        saved = runtime.config()
+        assert (saved["editor_history_size"], saved["batch_warn_before_replacing"]) == (7, False)
+    finally:
+        if settings._open is not None:
+            settings._open[1].unsaved = False
+            window.close()

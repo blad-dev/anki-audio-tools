@@ -242,6 +242,7 @@ describe("The Triggers tab (F-SET-04)", () => {
     pick("trigger-operation", "graph");
     expect(texts('[data-testid="trigger-validation"] p')).toEqual(["Convert needs a graph target field."]);
     expect(options("trigger-target-field")).toEqual(["Choose field", "Word", "Audio", "Front"]);
+    expect(find("trigger-target-field").closest("label")!.textContent).toContain("The graph replaces everything in this field.");
     pick("trigger-target-field", "Front");
     expect(find("trigger-validation")).toBeNull();
     expect(rules()[0]).toMatchObject({ operation: "graph", target_field: "Front", parameters: GRAPH });

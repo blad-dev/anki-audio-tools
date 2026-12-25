@@ -556,6 +556,16 @@ def test_batch_failed(anki_mw, camera) -> None:
         shoot(camera, dialog, "batch-failed", 720)
 
 
+def test_batch_warning(anki_mw, camera) -> None:
+    with run_window(camera, batch_view(anki_mw), "batch-operation") as dialog:
+        choose(dialog, "batch-operation", "preset")
+        choose(dialog, "batch-audio-target-field", "Text")
+        warning = {"field": "Text", "notes": 312, "total": 500, "example": "der Vertrag", "on": True}
+        dialog.send({"type": "batch-warning", **warning})
+        wait_for_js_condition(dialog, f"Boolean(document.querySelector('{test_id('batch-warning')}'))", timeout=5.0)
+        shoot(camera, dialog, "batch-warning", 720)
+
+
 def test_export(anki_mw, camera) -> None:
     view = {"view": "export", "groups": GROUPS, "chosen": [{"name": "Sentences", "fields": ["Audio"]}]}
     with run_window(camera, view, "audio-export-controls") as dialog:

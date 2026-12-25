@@ -922,6 +922,7 @@ export interface SettingsConfig {
   recording_stop_minutes: number;
   recording_reminder_again_minutes: number;
   batch_files_at_once: 0 | 1 | 2 | 4 | 8;
+  batch_warn_before_replacing: boolean;
   enable_reviewer_editor: boolean;
   debug_logging: boolean;
   show_ffmpeg_commands: boolean;
@@ -965,6 +966,7 @@ export interface BatchStartCommand {
   preset_id?: string;
   audio_target_field?: string;
   graph_target_field?: string;
+  replace?: boolean;
   parameters: Record<string, unknown>;
 }
 
@@ -990,7 +992,7 @@ export interface DestinationEvent {
 }
 
 export interface DialogActionCommand {
-  cmd: "cancel" | "close" | "copy-log";
+  cmd: "cancel" | "close" | "copy-log" | "batch-warning-off";
 }
 
 export interface SettingsSaveCommand {
@@ -1082,7 +1084,24 @@ export interface DiagnosticsEvent {
   report?: Record<string, unknown>;
 }
 
-export type DialogEvent = RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | OriginalFoundEvent | EngineStatusEvent | DiagnosticsEvent;
+/** The run has not begun: it would replace what the field holds in some of the notes (SPEC C53). on: the warning can be turned off here. */
+export interface BatchWarningEvent {
+  type: "batch-warning";
+  field: string;
+  notes: number;
+  total: number;
+  example: string;
+  on: boolean;
+}
+
+/** A setting was changed elsewhere, and the window points at it (SPEC C53). */
+export interface ShowSettingEvent {
+  type: "show-setting";
+  setting: "batch_warn_before_replacing";
+  value: boolean;
+}
+
+export type DialogEvent = BatchWarningEvent | ShowSettingEvent | RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | OriginalFoundEvent | EngineStatusEvent | DiagnosticsEvent;
 
 export interface MountData {
   note: string;

@@ -45,6 +45,10 @@ class RunController:
         """The work, for a thread of Anki's. ValueError says what is still to choose."""
         raise NotImplementedError
 
+    def asks(self, result: Any) -> bool:
+        """Whether the work, instead of running, came back with a question, which the page now shows."""
+        return False
+
     def end(self, result: Any) -> str:
         """After the run, on the main thread: its summary."""
         raise NotImplementedError
@@ -119,11 +123,15 @@ class RunController:
     def _done(self, future: Future[Any]) -> None:
         self._tell()
         self.running = False
-        self.finished = True
         try:
-            summary = self.end(future.result())
+            result = future.result()
+            if self.asks(result):
+                return
+            self.finished = True
+            summary = self.end(result)
         except Exception as error:
             logger.exception("the run failed")
+            self.finished = True
             self._stop(self.failed.format(error))
             return
         self._stop(summary, code=None)

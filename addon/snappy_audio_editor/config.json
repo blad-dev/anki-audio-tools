@@ -32,6 +32,7 @@
   "show_ffmpeg_commands": false,
   "editor_history_size": 100,
   "batch_files_at_once": 0,
+  "batch_warn_before_replacing": true,
   "language": "",
   "interface_size_percent": 100,
   "repeat_playback_by_default": true,

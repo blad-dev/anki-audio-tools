@@ -10,7 +10,17 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from snappy_audio_editor.batch import CANCELED, UNDO_LABEL, Report, Request, Tools, process_note, read_request, run
+from snappy_audio_editor.batch import (
+    CANCELED,
+    UNDO_LABEL,
+    Report,
+    Request,
+    Tools,
+    process_note,
+    read_request,
+    replaced_content,
+    run,
+)
 from snappy_audio_editor.errors import EXPLAINED, SITE, coded
 from snappy_audio_editor.presets import Preset
 from snappy_audio_editor.toolbar import GRAPH_DEFAULTS
@@ -373,6 +383,61 @@ def test_a_field_changed_during_the_run_stays_as_it_is_now(world: World) -> None
     assert "FAIL note 1 (1.mp3): AQE-BATCH-001: target field 'Front' changed during batch processing" in lines[1]
     assert lines[2].startswith("FAIL note 9: AQE-BATCH-001: 'no such note'")
     assert (report.written, report.failures) == (1, 2)
+
+
+def replacing(world: World, *backs: str | None, **request: str) -> Any:
+    """What a preset that puts its audio into Back would replace, in notes with a sound each and these Backs."""
+    col = many(world, len(backs))
+    for note, back in zip(col.notes.values(), backs, strict=True):
+        if back is not None:
+            note["Back"] = back
+    wanted = with_preset(world, preset("Fast", ("faster", {})), **{"audio_target_field": "Back", **request})
+    return replaced_content(col, [*col.notes, 99], wanted, world.tools, lambda: False)
+
+
+def test_a_run_says_first_what_it_would_replace(world: World) -> None:
+    found = replacing(world, "", "der <b>Vertrag</b>&amp;Co<br>", "[sound:old.mp3]", None, "<br>&nbsp;<div></div>")
+    assert (found.field, found.notes, found.example) == ("Back", 2, "der Vertrag&Co")
+
+
+@pytest.mark.parametrize(
+    ("content", "shown"),
+    [
+        ("[sound:old.mp3]", "[sound:old.mp3]"),
+        ('<img src="cat&amp;dog.jpg">', "cat&dog.jpg"),
+        ("one<div>two</div>", "one two"),
+        ("x" * 200, "x" * 59 + "…"),
+        ("<video src=a.mp4></video>", "<video src=a.mp4></video>"),
+        ("&lt;b&gt;", "<b>"),
+    ],
+)
+def test_the_example_is_what_the_user_sees_in_the_field(world: World, content: str, shown: str) -> None:
+    assert replacing(world, content).example == shown
+
+
+def test_nothing_is_replaced_where_nothing_would_be_lost_or_written(world: World) -> None:
+    assert replacing(world, "", "<br>", None) is None
+    assert replacing(world, "word", audio_target_field="Front") is None  # the sound is only exchanged
+    col = many(world, 4)
+    col.notes[1] = {"Front": "no sound", "Back": "word"}
+    col.notes[2] = {"Front": "[sound:gone.mp3]", "Back": "word"}
+    col.notes[3]["Back"] = col.notes[3]["Front"]  # all of it comes back, with the new sound
+    col.notes[4] = {"Back": "word"}  # another note type
+    request = with_preset(world, preset("Fast", ("faster", {})), audio_target_field="Back")
+    assert replaced_content(col, list(col.notes), request, world.tools, lambda: False) is None
+    only_graph = with_preset(world, preset("Look", graph=True), graph_target_field="Back", audio_target_field="Back")
+    many_words = many(world, 1)
+    many_words.notes[1]["Back"] = "word"
+    assert replaced_content(many_words, [1], only_graph, world.tools, lambda: False) is None  # it is added
+    assert replaced_content(many_words, [1], FASTER, world.tools, lambda: False) is None
+
+
+def test_looking_for_what_is_replaced_can_be_canceled(world: World) -> None:
+    col = many(world, 3)
+    for note in col.notes.values():
+        note["Back"] = "word"
+    request = with_preset(world, preset("Fast", ("faster", {})), audio_target_field="Back")
+    assert replaced_content(col, [1, 2, 3], request, world.tools, lambda: True) is None
 
 
 def test_nothing_written_leaves_no_undo_entry(world: World) -> None:

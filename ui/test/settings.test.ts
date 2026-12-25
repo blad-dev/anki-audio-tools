@@ -364,6 +364,53 @@ describe("General: each button's own settings (F-SET-02)", () => {
     expect(saved()).toEqual({ batch_files_at_once: 8 });
   });
 
+  it("Batch's warning can be turned off", async () => {
+    await show();
+    expect(box("batch-warn-before-replacing").checked).toBe(true);
+    box("batch-warn-before-replacing").click();
+    expect(saved()).toEqual({ batch_warn_before_replacing: false });
+  });
+
+  describe("points at a setting that was changed elsewhere (SPEC C53)", () => {
+    const POINT: DialogEvent = { type: "show-setting", setting: "batch_warn_before_replacing", value: false };
+    const line = () => box("batch-warn-before-replacing").closest("label")!;
+
+    it("from any tab, also before its cards are there, and stops after some seconds", async () => {
+      await show();
+      find("settings-tab-shortcuts").click();
+      receive(POINT);
+      await vi.waitFor(() => expect(line().classList).toContain("sae-pointed"));
+      expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("General");
+      expect(box("batch-warn-before-replacing").checked).toBe(false);
+      expect(document.activeElement).toBe(box("batch-warn-before-replacing"));
+      await vi.waitFor(() => expect(line().classList).not.toContain("sae-pointed"), { timeout: 5000 });
+    });
+
+    it("when the window has only just opened", async () => {
+      receive({ view: "settings", config: structuredClone(CONFIG), about: ABOUT, shortcuts: KEYS } as unknown as SettingsView);
+      receive(POINT);
+      await vi.waitFor(() => expect(line().classList).toContain("sae-pointed"));
+    });
+
+    it("and keeps what the user has changed and not saved", async () => {
+      await show();
+      type(box("volume-step-db"), "7");
+      receive(POINT);
+      await vi.waitFor(() => expect(line().classList).toContain("sae-pointed"));
+      expect(box("volume-step-db").value).toBe("7");
+      expect((find("settings-apply") as HTMLButtonElement).disabled).toBe(false);
+      expect(saved()).toEqual({ volume_step_db: 7, batch_warn_before_replacing: false });
+    });
+
+    it("which is no change to save", async () => {
+      await show();
+      receive(POINT);
+      await vi.waitFor(() => expect(line().classList).toContain("sae-pointed"));
+      expect((find("settings-apply") as HTMLButtonElement).disabled).toBe(true);
+      expect(sent.filter(({ cmd }) => cmd === "settings-changed")).toEqual([]);
+    });
+  });
+
   it("takes a level's own numbers, for the detector in use", async () => {
     await show();
     find("size-reduction-mode-aggressive").click();

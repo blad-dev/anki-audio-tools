@@ -73,6 +73,13 @@ def open_settings(on_closed: Closed | None = None) -> HostDialog:
     return dialog
 
 
+def show_setting(key: Literal["batch_warn_before_replacing"]) -> None:
+    """Open the window at a setting that was changed elsewhere, and point at it."""
+    dialog = open_settings()
+    assert _open is not None
+    _open[1].point_at(dialog, key)
+
+
 class SettingsController:
     def __init__(self, shown: SettingsConfig) -> None:
         self.shown = shown
@@ -84,6 +91,12 @@ class SettingsController:
 
     def view(self) -> DialogView:
         return {"view": "settings", "config": self.shown, "about": about(), "shortcuts": default_shortcuts()}
+
+    def point_at(self, dialog: HostDialog, key: Literal["batch_warn_before_replacing"]) -> None:
+        """Changes that are not saved yet stay; of this setting the window shows what is saved."""
+        value = settings_config(runtime.config())[key]
+        self.shown[key] = value
+        dialog.send({"type": "show-setting", "setting": key, "value": value})
 
     def note_types(self, dialog: HostDialog) -> None:
         from aqt.operations import QueryOp

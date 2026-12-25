@@ -96,7 +96,7 @@ const CARDS: readonly Card[] = [
 ];
 
 type NumberKey = "speed_step" | "min_speed" | "max_speed" | "volume_step_db" | "min_volume_db" | "max_volume_db" | "editor_history_size" | "repeat_pause_seconds" | "playback_speed_percent" | "chorusing_auto_advance_repeats" | "voice_recording_countdown_seconds" | "recording_reminder_minutes" | "recording_stop_minutes" | "recording_reminder_again_minutes" | "graph_connect_short_dropouts_ms";
-type SwitchKey = "enable_reviewer_editor" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "compare_after_recording" | "recording_reminder" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
+type SwitchKey = "enable_reviewer_editor" | "batch_warn_before_replacing" | "repeat_playback_by_default" | "chorusing_auto_advance_by_default" | "compare_after_recording" | "recording_reminder" | "selection_marker_shift_buttons_enabled" | "show_graph_by_default" | "deep_filter_post_filter";
 
 // The cards that fill the window at its first frame (P10): the others, far below its edge, follow right after it.
 const FIRST = 1;
@@ -124,7 +124,7 @@ export class General {
       requestAnimationFrame(() => {
         if (!cards.isConnected) return; // closed, or another tab opened, before that frame
         cards.append(...CARDS.slice(FIRST).map((card) => this.card(card)));
-        cards.after(batchCard(config));
+        cards.after(batchCard(config, this.toggle("batch_warn_before_replacing", t`Warn before a batch replaces the content of a field`)));
         addLanguages();
         this.preview();
         this.toolbar.style.minHeight = "";
@@ -432,11 +432,11 @@ const FILES_AT_ONCE = [
   [8, "8", ""],
 ] as const;
 
-function batchCard(config: SettingsConfig): HTMLElement {
+function batchCard(config: SettingsConfig, warn: HTMLElement): HTMLElement {
   const field = choices(t`Files at the same time`, "batch-files-at-once", FILES_AT_ONCE, config.batch_files_at_once, (value) => (config.batch_files_at_once = value));
   field.append(h("span", { class: "sae-note" }, t`Auto uses half of the processor cores, at most 4. More files at the same time can be faster, but need more memory and can slow down the computer.`));
-  const title = h("div", { class: "sae-card-title" }, h("div", {}, h("h4", {}, t`Batch and Export`), h("p", {}, t`How many files Batch and Export work on at the same time.`)));
-  return h("section", { class: "sae-card", "data-testid": "batch-settings" }, h("header", {}, title), h("div", { class: "sae-card-body" }, field));
+  const title = h("div", { class: "sae-card-title" }, h("div", {}, h("h4", {}, t`Batch and Export`), h("p", {}, t`How Batch and Export work.`)));
+  return h("section", { class: "sae-card", "data-testid": "batch-settings" }, h("header", {}, title), h("div", { class: "sae-card-body" }, field, warn));
 }
 
 const drawn = (markup: string): HTMLElement => {

@@ -1,6 +1,6 @@
 // The Settings window (F-SET-01): its frame, tabs and footer. The tabs write into one copy of the config, which Save
 // sends to Python; the look and the texts are the original's (settings_ui/src/settings).
-import type { DialogCommand, DialogEvent, NoteTypesEvent, SettingsAbout, SettingsConfig, SettingsView } from "../shared/contracts";
+import type { DialogCommand, DialogEvent, NoteTypesEvent, SettingsAbout, SettingsConfig, SettingsView, ShowSettingEvent } from "../shared/contracts";
 import { button, h } from "../editor/popover";
 import { coded } from "./form";
 import { DiagnosticsTab, resources } from "./settings-diagnostics";
@@ -9,6 +9,8 @@ import { PresetsTab } from "./settings-presets";
 import { ShortcutsTab } from "./settings-shortcuts";
 import { TriggersTab, settleRules } from "./settings-triggers";
 import { t } from "../shared/t";
+
+const POINTED_MS = 3500;
 
 interface Tab {
   name: string;
@@ -32,6 +34,7 @@ export class SettingsDialog {
   private unsaved = false;
   private sent = ""; // what the last Save or Apply sent
   private general: General | null = null;
+  private pointed = ""; // the test id of a setting to point at, once its card is there
   // Python looks for the original once the window is there, and says so each time it sends the settings.
   private imports = button({ class: "sae-button", hidden: "", title: t`Take over the settings, presets, triggers and undo history of Anki Audio Quick Editor`, "data-testid": "settings-import" }, t`Import old settings…`);
   private apply = button({ class: "sae-button", disabled: "", title: t`Save the changes and keep this window open`, "data-testid": "settings-apply" }, t`Apply`);
@@ -47,7 +50,7 @@ export class SettingsDialog {
     this.about = view.about;
     this.meta = h("div", { class: "sae-hero-meta" }, h("div", { class: "sae-version" }, `v${view.about.version}`));
     const tabs: Tab[] = [
-      { name: t`General`, testId: "general", panel: () => (this.general = new General(this.config, this.savedSize(), () => this.askNoteTypes())).node },
+      { name: t`General`, testId: "general", panel: () => (this.general = new General(this.config, this.savedSize(), () => this.cardsShown())).node },
       { name: t`Presets`, testId: "presets", panel: () => new PresetsTab(this.config).node },
       { name: t`Triggers`, testId: "triggers", panel: () => this.triggersPanel() },
       { name: t`Shortcuts`, testId: "shortcuts", panel: () => new ShortcutsTab(this.config, view.shortcuts as Record<string, string>).node },
@@ -106,6 +109,7 @@ export class SettingsDialog {
       this.compare();
       this.general?.resized(this.savedSize());
     }
+    if (event.type === "show-setting") this.showSetting(event);
     if (event.type === "original-found") this.imports.hidden = false;
     if (event.type === "engine-status") this.about.engine_status = event.text;
     this.diagnostics?.receive(event);
@@ -113,6 +117,27 @@ export class SettingsDialog {
     this.error.replaceChildren(...coded(event.code, event.text));
     this.tabs.before(this.error);
     this.error.scrollIntoView?.({ block: "nearest" });
+  }
+
+  // It was changed elsewhere, so there is nothing to save about it.
+  private showSetting({ setting, value }: ShowSettingEvent): void {
+    this.before = JSON.stringify({ ...JSON.parse(this.before), [setting]: value });
+    this.config[setting] = value;
+    this.pointed = setting.replaceAll("_", "-");
+    (this.tabs.firstElementChild as HTMLElement).click();
+    this.compare();
+  }
+
+  private cardsShown(): void {
+    this.askNoteTypes();
+    const box = this.pointed && this.panel.querySelector<HTMLElement>(`[data-testid="${this.pointed}"]`);
+    if (!box) return;
+    this.pointed = "";
+    const line = box.closest("label")!;
+    line.scrollIntoView?.({ block: "center" });
+    box.focus({ preventScroll: true });
+    line.classList.add("sae-pointed");
+    setTimeout(() => line.classList.remove("sae-pointed"), POINTED_MS);
   }
 
   private tab({ name, testId, panel }: Tab): HTMLElement {

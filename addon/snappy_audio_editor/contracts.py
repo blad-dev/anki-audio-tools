@@ -992,6 +992,7 @@ if TYPE_CHECKING:
         recording_stop_minutes: float
         recording_reminder_again_minutes: float
         batch_files_at_once: Literal[0, 1, 2, 4, 8]
+        batch_warn_before_replacing: bool
         enable_reviewer_editor: bool
         debug_logging: bool
         show_ffmpeg_commands: bool
@@ -1039,6 +1040,7 @@ if TYPE_CHECKING:
         preset_id: NotRequired[str]
         audio_target_field: NotRequired[str]
         graph_target_field: NotRequired[str]
+        replace: NotRequired[bool]
         parameters: dict[str, Any]
 
 
@@ -1066,7 +1068,7 @@ if TYPE_CHECKING:
 
 
     class DialogActionCommand(TypedDict):
-        cmd: Literal["cancel", "close", "copy-log"]
+        cmd: Literal["cancel", "close", "copy-log", "batch-warning-off"]
 
 
     class SettingsSaveCommand(TypedDict):
@@ -1170,7 +1172,26 @@ if TYPE_CHECKING:
         report: NotRequired[dict[str, Any]]
 
 
-    DialogEvent: TypeAlias = 'RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | OriginalFoundEvent | EngineStatusEvent | DiagnosticsEvent'
+    class BatchWarningEvent(TypedDict):
+        """The run has not begun: it would replace what the field holds in some of the notes (SPEC C53). on: the warning can be turned off here."""
+
+        type: Literal["batch-warning"]
+        field: str
+        notes: int
+        total: int
+        example: str
+        on: bool
+
+
+    class ShowSettingEvent(TypedDict):
+        """A setting was changed elsewhere, and the window points at it (SPEC C53)."""
+
+        type: Literal["show-setting"]
+        setting: Literal["batch_warn_before_replacing"]
+        value: bool
+
+
+    DialogEvent: TypeAlias = 'BatchWarningEvent | ShowSettingEvent | RunProgressEvent | RunEndEvent | DestinationEvent | NoteTypesEvent | SettingsErrorEvent | SettingsAppliedEvent | OriginalFoundEvent | EngineStatusEvent | DiagnosticsEvent'
 
 
     class MountData(TypedDict):

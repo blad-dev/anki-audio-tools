@@ -98,6 +98,10 @@ export const SETTINGS_STYLE =
   ".sae-warning>div{display:grid;gap:4px;min-width:0}.sae-warning strong{font-size:.9rem}.sae-warning .sae-thumbnail{appearance:none;background:transparent;border:0;border-radius:6px;cursor:pointer;display:block;justify-self:end;line-height:0;padding:0}" +
   `.sae-warning .sae-thumbnail:focus{outline:2px solid color-mix(in srgb,#d97706 45%,transparent);outline-offset:2px}.sae-warning img{border:1px solid ${FAINT};border-radius:6px;display:block}` +
   ".sae-thumbnail img{aspect-ratio:801/530;object-fit:cover;width:96px}.sae-warning .sae-warning-picture{grid-column:1/-1;max-width:min(100%,520px);width:100%}" +
+  // the warning before Batch replaces a field's content; its buttons end the box
+  ".sae-warning.sae-replaces{gap:6px;grid-template-columns:minmax(0,1fr)}.sae-replaces p{color:inherit;overflow-wrap:anywhere}.sae-replaces .sae-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.sae-replaces [data-testid=batch-warning-off]{margin-right:auto}" +
+  // a setting that the window points at
+  ".sae-settings .sae-pointed{border-radius:4px;outline:2px solid var(--accent-border);outline-offset:4px;background:var(--accent-bg)}@media (prefers-reduced-motion:no-preference){.sae-settings .sae-pointed{animation:sae-pointed .6s ease-in-out 2 alternate}}@keyframes sae-pointed{from{background:transparent;outline-color:transparent}}" +
   // a tooltip with a moving picture
   `.sae-tooltip:has(video){max-width:min(360px,calc(100vw - 24px));padding:8px;white-space:normal}.sae-tooltip video{border:1px solid ${FAINT};border-radius:6px;display:block;height:auto;margin-top:8px;max-width:100%;width:min(320px,calc(100vw - 48px))}` +
   "@media (max-width:720px){.sae-settings{padding:20px}.sae-hero{align-items:stretch;flex-direction:column}.sae-hero-meta{justify-items:start}.sae-resources{justify-items:start;max-width:none;text-align:left}.sae-resources div{justify-content:flex-start}.sae-facts>div{grid-template-columns:1fr;row-gap:4px}.sae-tabs{flex-wrap:wrap}.sae-card{grid-template-columns:1fr}:is(.sae-card-body,.sae-panel-rows){grid-column:1}:is(.sae-cells,.sae-preset-layout){grid-template-columns:1fr}}";

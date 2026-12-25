@@ -416,6 +416,7 @@ The default comes first. Source: `original-1.9:addon/anki_audio_quick_editor/con
 | `language` | "" | "" (Anki's), de, en, ja, ru, vi, zh_CN, zh_TW; v2's own, see C15 |
 | `interface_size_percent` | 100 | 80–200; v2's own, see C21 |
 | `batch_files_at_once` | 0 | 0 (auto), 1, 2, 4, 8; v2's own, see C12 |
+| `batch_warn_before_replacing` | true | v2's own, see C53 |
 | `keyboard_shortcuts` | {} | command → Qt key combination, "" for none; v2's own, see C20 |
 | `playback_speed_percent` | 100 | 50..100; v2's own, see C19 |
 | `visible_editor_buttons` | 17 commands (F-TB-01), Copy Region, Copy to field, Same Loudness and the four of Record / Play yours (C42) | enum of 28 commands |

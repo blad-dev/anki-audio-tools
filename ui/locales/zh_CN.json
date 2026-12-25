@@ -215,7 +215,6 @@
  "Higher voices.\nExample: many adult female voices.": "较高的声音。\n示例：许多成年女性声音。",
  "Highest voices.\nExample: children, teens, or strong falsetto.": "最高的声音。\n示例：儿童、青少年或明显的假声。",
  "How confident Silero must be that a frame is speech. Raise it, for example from 0.50 to 0.80, when background music or noise is being mistaken for speech.": "Silero 需要多确定某一帧是语音。背景音乐或噪声被误判为语音时，可以提高该值，例如从 0.50 提到 0.80。",
- "How many files Batch and Export work on at the same time.": "批量处理和导出时同时处理多少个文件。",
  "How many times faster should the audio become?": "音频要变快多少倍？",
  "How many times slower should the audio become?": "音频要变慢多少倍？",
  "How much faster or slower to make the audio.": "将音频变快或变慢的程度。",
@@ -575,5 +574,13 @@
  "{0} source field is unavailable.": "{0}：源字段不可用。",
  "{0}s": "{0} 秒",
  "Apply": "应用",
- "Save the changes and keep this window open": "保存更改并保持此窗口打开"
+ "Save the changes and keep this window open": "保存更改并保持此窗口打开",
+ "How Batch and Export work.": "批量处理和导出的工作方式。",
+ "Warn before a batch replaces the content of a field": "批量处理替换字段内容之前发出警告",
+ "The batch replaces everything in “{0}”.": "批量处理会替换“{0}”中的全部内容。",
+ "Notes with content there: {0} of {1}": "该字段有内容的笔记：{0} / {1}",
+ "Example: {0}": "示例：{0}",
+ "Turn this warning off": "关闭此警告",
+ "Replace and Start": "替换并开始",
+ "The graph replaces everything in this field.": "图表会替换此字段中的全部内容。"
 }
