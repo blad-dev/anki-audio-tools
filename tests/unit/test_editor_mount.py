@@ -78,9 +78,9 @@ def test_filenames_cannot_break_out_of_the_script() -> None:
     assert "青山" in literal and not {"\u2028", "\u2029"} & set(literal)  # no longer than it need be
 
 
-def test_play_settings_default_to_repeat_without_a_pause() -> None:
+def test_play_settings_default_to_one_pass_without_a_pause() -> None:
     # F-PLY-02, F-TB-06: the original's shipped defaults.
-    assert play_settings({}) == {"repeat": True, "pause": 0.0}
+    assert play_settings({}) == {"repeat": False, "pause": 0.0}
 
 
 @pytest.mark.parametrize(

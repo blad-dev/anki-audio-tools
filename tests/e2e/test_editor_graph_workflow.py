@@ -13,6 +13,7 @@ import time
 import pytest
 from PyQt6.QtTest import QTest
 
+from tests.e2e.conftest import ADDON_NUMERIC_ID
 from tests.e2e.cursor_helpers import is_range, real_mp3, selection_pointer, shift_drag, wait_for_graph
 from tests.e2e.editor_helpers import (
     basic_audio_note,
@@ -50,6 +51,20 @@ def test_show_graph_by_default_auto_analyzes_all_audio_fields(anki_mw) -> None:
             assert track["pitchPaths"] > 0
             assert (track["graphButtonLabel"], track["active"], track["hidden"]) == ("Redraw", True, False)
             assert track["analyses"] == 1
+    finally:
+        _close(editor, parent)
+
+
+def test_a_new_user_sees_the_graph_without_a_click_and_play_plays_once(anki_mw) -> None:
+    source = real_mp3(anki_mw)
+    shipped = anki_mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID)
+    anki_mw.addonManager.writeConfig(ADDON_NUMERIC_ID, shipped)
+    editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, source.name))
+    try:
+        assert wait_for_track(editor)["active"] is True
+        trusted_click(editor, button_selector("play"))
+        wait_for_playback(editor, lambda state: state["state"] == "playing" and state["repeat"] is False)
+        wait_for_playback(editor, lambda state: state["state"] == "stopped")
     finally:
         _close(editor, parent)
 

@@ -325,6 +325,7 @@
  "Play or pause the current audio": "現在の音声を再生または一時停止",
  "Play or pause the selected audio fragment": "選択された音声フラグメントを再生または一時停止",
  "Play selection": "選択範囲を再生",
+ "Play the sounds when a card is opened in the browser": "カード管理でカードを開いたときに音声を再生する",
  "Play the speaker and then you after each recording": "録音するたびに、話者の音声と自分の音声を続けて再生",
  "Play the speaker, then your attempt": "元の音声を再生し、続けてあなたの録音を再生します",
  "Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.": "選択範囲がある場合、再生はその範囲を使います。リピートは選択範囲、またはグラフ全体をループします。",

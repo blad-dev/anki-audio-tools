@@ -92,8 +92,9 @@ def clip(anki_mw, name: str) -> str:
 
 @contextmanager
 def editor_page(anki_mw, camera: Camera, *files: str, **config: object) -> Iterator[Any]:
-    """An editor on a note with ``files`` in one field, and the config of a new user but for ``config``."""
-    configure(anki_mw, **{**defaults(anki_mw), **config})
+    """An editor on a note with ``files`` in one field, and the config of a new user but for ``config``. A graph
+    is drawn when the test asks for it."""
+    configure(anki_mw, **{**defaults(anki_mw), "show_graph_by_default": False, **config})
     editor, parent = open_editor(anki_mw, basic_audio_note(anki_mw, *(clip(anki_mw, name) for name in files)))
     parent.resize(900, 900)
     editor.widget.resize(900, 900)
@@ -279,7 +280,7 @@ def test_reviewer(anki_mw, camera, monkeypatch) -> None:
     monkeypatch.setattr(
         reviewer_helpers, "real_mp3", lambda mw, name: Path(mw.col.media.dir()) / clip(mw, name)
     )  # fmt: skip
-    configure(anki_mw, **{**defaults(anki_mw), "enable_reviewer_editor": True})
+    configure(anki_mw, **{**defaults(anki_mw), "show_graph_by_default": False, "enable_reviewer_editor": True})
     anki_mw.resize(900, 900)
     anki_mw.show()
     css = ".card{font-family:arial;font-size:20px;text-align:center}"

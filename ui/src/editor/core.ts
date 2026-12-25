@@ -80,7 +80,7 @@ const ALL_TEXT: ToolbarButton[] = [...(Object.keys(BUTTONS) as RowCommand[]), ..
 // How long Graph waits for an analysis the engine already has before it shows that it is analyzing.
 const SHOW_ANALYZING_MS = 20;
 // Graphs drawn by themselves wait this long, so that a note the user only passes by costs nothing (P1).
-const DRAW_BY_ITSELF_MS = 50;
+const BY_ITSELF_MS = 50;
 const TYPING_EVERY_MS = 500;
 
 export interface MountTiming {
@@ -147,6 +147,8 @@ class Runtime extends Playback implements MenuHost {
   private undrawn: FieldControls[] = [];
   private drawing: FieldControls | null = null;
   private drawsGraphs = false;
+  private hearing = 0; // the timer of a card's sounds, and what follows the one that plays
+  private heard: (() => void) | null = null;
   // What arrived before its field's toolbar: Python reads the history while the page loads, for one.
   private early: FieldEvent[] = [];
   private typedAt = -Infinity; // when Python last heard that the user types
@@ -190,6 +192,7 @@ class Runtime extends Playback implements MenuHost {
     this.timings.push(timing);
     if (this.timings.length > 1000) this.timings.shift();
     this.waiting = data.fields.slice();
+    if (data.hear) this.hear();
     for (const [ord, spare] of this.spare) {
       if (!this.waiting.some((field) => field.ord === ord)) {
         spare.root.remove();
@@ -207,6 +210,27 @@ class Runtime extends Playback implements MenuHost {
   /** Anki loaded the shown note once more, with the same sounds: all goes on, where Anki may have made fields anew. */
   again(): void {
     for (const { ord, root } of this.fields.values()) if (!root.isConnected) this.slot(ord)?.after(root);
+  }
+
+  /** A card was opened: its sounds play once, one after another (SPEC C57). Whatever the user does with playback ends it. */
+  hear(): void {
+    clearTimeout(this.hearing);
+    this.hearing = window.setTimeout(() => {
+      const fields = Array.from(this.fields.values()).sort((one, other) => one.ord - other.ord);
+      if (this.busy || fields.some((field) => field.state !== "stopped")) return;
+      this.hearNext(fields.flatMap((field) => field.files.map((_, file) => ({ field, file }))));
+    }, BY_ITSELF_MS);
+  }
+
+  private hearNext([next, ...rest]: { field: FieldControls; file: number }[]): void {
+    if (!next || this.busy || !this.shows(next.field)) return;
+    const { field, file } = next;
+    this.pickFile(field, file); // the toolbar and the graph show what is heard
+    this.heard = () => {
+      if (rest[0]?.field !== field) this.pickFile(field, 0);
+      this.hearNext(rest);
+    };
+    this.playOnce(field, this.heard);
   }
 
   private slot(ord: number): Element | null {
@@ -442,7 +466,7 @@ class Runtime extends Playback implements MenuHost {
       const { note } = this;
       window.setTimeout(() => {
         if (this.note === note) this.drawNext();
-      }, DRAW_BY_ITSELF_MS);
+      }, BY_ITSELF_MS);
     }
     if (timing.mountMs) timing.mountMs += performance.now() - started;
   }
@@ -458,6 +482,7 @@ class Runtime extends Playback implements MenuHost {
   }
 
   private dispose(): void {
+    clearTimeout(this.hearing);
     this.closeMenus();
     this.busy = null;
     this.analyzing = this.drawing = null;
@@ -915,6 +940,7 @@ class Runtime extends Playback implements MenuHost {
   }
 
   quiet(): void {
+    clearTimeout(this.hearing);
     for (const each of this.fields.values()) this.stopPlayback(each);
   }
 
@@ -985,8 +1011,10 @@ class Runtime extends Playback implements MenuHost {
 
   // Why the clip does not play takes asking Anki's media server.
   protected explainError(field: FieldControls, audio: HTMLAudioElement): void {
+    const { once } = field;
     this.stopPlayback(field);
     this.withMenus(field, (menus) => void menus.commands.explain(field, audio));
+    if (once && once === this.heard) once(); // the card's next sound may be there
   }
 
   // The status line (F-STA-01): a spinner turns beside work in progress, and a coded error links to its

@@ -981,6 +981,7 @@ if TYPE_CHECKING:
         repeat_playback_by_default: bool
         repeat_pause_seconds: float
         show_graph_by_default: bool
+        play_on_open: bool
         selection_marker_shift_buttons_enabled: bool
         chorusing_marker_interval_ms: int
         editor_history_size: int
@@ -1201,6 +1202,7 @@ if TYPE_CHECKING:
         toolbar: NotRequired[list[ToolbarButton]]
         quick: NotRequired[QuickSettings]
         presets: NotRequired[list[PresetOption]]
+        hear: NotRequired[bool]
         graph: NotRequired[bool]
         markers: NotRequired[int]
         shift: NotRequired[bool]

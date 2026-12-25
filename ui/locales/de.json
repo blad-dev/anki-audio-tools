@@ -325,6 +325,7 @@
  "Play or pause the current audio": "Aktuelles Audio abspielen oder pausieren",
  "Play or pause the selected audio fragment": "Ausgewähltes Audiofragment abspielen oder pausieren",
  "Play selection": "Auswahl abspielen",
+ "Play the sounds when a card is opened in the browser": "Töne abspielen, wenn in der Kartenverwaltung eine Karte geöffnet wird",
  "Play the speaker and then you after each recording": "Nach jeder Aufnahme den Sprecher und dann dich abspielen",
  "Play the speaker, then your attempt": "Erst den Sprecher abspielen, dann deinen Versuch",
  "Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.": "Abspielen nutzt den ausgewählten Bereich, wenn einer aktiv ist; Wiederholen spielt ihn in Schleife, sonst das ganze Diagramm.",

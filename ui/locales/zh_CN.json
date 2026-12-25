@@ -325,6 +325,7 @@
  "Play or pause the current audio": "播放或暂停当前音频",
  "Play or pause the selected audio fragment": "播放或暂停所选音频片段",
  "Play selection": "播放所选部分",
+ "Play the sounds when a card is opened in the browser": "在浏览窗口中打开卡片时播放声音",
  "Play the speaker and then you after each recording": "每次录音后依次播放说话人和您的录音",
  "Play the speaker, then your attempt": "先播放原声，再播放您的尝试",
  "Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.": "有选定区域时，“播放”只播放该区域；“重复”循环该区域，没有选定区域时循环整个图表。",

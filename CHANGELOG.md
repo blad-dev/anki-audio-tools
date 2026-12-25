@@ -19,6 +19,9 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 
 **New for practising**
 
+- The graph shows by itself, so you can play from any point and cut at once. You can turn that off in Settings, at the Graph button. Settings taken over from the old add-on stay as they were.
+- When you open a card in the browser, its sounds play by themselves, each once. You can turn that off in Settings, at the Play button.
+- Play plays a sound once. To hear it again and again, turn on Repeat in the menu beside Play, or for good in Settings.
 - The record buttons are shown from the start, and Record draws the graph by itself.
 - Your recording starts where the speaker's voice does, and can be dragged.
 - Your last ten attempts stay in the graph, to choose, hear, copy and remove. Redraw asks before it takes them away.

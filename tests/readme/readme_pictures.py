@@ -44,7 +44,9 @@ def defaults(anki_mw) -> dict[str, Any]:
 @contextmanager
 def note_editor(anki_mw, height: int = 560, **config: object) -> Iterator[Any]:
     """The editor on a card of a German word, as a user has it."""
-    configure(anki_mw, **{**defaults(anki_mw), "repeat_playback_by_default": False, **config})
+    configure(
+        anki_mw, **{**defaults(anki_mw), "show_graph_by_default": False, "repeat_playback_by_default": False, **config}
+    )
     ffmpeg_convert(SPEECH, Path(anki_mw.col.media.dir()) / "der_Vertrag.mp3", "-b:a", "192k")
     note = anki_mw.col.new_note(anki_mw.col.models.by_name("Basic"))
     note["Front"], note["Back"] = "der Vertrag [sound:der_Vertrag.mp3]", "contract"

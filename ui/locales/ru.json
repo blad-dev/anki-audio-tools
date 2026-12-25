@@ -325,6 +325,7 @@
  "Play or pause the current audio": "Воспроизвести или поставить текущее аудио на паузу",
  "Play or pause the selected audio fragment": "Воспроизвести или поставить на паузу выбранный фрагмент аудио",
  "Play selection": "Воспроизвести выделение",
+ "Play the sounds when a card is opened in the browser": "Воспроизводить звуки при открытии карточки в окне «Список»",
  "Play the speaker and then you after each recording": "После каждой записи проигрывать диктора, а затем вас",
  "Play the speaker, then your attempt": "Воспроизвести диктора, затем вашу попытку",
  "Play uses the selected region when one is active; Repeat loops the selected region, or the full graph otherwise.": "Воспроизведение использует выбранную область, если она есть; Повтор зацикливает её, а без неё весь график.",

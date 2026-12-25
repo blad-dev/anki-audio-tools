@@ -86,6 +86,9 @@ def _on_browser_did_change_row(browser: Any) -> None:
     """With no card or several selected, Anki hides the editor and its page hears nothing: a clip repeated for ever."""
     if not browser.singleCard and browser.editor is not None and browser.editor.web is not None:
         browser.editor.web.eval("window.__snappy&&__snappy.quiet()")
+    from . import editor as editor_glue
+
+    editor_glue.on_browser_row(browser)
 
 
 def _on_browser_menus_did_init(browser: Any) -> None:

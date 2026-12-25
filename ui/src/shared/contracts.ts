@@ -911,6 +911,7 @@ export interface SettingsConfig {
   repeat_playback_by_default: boolean;
   repeat_pause_seconds: number;
   show_graph_by_default: boolean;
+  play_on_open: boolean;
   selection_marker_shift_buttons_enabled: boolean;
   chorusing_marker_interval_ms: number;
   editor_history_size: number;
@@ -1110,6 +1111,7 @@ export interface MountData {
   toolbar?: Array<ToolbarButton>;
   quick?: QuickSettings;
   presets?: Array<PresetOption>;
+  hear?: boolean;
   graph?: boolean;
   markers?: number;
   shift?: boolean;

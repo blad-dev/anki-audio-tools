@@ -41,7 +41,7 @@ def play_value(key: str, value: object) -> bool | float | None:
 def play_settings(config: dict[str, Any]) -> PlaySettings:
     """Each field's Play popover starts from these (F-PLY-02, F-TB-06); only its save button changes them."""
     pause = play_value("repeat_pause_seconds", config.get("repeat_pause_seconds"))
-    return {"repeat": bool(config.get("repeat_playback_by_default", True)), "pause": 0.0 if pause is None else pause}
+    return {"repeat": config.get("repeat_playback_by_default") is True, "pause": 0.0 if pause is None else pause}
 
 
 def marker_settings(config: dict[str, Any]) -> dict[str, Any]:
@@ -84,6 +84,7 @@ def settings_js(config: dict[str, Any]) -> str:
 
 # The note that the page shows was loaded once more: its toolbars stay as they are.
 AGAIN_JS = "window.__snappy&&__snappy.again();"
+HEAR_JS = "window.__snappy&&__snappy.hear();"
 
 
 def bootstrap_js(data: dict[str, Any], script_url: str, config: dict[str, Any] | None = None) -> str:

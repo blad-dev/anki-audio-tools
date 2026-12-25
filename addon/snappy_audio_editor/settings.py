@@ -37,7 +37,8 @@ if TYPE_CHECKING:
 INVALID = "Invalid settings payload"
 _SWITCHES = {
     "deep_filter_post_filter": True,
-    "show_graph_by_default": False,
+    "show_graph_by_default": True,
+    "play_on_open": True,
     "selection_marker_shift_buttons_enabled": False,
     "enable_reviewer_editor": False,
     "debug_logging": True,

@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Any
 
 from aqt import mw
 
-from . import new_editor, reviewer, runtime, shortcuts
+from . import new_editor, recording, reviewer, runtime, shortcuts
 from .editor_mount import (
     AGAIN_JS,
+    HEAR_JS,
     PLAY_KEYS,
     audio_fields,
     bootstrap_js,
@@ -114,6 +115,7 @@ COMMANDS = frozenset(
 # The play, toolbar and quick settings each editor page holds, as sent (SPEC §5.3).
 PAGE_CONFIG: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _WATCHED: weakref.WeakSet[Any] = weakref.WeakSet()
+_CARDS: weakref.WeakKeyDictionary[Any, int | None] = weakref.WeakKeyDictionary()  # what each browser shows
 _COMING: weakref.WeakSet[Any] = weakref.WeakSet()  # editors whose page starts to load only now
 # The editors whose page knows that the engine cannot work yet.
 _TOLD: weakref.WeakSet[Any] = weakref.WeakSet()
@@ -168,8 +170,43 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
     found = audio_fields(list(note.fields))
     if _goes_on(editor, note, found):
         return f"{js}\n{AGAIN_JS}"
-    _token, mount = open_note(editor, note, found)
+    previous = SESSIONS.get(editor)
+    opened = previous is None or not _same_note(previous.note, note)
+    _token, mount = open_note(editor, note, found, hear=opened and bool(found) and _plays_by_itself(editor))
     return f"{js}\n{mount}"
+
+
+def _plays_by_itself(editor: Any) -> bool:
+    """Whether a card's sounds are heard as it opens (SPEC C57): in Anki's browser. In the window that edits the card
+    under review they would tell the answer, a preview plays them itself, and a recording would have them on it."""
+    from aqt.browser.browser import Browser
+
+    browser = editor.parentWindow
+    if not isinstance(browser, Browser) or browser._previewer is not None or recording.active() is not None:
+        return False
+    if current_config().get("play_on_open", True) is not True:
+        return False
+    editor.web.setPlaybackRequiresGesture(False)  # else Chromium plays nothing before the first click on the page
+    return True
+
+
+def on_browser_row(browser: Any) -> None:
+    """Another card of the note that is shown: Anki's page only gets the same note again, so the card's own opening is
+    told from here."""
+    card = browser.card if browser.singleCard else None
+    before = _CARDS.get(browser)
+    _CARDS[browser] = card and card.id
+    if card is None or browser.editor is None or card.id == before:
+        return
+    editor = new_editor.of(browser.editor) or browser.editor
+    session = session_of(editor)
+    if (
+        session is not None
+        and session.fields
+        and getattr(session.note, "id", 0) == card.nid
+        and _plays_by_itself(editor)
+    ):
+        editor.web.eval(HEAR_JS)
 
 
 def _goes_on(editor: Any, note: Any, found: list[MountField]) -> bool:
@@ -202,7 +239,7 @@ def _page_config(note: Any, config: dict[str, Any]) -> dict[str, Any]:
     }
     if presets:
         page_config["presets"] = presets
-    if bool(config.get("show_graph_by_default", False)):
+    if bool(config.get("show_graph_by_default", True)):
         page_config["graph"] = True
     if runtime.TEST_MODE:
         page_config["test"] = True
@@ -230,8 +267,9 @@ def _new_page_config(editor: Any, note: Any, config: dict[str, Any]) -> dict[str
     return None if known else page_config
 
 
-def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str]:
-    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page."""
+def open_note(editor: Any, note: Any, found: list[MountField], *, hear: bool = False) -> tuple[str, str]:
+    """Start a session on ``note``'s audio fields ``found``: its token, and the script that shows it on the page and,
+    with ``hear``, plays its sounds."""
     _let_go(editor)
     previous = SESSIONS.get(editor)
     cut_short = previous is not None and previous.take is not None and _same_note(previous.note, note)
@@ -258,7 +296,9 @@ def open_note(editor: Any, note: Any, found: list[MountField]) -> tuple[str, str
     if found:
         page_config = _new_page_config(editor, note, config)
         prefetch(editor, config, [fs for files in fields.values() for fs in files])
-    data = {"note": token, "fields": found}
+    data: dict[str, Any] = {"note": token, "fields": found}
+    if hear:
+        data["hear"] = True
     mount = bootstrap_js(data, runtime.web_url("editor-core.js"), page_config)
     if (note := runtime.engine_note()) and found:
         mount += "\n" + events_script([{"type": "engine", "text": note}])

@@ -108,8 +108,12 @@ E2E_EDITOR_BUTTON_MODES = {
 
 
 def _canonical_default_config(mw) -> dict[str, object]:
-    """The add-on's defaults with the original e2e suite's toolbar; a test sets the user's toolbar itself."""
+    """The add-on's defaults with what the original e2e suite starts from: its toolbar, Repeat, and no graph or sound
+    before a test asks for it. A test sets what a new user has itself."""
     config = copy.deepcopy(mw.addonManager.addonConfigDefaults(ADDON_NUMERIC_ID) or {})
+    config["show_graph_by_default"] = False
+    config["repeat_playback_by_default"] = True
+    config["play_on_open"] = False
     config["visible_editor_buttons"] = list(E2E_VISIBLE_EDITOR_BUTTONS)
     config["editor_button_modes"] = dict(E2E_EDITOR_BUTTON_MODES)
     config["share_agreed"] = ["catbox", "litterbox"]  # else each test's first Share asks (SPEC C36)

@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from PyQt6.QtTest import QTest
 
 from tests.e2e.conftest import engine_binary, engine_files, import_runtime_addon_module
 from tests.e2e.cursor_helpers import real_clip
@@ -24,7 +25,9 @@ from tests.e2e.editor_helpers import (
     open_editor,
     status_js,
 )
+from tests.e2e.graph_helpers import wait_for_track
 from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
+from tests.e2e.playback_helpers import configure
 from tests.e2e.test_settings_dialog_diagnostics import TAB, wait_for_text
 
 
@@ -96,6 +99,26 @@ def test_the_editor_waits_for_the_download_and_works_after_it(anki_mw, no_engine
         wait_for_js_condition(editor.web, off, lambda found: found is False, timeout=30.0)
         click_and_wait_for_new_file(editor, note, Path(anki_mw.col.media.dir()), "faster", clip)
         wait_for_condition(lambda: [path.name for path in binary.parents[1].iterdir()] == ["2-x"], timeout=5.0)
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_the_graph_comes_by_itself_once_the_engine_is_there(anki_mw, no_engine) -> None:
+    runtime = import_runtime_addon_module(".runtime")
+    configure(anki_mw, show_graph_by_default=True)
+    note = basic_audio_note(anki_mw, real_clip(anki_mw, name="draws_later.ogg").name)
+    runtime._start_engine()
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_js_condition(editor.web, status_js(), lambda text: text == "Downloading audio engine… 0%")
+        QTest.qWait(300)  # longer than the page waits before it asks for a graph
+        seen = f"[document.querySelectorAll('.sae-graph').length, {status_js()}]"
+        wait_for_js_condition(editor.web, seen, lambda found: found == [0, "Downloading audio engine… 0%"])
+
+        Release.open.set()
+        assert wait_for_track(editor)["analyses"] == 1
+        wait_for_js_condition(editor.web, status_js(), lambda text: text == "")
     finally:
         editor.set_note(None)
         parent.close()

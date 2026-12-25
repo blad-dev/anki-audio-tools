@@ -5,7 +5,7 @@ import type { FieldControls, MenuHost } from "../src/editor/shared";
 
 import type { MountData, ToolbarButton } from "../src/shared/contracts";
 
-type Runtime = { mount(data: MountData): void; receive(event: unknown): void; key(command: string): void };
+type Runtime = { mount(data: MountData): void; receive(event: unknown): void; key(command: string): void; quiet(): void };
 declare global {
   interface Window {
     __snappy?: Runtime;
@@ -586,6 +586,77 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
     document.querySelector<HTMLButtonElement>(`.sae-controls[data-sae-ord="${ord}"] [data-sae-menu="play"]`)!.click();
     return document.querySelector<HTMLElement>(`.sae-controls[data-sae-ord="${ord}"] .sae-menu`)!;
   }
+
+  describe("a card was opened (SPEC C57)", () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const open = (runtime: Runtime, note: string, files: string[][], more = {}) =>
+      runtime.mount({ note, fields: files.map((each, ord) => ({ ord, files: each })), play: { repeat: true, pause: 0 }, hear: true, test: true, ...more });
+    const end = (ord: number) => audio(ord).dispatchEvent(new Event("ended"));
+
+    it("its sounds play once each, one after another, and the first file is picked again", async () => {
+      const { calls } = fakeAudio();
+      const runtime = await loadRuntime();
+      open(runtime, "n1", [["a.mp3", "b.mp3"], ["c.mp3"]]);
+      expect(calls).toEqual([]);
+      await wait(70);
+      expect(calls).toEqual(["play a.mp3 at 0"]);
+      end(0);
+      expect(calls[calls.length - 1]).toBe("play b.mp3 at 0");
+      expect(document.querySelector('[data-sae-menu="file"]')!.textContent).toContain("2/2");
+      end(0);
+      expect(calls[calls.length - 1]).toBe("play c.mp3 at 0");
+      expect(document.querySelector('[data-sae-menu="file"]')!.textContent).toContain("1/2");
+      end(1);
+      expect(calls.filter((call) => call.startsWith("play"))).toHaveLength(3);
+      expect([api().playback(0).state, api().playback(1).state]).toEqual(["stopped", "stopped"]);
+    });
+
+    it("a card the user only passes by is silent, and the next one stops the one before", async () => {
+      const { calls } = fakeAudio();
+      const runtime = await loadRuntime();
+      open(runtime, "n1", [["a.mp3"], ["b.mp3"]]);
+      await wait(20);
+      open(runtime, "n2", [["c.mp3"], ["d.mp3"]]);
+      await wait(70);
+      expect(calls).toEqual(["play c.mp3 at 0"]);
+      const before = audio(0);
+      open(runtime, "n3", [["e.mp3"], ["f.mp3"]]);
+      expect(before.paused).toBe(true);
+      await wait(70);
+      expect(calls.filter((call) => call.startsWith("play"))).toEqual(["play c.mp3 at 0", "play e.mp3 at 0"]);
+    });
+
+    it("Pause ends it, and several selected cards do, before and after the first sound starts", async () => {
+      const { calls } = fakeAudio();
+      const runtime = await loadRuntime();
+      open(runtime, "n1", [["a.mp3"], ["b.mp3"]]);
+      await wait(70);
+      button(0, "play").click();
+      expect(api().playback(0).state).toBe("paused");
+      open(runtime, "n2", [["c.mp3"]]);
+      runtime.quiet();
+      await wait(70);
+      expect(calls).toEqual(["play a.mp3 at 0"]);
+    });
+
+    it("a sound that cannot be played is passed over", async () => {
+      const { calls } = fakeAudio();
+      const runtime = await loadRuntime();
+      open(runtime, "n1", [["gone.mp3"], ["b.mp3"]]);
+      await wait(70);
+      audio(0).dispatchEvent(new Event("error"));
+      expect(calls[calls.length - 1]).toBe("play b.mp3 at 0");
+    });
+
+    it("without the engine they play, too", async () => {
+      const { calls } = fakeAudio();
+      const runtime = await loadRuntime();
+      runtime.receive({ type: "engine", text: "Downloading audio engine… 42%" });
+      open(runtime, "n1", [["a.mp3"]], { graph: true });
+      await wait(70);
+      expect(calls).toEqual(["play a.mp3 at 0"]);
+    });
+  });
 
   async function mounted(repeat: boolean, pause = 0): Promise<Runtime> {
     const runtime = await loadRuntime();

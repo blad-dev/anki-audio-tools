@@ -48,7 +48,7 @@ def open_browser(anki_mw, notes: tuple[Any, ...], *, new_editor: bool = False) -
         browser = aqt.dialogs.open("Browser", anki_mw, search=(SearchNode(nids={"ids": sorted(wanted)}),))
     browser.show()
     wait_for_condition(
-        lambda: browser.isVisible() and browser.table.len() == len(notes),
+        lambda: browser.isVisible() and browser.table.len() == sum(len(note.card_ids()) for note in notes),
         timeout=10.0,
         message="Browser did not open with exactly the requested notes",
     )
