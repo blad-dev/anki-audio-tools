@@ -31,6 +31,7 @@ export class BatchForm implements RunForm {
   private preset: BatchPreset | undefined;
   private quick: QuickSettings;
   private fields: Record<FieldKey, string>;
+  private audioFollows = true; // until the user chooses its target: another field's content is lost under the audio
   private options: Option[];
   private top: HTMLElement;
 
@@ -100,7 +101,14 @@ export class BatchForm implements RunForm {
 
   private fieldChoice(key: FieldKey, name: string, testId: string, help = ""): HTMLElement {
     const node = select(name, testId, this.options, this.fields[key]);
-    node.addEventListener("change", () => (this.fields[key] = node.value));
+    node.addEventListener("change", () => {
+      this.fields[key] = node.value;
+      if (key === "audio_target_field") this.audioFollows = false;
+      if (key !== "source_field" || !this.audioFollows) return;
+      this.fields.audio_target_field = node.value;
+      const target = this.node.querySelector<HTMLSelectElement>('[data-testid="batch-audio-target-field"]');
+      if (target) target.value = node.value;
+    });
     return field(name, node, { help, tip: help });
   }
 

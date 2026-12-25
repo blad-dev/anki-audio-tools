@@ -217,4 +217,23 @@ describe("A run", () => {
     show({ type: "end", text: "Done.", again: false });
     expect(tip(find("batch-start"))).toBe("Start\n\nThis batch is already finished.");
   });
+
+  it("writes a preset's audio back to the source field until another target is chosen", () => {
+    show(VIEW);
+    choose("batch-operation", "preset");
+    choose("batch-source-field", "Back");
+    const target = () => find<HTMLSelectElement>("batch-audio-target-field").value;
+    expect(target()).toBe("Back");
+    find("batch-start").click();
+    expect(last()).toMatchObject({ source_field: "Back", audio_target_field: "Back" });
+
+    show(VIEW);
+    choose("batch-operation", "preset");
+    choose("batch-audio-target-field", "Text");
+    choose("batch-source-field", "Back");
+    expect(target()).toBe("Text");
+    choose("batch-operation", "faster");
+    choose("batch-operation", "preset");
+    expect(target()).toBe("Text");
+  });
 });

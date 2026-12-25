@@ -35,3 +35,4 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 - Smaller or larger text and buttons with a slider, a preview of your toolbar, and the language.
 - Apply saves the settings and leaves the window open.
 - The toolbar also works in the new editor that Anki 26 offers to try.
+- A batch run with a preset puts the audio back where it was, unless you choose another field.
