@@ -1,7 +1,7 @@
 // Our script in Anki's new editor (SPEC C39), with a stand-in for what Anki's page offers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LOOK_MS, NotePage, RELOAD_MS, type NoteInfo, start } from "../src/editor/svelte";
+import { LOOK_MS, NotePage, SETTLE_MS, type NoteInfo, start } from "../src/editor/svelte";
 
 type Said = { load: number; typed?: boolean; writes: number; id: string; fields: string[]; answers?: number };
 
@@ -9,6 +9,8 @@ type Said = { load: number; typed?: boolean; writes: number; id: string; fields:
 class Page {
   note: NoteInfo | null = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] };
   typed = new Map<number, string>();
+  stored: string[] | null = null; // what Anki has, once something was saved
+  reloads = 0;
   __snappyN?: NotePage;
 
   getNoteInfo(): NoteInfo {
@@ -25,14 +27,30 @@ class Page {
   async saveNow(): Promise<void> {
     await Promise.resolve();
     for (const [ord, text] of this.typed) if (this.note) this.note.fields[ord] = text;
+    if (this.typed.size) this.stored = this.note && [...this.note.fields];
     this.typed.clear();
+  }
+
+  /** The page has asked for the note, and gets it ``ms`` later as it is now, unless it asks once more. */
+  read(ms: number): void {
+    const { reloads, note } = this;
+    const old = { ...note!, fields: [...note!.fields] };
+    setTimeout(() => {
+      if (reloads === this.reloads) this.note = old;
+    }, ms);
+  }
+
+  async reloadNote(): Promise<void> {
+    this.reloads += 1;
+    await Promise.resolve();
+    if (this.note && this.stored) this.note = { ...this.note, fields: [...this.stored] };
   }
 }
 
 let page: Page;
 let said: Said[];
 let notes: NotePage;
-const settled = () => vi.advanceTimersByTimeAsync(RELOAD_MS * 4);
+const settled = () => vi.advanceTimersByTimeAsync(SETTLE_MS * 4);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -121,13 +139,86 @@ describe("our change", () => {
     expect(said.slice(1)).toEqual([{ cmd: "note", load: 1, writes: 1, id: "7", mid: "1", fields: ["[sound:b.mp3]", "back"] }]);
   });
 
-  it("is put in again when Anki's page was just reading the note as it was before", async () => {
+  it("ends an older reading of the note, which would bring back the text from before", async () => {
+    notes.look();
+    page.read(2 * SETTLE_MS);
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    notes.look();
+    expect(page.note?.fields).toEqual(["[sound:b.mp3]", "back"]);
+    expect(said.slice(1).map(({ fields }) => fields[0])).toEqual(["[sound:b.mp3]"]);
+  });
+
+  it("is made again when an older reading came in the middle of the save, though the field looks changed", async () => {
+    let shown = ""; // Anki's field, which takes only another text for a change
+    const { setFields, saveNow, reloadNote } = page;
+    page.setFields = (names, values) => {
+      if (values[0] !== shown) setFields.call(page, names, values);
+      shown = values[0]!;
+    };
+    page.reloadNote = async () => {
+      await reloadNote.call(page);
+      shown = page.note!.fields[0]!;
+    };
+    page.stored = ["[sound:a.mp3]", "back"];
+    page.saveNow = async () => {
+      page.typed.clear();
+      page.saveNow = saveNow;
+    };
     notes.look();
     notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
-    await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
-    page.note = { id: "7", mid: "1", fields: ["[sound:a.mp3]", "back"] };
     await settled();
-    expect(page.note.fields).toEqual(["[sound:b.mp3]", "back"]);
+    expect(page.stored).toEqual(["[sound:b.mp3]", "back"]);
+    expect(said.map(({ fields }) => fields[0])).toEqual(["[sound:a.mp3]", "[sound:b.mp3]"]);
+  });
+
+  it("keeps what the user types while Anki stores it", async () => {
+    const { saveNow } = page;
+    page.saveNow = async () => {
+      page.saveNow = saveNow;
+      await saveNow.call(page);
+      page.typed.set(1, "typed");
+      notes.typed();
+    };
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect(page.note?.fields).toEqual(["[sound:b.mp3]", "typed"]);
+  });
+
+  it("is followed by the next one also when Anki's own reading ends ours", async () => {
+    notes.look();
+    page.reloadNote = () => Promise.reject(new DOMException("signal is aborted without reason", "AbortError"));
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    notes.write(2, 1, ["Front", "Back"], { 0: "[sound:c.mp3]" });
+    await settled();
+    expect(said.map(({ writes, fields }) => [writes, fields[0]])).toEqual([
+      [0, "[sound:a.mp3]"],
+      [1, "[sound:b.mp3]"],
+      [2, "[sound:c.mp3]"],
+    ]);
+  });
+
+  it("does not end the reading of the note that Anki goes on to", async () => {
+    const next = { id: "8", mid: "1", fields: ["[sound:c.mp3]", ""] };
+    const loadNote = () => new Promise<void>((done) => setTimeout(() => done(void (page.note = next)), SETTLE_MS));
+    const anki = Object.assign(page, { loadNote });
+    start(anki, (message) => said.push(message as Said));
+    page.__snappyN!.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    void anki.loadNote();
+    await settled();
+    expect([page.reloads, page.stored]).toEqual([0, ["[sound:b.mp3]", "back"]]);
+    page.__snappyN!.write(2, 2, ["Front", "Back"], { 0: "[sound:d.mp3]" });
+    await settled();
+    expect([page.reloads, page.note?.fields[0]]).toEqual([1, "[sound:d.mp3]"]);
+  });
+
+  it("does not have a note in the Add window read anew, which would empty it", async () => {
+    page.note = { id: "0", mid: "1", fields: ["[sound:a.mp3]", "back"] };
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect([page.reloads, page.note.fields[0]]).toEqual([0, "[sound:b.mp3]"]);
   });
 
   it("does not look like the user's change while Anki's page shows the note as it was before", async () => {
@@ -158,7 +249,7 @@ describe("our change", () => {
   it("does not take away what the user does to the field afterwards", async () => {
     notes.look();
     notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
-    await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS / 2);
     page.note!.fields[0] = "";
     await settled();
     expect(page.note?.fields).toEqual(["", "back"]);
@@ -171,6 +262,18 @@ describe("our change", () => {
     await settled();
     expect(page.note.fields).toEqual(["[sound:c.mp3]", ""]);
     expect(said[said.length - 1]).toMatchObject({ load: 2, id: "8" });
+  });
+
+  it("leaves another note alone that the user goes on to while Anki stores it", async () => {
+    const { saveNow } = page;
+    page.saveNow = async () => {
+      await saveNow.call(page);
+      page.note = { id: "8", mid: "1", fields: ["[sound:c.mp3]", ""] };
+    };
+    notes.look();
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await settled();
+    expect([page.reloads, page.stored]).toEqual([0, ["[sound:b.mp3]", "back"]]);
   });
 
   it("leaves what the user typed into another field since, and tells Python of it", async () => {

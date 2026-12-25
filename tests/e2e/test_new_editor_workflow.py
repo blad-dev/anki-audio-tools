@@ -147,6 +147,68 @@ def test_undo_goes_on_when_the_page_reads_the_note_slowly(anki_mw, new_editor) -
     assert made == [louder, name, louder, twice]
 
 
+# Anki's page reads the note anew after each save, and slow machines are still at it during the next one. That older
+# reading has the text from before our change. These two bring it about: ``__older`` begins it in the middle of a save.
+OLDER_READING = """(() => {
+    const { fetch } = window, { onOperationDidExecute } = anki;
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const read = () => onOperationDidExecute({ noteText: true });
+    anki.onOperationDidExecute = (...told) => void setTimeout(onOperationDidExecute, 1200, ...told);
+    let older = false, hold = 0, landed;
+    window.fetch = async (...asked) => {
+        const url = String(asked[0].url ?? asked[0]);
+        const alive = () => (asked[1]?.signal ?? asked[0].signal)?.throwIfAborted();
+        if (url.endsWith('/decodeIriPaths') && window.__older) { // the page is about to store a field
+            window.__older = false;
+            older = true;
+            const there = new Promise((done) => (landed = done));
+            read();
+            await there;
+        }
+        if (CUT_OFF && url.endsWith('/encodeIriPaths') && older) { // it has the older note, but does not show it yet
+            older = false;
+            hold = 600;
+            read();
+            landed();
+            alive();
+        }
+        const answer = await fetch(...asked);
+        if (!url.endsWith('/getNote') || !(older || hold)) return answer;
+        const body = await answer.arrayBuffer();
+        if (!CUT_OFF) {
+            older = false;
+            landed();
+            await wait(400);
+        }
+        const ms = hold;
+        hold = 0;
+        await wait(ms);
+        alive();
+        return new Response(body, { status: answer.status, headers: answer.headers });
+    } })()"""
+
+
+@pytest.mark.parametrize("cut_off", [True, False], ids=["cut-off-while-it-stores", "long-after-it-stored"])
+def test_no_edit_is_lost_when_the_page_has_an_older_reading_of_the_note(anki_mw, new_editor, cut_off: bool) -> None:
+    """In the middle of the save the change was never stored. Later it looked like the user's, and ended the history."""
+    name = tone(anki_mw, f"new_editor_older_{cut_off}.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    run_js(new_editor.web, OLDER_READING.replace("CUT_OFF", str(cut_off).lower()))
+
+    def edited(command: str) -> str:
+        run_js(new_editor.web, "window.__older = true")
+        made = edit(anki_mw, new_editor, note, command)
+        a_moment(0.8)
+        assert sound_filename(stored(anki_mw, note)[0]) == made
+        return made
+
+    louder, twice = edited("volume-up"), edited("volume-up")
+    assert [edited(command) for command in ("undo", "undo", "redo", "redo")] == [louder, name, louder, twice]
+
+
 def test_what_was_just_typed_stays(anki_mw, new_editor) -> None:
     name = tone(anki_mw, "new_editor_typing.wav")
     note = basic_audio_note(anki_mw, name)

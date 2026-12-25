@@ -1,7 +1,7 @@
 // The part of our page script for Anki's new editor (SPEC C39), where the page has the note, and Python knows only its id.
 //
 // It tells Python which note the page shows and what is in its fields, and puts our edits into them. What Anki's page
-// offers for that: getNoteInfo, setFields and saveNow. It has no event for a new note in the Add window, so we look.
+// offers for that: getNoteInfo, setFields, saveNow and reloadNote. It has no event for a new note in the Add window, so we look.
 
 export interface NoteInfo {
   id: string;
@@ -13,13 +13,13 @@ interface AnkiPage {
   getNoteInfo(): NoteInfo;
   setFields(names: string[], values: string[]): void;
   saveNow(): Promise<void>;
+  reloadNote(): Promise<void>;
   loadNote?(...args: unknown[]): Promise<void>;
 }
 
 export const LOOK_MS = 250;
-// After each save Anki's page reads the note anew. One that it began before our change brings the old text back.
-export const RELOAD_MS = 150;
-const TRIES = 3;
+export const SETTLE_MS = 150; // in the Add window, whose note Anki's page cannot read anew
+const TRIES = 5;
 const NEW = "0"; // the id of a note that is not added yet
 
 export class NotePage {
@@ -31,6 +31,7 @@ export class NotePage {
   private touched = false; // the user has typed into this note
   private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
+  loading: Promise<void> | null = null; // Anki has asked for a note, perhaps the next one, and the page is reading it
 
   constructor(
     private readonly anki: AnkiPage,
@@ -90,7 +91,7 @@ export class NotePage {
           await this.anki.saveNow();
           this.said = []; // tell it anyway: what the user typed just before our change, Python took for old
           this.look(); // Anki may store it a little differently, and the user may have typed elsewhere
-          await new Promise((done) => setTimeout(done, RELOAD_MS));
+          await this.settle(load);
           this.look();
           if (load !== this.load || !late(this.anki.getNoteInfo().fields)) return;
         }
@@ -98,6 +99,20 @@ export class NotePage {
         this.late = null;
       }
     });
+  }
+
+  /** Until the page has what Anki has stored. After each save the page reads the note anew, and a slow machine is still at
+   * it when the next change comes: the text from before that change then takes its place, even in the middle of its save,
+   * which stores nothing. A new reading ends all that are on their way. */
+  private async settle(load: number): Promise<void> {
+    if (this.shown?.id === NEW) return new Promise((done) => setTimeout(done, SETTLE_MS));
+    if (this.unsaved) await this.save(); // what the user typed meanwhile
+    if (load !== this.load) return;
+    try {
+      await (this.loading ?? this.anki.reloadNote());
+    } catch {
+      // Anki has begun one after ours
+    }
   }
 
   private save(): Promise<void> {
@@ -119,7 +134,12 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
   const load = page.loadNote;
   if (load) {
     page.loadNote = async (...args) => {
-      await load(...args);
+      const loading = (notes.loading = load(...args));
+      try {
+        await loading;
+      } finally {
+        if (notes.loading === loading) notes.loading = null;
+      }
       notes.look();
     };
   }
