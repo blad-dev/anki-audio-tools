@@ -523,13 +523,27 @@ def test_a_closed_journal_opens_again(tmp_path: Path) -> None:
         journal.close()
 
 
-def test_a_damaged_journal_is_put_aside_for_a_new_one(service: Service, media: Path, tmp_path: Path) -> None:
+def test_a_journal_that_cannot_be_looked_at_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another program holds it: that says nothing about its content."""
+    path = tmp_path / "undo.sqlite3"
+    path.write_bytes(b"held")
+
+    def held(_journal: Journal) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(Journal, "_connect", held)
+    assert Journal(path).put_aside(sqlite3.DatabaseError("malformed")) is False
+    assert path.read_bytes() == b"held"
+
+
+def test_a_damaged_journal_is_put_aside_for_a_new_one(service: Service, media: Path, tmp_path: Path, caplog) -> None:
     """It was never replaced: no edit could be undone after a restart any more, for good."""
     path = tmp_path / "addon" / "user_files" / "persistent_undo.sqlite3"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"this is no database" * 100)
     _three_edits(service, media)
-    assert service.chain(Target(media, 7, 0, _html("c.mp3")))
+    assert service.chain(Target(media, 7, 0, _html("c.mp3"))) == ["c.mp3", "b.mp3", "a.mp3"]  # the first one, too
+    assert caplog.messages == ["the history of edits is damaged: a new one begins"]
     assert path.with_suffix(".damaged").read_bytes().startswith(b"this is no database")
 
 

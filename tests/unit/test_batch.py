@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from pathlib import Path
@@ -392,7 +393,7 @@ def replacing(world: World, *backs: str | None, **request: str) -> Any:
         if back is not None:
             note["Back"] = back
     wanted = with_preset(world, preset("Fast", ("faster", {})), **{"audio_target_field": "Back", **request})
-    return replaced_content(col, [*col.notes, 99], wanted, world.tools, lambda: False)
+    return replaced_content(col, [99, *col.notes], wanted, world.tools, lambda: False)
 
 
 def test_a_run_says_first_what_it_would_replace(world: World) -> None:
@@ -405,7 +406,11 @@ def test_a_run_says_first_what_it_would_replace(world: World) -> None:
     [
         ("[sound:old.mp3]", "[sound:old.mp3]"),
         ('<img src="cat&amp;dog.jpg">', "cat&dog.jpg"),
+        ("<img alt='' src='a cat.jpg'>", "a cat.jpg"),
+        ("<img src=cat.jpg alt=x>", "cat.jpg"),
+        ('<img src="">', '<img src="">'),
         ("one<div>two</div>", "one two"),
+        ("y" * 60, "y" * 60),
         ("x" * 200, "x" * 59 + "…"),
         ("<video src=a.mp4></video>", "<video src=a.mp4></video>"),
         ("&lt;b&gt;", "<b>"),
@@ -418,7 +423,8 @@ def test_the_example_is_what_the_user_sees_in_the_field(world: World, content: s
 def test_nothing_is_replaced_where_nothing_would_be_lost_or_written(world: World) -> None:
     assert replacing(world, "", "<br>", None) is None
     assert replacing(world, "word", audio_target_field="Front") is None  # the sound is only exchanged
-    col = many(world, 4)
+    col = many(world, 5)
+    col.notes[5] = {"Front": "[sound:a.mid]", "Back": "word"}
     col.notes[1] = {"Front": "no sound", "Back": "word"}
     col.notes[2] = {"Front": "[sound:gone.mp3]", "Back": "word"}
     col.notes[3]["Back"] = col.notes[3]["Front"]  # all of it comes back, with the new sound
@@ -552,6 +558,30 @@ def test_what_others_add_during_a_run_is_not_undone_with_it(world: World, while_
     report = run(col, [1, 2, 3], FASTER, world.tools._replace(call=working), lambda: False, lambda *_: None)
     assert (report.written, report.failures) == (3, 0)
     assert "Add Note" in col.left and report.changes is not None
+
+
+def test_a_run_is_a_step_of_its_own_behind_the_first_one(world: World) -> None:
+    col = many(world, 1)
+    col.add_custom_undo_entry("Add Note")
+    run(col, [1], FASTER, world.tools, lambda: False, lambda *_: None)
+    assert col.left == ["Add Note", UNDO_LABEL]
+
+
+def test_a_history_cleared_while_a_note_is_written_costs_only_the_common_step(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    col = many(world, 1)
+    update = col.update_note
+
+    def cleared(note: Note) -> Any:
+        col.steps.clear()
+        return update(note)
+
+    col.update_note = cleared  # type: ignore[method-assign]
+    report = run(col, [1], FASTER, world.tools, lambda: False, lambda *_: None)
+    assert (report.written, report.changes) == (1, "changes")
+    assert "the note is a step of its own for Undo: target undo op not found" in caplog.messages
 
 
 def test_a_run_goes_on_when_the_undo_history_is_cleared(world: World) -> None:

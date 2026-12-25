@@ -28,6 +28,41 @@ why = "A flag that is only asked whether it is true."
 # --- Python: single places
 
 [[python]]
+where = "sound_refs._sound_reference_filename_end"
+like = 'first_close >(⟦= → ⟧ 0|= ⟦0 → 1⟧)'
+why = "The name stands behind [sound: and so never at the start of the field."
+
+[[python]]
+where = "batch.replaced_content"
+like = 'target is None ⟦or → and⟧'
+why = "It only saves reading the notes: a field that is its own target, or none, is never counted below."
+
+[[python]]
+where = "batch._has_audio"
+like = 'source_field, "⟦ → XXXX⟧"'
+why = "Neither text has a sound."
+
+[[python]]
+where = "batch._UndoEntry.__init__"
+like = '_step = ⟦0 → None⟧'
+why = "It is only asked whether there is one."
+
+[[python]]
+where = "batch._UndoEntry.end"
+like = '_step = ⟦0 → (None|1)⟧'
+why = "Neither is the last step by then, so the next note begins an entry of its own."
+
+[[python]]
+where = "support_report.report_text"
+like = 'profile: str = "⟦ → XXXX⟧"'
+why = "No folder has that name."
+
+[[python]]
+where = "support_report.without_user_name"
+like = 'profile: str = "⟦ → XXXX⟧"'
+why = "No folder has that name."
+
+[[python]]
 where = "presets.run_steps"
 like = '⟦source → XXsourceXX⟧'
 why = "A format that nobody knows counts as the clip's own."

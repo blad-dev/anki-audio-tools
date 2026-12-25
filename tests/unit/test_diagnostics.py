@@ -370,10 +370,18 @@ def test_the_whole_report_is_without_the_users_name(tmp_path, monkeypatch) -> No
     home = tmp_path / "home" / "maria"
     monkeypatch.setattr("snappy_audio_editor.support_report.Path.home", lambda: home)
     diagnostics = Diagnostics(home / "logs", "snappy_audio_editor")
-    about = {"Add-on folder": str(home / "addons21")}
-    text = report_text(diagnostics, about=about, engine={"path": str(home / "engine")}, crash_log=home / "crash.log")
+    about = {"Add-on folder": str(home / "addons21"), "Media": str(home / "Muster" / "media")}
+    engine = {"path": str(home / "engine")}
+    text = report_text(diagnostics, about=about, engine=engine, crash_log=home / "crash.log", profile="Muster")
     assert "maria" not in text
+    assert f"Media: ~{os.sep}<profile>{os.sep}media" in text
     assert f"Add-on folder: ~{os.sep}addons21" in text
+
+
+def test_a_name_with_spaces_and_a_profile_in_other_letters_are_hidden() -> None:
+    text = r"C:\Users\JOANNM~1\Temp D:\Anki2\MUSTER\collection.media"
+    said = without_user_name(text, PureWindowsPath(r"C:\Users\Jo Ann.Muster"), "Muster")
+    assert said == r"C:\Users\<user>\Temp D:\Anki2\<profile>\collection.media"
 
 
 def test_the_short_form_of_the_users_name_and_the_profile_are_hidden_too() -> None:

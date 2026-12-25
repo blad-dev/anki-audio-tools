@@ -210,12 +210,12 @@ def test_a_size_that_is_none_of_the_choices_is_not_saved() -> None:
 
 @pytest.mark.parametrize(
     ("low", "high", "said"),
-    [("min_speed", "max_speed", "minimum speed"), ("min_volume_db", "max_volume_db", "minimum volume")],
+    [("min_speed", "max_speed", "speed"), ("min_volume_db", "max_volume_db", "volume")],
 )
 def test_a_minimum_above_its_maximum_is_not_saved(low: str, high: str, said: str) -> None:
     config = dict(settings_config({}))
     config[low], config[high] = 3.0, 2.0
-    with pytest.raises(ValueError, match=said):
+    with pytest.raises(ValueError, match=rf"^The minimum {said} must not be above the maximum {said}\.$"):
         checked(config)
     config[low] = 2.0
     assert checked(config)[low] == 2.0

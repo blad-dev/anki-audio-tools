@@ -5,7 +5,14 @@ from __future__ import annotations
 import json
 
 import pytest
-from snappy_audio_editor.editor_mount import audio_fields, bootstrap_js, marker_settings, play_settings, play_value
+from snappy_audio_editor.editor_mount import (
+    audio_fields,
+    bootstrap_js,
+    marker_settings,
+    play_settings,
+    play_value,
+    settings_js,
+)
 
 URL = "/_addons/1000000003/web/editor-core.js"
 
@@ -119,3 +126,10 @@ def test_the_markers_are_always_there_and_the_shift_buttons_when_the_setting_tur
 def test_the_marker_interval_is_kept_between_50_ms_and_10_s_like_the_original(interval: object, expected: int) -> None:
     config = {"selection_marker_shift_buttons_enabled": True, "chorusing_marker_interval_ms": interval}
     assert marker_settings(config) == {"markers": expected, "shift": True}
+
+
+def test_new_settings_reach_the_note_shown_or_the_one_that_waits() -> None:
+    assert settings_js({"a": "</b>"}) == (
+        'window.__snappyC={"a":"\\u003c/b>"};window.__snappy?__snappy.adopt(__snappyC):'
+        "window.__snappyQ=(window.__snappyQ||[]).map(d=>Object.assign({},__snappyC,{note:d.note,fields:d.fields}));"
+    )
