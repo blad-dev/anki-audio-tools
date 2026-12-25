@@ -582,5 +582,6 @@
  "Example: {0}": "示例：{0}",
  "Turn this warning off": "关闭此警告",
  "Replace and Start": "替换并开始",
- "The graph replaces everything in this field.": "图表会替换此字段中的全部内容。"
+ "The graph replaces everything in this field.": "图表会替换此字段中的全部内容。",
+ "Toolbar edits of this sound are saved as {0}, too. A format you choose with Convert stays.": "用工具栏编辑此声音时，也会保存为 {0}。您用“转换”选择的格式会保留。"
 }

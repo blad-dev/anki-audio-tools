@@ -1,8 +1,9 @@
 // Settings, Triggers tab: rules that run an operation or a preset when a note is added or edited (F-SET-04).
-import type { BatchOperation, NoteTypesEvent, PresetConfig, SettingsConfig, TriggerConfig } from "../shared/contracts";
+import type { BatchOperation, ConvertFormat, NoteTypesEvent, PresetConfig, SettingsConfig, TriggerConfig } from "../shared/contracts";
 import { h } from "../editor/popover";
 import { check } from "./form";
 import { OPERATIONS } from "./operations";
+import { formatLabel } from "../editor/shared";
 import { ListTab, chooser, copyOf, newId, type ListTexts } from "./settings-list";
 import { withOwn } from "./settings-presets";
 import { t } from "../shared/t";
@@ -27,6 +28,17 @@ const TEXTS: ListTexts = {
 const SINGLE = OPERATIONS.filter(([operation]) => operation !== "preset");
 
 const presetOf = (rule: TriggerConfig, presets: PresetConfig[]) => presets.find((preset) => preset.id === rule.preset_id);
+// The format of the file a rule ends with, if it converts one; as chosen_format() in presets.py.
+function writes(rule: TriggerConfig, config: SettingsConfig): ConvertFormat | null {
+  const steps = rule.action_type === "operation" ? [{ operation: rule.operation, parameters: rule.parameters }] : (presetOf(rule, config.audio_processing_presets)?.steps ?? []);
+  let format: ConvertFormat | null = null;
+  for (const { operation, parameters } of steps) {
+    const target = (parameters.target_format ?? config.output_format) as ConvertFormat;
+    if (operation === "convert" && target !== "source") format = target;
+    if (operation === "reduce_size" && format) format = "mp3";
+  }
+  return format;
+}
 const draws = (rule: TriggerConfig, presets: PresetConfig[]): boolean => (rule.action_type === "operation" ? rule.operation === "graph" : !!presetOf(rule, presets)?.graph.enabled);
 
 /** Only a rule that draws a graph has a field for it; its preset may have lost its graph since. */
@@ -93,6 +105,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
       this.build();
     };
     const single = rule.action_type === "operation";
+    const format = writes(rule, this.config);
     const known = this.noteTypes ?? [{ ...rule.note_type, fields: [rule.source_field, ...(rule.target_field ? [rule.target_field] : [])] }];
     const fields = (known.find((type) => sameType(type, rule))?.fields ?? []).map((name) => [name, name] as const);
     const key = (type: { id: number | null; name: string }): string => String(type.id ?? type.name);
@@ -140,6 +153,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
           ? chooser(t`Target field`, "trigger-target-field", [["", t`Choose field`], ...fields], rule.target_field ?? "", t`Choose where to put the graph if this action creates one.`, (field) => change({ target_field: field || null }), t`The graph replaces everything in this field.`)
           : null,
       ),
+      ...(format ? [h("p", { class: "sae-note", "data-testid": "trigger-format-note" }, t`Toolbar edits of this sound are saved as ${formatLabel(format)}, too. A format you choose with Convert stays.`)] : []),
     ];
   }
 

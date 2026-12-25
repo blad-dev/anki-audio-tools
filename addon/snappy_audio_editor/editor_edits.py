@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from aqt import mw
 
-from . import runtime
+from . import runtime, trigger_hooks
 from .contracts import CONVERT_FORMAT_VALUES
 from .errors import (
     AQE_AUDIO_PROCESSING_FAILED,
@@ -48,7 +48,7 @@ from .operations import (
 )
 from .pause_artifacts import new_run
 from .persistent_undo import Edit
-from .presets import preset_by_id, run_steps
+from .presets import chosen_format, preset_by_id, run_steps
 from .sound_refs import (
     replace_sound_reference,
 )
@@ -93,9 +93,20 @@ COMPRESS_FIELDS = {
 }
 
 
+def _edit_config(editor: Any, fs: FieldSession) -> dict[str, Any]:
+    """The settings for an edit of ``fs``'s file, which writes the format of a rule that converts it (SPEC C55)."""
+    config = current_config()
+    wanted = trigger_hooks.toolbar_format(editor.note, _field_name(editor, fs), fs.current_filename, config)
+    return config if wanted is None else {**config, "output_format": wanted}
+
+
+def _field_name(editor: Any, fs: FieldSession) -> str:
+    return list(editor.note.keys())[fs.ord]
+
+
 def start_edit(editor: Any, session: EditorSession, fs: FieldSession, op: str, value: object = None) -> None:
     """Re-render the base file with the accumulated state after ``op`` (F-OPS-05), with the field's own step."""
-    config = current_config()
+    config = _edit_config(editor, fs)
     edit_config = EditConfig.from_config(config).with_value(op, value)
     _render_state(editor, session, fs, fs.state.apply(op, edit_config), config, operation_summary(op, edit_config))
 
@@ -166,7 +177,7 @@ def compress(editor: Any, session: EditorSession, fs: FieldSession, command: dic
 
 def same_loudness(editor: Any, session: EditorSession, fs: FieldSession) -> None:
     """Make the current file as loud as every other one; the result is the new base (SPEC C17)."""
-    output_format = current_config().get("output_format", "source")
+    output_format = _edit_config(editor, fs).get("output_format", "source")
     stem = make_output_stem(fs.current_filename, output_format)
     source = str(media_dir() / fs.current_filename)
     params = loudness_params(source, str(runtime.output_dir()), stem, output_format)
@@ -186,10 +197,12 @@ def delete_region(editor: Any, session: EditorSession, fs: FieldSession, command
         send_error(editor, session.token, fs.ord, GRAPH_STALE, AQE_GRAPH_ANALYSIS_FAILED)
         return
     current = Path(mw.col.media.dir()) / fs.current_filename
-    output_format = current_config().get("output_format", "source")
+    copies = command.get("beside") is True and keep  # Copy Region (SPEC C14)
+    config = current_config() if copies else _edit_config(editor, fs)
+    output_format = config.get("output_format", "source")
     stem = make_output_stem(fs.current_filename, output_format)
     params = region_params(str(current), str(runtime.output_dir()), stem, start_ms, end_ms, output_format, keep=keep)
-    if command.get("beside") is True and keep:  # Copy Region (SPEC C14): this file and its state stay as they are
+    if copies:  # this file and its state stay as they are
         to, names = command.get("to", fs.ord), list(editor.note.keys())
         if not is_index(to) or to >= len(names):
             return
@@ -205,7 +218,7 @@ def delete_region(editor: Any, session: EditorSession, fs: FieldSession, command
 
 def denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: object, requested_limit: object) -> None:
     """Remove noise from the current file; the result is the new base (F-TB-14, F-OPS-06, F-OPS-12..15)."""
-    config = current_config()
+    config = _edit_config(editor, fs)
     chosen = str(quick_value("denoise_algorithm", algorithm) or quick_settings(config)["denoise_algorithm"])
     post_filter = bool(config.get("deep_filter_post_filter", True))
     limit_db = int(quick_value(LIMIT, requested_limit) or quick_settings(config)["dpdfnet_attn_limit_db"])
@@ -228,7 +241,7 @@ def denoise(editor: Any, session: EditorSession, fs: FieldSession, algorithm: ob
 def shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, command: dict[str, Any]) -> None:
     """Cut the pauses with the field's level and numbers, on top of its speed and volume (F-TB-13, F-OPS-05,
     F-OPS-10). A value that is none falls back to the saved one."""
-    config = current_config()
+    config = _edit_config(editor, fs)
     chosen = {
         "pause_aggressiveness": command.get("aggressiveness"),
         "pause_detection_algorithm": command.get("detector"),
@@ -244,7 +257,7 @@ def shorten_pauses(editor: Any, session: EditorSession, fs: FieldSession, comman
 def pitch_hum(editor: Any, session: EditorSession, fs: FieldSession, mode: object, settings: object) -> None:
     """Turn the current file into a hum with its pitch, found with the field's own graph settings; the result is the new
     base (F-TB-15, F-OPS-06, F-OPS-19, F-OPS-20)."""
-    config = current_config()
+    config = _edit_config(editor, fs)
     chosen = str(quick_value("pitch_hum_mode", mode) or quick_settings(config)["pitch_hum_mode"])
     output_format = config.get("output_format", "source")
     params = pitch_hum_params(
@@ -271,9 +284,18 @@ def run_preset(editor: Any, session: EditorSession, fs: FieldSession, preset_id:
     draw: DrawEvent | None = None
     if preset.graph is not None:
         draw = {"type": "draw", "note": session.token, "ord": fs.ord, "settings": preset.graph}
-    root = runtime.artifact_root()
+    root, source = runtime.artifact_root(), media_dir() / fs.current_filename
+    last_format = "source"  # a preset keeps the clip's format, unless it converts it or a rule does
+    if chosen_format(preset.steps, config) is None:
+        name = _field_name(editor, fs)
+        last_format = trigger_hooks.toolbar_format(editor.note, name, fs.current_filename, config) or last_format
     steps = run_steps(
-        preset, config, media_dir() / fs.current_filename, runtime.output_dir(), lambda name: new_run(root, name)
+        preset,
+        config,
+        source,
+        runtime.output_dir(),
+        lambda name: new_run(root, name),
+        last_format=last_format,
     )
     try:
         params = next(steps, None)
@@ -451,6 +473,7 @@ def _apply_output(editor: Any, fs: FieldSession, generation: int, name: str, tok
         trash(name)
         return
     old_filename, old_base, old_state = fs.current_filename, fs.base_filename, fs.state
+    trigger_hooks.on_toolbar_file(editor.note, _field_name(editor, fs), old_filename, name, current_config())
     fs.finish(generation, name, summary)
     new_html = replace_sound_reference(old_html, reference, name)
     show_file(editor, fs, token, new_html, summary)

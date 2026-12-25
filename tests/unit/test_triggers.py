@@ -14,7 +14,17 @@ from typing import Any
 
 import pytest
 from snappy_audio_editor.batch import Tools
-from snappy_audio_editor.triggers import FOLDER, State, Triggers, audio_of, check_rules, jobs_for, read_rules
+from snappy_audio_editor.triggers import (
+    FOLDER,
+    ChosenFormats,
+    State,
+    Triggers,
+    audio_of,
+    check_rules,
+    jobs_for,
+    read_rules,
+    wanted_format,
+)
 
 CONFIG = json.loads((Path(__file__).parents[2] / "addon/snappy_audio_editor/config.json").read_text(encoding="utf-8"))
 GRAPH = CONFIG["audio_processing_presets"][0]["graph"]["parameters"]
@@ -623,3 +633,86 @@ def test_a_graph_follows_what_the_toolbar_made(world: World, with_steps: bool) -
         world.work()
         assert [method for method, _params in world.calls] == ["svg"]
         assert audio_of(world.saved["Front"]) == "a.wav" and world.saved["Back"].startswith("<img")
+
+
+def preset_rule(*steps: tuple[str, dict[str, Any]], **changes: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    chain = [{"id": f"s{i}", "operation": op, "parameters": given} for i, (op, given) in enumerate(steps)]
+    preset = {"id": "p", "name": "P", "steps": chain, "graph": {"enabled": False, "parameters": GRAPH}}
+    return rule("p", action_type="preset", operation=None, preset_id="p", parameters={}, **changes), preset
+
+
+def wanted(*rules: dict[str, Any], note_id: int = 7, name: str = "a.wav", **config: Any) -> str | None:
+    note = Note(Front="x [sound:a.wav] [sound:b.wav]", Back="[sound:c.wav]")
+    note.id = note_id
+    return wanted_format(note, "Front", name, {**CONFIG, "audio_trigger_rules": list(rules), **config})
+
+
+def test_a_convert_rule_says_what_the_toolbar_writes() -> None:
+    """SPEC C55."""
+    assert wanted(rule()) == "mp3"
+    assert wanted() is None
+    for other in (
+        rule(enabled=False),
+        rule(source_field="Back"),
+        rule(note_type={"id": 6, "name": "Basic"}),
+        rule(parameters={"target_format": "source"}),
+        rule(operation="faster", parameters={"speed_step": 1.5}),
+        rule(operation="reduce_size", parameters={}),
+        graph_rule(),
+    ):
+        assert wanted(other) is None, other
+    assert wanted(rule(), name="b.wav") is None  # rules work on a field's first sound only
+    assert wanted(rule("one"), rule("two", parameters={"target_format": "flac"})) == "flac"  # they run in this order
+    assert wanted(rule(parameters={}), output_format="m4a") == "m4a"
+
+
+def test_a_rule_for_new_notes_counts_while_a_note_is_added() -> None:
+    adding = rule("add", event="add")
+    assert wanted(adding) is None
+    assert wanted(adding, note_id=0) == "mp3"
+    assert wanted(rule(parameters={"target_format": "flac"}), adding, note_id=0) == "flac"  # it runs after that one
+    assert wanted(rule(), note_id=0) == "mp3"
+
+
+@pytest.mark.parametrize(
+    ("steps", "format_"),
+    [
+        ([("denoise", {}), ("convert", {"target_format": "flac"}), ("faster", {})], "flac"),
+        ([("convert", {"target_format": "flac"}), ("reduce_size", {})], "mp3"),
+        ([("denoise", {})], None),
+    ],
+)
+def test_a_preset_with_a_convert_step_counts_as_well(steps: list[Any], format_: str | None) -> None:
+    raw, preset = preset_rule(*steps)
+    assert wanted(raw, audio_processing_presets=[preset]) == format_
+
+
+def test_formats_chosen_by_hand_are_known_after_a_restart(tmp_path: Path) -> None:
+    folder = tmp_path / "user_files"  # not there yet
+    chosen = ChosenFormats(folder)
+    chosen.add("a.wav", "mp3")
+    for known in (chosen, ChosenFormats(folder)):
+        assert known.keeps("a.wav", "mp3")
+        assert not known.keeps("a.wav", "flac")  # the rule was changed since
+        assert not known.keeps("b.wav", "mp3")
+
+
+def test_the_list_of_chosen_formats_survives_damage_and_stays_short(tmp_path: Path) -> None:
+    chosen = ChosenFormats(tmp_path)
+    for i in range(ChosenFormats.KNOWN * 2 + 1):
+        chosen.add(f"{i}.wav", "mp3")
+    with chosen.path.open("a", encoding="utf-8") as file:
+        file.write('["half')
+    again = ChosenFormats(tmp_path)
+    last = ChosenFormats.KNOWN * 2
+    assert again.keeps(f"{last}.wav", "mp3") and not again.keeps("0.wav", "mp3")
+    again.add("new.wav", "mp3")
+    assert ChosenFormats(tmp_path).keeps("new.wav", "mp3")
+    assert len(chosen.path.read_text(encoding="utf-8").splitlines()) <= ChosenFormats.KNOWN + 1
+
+
+def test_a_full_disk_does_not_stop_the_edit(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("")
+    chosen = ChosenFormats(tmp_path / "file")  # no folder can be made there
+    chosen.add("a.wav", "mp3")
+    assert chosen.keeps("a.wav", "mp3")

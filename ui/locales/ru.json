@@ -582,5 +582,6 @@
  "Example: {0}": "Пример: {0}",
  "Turn this warning off": "Отключить это предупреждение",
  "Replace and Start": "Заменить и начать",
- "The graph replaces everything in this field.": "График заменяет всё в этом поле."
+ "The graph replaces everything in this field.": "График заменяет всё в этом поле.",
+ "Toolbar edits of this sound are saved as {0}, too. A format you choose with Convert stays.": "Правки этого звука с панели инструментов тоже сохраняются в {0}. Формат, выбранный через «Конвертировать», остаётся."
 }

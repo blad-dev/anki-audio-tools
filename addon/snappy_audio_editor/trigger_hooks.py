@@ -10,12 +10,13 @@ from typing import Any
 from aqt import mw
 
 from . import runtime
-from .triggers import KEY, Triggers, jobs_for
+from .triggers import KEY, ChosenFormats, Triggers, jobs_for, wanted_format
 
 SAVED_MS = 1000
 BY_A_TRIGGER = object()  # who made a change, for Anki's operation_did_execute
 
 _triggers: Triggers | None = None
+_chosen: ChosenFormats | None = None
 _changed: dict[int, Any] = {}  # what editors were given since the last operation
 _by_toolbar: dict[int, dict[str, Any]] = {}  # files by note, 0 in Add windows, with the rules there were then
 
@@ -49,8 +50,30 @@ def on_operation(initiator: Any) -> None:
 
 
 def on_toolbar_edit(note: Any, name: str) -> None:
-    """The toolbar puts ``name`` into the note, by an edit, Undo or Redo: no rule changes that sound (SPEC C48)."""
+    """The toolbar puts ``name`` into the note, by an edit, Undo or Redo: no rule changes that sound (SPEC C49)."""
     _by_toolbar.setdefault(note.id, {})[name] = runtime.config().get(KEY)
+
+
+def toolbar_format(note: Any, field: str, name: str, config: dict[str, Any]) -> str | None:
+    """What the toolbar writes when it edits ``name``: a rule's format (SPEC C55), or "source" when the user chose
+    another one for this sound; None when no rule converts it."""
+    wanted = wanted_format(note, field, name, config)
+    return "source" if wanted is not None and _formats().keeps(name, wanted) else wanted
+
+
+def on_toolbar_file(note: Any, field: str, old: str, new: str, config: dict[str, Any]) -> None:
+    """The toolbar made ``new`` of ``old``, still in the note. In another format than the rule's it is so because the
+    user wants that: they converted it, or the file it comes from."""
+    wanted = wanted_format(note, field, old, config)
+    if wanted is not None and not new.lower().endswith(f".{wanted}"):
+        _formats().add(new, wanted)
+
+
+def _formats() -> ChosenFormats:
+    global _chosen
+    if _chosen is None:
+        _chosen = ChosenFormats(runtime.USER_FILES)
+    return _chosen
 
 
 def on_note_edited(note: Any) -> None:
@@ -150,7 +173,8 @@ def _publish(changes: Any) -> None:
 
 
 def shutdown() -> None:
-    global _triggers
+    global _triggers, _chosen
+    _chosen = None
     if _triggers is not None:
         _triggers.stop()
         _triggers = None

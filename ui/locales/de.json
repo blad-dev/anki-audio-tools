@@ -582,5 +582,6 @@
  "Example: {0}": "Beispiel: {0}",
  "Turn this warning off": "Diese Warnung ausschalten",
  "Replace and Start": "Ersetzen und starten",
- "The graph replaces everything in this field.": "Das Diagramm ersetzt alles in diesem Feld."
+ "The graph replaces everything in this field.": "Das Diagramm ersetzt alles in diesem Feld.",
+ "Toolbar edits of this sound are saved as {0}, too. A format you choose with Convert stays.": "Was du mit der Leiste an diesem Ton bearbeitest, wird auch als {0} gespeichert. Ein Format, das du mit „Konvertieren“ wählst, bleibt."
 }

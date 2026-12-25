@@ -582,5 +582,6 @@
  "Example: {0}": "Ví dụ: {0}",
  "Turn this warning off": "Tắt cảnh báo này",
  "Replace and Start": "Thay thế và bắt đầu",
- "The graph replaces everything in this field.": "Biểu đồ thay thế mọi thứ trong trường này."
+ "The graph replaces everything in this field.": "Biểu đồ thay thế mọi thứ trong trường này.",
+ "Toolbar edits of this sound are saved as {0}, too. A format you choose with Convert stays.": "Các chỉnh sửa âm thanh này bằng thanh công cụ cũng được lưu thành {0}. Định dạng bạn chọn bằng “Chuyển đổi” được giữ nguyên."
 }

@@ -36,6 +36,6 @@ The first version under the name Snappy Audio Editor. It is written anew, based 
 - Apply saves the settings and leaves the window open.
 - The toolbar also works in the new editor that Anki 26 offers to try.
 - A batch run with a preset puts the audio back where it was, unless you choose another field. If that field has content, a warning says in how many notes it would be replaced. You can turn it off.
-- Triggers leave alone what you did with the toolbar.
+- Triggers leave alone what you did with the toolbar. When a trigger converts a sound, to MP3 for example, the toolbar saves its edits in that format, too. A format you choose with Convert stays.
 - The Help explains every button, your own recordings, and what is good to know.
 - The settings of Anki Audio Quick Editor can also be imported later, in Settings.

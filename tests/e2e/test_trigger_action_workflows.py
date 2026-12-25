@@ -19,7 +19,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from tests.e2e.conftest import import_runtime_addon_module
-from tests.e2e.cursor_helpers import real_clip
+from tests.e2e.cursor_helpers import SPEECH, real_clip, shift_drag
 from tests.e2e.editor_helpers import (
     basic_audio_note,
     button_selector,
@@ -29,6 +29,7 @@ from tests.e2e.editor_helpers import (
     type_into_field,
     wait_for_single_controls,
 )
+from tests.e2e.graph_helpers import click_graph_and_wait
 from tests.e2e.helpers import click_selector, generate_tone, wait_for_condition, wait_for_js_condition
 from tests.e2e.playback_helpers import configure
 from tests.e2e.test_editor_processing_presets import preset
@@ -338,3 +339,129 @@ def test_a_rule_for_edits_leaves_what_the_toolbar_made_in_the_add_window(anki_mw
     )
     assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == made[0]
     assert len(list(media.glob("trigger-adding_*"))) == 1, "the rule made a file"
+
+
+CONVERT_MENU = '.sae-controls[data-sae-ord="0"] [data-sae-menu="convert"]'
+
+
+def convert_by_hand(editor: Any, format_: str) -> None:
+    click_selector(editor.web, CONVERT_MENU, timeout=5.0)
+    click_selector(editor.web, f'[data-testid="sae-split-0-convert-preset-{format_}"]', timeout=5.0)
+    click_selector(editor.web, button_selector("convert"), timeout=5.0)
+
+
+def test_the_toolbar_writes_the_format_of_a_convert_rule_and_undo_goes_back(anki_mw) -> None:
+    """An old WAV stayed one for good after Volume + (SPEC C55)."""
+    media = Path(anki_mw.col.media.dir())
+    source = media / "format-rule.wav"
+    generate_tone(source, 0.6)
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "edit")])
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+
+    def shown() -> str:
+        return sound_filename(anki_mw.col.get_note(note.id)["Front"])
+
+    try:
+        wait_for_single_controls(editor, source.name)
+        louder = click_and_wait_for_new_file(editor, editor.note, media, "volume-up", source.name)
+        assert louder.endswith(".mp3")
+        QTest.qWait(1200)
+        assert shown() == louder
+        assert len(list(media.glob("format-rule_*"))) == 1, "it was encoded twice"
+        faster = click_and_wait_for_new_file(editor, editor.note, media, "faster", louder)
+        assert faster.endswith(".mp3")
+        for before in (louder, source.name):
+            click_selector(editor.web, button_selector("undo"))
+            wait_for_condition(lambda before=before: shown() == before, timeout=10.0, message="Undo did not go back")
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+def test_a_format_chosen_with_convert_stays_also_in_later_edits_and_after_a_restart(anki_mw) -> None:
+    media = Path(anki_mw.col.media.dir())
+    source = media / "format-hand.mp3"
+    generate_tone(source, 0.6)
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "edit")], output_format="mp3")
+    note = basic_audio_note(anki_mw, source.name)
+    hooks = import_runtime_addon_module(".trigger_hooks")
+
+    def shown() -> str:
+        return sound_filename(anki_mw.col.get_note(note.id)["Front"])
+
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        convert_by_hand(editor, "wav")
+        wait_for_condition(lambda: shown().endswith(".wav"), timeout=20.0, message="Convert wrote no WAV")
+        by_hand = shown()
+        louder = click_and_wait_for_new_file(editor, editor.note, media, "volume-up", by_hand)
+        assert louder.endswith(".wav")
+        type_into_field(editor, "typed", 1, leave=True)
+        QTest.qWait(1200)
+        assert shown() == louder  # the rule leaves it, too
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+    hooks.shutdown()  # what is only in memory goes with Anki
+    editor, parent = open_editor(anki_mw, anki_mw.col.get_note(note.id))
+    try:
+        wait_for_single_controls(editor, louder)
+        faster = click_and_wait_for_new_file(editor, editor.note, media, "faster", louder)
+        assert faster.endswith(".wav")
+        convert_by_hand(editor, "mp3")
+        wait_for_condition(lambda: shown().endswith(".mp3"), timeout=20.0, message="Convert wrote no MP3")
+        assert click_and_wait_for_new_file(editor, editor.note, media, "volume-up", shown()).endswith(".mp3")
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
+@pytest.mark.allow_native_playback("stop")
+def test_a_rule_for_new_notes_gives_the_toolbar_its_format_in_the_add_window(anki_mw) -> None:
+    media = Path(anki_mw.col.media.dir())
+    source = media / "format-adding.wav"
+    generate_tone(source, 0.6)
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "add")])
+    made: list[str] = []
+
+    def louder(editor: Any) -> None:
+        wait_for_single_controls(editor, source.name)
+        made.append(click_and_wait_for_new_file(editor, editor.note, media, "volume-up", source.name))
+
+    note_id = add_note_in_add_window(anki_mw, source.name, louder)
+    QTest.qWait(1200)
+    assert made[0].endswith(".mp3")
+    assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == made[0]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["volume-up", "loudness", "denoise", "remove-pauses", "pitch-hum", "preset", "delete-selection", "delete-rest"],
+)
+def test_every_edit_of_the_toolbar_writes_the_rules_format(anki_mw, command: str) -> None:
+    media = Path(anki_mw.col.media.dir())
+    config_id = import_runtime_addon_module(".toolbar").config_id
+    source = real_clip(anki_mw, SPEECH, f"format-{command}.ogg")
+    flac = rule(anki_mw, "e2e-flac", "edit", operation="convert", parameters={"target_format": "flac"})
+    configure(
+        anki_mw,
+        audio_trigger_rules=[flac],
+        audio_processing_presets=[preset("Two", ("faster", {"speed_step": 1.25}), ("volume_up", {}))],
+        visible_editor_buttons=[config_id(name) for name in ("graph", command, "undo")],
+    )
+    note = basic_audio_note(anki_mw, source.name)
+    editor, parent = open_editor(anki_mw, note)
+    try:
+        wait_for_single_controls(editor, source.name)
+        if command.startswith("delete"):
+            click_graph_and_wait(editor, lambda state: state["sourceFilename"] == source.name)
+            shift_drag(editor, 0.2, 0.5)
+        made = click_and_wait_for_new_file(editor, editor.note, media, command, source.name)
+        assert made.endswith(".flac")
+        assert (media / made).read_bytes()[:4] == b"fLaC"
+    finally:
+        editor.set_note(None)
+        parent.close()

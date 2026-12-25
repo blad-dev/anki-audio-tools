@@ -8,7 +8,7 @@ from .jobs import TRANSFORMS, discard, job, with_parameters
 from .toolbar import GRAPH_DEFAULTS, quick_value
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
 
     from .contracts import GraphSettings, PresetOption
@@ -56,24 +56,39 @@ def preset_by_id(config: dict[str, Any], preset_id: object) -> Preset:
     raise ValueError(f"Unknown processing preset: {preset_id}")
 
 
+def chosen_format(steps: Sequence[Step], config: dict[str, Any]) -> str | None:
+    """The format of the file that ``steps`` end with, if one of them is there to convert."""
+    chosen = None
+    for step in steps:
+        if step.operation == "convert":
+            target = with_parameters("convert", config, step.parameters).get("output_format")
+            chosen = str(target) if target not in (None, "source") else chosen
+        elif step.operation == "reduce_size" and chosen is not None:
+            chosen = "mp3"
+    return chosen
+
+
 def run_steps(
     preset: Preset,
     config: dict[str, Any],
     source: Path,
     output_dir: Path,
     artifact_dir: Callable[[str], Path],
+    *,
+    last_format: str = "source",
 ) -> Generator[dict[str, Any], Path]:
     """The preset's engine jobs, one after another, each on the file the one before made (F-PRE-01).
 
     Send each job's output back in. The last output is the caller's; every other file made on the way is deleted,
-    the current one too when the run is closed early. The clip keeps its format unless a step converts it.
+    the current one too when the run is closed early. The clip keeps its format unless a step converts it;
+    ``last_format`` is what the last step writes when none does.
     """
     current = source
     try:
-        for step in preset.steps:
+        for index, step in enumerate(preset.steps, 1):
             settings = with_parameters(step.operation, config, step.parameters)
             if step.operation != "convert":
-                settings["output_format"] = "source"
+                settings["output_format"] = last_format if index == len(preset.steps) else "source"
             params = job(step.operation, settings, current, output_dir, artifact_dir, name=source.name)
             if params is None:
                 continue  # already in that format

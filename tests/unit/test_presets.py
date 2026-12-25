@@ -157,14 +157,23 @@ def test_only_denoise_and_detectors_that_need_one_use_a_model() -> None:
 class Run:
     """The engine: every job makes a file."""
 
-    def __init__(self, folder: Path, raw: dict[str, Any], source: str = "clip.mp3", **config: Any) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        raw: dict[str, Any],
+        source: str = "clip.mp3",
+        last_format: str = "source",
+        **config: Any,
+    ) -> None:
         self.source = folder / source
         self.source.write_bytes(b"clip")
         self.out = folder / "out"
         self.out.mkdir(exist_ok=True)
         (chosen,) = read_presets({"audio_processing_presets": [raw]})
         self.preset: Preset = chosen
-        self.steps = run_steps(chosen, {**CONFIG, **config}, self.source, self.out, lambda name: folder / name)
+        self.steps = run_steps(
+            chosen, {**CONFIG, **config}, self.source, self.out, lambda name: folder / name, last_format=last_format
+        )
 
     def make(self, params: dict[str, Any], extension: str) -> Path:
         output = self.out / f"{params['output_stem']}.{extension}"
@@ -189,6 +198,13 @@ def test_the_steps_run_on_each_others_files_and_only_the_last_one_stays(tmp_path
     with pytest.raises(StopIteration):
         run.steps.send(last)
     assert run.files() == [last] and run.source.exists()
+
+
+def test_only_the_last_step_writes_the_format_that_a_rule_wants(tmp_path: Path) -> None:
+    run = Run(tmp_path, preset(("faster", {}), ("volume_up", {})), last_format="mp3")
+    first = next(run.steps)
+    assert first["format"] == "source"  # encoded once
+    assert run.steps.send(run.make(first, "wav"))["format"] == "mp3"
 
 
 def test_loudness_is_always_made_among_other_steps_and_only_when_needed_alone(tmp_path: Path) -> None:

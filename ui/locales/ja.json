@@ -582,5 +582,6 @@
  "Example: {0}": "例：{0}",
  "Turn this warning off": "この警告をオフにする",
  "Replace and Start": "置き換えて開始",
- "The graph replaces everything in this field.": "グラフはこのフィールドの内容をすべて置き換えます。"
+ "The graph replaces everything in this field.": "グラフはこのフィールドの内容をすべて置き換えます。",
+ "Toolbar edits of this sound are saved as {0}, too. A format you choose with Convert stays.": "ツールバーで編集した場合も、この音声は {0} で保存されます。「変換」で選んだ形式はそのまま残ります。"
 }

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from .batch import Request, process_note
 from .contracts import BATCH_OPERATION_VALUES
 from .errors import AudioEditorError
-from .presets import preset_by_id
+from .presets import Step, chosen_format, preset_by_id
 from .sound_refs import select_first_sound_reference
 from .toolbar import GRAPH_DEFAULTS, quick_value
 
@@ -133,7 +133,7 @@ class Job(NamedTuple):
 
     @property
     def leaves(self) -> bool:
-        """Whether there is nothing to do but remember the sound: the user chose it, and can undo it (SPEC C48)."""
+        """Whether there is nothing to do but remember the sound: the user chose it, and can undo it (SPEC C49)."""
         preset = self.rule.request.preset
         return self.by_toolbar and _changes_its_sound(self.rule) and (preset is None or preset.graph is None)
 
@@ -152,13 +152,73 @@ def jobs_for(
     kind = note.note_type() or {}
     jobs = []
     for rule in read_rules(config):
-        type_id, type_name = rule.note_type
-        if rule.event != event or (kind.get("id") != type_id if type_id is not None else kind.get("name") != type_name):
+        if rule.event != event or not _is_for(rule, kind):
             continue
         audio = audio_of(note[rule.request.source_field]) if rule.request.source_field in note else None
         if audio is not None:
             jobs.append(Job(int(note.id), rule, audio, tools(), audio in by_toolbar))
     return jobs
+
+
+def _is_for(rule: Rule, kind: Mapping[str, Any]) -> bool:
+    type_id, type_name = rule.note_type
+    return kind.get("id") == type_id if type_id is not None else kind.get("name") == type_name
+
+
+def wanted_format(note: Any, field: str, name: str, config: dict[str, Any]) -> str | None:
+    """The format that a rule converts the sound ``name`` of the note's ``field`` to: the toolbar writes it at once
+    (SPEC C55). Of several rules the one that would run last counts. A new note first gets the rules for new notes."""
+    if not config.get(KEY) or audio_of(note[field]) != name:
+        return None
+    kind = note.note_type() or {}
+    rules = [rule for rule in read_rules(config) if rule.request.source_field == field and _is_for(rule, kind)]
+    wanted = None
+    for event in ("edit",) if note.id else ("add", "edit"):
+        for rule in rules:
+            request = rule.request
+            steps = request.preset.steps if request.preset else (Step(request.operation, request.parameters),)
+            if rule.event == event:
+                wanted = chosen_format(steps, config) or wanted
+    return wanted
+
+
+class ChosenFormats:
+    """Files in another format than a rule wants, because the user chose it with Convert. Each is kept with what the
+    rule wanted then: once that changes, the rule decides again. A line for each file, so that adding one is quick."""
+
+    KNOWN = 2000
+
+    def __init__(self, folder: Path) -> None:
+        self.path = folder / "chosen_formats.jsonl"
+        self._wanted: dict[str, str] = {}
+        try:
+            lines = self.path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return
+        for line in lines:
+            try:
+                name, wanted = json.loads(line)
+            except (TypeError, ValueError):
+                continue  # cut off by a crash
+            self._wanted[str(name)] = str(wanted)
+        self._wanted = dict(list(self._wanted.items())[-self.KNOWN :])
+        if len(lines) != len(self._wanted):
+            self._write("w", self._wanted)
+
+    def keeps(self, name: str, wanted: str) -> bool:
+        return self._wanted.get(name) == wanted
+
+    def add(self, name: str, wanted: str) -> None:
+        self._wanted[name] = wanted
+        self._write("a", {name: wanted})
+
+    def _write(self, mode: str, files: dict[str, str]) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open(mode, encoding="utf-8") as file:
+                file.writelines(json.dumps(each) + "\n" for each in files.items())
+        except OSError as error:  # until Anki closes, it is known here
+            logger.warning("a chosen format is not recorded: %s", error)
 
 
 def _files(entry: dict[str, Any]) -> list[Any]:

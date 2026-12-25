@@ -250,6 +250,18 @@ describe("The Triggers tab (F-SET-04)", () => {
     expect(rules()[0]).toMatchObject({ target_field: null, parameters: { speed_step: CONFIG.speed_step } });
   });
 
+  it("says which format the toolbar writes then", () => {
+    const converting: PresetConfig = { ...FASTER, id: "p3", steps: [{ id: "s1", operation: "convert", parameters: { target_format: "wav" } }, ...FASTER.steps] };
+    show("triggers", { audio_trigger_rules: [RULE], audio_processing_presets: [FASTER, converting] });
+    expect(find("trigger-format-note").textContent).toBe("Toolbar edits of this sound are saved as FLAC, too. A format you choose with Convert stays.");
+    pick("trigger-operation", "slower");
+    expect(find("trigger-format-note")).toBeNull();
+    pick("trigger-action-type", "preset");
+    expect(find("trigger-format-note")).toBeNull();
+    pick("trigger-preset", "p3");
+    expect(find("trigger-format-note").textContent).toContain("WAV");
+  });
+
   it("runs a preset instead", () => {
     show("triggers", { audio_trigger_rules: [RULE], audio_processing_presets: [FASTER, DRAWN] });
     pick("trigger-action-type", "preset");
