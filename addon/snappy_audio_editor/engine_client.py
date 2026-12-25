@@ -7,6 +7,7 @@ every reply, and restarts it after a crash with backoff. Replies reach the calle
 
 from __future__ import annotations
 
+import glob
 import io
 import json
 import logging
@@ -323,6 +324,16 @@ class EngineClient:
         if made := (reply.get("ok") or {}).get("output"):
             discard(Path(made))
 
+    @staticmethod
+    def _drop_unfinished(*requests: _Request) -> None:
+        """What an engine that has ended was making: nobody gets to know of these files."""
+        from .jobs import discard
+
+        for params in (request.params for request in requests):
+            if "output_dir" in params and "output_stem" in params:
+                for made in Path(params["output_dir"]).glob(f"{glob.escape(params['output_stem'])}*"):
+                    discard(made)
+
     def _report(self, request: _Request, reply: Reply) -> None:
         """Tell of a job that failed; one that was cancelled or had nothing to do did not."""
         error = reply.get("error")
@@ -453,6 +464,7 @@ class EngineClient:
             self.process = None
             if not self._stopping.is_set():
                 logger.warning("the engine stopped with exit code %s", exit_code)
+                self._drop_unfinished(*self._pending.values(), *self._canceled.values())
                 self._fail_pending_locked(
                     _error(AQE_RUNTIME_ENGINE_STOPPED, tr("The audio engine stopped unexpectedly."))
                 )

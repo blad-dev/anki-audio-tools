@@ -50,6 +50,8 @@ def test_an_engine_killed_during_an_edit_leaves_the_note_and_the_next_click_work
         assert killed
         assert note.fields[0] == field
         assert not list(media_dir.glob(f"{source.stem}__aqe_*"))
+        made = import_runtime_addon_module(".runtime").output_dir()
+        assert not list(made.glob(f"{source.stem}__aqe_*")), "the engine's half-made file stays"
         wait_for_condition(lambda: client.state == "ready", timeout=10.0, message="the engine did not come back")
         assert client.process.pid != killed[0]
         click_and_wait_for_new_file(editor, note, media_dir, "faster", source.name)

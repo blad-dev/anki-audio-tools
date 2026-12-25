@@ -253,6 +253,22 @@ def test_a_crash_fails_requests_in_flight_with_a_code_and_restarts(main_thread, 
         engine.stop()
 
 
+def test_a_crash_leaves_no_half_made_file(main_thread, tmp_path) -> None:
+    """Nobody gets to know of it: it stayed in the temporary folder until Anki closed."""
+    for name in ("one [1].mp3", "one [1]_noisy.wav", "two.mp3", "another.mp3"):
+        (tmp_path / name).write_bytes(b"half")
+    engine = client(main_thread, "crash", backoff=(0.01,))
+    try:
+        replies = []
+        job = {"source": "a.mp3", "output_dir": str(tmp_path)}
+        engine.cancel(engine.request("render", {**job, "output_stem": "two"}, callback=replies.append))
+        engine.request("render", {**job, "output_stem": "one [1]"}, callback=replies.append)
+        main_thread.run_until(lambda: len(replies) == 1)
+        assert [path.name for path in tmp_path.iterdir()] == ["another.mp3"]
+    finally:
+        engine.stop()
+
+
 def test_restarts_back_off_and_give_up_after_five_in_a_minute(main_thread, tmp_path) -> None:
     log = tmp_path / "starts.log"
     states = []
