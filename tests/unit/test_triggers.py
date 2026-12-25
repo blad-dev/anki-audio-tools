@@ -73,12 +73,14 @@ class World:
         self.error = ""
         self.threads: list[Callable[[], None]] = []
         self.published: list[Any] = []
+        self.kept: list[tuple[str, str]] = []
         self.restart()
 
     def restart(self) -> None:
         col = SimpleNamespace(path="/c.anki2", get_note=self.note, update_note=self.update)
         self.triggers = Triggers(col, self.artifacts, self.threads.append)
         self.triggers.on_changes = self.published.append
+        self.triggers.on_format_kept = lambda *file: self.kept.append(file)
 
     def note(self, note_id: int) -> Note:
         if note_id != Note.id:
@@ -108,10 +110,18 @@ class World:
         (self.media / path.name).write_bytes(path.read_bytes())
         return path.name
 
-    def save(self, event: str = "edit", by_toolbar: tuple[str, ...] = ()) -> int:
-        """The note was saved: how many jobs that makes. ``by_toolbar``: the files our toolbar put into it."""
+    def save(self, event: str = "edit", by_toolbar: tuple[str, ...] = (), chosen: tuple[str, ...] = ()) -> int:
+        """The note was saved: how many jobs that makes. ``by_toolbar``: the files our toolbar put into it.
+        ``chosen``: those whose format the user chose, while the rules want MP3."""
         tools = Tools(self.config, self.media, self.out, lambda n: self.folder / n, self.call, self.add_media)
-        jobs = jobs_for(event, Note(self.saved), self.config, lambda: tools, by_toolbar)
+        jobs = jobs_for(
+            event,
+            Note(self.saved),
+            self.config,
+            lambda: tools,
+            by_toolbar,
+            lambda name, to: name in chosen and to == "mp3",
+        )
         self.triggers.add(jobs)
         return len(jobs)
 
@@ -142,6 +152,7 @@ def world(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> Iterator[World]:
         {"operation": "preset"},
         {"operation": "graph"},  # without a target
         {"target_field": "Back"},  # with one it has no use for
+        {"operation": "graph", "target_field": "Front"},  # which would take the sound's place
         {"action_type": "preset", "preset_id": "gone"},
         {"note_type": None},
     ],
@@ -171,6 +182,7 @@ def test_a_broken_rule_is_left_out_and_the_others_work(
         (rule(operation="hum"), "Unsupported trigger operation: hum"),
         (rule(action_type="share"), "Invalid trigger action type: share"),
         (rule(target_field="Back"), "A trigger rule needs a target field for its graph, and only for that"),
+        (graph_rule() | {"target_field": "Front"}, "The graph of a trigger rule cannot replace its source field"),
     ],
 )
 def test_settings_say_what_is_wrong_with_a_rule(broken: Any, message: str) -> None:
@@ -459,7 +471,7 @@ def test_only_the_reading_and_writing_of_the_note_has_the_collection_to_itself(w
 
 def test_the_record_of_a_big_collection_is_not_written_anew_for_each_job(tmp_path: Path) -> None:
     """20 ms and 3 MB a job at 10,000 notes, as it was: a line is added, and the next start puts them in place."""
-    job = SimpleNamespace(audio="a.mp3", rule=SimpleNamespace(fingerprint="f"))
+    job = SimpleNamespace(audio="a.mp3", rule=SimpleNamespace(fingerprint="f"), by_toolbar=False)
     state = State(tmp_path, "/c.anki2")
     for number in range(300):
         job.key = f'[{number},"r","Front"]'
@@ -678,6 +690,96 @@ def test_a_graph_follows_what_the_toolbar_made(world: World, with_steps: bool) -
         world.work()
         assert [method for method, _params in world.calls] == ["svg"]
         assert audio_of(world.saved["Front"]) == "a.wav" and world.saved["Back"].startswith("<img")
+
+
+def test_a_graph_that_failed_leads_to_no_other_step_after_a_restart(world: World) -> None:
+    """The preset's steps did not run on what the toolbar made; only the graph is still to come."""
+    raw, preset = preset_rule(("faster", {"speed_step": 1.5}), target_field="Back")
+    preset["graph"]["enabled"] = True
+    world.config |= {"audio_trigger_rules": [raw], "audio_processing_presets": [preset]}
+    world.error = "no graph"
+    world.save(by_toolbar=("a.wav",))
+    world.work()
+    world.restart()
+    world.error = ""
+    world.save()
+    world.work()
+    assert [method for method, _params in world.calls] == ["svg", "svg"]
+    assert audio_of(world.saved["Front"]) == "a.wav" and world.saved["Back"].startswith("<img")
+
+
+@pytest.mark.parametrize("event", ["add", "edit"])
+def test_a_format_the_user_chose_is_not_converted(world: World, event: str) -> None:
+    """In the Add window too, and by a rule that knows nothing of this sound yet (SPEC C55)."""
+    world.config["audio_trigger_rules"] = [rule(event=event)]
+    world.save(event, chosen=("a.wav",))
+    world.work()
+    assert (audio_of(world.saved["Front"]), world.calls, world.kept) == ("a.wav", [], [])
+    assert next(iter(world.state.values()))["last_handled_field_filename"] == "a.wav"
+    world.saved["Front"] = world.clip("b.wav")
+    world.save(event, chosen=("a.wav",))
+    world.work()
+    assert (audio_of(world.saved["Front"]) or "").endswith(".mp3")
+
+
+def test_the_other_rules_and_steps_keep_the_format_the_user_chose(world: World) -> None:
+    raw, preset = preset_rule(
+        ("faster", {"speed_step": 1.5}), ("convert", {"target_format": "mp3"}), ("reduce_size", {})
+    )
+    raw["event"] = "add"
+    louder = rule("two", event="add", operation="volume_up", parameters={"volume_step_db": 3})
+    world.config["audio_trigger_rules"] = [raw, rule("one", event="add"), louder]
+    world.config["audio_processing_presets"] = [preset]
+    world.save("add", chosen=("a.wav",))
+    world.work()
+    made = [params["output_stem"] + ".wav" for _method, params in world.calls]
+    assert len(made) == 2 and audio_of(world.saved["Front"]) == made[-1]
+    assert world.kept == [(made[0], "mp3")]
+
+
+def test_of_two_rules_the_last_one_says_what_the_user_chose_against(world: World) -> None:
+    """The toolbar's note is about the format that would come out in the end."""
+    last = rule("edit", parameters={"target_format": "mp3"})
+    world.config["audio_trigger_rules"] = [rule("add", event="add", parameters={"target_format": "flac"}), last]
+    world.save("add", chosen=("a.wav",))
+    world.work()
+    assert audio_of(world.saved["Front"]) == "a.wav"
+
+
+def test_what_waits_goes_on_after_the_record_was_changed(world: World) -> None:
+    """The original's data comes over from Settings while a rule still works (SPEC C51)."""
+    world.config["audio_trigger_rules"] = [rule("one"), graph_rule("two")]
+    order: list[str] = []
+
+    def bring() -> None:
+        order.append(f"{len(world.calls)} done")
+        key = json.dumps([7, "theirs", "Front"], separators=(",", ":"))
+        path = State(world.artifacts, "/c.anki2").path
+        known = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({key: {"status": "succeeded"}, **known}), encoding="utf-8")
+
+    world.during = lambda: world.triggers.first(bring) if len(world.calls) == 1 else None
+    world.save()
+    world.work()
+    assert order == ["1 done"]
+    assert [method for method, _params in world.calls] == ["render", "svg"]
+    assert len(world.state) == 3
+    world.triggers.first(bring)  # with nothing to do
+    world.work()
+    assert len(order) == 2
+
+
+def test_a_record_that_cannot_be_changed_stops_no_rule(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    def fail() -> None:
+        raise OSError("full")
+
+    world.config["audio_trigger_rules"] = [rule()]
+    world.triggers.first(fail)
+    world.save()
+    world.work()
+    assert len(world.calls) == 1
+    assert [line for line in caplog.messages if "full" in line or "record" in line]
+    caplog.clear()
 
 
 def preset_rule(*steps: tuple[str, dict[str, Any]], **changes: Any) -> tuple[dict[str, Any], dict[str, Any]]:

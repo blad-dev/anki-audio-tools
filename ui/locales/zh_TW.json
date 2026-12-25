@@ -519,7 +519,7 @@
  "Trigger rule editor": "觸發規則編輯器",
  "Trigger rules": "觸發規則",
  "Triggers": "觸發器",
- "Triggers run a step or a preset by themselves when a note is added or edited. They leave alone what you do with the toolbar.": "新增或編輯筆記時，觸發器會自動執行一個步驟或預設集。它們不會改動你用工具列所做的編輯。",
+ "Triggers run a step or a preset by themselves when a note is added or edited. Those for edits leave alone what you change with the toolbar.": "新增或編輯筆記時，觸發器會自動執行一個步驟或預設集。用於編輯筆記的觸發器不會改動你用工具列所做的編輯。",
  "Tune quick inline audio edits while keeping original Anki media untouched.": "調整編輯器中的快速音訊編輯，同時保留原始 Anki 媒體不變。",
  "Turn this rule on or off without deleting it.": "開啟或關閉這條規則，不用刪除它。",
  "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.": "透過移除子音和母音差異，將語音變成保留音高的哼唱。可用於練習語調。",

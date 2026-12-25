@@ -28,7 +28,7 @@ const MORE = [
   t`Every button can have a shortcut: Settings → Shortcuts.`,
   t`An edit that takes long can be stopped with Stop; the note then stays as it is.`,
   t`To change or export the audio of many notes at once, select them in the Browser and open its Cards menu.`,
-  t`Triggers run a step or a preset by themselves when a note is added or edited. They leave alone what you do with the toolbar.`,
+  t`Triggers run a step or a preset by themselves when a note is added or edited. Those for edits leave alone what you change with the toolbar.`,
   t`The toolbar can also be shown while reviewing: Settings → General.`,
   t`Every edit creates a new media file and updates the field to point at it. The original file remains in your media collection.`,
   t`Files that no note uses any more stay on the disk until you delete them with Tools → Check Media.`,

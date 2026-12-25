@@ -12,6 +12,7 @@ import os
 import threading
 from collections import deque
 from datetime import UTC, datetime
+from functools import partial
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -32,6 +33,7 @@ KEY = "audio_trigger_rules"
 FILES_KNOWN = 20  # of one field, for each rule
 FOLDER = "trigger_state"
 OPERATIONS = frozenset(BATCH_OPERATION_VALUES) - {"preset"}
+FORMATS = frozenset({"convert", "reduce_size"})  # what they make is always in a format of their own
 logger = logging.getLogger(__name__)
 
 
@@ -100,6 +102,8 @@ def _rule(raw: dict[str, Any], config: dict[str, Any]) -> Rule:
         raise ValueError(f"Invalid trigger action type: {action}")
     if wants_target != (target is not None):
         raise ValueError("A trigger rule needs a target field for its graph, and only for that")
+    if target == source:  # the graph takes the place of all that its field holds
+        raise ValueError("The graph of a trigger rule cannot replace its source field")
     return Rule(
         _text(raw.get("id"), "Trigger rule ID"),
         event,
@@ -130,12 +134,22 @@ class Job(NamedTuple):
     audio: str  # the source field's file when the note was saved
     tools: Tools
     by_toolbar: bool = False  # the user made ``audio`` with the toolbar
+    chosen_over: str | None = None  # the format this rule wants, when the user chose the one of ``audio``
+
+    @property
+    def steps(self) -> tuple[Step, ...]:
+        """What to do to the sound: nothing to one that the user made with the toolbar, and can undo (SPEC C49), and no
+        other format for one whose format they chose (C55)."""
+        if self.by_toolbar:
+            return ()
+        steps = _steps(self.rule.request)
+        return steps if self.chosen_over is None else tuple(step for step in steps if step.operation not in FORMATS)
 
     @property
     def leaves(self) -> bool:
-        """Whether there is nothing to do but remember the sound: the user chose it, and can undo it (SPEC C49)."""
+        """Whether there is nothing to do but remember the sound."""
         preset = self.rule.request.preset
-        return self.by_toolbar and _changes_its_sound(self.rule) and (preset is None or preset.graph is None)
+        return _changes_its_sound(self.rule) and not self.steps and (preset is None or preset.graph is None)
 
     @property
     def key(self) -> str:
@@ -144,9 +158,15 @@ class Job(NamedTuple):
 
 
 def jobs_for(
-    event: str, note: Any, config: dict[str, Any], tools: Callable[[], Tools], by_toolbar: Container[str] = ()
+    event: str,
+    note: Any,
+    config: dict[str, Any],
+    tools: Callable[[], Tools],
+    by_toolbar: Container[str] = (),
+    keeps: Callable[[str, str], bool] = lambda _name, _wanted: False,
 ) -> list[Job]:
-    """What the rules want done with a note that was added or edited. ``by_toolbar``: files the toolbar put into it."""
+    """What the rules want done with a note that was added or edited. ``by_toolbar``: files the toolbar put into it;
+    ``keeps``: whether the user chose a file's format over the one that the rules want."""
     if not config.get(KEY):
         return []
     kind = note.note_type() or {}
@@ -154,10 +174,19 @@ def jobs_for(
     for rule in read_rules(config):
         if rule.event != event or not _is_for(rule, kind):
             continue
-        audio = audio_of(note[rule.request.source_field]) if rule.request.source_field in note else None
+        field = rule.request.source_field
+        audio = audio_of(note[field]) if field in note else None
         if audio is not None:
-            jobs.append(Job(int(note.id), rule, audio, tools(), audio in by_toolbar))
+            over = None
+            if chosen_format(_steps(rule.request), config) is not None:
+                wanted = wanted_format(note, field, audio, config, new=event == "add")
+                over = wanted if wanted is not None and keeps(audio, wanted) else None
+            jobs.append(Job(int(note.id), rule, audio, tools(), audio in by_toolbar, over))
     return jobs
+
+
+def _steps(request: Request) -> tuple[Step, ...]:
+    return request.preset.steps if request.preset else (Step(request.operation, dict(request.parameters)),)
 
 
 def _is_for(rule: Rule, kind: Mapping[str, Any]) -> bool:
@@ -165,20 +194,19 @@ def _is_for(rule: Rule, kind: Mapping[str, Any]) -> bool:
     return kind.get("id") == type_id if type_id is not None else kind.get("name") == type_name
 
 
-def wanted_format(note: Any, field: str, name: str, config: dict[str, Any]) -> str | None:
+def wanted_format(note: Any, field: str, name: str, config: dict[str, Any], *, new: bool = False) -> str | None:
     """The format that a rule converts the sound ``name`` of the note's ``field`` to: the toolbar writes it at once
-    (SPEC C55). Of several rules the one that would run last counts. A new note first gets the rules for new notes."""
+    (SPEC C55). Of several rules the one that would run last counts. A ``new`` note, or one that is not added yet,
+    first gets the rules for new notes."""
     if not config.get(KEY) or audio_of(note[field]) != name:
         return None
     kind = note.note_type() or {}
     rules = [rule for rule in read_rules(config) if rule.request.source_field == field and _is_for(rule, kind)]
     wanted = None
-    for event in ("edit",) if note.id else ("add", "edit"):
+    for event in ("add", "edit") if new or not note.id else ("edit",):
         for rule in rules:
-            request = rule.request
-            steps = request.preset.steps if request.preset else (Step(request.operation, request.parameters),)
             if rule.event == event:
-                wanted = chosen_format(steps, config) or wanted
+                wanted = chosen_format(_steps(rule.request), config) or wanted
     return wanted
 
 
@@ -275,6 +303,11 @@ class State:
         entry = self.entries.get(job.key, {})
         return entry.get("action_fingerprint") == job.rule.fingerprint and job.audio in _files(entry)
 
+    def only_drawn(self, job: Job) -> bool:
+        """Whether the job's rule tried only its graph for this sound, which the toolbar had made, and failed."""
+        entry = self.entries.get(job.key, {})
+        return entry.get("action_fingerprint") == job.rule.fingerprint and entry.get("only_drawn") == job.audio
+
     def done(self, job: Job, handled: str | None, error: str | None, beside: Iterable[str] | None = None) -> None:
         """``handled``: the file now in the field, which the rule need not work on; None after a failure.
         ``beside``: if the rule changes the field's own sound, the keys of all rules that do."""
@@ -286,6 +319,8 @@ class State:
             "last_error": error,
             "updated_at": datetime.now(UTC).isoformat(),
         }
+        if handled is None and job.by_toolbar:
+            entry["only_drawn"] = job.audio
         changed = [job.key]
         if beside is not None:
             # The field can get each of these files again: another rule goes on with it, or the user takes it back.
@@ -326,12 +361,31 @@ class Triggers:
         self._lock = threading.Lock()
         self._running = False
         self._stopped = False
+        self._first: deque[Callable[[], None]] = deque()
         self.on_changes: Callable[[Any], None] = lambda _changes: None  # called from the thread
+        # A file made of one whose format the user chose, in the same, and the format that the rules want instead.
+        self.on_format_kept: Callable[[str, str], None] = lambda _name, _wanted: None  # called from the thread
 
     def add(self, jobs: list[Job]) -> None:
         with self._lock:
             self._queue.extend(jobs)
-            starting = bool(self._queue) and not self._running
+        self._go()
+
+    def first(self, work: Callable[[], None]) -> None:
+        """``work`` changes the file with what the rules have done. It comes before the next job, which reads that file
+        anew; the jobs that wait stay."""
+
+        def change() -> None:
+            self._state = None
+            work()
+
+        with self._lock:
+            self._first.append(change)
+        self._go()
+
+    def _go(self) -> None:
+        with self._lock:
+            starting = not self._running and bool(self._queue or self._first)
             self._running = self._running or starting
         if starting:
             self._start(self._work)
@@ -354,14 +408,18 @@ class Triggers:
     def _work(self) -> None:
         while True:
             with self._lock:
-                if not self._queue:
+                if not self._first and not self._queue:
                     self._running = False
                     return
-                job = self._queue.popleft()
+                job = None if self._first else self._queue.popleft()
+                work = self._first.popleft() if job is None else partial(self._run, job)
+            what = (
+                "the change of the triggers' record" if job is None else f"trigger {job.rule.id} on note {job.note_id}"
+            )
             try:
-                self._run(job)
+                work()
             except Exception:
-                logger.exception("trigger %s on note %s failed", job.rule.id, job.note_id)
+                logger.exception("%s failed", what)
 
     def _run(self, job: Job) -> None:
         if self._state is None:
@@ -369,12 +427,14 @@ class Triggers:
         fields = dict(self.col.get_note(job.note_id).items())
         if audio_of(fields.get(job.rule.request.source_field, "")) != job.audio or self._state.handled(job):
             return
+        if self._state.only_drawn(job):
+            job = job._replace(by_toolbar=True)
         beside, request = self._beside(job) if _changes_its_sound(job.rule) else None, job.rule.request
         if job.leaves:
             self._state.done(job, job.audio, None, beside)
             return
-        if job.by_toolbar and beside is not None and request.preset is not None:  # only the graph is to follow
-            request = request._replace(preset=request.preset._replace(steps=()))
+        if beside is not None and request.preset is not None:
+            request = request._replace(preset=request.preset._replace(steps=job.steps))
         result = process_note(job.note_id, fields, request, _tools_of(job), replaced_by_image)
         if self.obsolete(job):
             return
@@ -421,6 +481,8 @@ class Triggers:
         if result.status != "written" or source not in result.fields:
             return job.audio
         made = audio_of(result.fields[source][1])
+        if made is not None and job.chosen_over is not None:
+            self.on_format_kept(made, job.chosen_over)
         if made is not None:
             with self._lock:  # the rules after this one go on with the new file
                 for index, other in enumerate(self._queue):

@@ -87,7 +87,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
         !source && t`${label} needs a source field.`,
         source && gone(source) && t`${label} source field is unavailable.`,
         rule.action_type === "preset" && !presetOf(rule, presets) && t`${label} needs a preset.`,
-        draws(rule, presets) && !target && t`${label} needs a graph target field.`,
+        draws(rule, presets) && (!target || target === source) && t`${label} needs a graph target field.`,
         draws(rule, presets) && target && gone(target) && t`${label} graph target field is unavailable.`,
       ].filter((text): text is string => !!text);
     });
@@ -133,7 +133,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
             change({ note_type: { id, name }, source_field: fields.includes(source) ? source : (fields[0] ?? ""), target_field: target && fields.includes(target) ? target : null });
           },
         ),
-        chooser(t`Source field`, "trigger-source-field", fields, rule.source_field, t`Choose the field that contains the audio you want to process.`, (field) => change({ source_field: field })),
+        chooser(t`Source field`, "trigger-source-field", fields, rule.source_field, t`Choose the field that contains the audio you want to process.`, (field) => change({ source_field: field, target_field: rule.target_field === field ? null : rule.target_field })),
       ),
       h(
         "div",
@@ -150,7 +150,7 @@ export class TriggersTab extends ListTab<TriggerConfig> {
           ? chooser(t`Operation`, "trigger-operation", SINGLE, rule.operation ?? "convert", t`Choose the one audio operation this rule should run.`, (operation) => change({ operation, parameters: {} }))
           : chooser(t`Preset`, "trigger-preset", presets.map(({ id, name }) => [id, name] as const), rule.preset_id ?? "", t`Choose the saved preset this trigger should run.`, (id) => change({ preset_id: id || null })),
         draws(rule, presets)
-          ? chooser(t`Target field`, "trigger-target-field", [["", t`Choose field`], ...fields], rule.target_field ?? "", t`Choose where to put the graph if this action creates one.`, (field) => change({ target_field: field || null }), t`The graph replaces everything in this field.`)
+          ? chooser(t`Target field`, "trigger-target-field", [["", t`Choose field`], ...fields.filter(([field]) => field !== rule.source_field)], rule.target_field === rule.source_field ? "" : (rule.target_field ?? ""), t`Choose where to put the graph if this action creates one.`, (field) => change({ target_field: field || null }), t`The graph replaces everything in this field.`)
           : null,
       ),
       ...(format ? [h("p", { class: "sae-note", "data-testid": "trigger-format-note" }, t`Toolbar edits of this sound are saved as ${formatLabel(format)}, too. A format you choose with Convert stays.`)] : []),

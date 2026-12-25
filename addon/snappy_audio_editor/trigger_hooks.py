@@ -80,8 +80,26 @@ def on_note_edited(note: Any) -> None:
     _run("edit", note)
 
 
-def _run(event: str, note: Any) -> None:
+def change_record(work: Callable[[], None]) -> None:
+    """``work``, in a thread, changes the file with what the rules have done; they go on with that afterwards."""
+    assert mw is not None
+    if mw.col is None:
+        _start(work)
+    else:
+        _of_collection().first(work)
+
+
+def _of_collection() -> Triggers:
     global _triggers
+    assert mw is not None
+    if _triggers is None or _triggers.col is not mw.col:
+        _triggers = Triggers(mw.col, runtime.USER_FILES, _start, _alone)
+        _triggers.on_changes = lambda changes: runtime.run_on_main(lambda: _publish(changes))
+        _triggers.on_format_kept = lambda name, wanted: runtime.run_on_main(lambda: _formats().add(name, wanted))
+    return _triggers
+
+
+def _run(event: str, note: Any) -> None:
     assert mw is not None
     config = runtime.config()
     if event == "add" and 0 in _by_toolbar:
@@ -89,17 +107,15 @@ def _run(event: str, note: Any) -> None:
     made = [name for name, rules in _by_toolbar.get(note.id, {}).items() if rules == config.get(KEY)]
     if mw.col is None or not config.get(KEY):
         return
-    if _triggers is None or _triggers.col is not mw.col:
-        _triggers = Triggers(mw.col, runtime.USER_FILES, _start, _alone)
-        _triggers.on_changes = lambda changes: runtime.run_on_main(lambda: _publish(changes))
-    triggers = _triggers
+    triggers, keeps = _of_collection(), _formats().keeps
 
     def tools() -> Any:
         return runtime.batch_tools(config)
 
-    jobs = jobs_for(event, note, config, tools, made if event == "edit" else ())
+    # Those for new notes have not worked on this sound yet, so they do it once, also after the toolbar.
+    jobs = jobs_for(event, note, config, tools, made if event == "edit" else (), keeps)
     if event == "add" and made:  # the rules for edits know them from now on
-        jobs = [job for job in jobs_for("edit", note, config, tools, made) if job.leaves] + jobs
+        jobs = [job for job in jobs_for("edit", note, config, tools, made, keeps) if job.leaves] + jobs
     if jobs:
         from .editor_session import model_keeper
 

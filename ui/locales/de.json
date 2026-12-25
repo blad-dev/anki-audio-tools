@@ -519,7 +519,7 @@
  "Trigger rule editor": "Editor für Auslöserregeln",
  "Trigger rules": "Auslöserregeln",
  "Triggers": "Auslöser",
- "Triggers run a step or a preset by themselves when a note is added or edited. They leave alone what you do with the toolbar.": "Auslöser führen einen Schritt oder eine Voreinstellung von selbst aus, wenn eine Notiz hinzugefügt oder bearbeitet wird. Was du mit der Werkzeugleiste machst, lassen sie in Ruhe.",
+ "Triggers run a step or a preset by themselves when a note is added or edited. Those for edits leave alone what you change with the toolbar.": "Auslöser führen einen Schritt oder eine Voreinstellung von selbst aus, wenn eine Notiz hinzugefügt oder bearbeitet wird. Die für bearbeitete Notizen lassen in Ruhe, was du mit der Werkzeugleiste änderst.",
  "Tune quick inline audio edits while keeping original Anki media untouched.": "Passe schnelle Audio-Bearbeitungen direkt im Bearbeitungsfenster an, ohne die ursprünglichen Anki-Medien zu verändern.",
  "Turn this rule on or off without deleting it.": "Schalte diese Regel ein oder aus, ohne sie zu löschen.",
  "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.": "Wandelt Sprache in ein tonhöhenerhaltendes Summen um, indem Konsonanten und Vokalunterschiede entfernt werden. Nützlich zum Üben der Intonation.",

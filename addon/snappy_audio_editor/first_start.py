@@ -79,18 +79,14 @@ def import_original(original: Path) -> None:
     if history is not None:
         runtime.persistent_undo().copy_from(history)
 
-    trigger_hooks.shutdown()  # what the rules have done is read anew, with the original's
+    def bring_what_rules_did() -> None:
+        try:
+            original_import.import_trigger_state(original, runtime.USER_FILES, config)
+        except Exception:
+            logger.exception("the triggers' state is not imported")
+        runtime.run_on_main(lambda: _offer_to_turn_off(original))
 
-    def done(future: Future[None]) -> None:
-        if (error := future.exception()) is not None:
-            logger.error("the triggers' state is not imported", exc_info=error)
-        _offer_to_turn_off(original)
-
-    mw.taskman.run_in_background(
-        lambda: original_import.import_trigger_state(original, runtime.USER_FILES, config),
-        done,
-        uses_collection=False,
-    )
+    trigger_hooks.change_record(bring_what_rules_did)
 
 
 def _offer_to_turn_off(original: Path) -> None:

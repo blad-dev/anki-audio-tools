@@ -519,7 +519,7 @@
  "Trigger rule editor": "Редактор правила триггера",
  "Trigger rules": "Правила триггеров",
  "Triggers": "Триггеры",
- "Triggers run a step or a preset by themselves when a note is added or edited. They leave alone what you do with the toolbar.": "Триггеры сами выполняют шаг или пресет, когда заметка добавлена или изменена. То, что вы сделали на панели инструментов, они не трогают.",
+ "Triggers run a step or a preset by themselves when a note is added or edited. Those for edits leave alone what you change with the toolbar.": "Триггеры сами выполняют шаг или пресет, когда заметка добавлена или изменена. Триггеры для изменённых заметок не трогают то, что вы изменили на панели инструментов.",
  "Tune quick inline audio edits while keeping original Anki media untouched.": "Настройте быстрые правки аудио прямо в редакторе, не изменяя исходные медиафайлы Anki.",
  "Turn this rule on or off without deleting it.": "Включить или выключить это правило, не удаляя его.",
  "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.": "Превращает речь в гудение с сохранением высоты тона, убирая согласные и различия между гласными. Полезно для тренировки интонации.",

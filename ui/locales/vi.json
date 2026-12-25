@@ -519,7 +519,7 @@
  "Trigger rule editor": "Trình sửa quy tắc kích hoạt",
  "Trigger rules": "Quy tắc kích hoạt",
  "Triggers": "Kích hoạt",
- "Triggers run a step or a preset by themselves when a note is added or edited. They leave alone what you do with the toolbar.": "Quy tắc kích hoạt tự chạy một bước hoặc mẫu đặt sẵn khi ghi chú được thêm hoặc sửa. Chúng không động đến những gì bạn làm bằng thanh công cụ.",
+ "Triggers run a step or a preset by themselves when a note is added or edited. Those for edits leave alone what you change with the toolbar.": "Quy tắc kích hoạt tự chạy một bước hoặc mẫu đặt sẵn khi ghi chú được thêm hoặc sửa. Quy tắc dành cho ghi chú được sửa không động đến những gì bạn thay đổi bằng thanh công cụ.",
  "Tune quick inline audio edits while keeping original Anki media untouched.": "Tinh chỉnh các thao tác sửa âm thanh nhanh ngay trong trình soạn thảo mà không thay đổi media gốc của Anki.",
  "Turn this rule on or off without deleting it.": "Bật hoặc tắt quy tắc này mà không cần xóa.",
  "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.": "Biến lời nói thành tiếng ngân giữ nguyên cao độ bằng cách bỏ phụ âm và khác biệt giữa nguyên âm. Hữu ích khi luyện ngữ điệu.",

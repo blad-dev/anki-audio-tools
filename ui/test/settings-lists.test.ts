@@ -241,13 +241,24 @@ describe("The Triggers tab (F-SET-04)", () => {
     expect(find("trigger-target-field")).toBeNull();
     pick("trigger-operation", "graph");
     expect(texts('[data-testid="trigger-validation"] p')).toEqual(["Convert needs a graph target field."]);
-    expect(options("trigger-target-field")).toEqual(["Choose field", "Word", "Audio", "Front"]);
+    expect(options("trigger-target-field")).toEqual(["Choose field", "Word", "Front"]); // not the sound's own
     expect(find("trigger-target-field").closest("label")!.textContent).toContain("The graph replaces everything in this field.");
     pick("trigger-target-field", "Front");
     expect(find("trigger-validation")).toBeNull();
     expect(rules()[0]).toMatchObject({ operation: "graph", target_field: "Front", parameters: GRAPH });
     pick("trigger-operation", "slower");
     expect(rules()[0]).toMatchObject({ target_field: null, parameters: { speed_step: CONFIG.speed_step } });
+  });
+
+  it("a graph never takes the place of its sound", () => {
+    show("triggers", { audio_trigger_rules: [{ ...RULE, operation: "graph", target_field: "Audio", parameters: GRAPH }] }); // as the original allowed
+    expect(texts('[data-testid="trigger-validation"] p')).toEqual(["Convert needs a graph target field."]);
+    expect((find("trigger-target-field") as HTMLSelectElement).value).toBe("");
+    pick("trigger-target-field", "Word");
+    expect(find("trigger-validation")).toBeNull();
+    pick("trigger-source-field", "Word");
+    expect(rules()[0]).toMatchObject({ source_field: "Word", target_field: null });
+    expect(options("trigger-target-field")).toEqual(["Choose field", "Audio", "Front"]);
   });
 
   it("says which format the toolbar writes then", () => {

@@ -519,7 +519,7 @@
  "Trigger rule editor": "トリガールール編集",
  "Trigger rules": "トリガールール",
  "Triggers": "トリガー",
- "Triggers run a step or a preset by themselves when a note is added or edited. They leave alone what you do with the toolbar.": "トリガーは、ノートが追加または編集されたときに手順やプリセットを自動で実行します。ツールバーで行った変更には手を加えません。",
+ "Triggers run a step or a preset by themselves when a note is added or edited. Those for edits leave alone what you change with the toolbar.": "トリガーは、ノートが追加または編集されたときに手順やプリセットを自動で実行します。編集時のトリガーは、ツールバーで行った変更には手を加えません。",
  "Tune quick inline audio edits while keeping original Anki media untouched.": "元の Anki メディアを変更せずに、エディター内のすばやい音声編集を調整します。",
  "Turn this rule on or off without deleting it.": "削除せずに、このルールをオンまたはオフにします。",
  "Turns speech into a pitch-preserving hum by removing consonants and vowel differences. Useful for practicing intonation.": "子音と母音の違いを取り除き、話し声をピッチを保ったハム音に変えます。イントネーション練習に役立ちます。",

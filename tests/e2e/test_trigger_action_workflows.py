@@ -438,6 +438,42 @@ def test_a_rule_for_new_notes_gives_the_toolbar_its_format_in_the_add_window(ank
     assert sound_filename(anki_mw.col.get_note(note_id)["Front"]) == made[0]
 
 
+@pytest.mark.allow_native_playback("stop")
+def test_a_format_chosen_in_the_add_window_stays_when_the_note_is_added(anki_mw) -> None:
+    media = Path(anki_mw.col.media.dir())
+    source = media / "format-adding-hand.mp3"
+    generate_tone(source, 0.6)
+    louder = rule(anki_mw, "e2e-louder", "add", operation="volume_up", parameters={"volume_step_db": 3})
+    configure(anki_mw, audio_trigger_rules=[convert(anki_mw, "add"), louder, convert(anki_mw, "edit")])
+    made: list[str] = []
+
+    def to_wav(editor: Any) -> None:
+        wait_for_single_controls(editor, source.name)
+        convert_by_hand(editor, "wav")
+        wait_for_condition(
+            lambda: sound_filename(editor.note["Front"]).endswith(".wav"), timeout=20.0, message="Convert wrote no WAV"
+        )
+        made.append(sound_filename(editor.note["Front"]))
+
+    note_id = add_note_in_add_window(anki_mw, source.name, to_wav)
+
+    def shown() -> str:
+        return sound_filename(anki_mw.col.get_note(note_id)["Front"])
+
+    wait_for_condition(lambda: shown() != made[0], timeout=20.0, message="the other rule did not run")
+    by_rule = shown()
+    assert by_rule.endswith(".wav")
+    editor, parent = open_editor(anki_mw, anki_mw.col.get_note(note_id))
+    try:
+        wait_for_single_controls(editor, by_rule)
+        type_into_field(editor, "typed", 1, leave=True)
+        QTest.qWait(1200)
+        assert shown() == by_rule
+    finally:
+        editor.set_note(None)
+        parent.close()
+
+
 @pytest.mark.parametrize(
     "command",
     ["volume-up", "loudness", "denoise", "remove-pauses", "pitch-hum", "preset", "delete-selection", "delete-rest"],
