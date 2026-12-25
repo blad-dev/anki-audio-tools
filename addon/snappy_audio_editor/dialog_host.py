@@ -90,7 +90,9 @@ class HostDialog(QDialog):
         return False
 
     def _create_window(self) -> bool:
-        self.winId()  # the native window now, so opening only shows it
+        # The native window now, so opening only shows it. Not by asking for its winId(): Qt then gives each part of
+        # Anki's main window one as well, and on Wayland its menu bar is too large at an interface size such as 125%.
+        self.create()
         return False
 
     def _start_page(self) -> bool:

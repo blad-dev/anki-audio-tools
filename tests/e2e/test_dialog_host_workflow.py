@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QWidget
+
 from tests.e2e.conftest import import_runtime_addon_module
 from tests.e2e.dialog_helpers import open_settings_dialog, settings_dialog, tools_menu_action
 from tests.e2e.helpers import click_selector, wait_for_condition, wait_for_js_condition
@@ -50,8 +53,23 @@ def test_the_session_window_is_shown_once_off_screen_before_the_first_open(anki_
     assert _first_shows() == shows + 1, "opening showed the window off screen again"
 
 
+def test_ankis_window_stays_one_window_beside_ours(anki_mw) -> None:
+    """Asking a window of ours for its id gave each part of Anki's main window one of its own. On Wayland, with an
+    interface size other than 100%, Anki's menu bar was then drawn too large and in the wrong place."""
+    host = import_runtime_addon_module(".dialog_host").host()
+    host.discard()
+    host.prepare()
+    wait_for_condition(host.is_ready, timeout=10, message="the session window was not prepared")
+    open_settings_dialog(anki_mw).close()
+    own = [part for part in anki_mw.findChildren(QWidget) if part.testAttribute(Qt.WidgetAttribute.WA_NativeWindow)]
+    assert [type(part).__name__ for part in own if not part.isWindow()] == []
+
+
 def test_what_a_window_is_told_before_it_has_its_page_arrives_after_the_view(anki_mw) -> None:
     host = import_runtime_addon_module(".dialog_host").host()
+    client = import_runtime_addon_module(".runtime").client()
+    # Its own news come first: "Ready" would replace what this test says.
+    wait_for_condition(lambda: client.state == "ready", timeout=20.0, message="the engine did not start")
     host.discard()  # so the window is built while it is open
     tools_menu_action(anki_mw, "Settings").trigger()
     dialog = settings_dialog()
