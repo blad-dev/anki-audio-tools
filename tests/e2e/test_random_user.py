@@ -330,6 +330,8 @@ def test_a_user_who_does_anything(anki_mw, tmp_path, monkeypatch, caplog, seed: 
     caplog.set_level(logging.WARNING)
     ffmpeg_convert(SPEECH, tmp_path / "voice.wav", "-ac", "1")
     monkeypatch.setattr(import_runtime_addon_module(".recording"), "new_recorder", Microphone(tmp_path / "voice.wav"))
+    # A key can press Folder too: no file manager of the computer's is started.
+    monkeypatch.setattr(import_runtime_addon_module(".file_reveal"), "reveal", lambda path: None)
     every = import_runtime_addon_module(".toolbar").DEFAULT_EDITOR_BUTTON_MODES
     configure(anki_mw, visible_editor_buttons=[name for name in every if name not in LEFT_OUT])
     user = User(anki_mw, seed, new=new)
