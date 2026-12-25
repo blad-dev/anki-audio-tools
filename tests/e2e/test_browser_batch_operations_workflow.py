@@ -104,6 +104,7 @@ def test_a_preset_with_a_graph_fills_both_its_target_fields(anki_mw) -> None:
         choose(dialog, "batch-audio-target-field", "Back")
         choose(dialog, "batch-graph-target-field", "Back")
         press(dialog, "batch-start")
+        press(dialog, "batch-warning-replace")  # the note has words there (SPEC C53)
         lines = finish(dialog)
     persisted = anki_mw.col.get_note(note.id)
     assert sound_filename(persisted["Front"]) == source.name
