@@ -193,6 +193,7 @@ def test_a_shortcut_plays_from_the_beginning_while_it_plays(anki_mw) -> None:
         trusted_click(editor, button_selector("play"))
         at = "window.__snappyTest.audio(0)?.currentTime ?? 0"
         before = wait_for_js_condition(editor.web, at, lambda seconds: seconds > 0.25)
+        activate(editor)
         press_shortcut(editor, "W")
         wait_for_js_condition(editor.web, at, lambda seconds: 0 < seconds < before)
         wait_for_playback(editor, lambda state: state["state"] == "playing")

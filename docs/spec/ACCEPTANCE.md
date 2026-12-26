@@ -341,7 +341,7 @@ The M1 scenarios that opened the graph only as setup do so again since slice 9.
   - [x] `test_same_loudness_brings_quiet_and_loud_clips_to_the_same_level`: a quiet and a loud copy of a clip measure the same afterwards.
   - [x] `test_a_file_copied_into_another_field_plays_there_and_can_be_removed_again`: the other field gets the sound and a toolbar; Remove again takes both away.
   - [x] `test_a_right_click_on_the_selection_copies_it_into_another_field`: the menu lists the note's other fields, and the chosen one gets the selection as a file.
-  - [x] `test_slower_playback_keeps_the_file_and_takes_longer`: at 50 % the clip takes twice as long, and no file is made.
+  - [x] `test_playback_at_another_speed_keeps_the_file_and_takes_that_much_longer`: at 7, 50 and 200 % the clip takes that much longer or shorter, and no file is made.
   - [x] `test_space_plays_and_pauses_after_a_click_on_the_graph`: Space does so on the graph, and writes a space in a field.
   - [x] `test_the_shortcuts_work_while_typing_and_leave_the_text_alone`: real key presses in the field.
   - [x] `test_in_the_browser_a_key_is_the_toolbars_in_the_page_and_ankis_elsewhere` (v2): C20.

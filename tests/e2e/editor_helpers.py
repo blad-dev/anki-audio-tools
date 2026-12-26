@@ -137,9 +137,11 @@ def press_shortcut(editor, key: str) -> None:
     from PyQt6.QtWidgets import QApplication
 
     if sys.platform == "darwin":
-        key = {"Z": "J", "Y": "K", "K": "E"}.get(key, key)
+        key = {"Z": "J", "Y": "K", "K": "E", "W": "U"}.get(key, key)
     held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-    QTest.keyClick(QApplication.focusWidget(), getattr(Qt.Key, f"Key_{key}"), held)
+    focused = QApplication.focusWidget()
+    assert focused is not None, "no window has the focus: call activate(editor) first"  # Qt would end the whole run
+    QTest.keyClick(focused, getattr(Qt.Key, f"Key_{key}"), held)
 
 
 def type_into_field(editor, text: str, ord_: int = 0, *, leave: bool = False) -> None:
