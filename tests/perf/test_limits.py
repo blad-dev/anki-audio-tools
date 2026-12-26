@@ -325,13 +325,13 @@ def test_p1_p2_browser_card_switch(anki_mw, load_probe, files: str) -> None:
     blocked_with = statistics.median(row["blocked"] for row in with_addon)
     noise = statistics.median(abs(row["blocked"] - blocked_without) for row in without)
     own = statistics.median(r["own"] for r in with_addon)
-    heard = files == "heard and drawn"  # P1's limits are for a card without them; the owner has not set these yet
-    record("P1", f"add-on code per switch, {files} (median)", own, float("inf") if heard else 1)
+    heard = files == "heard and drawn"  # the owner's limits for it, 2026-12-26
+    record("P1", f"add-on code per switch, {files} (median)", own, 2 if heard else 1)
     python = statistics.median(r["python"] for r in with_addon)
     record("P1", f"of that in Python, {files} (info)", python, float("inf"))
     record("P1", f"longest page freeze per switch, {files}, Anki alone (info)", blocked_without, float("inf"))
     extra = blocked_with - blocked_without
-    limit = float("inf") if heard else 2.5 if chips else round(1 + noise, 2)  # the owner's, 2026-12-21
+    limit = 5 if heard else 2.5 if chips else round(1 + noise, 2)  # the owner's, 2026-12-21
     record("P1", f"longest page freeze per switch, {files}, with add-on minus alone", extra, limit)
     record(
         "P2",

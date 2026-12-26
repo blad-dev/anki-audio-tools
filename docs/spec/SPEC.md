@@ -129,7 +129,7 @@ Everything not listed here must behave as in FEATURES.md, and look as in the ori
 
 | # | Limit | How it is measured |
 |---|---|---|
-| P1 | The add-on's own code runs **≤ 1 ms** per Browser card switch. The page freeze is no longer than with Anki alone, within measurement noise. Switching between notes with one and with several audio files, which shows or hides the file chip (C8), may add **≤ 2.5 ms** (owner, 2026-12-21). | `performance.now()` around the add-on's mount code; heartbeat gaps with and without the add-on, as in `baseline/measure_editor.py` |
+| P1 | The add-on's own code runs **≤ 1 ms** per Browser card switch. The page freeze is no longer than with Anki alone, within measurement noise. Switching between notes with one and with several audio files, which shows or hides the file chip (C8), may add **≤ 2.5 ms** (owner, 2026-12-21). On cards whose sounds play and whose graph is drawn by themselves (C56, C57) it is **≤ 2 ms** of own code and **≤ 5 ms** of longer page freeze (owner, 2026-12-26). | `performance.now()` around the add-on's mount code; heartbeat gaps with and without the add-on, as in `baseline/measure_editor.py` |
 | P2 | Controls are visible **≤ 16 ms** after Anki's fields exist; **≤ 30 ms** for the first editor of a session. | MutationObserver timestamps in the page |
 | P3 | A simple edit (speed, volume, delete region, keep region, convert, compress) on a 3 s clip takes **≤ 40 ms** from click until the field holds the new file. | Click timestamp to the field-change event |
 | P4 | A neural edit (denoise, voice only, Silero pauses) takes the model's own compute time **+ ≤ 20 ms**. Loading a model counts once per editing session. | Engine-reported compute time compared with end-to-end time |
