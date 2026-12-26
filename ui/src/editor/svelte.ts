@@ -2,7 +2,7 @@
 //
 // It tells Python which note the page shows and what is in its fields, and puts our edits into them. What Anki's page
 // offers for that: getNoteInfo, setFields, saveNow and reloadNote. It has no event for a new note in the Add window, so we look.
-import { keepCaret } from "./caret-keeper";
+import { type Back, keepCaret, keepPlace } from "./caret-keeper";
 
 export interface NoteInfo {
   id: string;
@@ -31,13 +31,14 @@ const KEYS: Record<string, string> = {
   deleteContentBackward: "delete",
   deleteContentForward: "forwardDelete",
 };
-const MOVES: Record<string, [direction: "backward" | "forward", by: string]> = {
-  ArrowLeft: ["backward", "character"],
-  ArrowRight: ["forward", "character"],
-  ArrowUp: ["backward", "line"],
-  ArrowDown: ["forward", "line"],
-  Home: ["backward", "lineboundary"],
-  End: ["forward", "lineboundary"],
+// By how much a key moves the caret: alone, with Ctrl (Alt on a Mac), and with Cmd.
+const MOVES: Record<string, [direction: "backward" | "forward", alone: string, ctrl: string, cmd: string]> = {
+  ArrowLeft: ["backward", "character", "word", "lineboundary"],
+  ArrowRight: ["forward", "character", "word", "lineboundary"],
+  ArrowUp: ["backward", "line", "paragraph", "documentboundary"],
+  ArrowDown: ["forward", "line", "paragraph", "documentboundary"],
+  Home: ["backward", "lineboundary", "documentboundary", "documentboundary"],
+  End: ["forward", "lineboundary", "documentboundary", "documentboundary"],
 };
 
 /** ``now``, which the user has typed into since it was ``before``, with the change from ``before`` to ``after``: a sound's
@@ -77,7 +78,10 @@ export class NotePage {
   private unsaved = false; // the user has typed since Anki's page last stored something for us
   private touched = false; // the user has typed into this note
   private typedAt = -Infinity;
-  private held: (() => void)[] | null = null; // what the keys pressed while the page exchanges the note will do
+  private held: (() => unknown)[] | null = null; // what the keys pressed while the page exchanges the note will do
+  private typedNow = false; // among them is one that changes the text
+  private moved = false; // the caret may have moved by itself since the last of them
+  private exchange: Promise<void> | null = null;
   private saving = false; // it is we who call saveNow
   private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
@@ -129,31 +133,48 @@ export class NotePage {
     this.typedAt = performance.now();
   }
 
-  /** After each save Anki's page reads the note anew, over what was typed meanwhile. So the keys pressed during
-   * ``work``, which saves, take effect after it. */
+  /** After each save Anki's page reads the note anew, over what was typed meanwhile, and puts the caret at the field's
+   * end. So the keys pressed during ``work``, which saves, take effect after it, from where the caret was. */
   private async holding(work: () => Promise<void>): Promise<void> {
-    this.held = [];
     const caret = keepCaret();
-    const limit = setTimeout(() => this.release(), HOLD_MS);
+    this.held = [];
+    this.typedNow = this.moved = false;
+    let released: Promise<void> | null = null;
+    const release = (): Promise<void> => (released ??= this.release(caret));
+    let free = (): void => undefined;
+    this.exchange = new Promise((done) => (free = done));
+    const limit = setTimeout(() => void release().finally(free), HOLD_MS);
     try {
       await work();
     } finally {
       clearTimeout(limit);
-      caret();
-      this.release();
+      await release().finally(free);
     }
   }
 
-  /** What was held takes effect, and the keys are free. */
-  private release(): void {
-    const { held } = this;
-    this.held = null;
-    held?.forEach((key) => key());
+  private async release(caret: Back | null): Promise<void> {
+    const held = this.held!;
+    try {
+      if (held.length) caret?.(true);
+      else if (!this.moved) caret?.(false);
+      if (held.length && this.moved) held.push(this.place());
+      for (let key; (key = held.shift()); ) await key(); // more can come meanwhile
+    } finally {
+      this.held = this.exchange = null; // whatever fails, the keys are free
+    }
   }
 
-  /** Anki saves by itself, before it goes on to another note or closes: with what was held. */
-  leaving(): void {
-    if (!this.saving) this.release();
+  /** Back to where the user has gone by themselves; Anki takes what was typed in the field before a moment later. */
+  private place(): () => Promise<void> {
+    this.moved = false;
+    const back = keepPlace();
+    return () => new Promise((done) => setTimeout(() => done(back())));
+  }
+
+  /** Anki saves by itself, before it goes on to another note or closes: with what is held, so after our exchange. */
+  async others(save: () => Promise<void>): Promise<void> {
+    if (!this.saving) await this.exchange;
+    return save();
   }
 
   /** Until the user pauses: what an input method composes cannot be held back. */
@@ -161,43 +182,50 @@ export class NotePage {
     for (let left; (left = this.typedAt + CALM_MS - performance.now()) > 0; ) await new Promise((done) => setTimeout(done, left));
   }
 
-  /** What was typed until now goes first. */
-  private before(): void {
-    this.held?.splice(0).forEach((key) => key());
-  }
-
-  private hold(event: Event, key: () => void): void {
+  private hold(event: Event, key: () => void, types: boolean): void {
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (this.moved) this.held!.push(this.place());
+    this.typedNow ||= types;
     this.held!.push(key);
   }
 
   input(event: InputEvent): void {
     const command = KEYS[event.inputType];
     if (!this.held || event.isComposing || !event.cancelable) return;
-    if (command) this.hold(event, () => document.execCommand(command, false, event.data ?? ""));
-    else this.before(); // a paste, for one, comes after what was typed before it
+    if (command) this.hold(event, () => document.execCommand(command, false, event.data ?? ""), true);
+    else this.pass(event);
   }
 
-  /** A click, or a key that types nothing: also after what was typed before it. */
+  /** What we cannot do later is left to the page, but not between what was typed before and after it. */
+  private pass(event: Event): void {
+    if (this.typedNow && event.type !== "pointerdown") this.hold(event, () => undefined, false);
+    else this.moved = true;
+  }
+
+  /** A click, or a key that types nothing. */
   other(event: Event): void {
-    if (!this.held) return;
     const { key = "", ctrlKey, metaKey, altKey, shiftKey, isComposing } = event as KeyboardEvent;
     const command = ctrlKey || metaKey || altKey;
     if (isComposing || (key.length === 1 && !command) || /^(Shift|Control|Alt|Meta|CapsLock|Dead|Process|Unidentified)/.test(key)) return;
-    const [target] = event.composedPath();
+    const target = event.composedPath()[0] as HTMLElement;
     const move = MOVES[key];
     const edits = /^(Enter|Backspace|Delete)$/.test(key);
-    if (command || (!move && !edits)) return this.before();
-    if ((target as HTMLElement).closest(".CodeMirror")) {
+    const html = target.closest?.(".CodeMirror");
+    if (html && (edits || command)) this.typed(); // no "input" event tells of it
+    if (!this.held || !event.isTrusted) return;
+    if (html && (move || edits || (command && !/^[acxv]$/i.test(key)))) {
       // The HTML view acts on the key itself, not on what it would do to a text.
       const again = new KeyboardEvent(event.type, event as KeyboardEvent);
-      return this.hold(event, () => target.dispatchEvent(again));
+      this.hold(event, () => target.dispatchEvent(again), edits || command);
+    } else if (move && target.isContentEditable) {
+      const [direction, alone, ctrl, cmd] = move;
+      const root = target.getRootNode() as Document;
+      const by = metaKey ? cmd : command ? ctrl : alone;
+      this.hold(event, () => (root.getSelection?.() ?? document.getSelection())?.modify(shiftKey ? "extend" : "move", direction, by), false);
+    } else if (!edits || command) {
+      this.pass(event); // input() is asked next about the others
     }
-    if (!(target as HTMLElement).isContentEditable) return this.before();
-    if (!move) return; // input() is asked next
-    const root = (target as Node).getRootNode() as Document;
-    this.hold(event, () => (root.getSelection?.() ?? document.getSelection())?.modify(shiftKey ? "extend" : "move", ...move));
   }
 
   /** Our ``writes``th change, made for the note that was Python's ``load``th: ``changes`` by the fields' positions, and
@@ -285,10 +313,7 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
     };
   }
   const save = page.saveNow;
-  page.saveNow = (...args) => {
-    notes.leaving();
-    return save.apply(page, args);
-  };
+  page.saveNow = (...args) => notes.others(() => save.apply(page, args));
   notes.look();
   document.addEventListener("input", () => notes.typed(), true);
   document.addEventListener("beforeinput", (event) => notes.input(event), true);

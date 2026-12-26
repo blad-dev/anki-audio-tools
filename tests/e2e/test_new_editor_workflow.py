@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import time
 from collections.abc import Iterator
 from contextlib import suppress
@@ -27,7 +28,14 @@ from tests.e2e.editor_helpers import (
     wait_for_single_controls,
 )
 from tests.e2e.graph_helpers import click_graph_and_wait
-from tests.e2e.helpers import click_selector, generate_tone, run_js, wait_for_condition, wait_for_js_condition
+from tests.e2e.helpers import (
+    click_selector,
+    generate_tone,
+    run_js,
+    trusted_pointer_to_selector,
+    wait_for_condition,
+    wait_for_js_condition,
+)
 from tests.e2e.playback_helpers import configure, trusted_click
 from tests.e2e.race_helpers import HeldReplies
 from tests.e2e.test_editor_voice_recording_comparison_workflow import microphone  # noqa: F401
@@ -556,7 +564,7 @@ def test_triggers_run_once_the_page_has_saved(anki_mw, new_editor, monkeypatch) 
     assert ran == [("edit", "changed")]
 
 
-def an_exchange(anki_mw, editor, name: str, text: str = "word", *, html: bool = False):
+def an_exchange(anki_mw, editor, name: str, text: str = "word", *, html: bool = False, ms: int = 150):
     """``text`` in the back field, and an edit that is just being stored, on a slow page: the note, where keys go."""
     note = basic_audio_note(anki_mw, tone(anki_mw, name))
     configure(anki_mw)
@@ -565,7 +573,7 @@ def an_exchange(anki_mw, editor, name: str, text: str = "word", *, html: bool = 
     type_into_field(editor, text, 1)
     if html:
         open_html_view(editor, text)
-    begin_exchange(editor)
+    begin_exchange(editor, ms)
     return note, QApplication.focusWidget()
 
 
@@ -579,8 +587,8 @@ def open_html_view(editor, text: str) -> None:
     a_moment()
 
 
-def begin_exchange(editor) -> None:
-    run_js(editor.web, SLOW_NOTE)
+def begin_exchange(editor, ms: int = 150) -> None:
+    run_js(editor.web, SLOW_NOTE.replace("150", str(ms)))
     count = "{ const save = window.saveNow; window.saveNow = (...a) => (saving++, save(...a)); }"
     run_js(editor.web, f"window.saving = 0; {count}")
     run_js(editor.web, "document.querySelector('[data-sae-command=slower]').click()")
@@ -588,7 +596,8 @@ def begin_exchange(editor) -> None:
 
 
 @pytest.mark.parametrize("how", ["next note", "close"])
-def test_keys_pressed_while_an_edit_is_stored_stay_when_the_user_goes_on(anki_mw, how: str) -> None:
+@pytest.mark.parametrize("late", [0, 200, 380])
+def test_keys_pressed_while_an_edit_is_stored_stay_when_the_user_goes_on(anki_mw, late: int, how: str) -> None:
     """Anki saves what the page has before it goes on: without what we held back, the letters were gone."""
     name, other = tone(anki_mw, "new_editor_leaves.wav"), tone(anki_mw, "new_editor_left_for.wav")
     note, following = basic_audio_note(anki_mw, name), basic_audio_note(anki_mw, other)
@@ -599,6 +608,7 @@ def test_keys_pressed_while_an_edit_is_stored_stay_when_the_user_goes_on(anki_mw
         wait_for_single_controls(browser.editor, name, timeout=15.0)
         type_into_field(browser.editor, "word", 1)
         begin_exchange(browser.editor)
+        QTest.qWait(late)
         QTest.keyClicks(QApplication.focusWidget(), "abc")
         if how == "next note":
             select_one(browser, following.card_ids()[0])
@@ -660,3 +670,64 @@ def test_keys_pressed_while_an_edit_is_stored_keep_their_order(anki_mw, new_edit
     QTest.keyClicks(page, "Y")
     wait_for_condition(lambda: "__aqe_" in stored(anki_mw, note)[0], timeout=15.0, message="the edit is not stored")
     wait_for_condition(lambda: stored(anki_mw, note)[1] == "YwordabXc", timeout=5.0, message="another order")
+
+
+def test_a_click_into_another_field_while_an_edit_is_stored(anki_mw, new_editor) -> None:
+    note, page = an_exchange(anki_mw, new_editor, "new_editor_click.wav", ms=700)
+    QTest.keyClicks(page, "abc")
+    trusted_pointer_to_selector(new_editor.web, '.field-container[data-index="0"] .rich-text-input', click=True)
+    assert wait_for_js_condition(new_editor.web, "[__snappyN.held !== null]") == [True], "the click came too late"
+    QTest.keyClick(page, Qt.Key.Key_Home)
+    QTest.keyClicks(page, "Z")
+    wait_for_condition(lambda: "__aqe_" in stored(anki_mw, note)[0], timeout=15.0, message="the edit is not stored")
+    wait_for_condition(lambda: stored(anki_mw, note)[1] == "wordabc", timeout=5.0, message="not in its field")
+    wait_for_condition(
+        lambda: stored(anki_mw, note)[0].startswith("ZPrompt "), timeout=5.0, message="not where clicked"
+    )
+    assert "__aqe_" in stored(anki_mw, note)[0]
+
+
+@pytest.mark.parametrize("html", [False, True])
+@pytest.mark.parametrize("seed", range(4))
+def test_whatever_is_typed_around_an_edit_comes_out_as_typed(anki_mw, new_editor, seed: int, html: bool) -> None:
+    """Keys at random moments before, while and after an edit is stored, against a text and a caret kept here."""
+    chance = random.Random(seed)
+    note, page = an_exchange(anki_mw, new_editor, f"new_editor_random_{seed}_{html}.wav", html=html)
+    text, at, control = "word", 4, Qt.KeyboardModifier.ControlModifier
+    pressed = []
+    for turn in range(3):
+        before = f"new_editor_random_{seed}_{html}.wav" if turn == 0 else sound_of(anki_mw, note)
+        if turn:
+            run_js(new_editor.web, "window.saving = 0; document.querySelector('[data-sae-command=slower]').click()")
+        for _ in range(12):
+            QTest.qWait(chance.choice((0, 0, 0, 20, 50, 120)))
+            key = chance.choice(("abc", "x", "yz", "7", "Backspace", "Delete", "Left", "Right", "Home", "End", "Start"))
+            pressed.append(key)
+            if key == "Backspace":
+                QTest.keyClick(page, Qt.Key.Key_Backspace)
+                text, at = text[: max(0, at - 1)] + text[at:], max(0, at - 1)
+            elif key == "Delete":
+                QTest.keyClick(page, Qt.Key.Key_Delete)
+                text = text[:at] + text[at + 1 :]
+            elif key in ("Left", "Right"):
+                QTest.keyClick(page, Qt.Key.Key_Left if key == "Left" else Qt.Key.Key_Right)
+                at = max(0, at - 1) if key == "Left" else min(len(text), at + 1)
+            elif key in ("Home", "End"):
+                QTest.keyClick(page, Qt.Key.Key_Home if key == "Home" else Qt.Key.Key_End)
+                at = 0 if key == "Home" else len(text)
+            elif key == "Start":
+                QTest.keyClick(page, Qt.Key.Key_Home, control)
+                at = 0
+            else:
+                QTest.keyClicks(page, key)
+                text, at = text[:at] + key + text[at:], at + len(key)
+        wait_for_condition(lambda old=before: sound_of(anki_mw, note) != old, timeout=15.0, message="no edit")
+        a_moment(1.5)  # Anki's own save has its time, too, and moves the caret as well
+        QTest.keyClick(page, Qt.Key.Key_End)
+        at = len(text)
+        pressed.append(f"= {text}")
+        assert stored(anki_mw, note)[1] == text, pressed
+
+
+def sound_of(anki_mw, note) -> str:
+    return stored(anki_mw, note)[0].partition("[sound:")[2].partition("]")[0]

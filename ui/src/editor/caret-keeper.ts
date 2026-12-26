@@ -57,25 +57,41 @@ interface HtmlView {
   posFromIndex(index: number): object;
 }
 
-/** Takes the caret, or what is selected, back to where it is now; nothing when no field's text has it. */
-export function keepCaret(): () => void {
-  const host = document.activeElement;
+export type Back = (evenIfElsewhere: boolean) => void;
+
+/** Takes the caret, or what is selected, back to where it is now, in the field that has it: null when none has. */
+export function keepCaret(): Back | null {
+  const host = document.activeElement as HTMLElement | null;
+  const inner = (host?.shadowRoot?.activeElement ?? host) as HTMLElement | null; // what can take the focus
+  const may = (evenIfElsewhere: boolean): boolean => {
+    if (evenIfElsewhere && document.activeElement !== host) inner!.focus({ preventScroll: true });
+    return document.activeElement === host;
+  };
   const html = host?.closest<HTMLElement & { CodeMirror: HtmlView }>(".CodeMirror")?.CodeMirror;
   if (html) {
     const [text, at] = [html.getValue(), html.indexFromPos(html.getCursor())];
-    return () => {
+    return (evenIfElsewhere) => {
       const now = shifted(text, at, html.getValue());
-      if (now !== null) html.setCursor(html.posFromIndex(now));
+      if (may(evenIfElsewhere) && now !== null) html.setCursor(html.posFromIndex(now));
     };
   }
   const shadow = host?.shadowRoot as (ShadowRoot & { getSelection?: () => Selection | null }) | null | undefined;
   const root = shadow?.querySelector("anki-editable");
   const { anchorNode, anchorOffset = 0, focusNode, focusOffset = 0 } = shadow?.getSelection?.() ?? {};
-  if (!root || !anchorNode || !focusNode || !root.contains(anchorNode) || !root.contains(focusNode)) return () => undefined;
+  if (!root || !anchorNode || !focusNode || !root.contains(anchorNode) || !root.contains(focusNode)) return null;
   const anchor = describe(root, [anchorNode, anchorOffset]);
   const focus = describe(root, [focusNode, focusOffset]);
-  return () => {
+  return (evenIfElsewhere) => {
+    if (!may(evenIfElsewhere)) return;
     const [from, to] = [anchor(), focus()];
-    if (from && to && document.activeElement === host) shadow!.getSelection!()?.setBaseAndExtent(...from, ...to);
+    if (from && to) shadow!.getSelection!()?.setBaseAndExtent(...from, ...to);
   };
+}
+
+/** Takes the caret, or at least the focus, back to where it is now. */
+export function keepPlace(): () => void {
+  const caret = keepCaret();
+  if (caret) return () => caret(true);
+  const node = document.activeElement as HTMLElement | null;
+  return () => (node === document.body ? (document.activeElement as HTMLElement | null)?.blur() : node?.focus({ preventScroll: true }));
 }
