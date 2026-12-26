@@ -83,6 +83,7 @@ export class NotePage {
   private moved = false; // the caret may have moved by itself since the last of them
   private exchange: Promise<void> | null = null;
   private saving = false; // it is we who call saveNow
+  private silent = false; // the next "saved" of Anki's page is about our save
   private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
   loading: Promise<void> | null = null; // Anki has asked for a note, perhaps the next one, and the page is reading it
@@ -175,6 +176,14 @@ export class NotePage {
   async others(save: () => Promise<void>): Promise<void> {
     if (!this.saving) await this.exchange;
     return save();
+  }
+
+  /** Anki goes on to another note, or closes, at the first "saved" from the page, whichever save it is about. So ours
+   * says nothing: Anki's own save, which waits for us, says it once the page has all that was typed. */
+  silences(message: unknown): boolean {
+    const ours = this.silent && message === "saved";
+    if (ours) this.silent = false;
+    return ours;
   }
 
   /** Until the user pauses: what an input method composes cannot be held back. */
@@ -280,12 +289,14 @@ export class NotePage {
     return this.store();
   }
 
-  private store(): Promise<void> {
-    this.saving = true;
+  private async store(): Promise<void> {
+    this.saving = this.silent = true;
     try {
-      return this.anki.saveNow();
-    } finally {
+      const stored = this.anki.saveNow();
       this.saving = false;
+      await stored;
+    } finally {
+      this.saving = this.silent = false;
     }
   }
 
@@ -298,7 +309,9 @@ export class NotePage {
   }
 }
 
-export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message: object) => void): void {
+type Tell = (message: string, ...more: unknown[]) => unknown;
+
+export function start(page: AnkiPage & { __snappyN?: NotePage; bridgeCommand?: Tell }, send: (message: object) => void): void {
   const notes = (page.__snappyN = new NotePage(page, send));
   const load = page.loadNote;
   if (load) {
@@ -314,6 +327,8 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
   }
   const save = page.saveNow;
   page.saveNow = (...args) => notes.others(() => save.apply(page, args));
+  const tell = page.bridgeCommand;
+  if (tell) page.bridgeCommand = (message, ...more) => (notes.silences(message) ? undefined : tell(message, ...more));
   notes.look();
   document.addEventListener("input", () => notes.typed(), true);
   document.addEventListener("beforeinput", (event) => notes.input(event), true);

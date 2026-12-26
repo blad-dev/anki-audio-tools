@@ -333,6 +333,27 @@ describe("our change", () => {
     expect(new Set(said.slice(1).map(({ fields }) => fields[0]))).toEqual(new Set(["[sound:b.mp3]"]));
   });
 
+  it("tells Anki nothing of its own save: Anki would take it for the end of the one that it waits for", async () => {
+    const told: string[] = [];
+    const anki = Object.assign(page, { bridgeCommand: (message: string) => void told.push(message) });
+    const { saveNow } = page;
+    page.saveNow = async () => {
+      await saveNow.call(page);
+      anki.bridgeCommand("saved"); // as Anki's page does it
+    };
+    start(anki, (message) => said.push(message as Said));
+    const started = anki.__snappyN!;
+    started.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" });
+    await vi.advanceTimersByTimeAsync(0);
+    let fields: string[] = [];
+    void anki.saveNow().then(() => (fields = [...page.note!.fields])); // the window closes
+    await settled();
+    expect(told).toEqual(["saved"]);
+    expect(fields[0]).toBe("[sound:b.mp3]");
+    anki.bridgeCommand("saved");
+    expect(told).toHaveLength(2); // and nothing else is kept from it
+  });
+
   it("that fails does not keep the next one from the page", async () => {
     notes.look();
     const right = page.setFields;
