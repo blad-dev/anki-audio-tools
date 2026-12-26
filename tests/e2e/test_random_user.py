@@ -178,7 +178,8 @@ class User:
         saved: list[bool] = []
         self.editor.call_after_note_saved(lambda: saved.append(True))
         wait_for_condition(lambda: bool(saved))
-        editor, parent = open_editor(self.mw, self.mw.col.get_note(self.shown.note.id))
+        note_id = self.shown.note.id  # Anki may break it meanwhile (leave_a_broken_note)
+        editor, parent = open_editor(self.mw, self.mw.col.get_note(note_id))
         try:
             self.wait(700)
             run_js(editor.web, "document.querySelector('[data-sae-command=slower]')?.click()")
@@ -189,7 +190,7 @@ class User:
             parent.close()
             activate(self.editor)
         # As Anki's windows do after a change in another one.
-        self.show(self.shown.note.id)
+        self.show(note_id)
         return "second window"
 
     def settings(self) -> str:
