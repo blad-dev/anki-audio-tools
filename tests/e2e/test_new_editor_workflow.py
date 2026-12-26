@@ -120,6 +120,13 @@ def a_moment(seconds: float = 0.4) -> None:
     wait_for_condition(lambda: time.monotonic() > until, timeout=seconds + 2)
 
 
+def all_is_written(editor: Any) -> None:
+    """Our script has no edit left to store. On a slow machine that takes much longer than a_moment()."""
+    wait = "(seen) => seen.then(() => (__snappyN.last === seen ? (window.idle = true) : wait(__snappyN.last)))"
+    run_js(editor.web, f"window.idle = false; {{ const wait = {wait}; wait(__snappyN.last); }}")
+    wait_for_js_condition(editor.web, "[window.idle]", lambda found: found == [True], timeout=30.0)
+
+
 def put_in(editor: Any, ord_: int, html: str) -> None:
     """As by pasting: Anki stores it 0.6 s later."""
     fields = f"getNoteInfo().fields.map((old, at) => at === {ord_} ? {html!r} : old)"
@@ -494,6 +501,7 @@ def test_a_field_gets_its_toolbar_when_audio_comes_and_loses_it_when_it_goes(ank
     wait_for_condition(
         lambda: names[1] not in stored(anki_mw, note)[1], timeout=20.0, message="the new toolbar changed nothing"
     )
+    all_is_written(new_editor)  # what a script changes meanwhile is not held back, as a user's keys are
     a_moment()
     put_in(new_editor, 0, "")
     wait_for_js_condition(new_editor.web, SOURCES, lambda found: names[0] not in found, timeout=5.0)
@@ -676,7 +684,7 @@ def test_a_click_into_another_field_while_an_edit_is_stored(anki_mw, new_editor)
     note, page = an_exchange(anki_mw, new_editor, "new_editor_click.wav", ms=700)
     QTest.keyClicks(page, "abc")
     trusted_pointer_to_selector(new_editor.web, '.field-container[data-index="0"] .rich-text-input', click=True)
-    assert wait_for_js_condition(new_editor.web, "[__snappyN.held !== null]") == [True], "the click came too late"
+    assert wait_for_js_condition(new_editor.web, "[Array.isArray(__snappyN.held)]") == [True], "the click came too late"
     QTest.keyClick(page, Qt.Key.Key_Home)
     QTest.keyClicks(page, "Z")
     wait_for_condition(lambda: "__aqe_" in stored(anki_mw, note)[0], timeout=15.0, message="the edit is not stored")
@@ -722,10 +730,13 @@ def test_whatever_is_typed_around_an_edit_comes_out_as_typed(anki_mw, new_editor
                 QTest.keyClicks(page, key)
                 text, at = text[:at] + key + text[at:], at + len(key)
         wait_for_condition(lambda old=before: sound_of(anki_mw, note) != old, timeout=15.0, message="no edit")
+        all_is_written(new_editor)
         a_moment(1.5)  # Anki's own save has its time, too, and moves the caret as well
         QTest.keyClick(page, Qt.Key.Key_End)
         at = len(text)
         pressed.append(f"= {text}")
+        with suppress(TimeoutError):
+            wait_for_condition(lambda now=text: stored(anki_mw, note)[1] == now, timeout=10.0)
         assert stored(anki_mw, note)[1] == text, pressed
 
 
