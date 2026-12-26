@@ -10,6 +10,7 @@ import pytest
 from snappy_audio_editor import original_import as imports
 from snappy_audio_editor.persistent_undo import Journal
 from snappy_audio_editor.presets import read_presets
+from snappy_audio_editor.settings import checked, settings_config
 from snappy_audio_editor.triggers import read_rules
 
 OURS = json.loads((Path(imports.__file__).parent / "config.json").read_text(encoding="utf-8"))
@@ -285,3 +286,44 @@ def test_presets_and_rules_made_here_since_stay_beside_the_originals() -> None:
     assert len(read_presets(config)) == 8
     assert config["audio_trigger_rules"] == [{"id": "rule", "name": "Rule"}]
     assert ours["audio_processing_presets"][1]["name"] == "Same name"
+
+
+def test_what_needs_the_originals_de_reverb_stays_there() -> None:
+    """Its 1.9 release candidates have that function, this add-on has not. One such preset hid all the others, and one
+    such rule kept Settings from being saved."""
+    [shipped] = OURS["audio_processing_presets"]
+    dry = {"id": "dry", "operation": "dereverb", "parameters": {"dereverb_algorithm": "cathar", "dereverb_mix": 0.5}}
+    room = {**shipped, "id": "room", "name": "Less room", "steps": [*shipped["steps"], dry]}
+
+    def rule(name: str, **action: Any) -> dict[str, Any]:
+        return {
+            "id": name,
+            "name": name,
+            "enabled": True,
+            "event": "add",
+            "note_type": {"id": 1, "name": "Basic"},
+            "source_field": "Front",
+            "target_field": None,
+            "parameters": {},
+            **action,
+        }
+
+    theirs = {
+        "_config_version": 3,
+        "visible_editor_buttons": ["aqe:play", "aqe:dereverb", "aqe:slower"],
+        "audio_processing_presets": [shipped, room],
+        "audio_trigger_rules": [
+            rule("faster", action_type="operation", operation="faster"),
+            rule("dry", action_type="operation", operation="dereverb"),
+            rule("clean", action_type="preset", preset_id=shipped["id"]),
+            rule("room", action_type="preset", preset_id="room"),
+        ],
+    }
+
+    config = imports.merged_config(theirs, OURS, OURS)
+
+    assert [preset.id for preset in read_presets(config)] == [shipped["id"]]
+    assert [item["id"] for item in config["audio_trigger_rules"]] == ["faster", "clean"]
+    shown: dict[str, Any] = {**settings_config(config)}
+    assert checked(shown) == shown, "Settings could not save what was imported"
+    assert len(theirs["audio_processing_presets"]) == 2

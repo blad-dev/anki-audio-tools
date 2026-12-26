@@ -7,15 +7,16 @@ from __future__ import annotations
 import copy
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from pathlib import Path
 from typing import Any
 
+from .jobs import TRANSFORMS
 from .persistent_undo import DB_FILENAME
 from .presets import KEY as PRESETS
 from .triggers import FOLDER as TRIGGER_STATE
 from .triggers import KEY as RULES
-from .triggers import read_rules
+from .triggers import OPERATIONS, read_rules
 
 PACKAGE = "anki_audio_quick_editor"
 ARTIFACTS = "aqe_artifacts"
@@ -45,6 +46,7 @@ def merged_config(
     is no value of its setting is passed over where the setting is read. The question can come after weeks: presets and
     rules made here since, which are not among the ``defaults``, stay beside the original's."""
     theirs, config = copy.deepcopy((theirs, ours))
+    _leave_what_only_it_can(theirs)
     for key in ours.keys() & theirs.keys() - {"_config_version"}:
         value = theirs[key]
         config[key] = {**config[key], **value} if isinstance(value, dict) and isinstance(config[key], dict) else value
@@ -61,6 +63,34 @@ def merged_config(
             buttons.append("aqe:copy-selection")
         buttons += ["aqe:copy-file", "aqe:loudness"]
     return config
+
+
+def _leave_what_only_it_can(theirs: dict[str, Any]) -> None:
+    """Without the presets and rules that use a function this add-on does not have: De-reverb, which the original got
+    in 1.9.0rc4. One such preset would hide all the others, and one such rule would keep Settings from being saved."""
+
+    def lacks(operation: object, known: Collection[str]) -> bool:
+        return isinstance(operation, str) and operation not in known
+
+    def dicts(items: object) -> list[dict[str, Any]]:
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+    presets = [
+        preset
+        for preset in dicts(theirs.get(PRESETS))
+        if any(lacks(step.get("operation"), TRANSFORMS) for step in dicts(preset.get("steps")))
+    ]
+    ids = [preset.get("id") for preset in presets]
+    rules = [
+        rule
+        for rule in dicts(theirs.get(RULES))
+        if (rule.get("action_type") == "operation" and lacks(rule.get("operation"), OPERATIONS))
+        or (rule.get("action_type") == "preset" and rule.get("preset_id") in ids)
+    ]
+    for key, left in ((PRESETS, presets), (RULES, rules)):
+        if left:
+            logger.warning("not imported, unknown functions: %s", [item.get("name") for item in left])
+            theirs[key] = [item for item in theirs[key] if item not in left]
 
 
 def _beside(theirs: list[Any], ours: list[Any], defaults: list[Any]) -> list[Any]:
