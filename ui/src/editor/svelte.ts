@@ -2,6 +2,7 @@
 //
 // It tells Python which note the page shows and what is in its fields, and puts our edits into them. What Anki's page
 // offers for that: getNoteInfo, setFields, saveNow and reloadNote. It has no event for a new note in the Add window, so we look.
+import { keepCaret } from "./caret-keeper";
 
 export interface NoteInfo {
   id: string;
@@ -12,12 +13,13 @@ export interface NoteInfo {
 interface AnkiPage {
   getNoteInfo(): NoteInfo;
   setFields(names: string[], values: string[]): void;
-  saveNow(): Promise<void>;
+  saveNow(...args: unknown[]): Promise<void>;
   reloadNote(): Promise<void>;
   loadNote?(...args: unknown[]): Promise<void>;
 }
 
 export const LOOK_MS = 250;
+const HOLD_MS = 3000; // no longer: a save that never ends must not keep the keys
 export const CALM_MS = 400; // so long without a key, and the user has stopped typing
 export const SETTLE_MS = 150; // in the Add window, whose note Anki's page cannot read anew
 const TRIES = 5;
@@ -76,6 +78,7 @@ export class NotePage {
   private touched = false; // the user has typed into this note
   private typedAt = -Infinity;
   private held: (() => void)[] | null = null; // what the keys pressed while the page exchanges the note will do
+  private saving = false; // it is we who call saveNow
   private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
   loading: Promise<void> | null = null; // Anki has asked for a note, perhaps the next one, and the page is reading it
@@ -130,21 +133,37 @@ export class NotePage {
    * ``work``, which saves, take effect after it. */
   private async holding(work: () => Promise<void>): Promise<void> {
     this.held = [];
+    const caret = keepCaret();
+    const limit = setTimeout(() => this.release(), HOLD_MS);
     try {
       await work();
     } finally {
+      clearTimeout(limit);
+      caret();
       this.release();
-      this.held = null;
     }
   }
 
+  /** What was held takes effect, and the keys are free. */
   private release(): void {
-    this.held?.splice(0).forEach((key) => key());
+    const { held } = this;
+    this.held = null;
+    held?.forEach((key) => key());
+  }
+
+  /** Anki saves by itself, before it goes on to another note or closes: with what was held. */
+  leaving(): void {
+    if (!this.saving) this.release();
   }
 
   /** Until the user pauses: what an input method composes cannot be held back. */
   private async calm(): Promise<void> {
     for (let left; (left = this.typedAt + CALM_MS - performance.now()) > 0; ) await new Promise((done) => setTimeout(done, left));
+  }
+
+  /** What was typed until now goes first. */
+  private before(): void {
+    this.held?.splice(0).forEach((key) => key());
   }
 
   private hold(event: Event, key: () => void): void {
@@ -157,7 +176,7 @@ export class NotePage {
     const command = KEYS[event.inputType];
     if (!this.held || event.isComposing || !event.cancelable) return;
     if (command) this.hold(event, () => document.execCommand(command, false, event.data ?? ""));
-    else this.release(); // a paste, for one, comes after what was typed before it
+    else this.before(); // a paste, for one, comes after what was typed before it
   }
 
   /** A click, or a key that types nothing: also after what was typed before it. */
@@ -165,10 +184,18 @@ export class NotePage {
     if (!this.held) return;
     const { key = "", ctrlKey, metaKey, altKey, shiftKey, isComposing } = event as KeyboardEvent;
     const command = ctrlKey || metaKey || altKey;
-    if (isComposing || (key && !command && (key.length === 1 || !/^(Arrow|Home|End|Page|Tab|Escape|F\d)/.test(key)))) return;
+    if (isComposing || (key.length === 1 && !command) || /^(Shift|Control|Alt|Meta|CapsLock|Dead|Process|Unidentified)/.test(key)) return;
     const [target] = event.composedPath();
     const move = MOVES[key];
-    if (!move || command || !(target as HTMLElement).isContentEditable) return this.release();
+    const edits = /^(Enter|Backspace|Delete)$/.test(key);
+    if (command || (!move && !edits)) return this.before();
+    if ((target as HTMLElement).closest(".CodeMirror")) {
+      // The HTML view acts on the key itself, not on what it would do to a text.
+      const again = new KeyboardEvent(event.type, event as KeyboardEvent);
+      return this.hold(event, () => target.dispatchEvent(again));
+    }
+    if (!(target as HTMLElement).isContentEditable) return this.before();
+    if (!move) return; // input() is asked next
     const root = (target as Node).getRootNode() as Document;
     this.hold(event, () => (root.getSelection?.() ?? document.getSelection())?.modify(shiftKey ? "extend" : "move", ...move));
   }
@@ -193,7 +220,7 @@ export class NotePage {
         for (let left = TRIES; left > 0; left -= 1) {
           this.late = left > 1 ? late : null;
           this.anki.setFields(names, changed(this.anki.getNoteInfo().fields));
-          await this.anki.saveNow();
+          await this.store();
           this.said = []; // tell it anyway: what the user typed just before our change, Python took for old
           this.look(); // Anki may store it a little differently, and the user may have typed elsewhere
           await this.settle(load);
@@ -222,7 +249,16 @@ export class NotePage {
 
   private save(): Promise<void> {
     this.unsaved = false;
-    return this.anki.saveNow();
+    return this.store();
+  }
+
+  private store(): Promise<void> {
+    this.saving = true;
+    try {
+      return this.anki.saveNow();
+    } finally {
+      this.saving = false;
+    }
   }
 
   private next(work: () => Promise<void>): void {
@@ -248,6 +284,11 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
       notes.look();
     };
   }
+  const save = page.saveNow;
+  page.saveNow = (...args) => {
+    notes.leaving();
+    return save.apply(page, args);
+  };
   notes.look();
   document.addEventListener("input", () => notes.typed(), true);
   document.addEventListener("beforeinput", (event) => notes.input(event), true);
