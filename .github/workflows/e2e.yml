@@ -20,7 +20,7 @@ jobs:
   e2e:
     name: Anki ${{ matrix.anki }}
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90 # a Windows runner took three times as long as others (2026-12-26), and a cancelled run tells no reasons
     strategy:
       fail-fast: false
       matrix:
