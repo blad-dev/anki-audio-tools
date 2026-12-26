@@ -19,7 +19,7 @@ from tests.e2e.audible_capture import (
 )
 from tests.e2e.cursor_helpers import open_real_graph_editor, real_clip, shift_drag
 from tests.e2e.editor_helpers import button_selector
-from tests.e2e.helpers import trusted_pointer_to_selector, wait_for_js_condition
+from tests.e2e.helpers import run_js, trusted_pointer_to_selector, wait_for_js, wait_for_js_condition
 from tests.e2e.playback_helpers import audio_probe_js, install_audio_probe, set_repeat, stop_audio
 
 BUSY_MAC = sys.platform == "darwin" and bool(os.environ.get("CI"))  # GitHub's: it runs us late now and then
@@ -65,6 +65,22 @@ def wait_for_audio(editor, predicate, timeout: float = 6.0) -> dict[str, Any]:
     return wait_for_js_condition(
         editor.web, audio_probe_js(), lambda value: value is not None and predicate(value), timeout=timeout
     )
+
+
+def watch_for_a_stall(editor) -> None:
+    """Measure from now on how long the whole page stood still at most, as on a busy Mac of GitHub's: no timer or frame
+    of ours can end a sound meanwhile."""
+    run_js(
+        editor.web,
+        """window.__stood = 0; let last = performance.now(); setInterval(() => {
+            const now = performance.now(); __stood = Math.max(__stood, now - last - 10); last = now }, 10)""",
+    )
+
+
+def stood_still_ms(editor) -> int:
+    late = round(wait_for_js(editor.web, "__stood"))
+    print(f"the page stood still for {late} ms")
+    return late
 
 
 def wait_for_frames(editor, since: int, seconds: float) -> None:

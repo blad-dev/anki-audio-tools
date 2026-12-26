@@ -17,7 +17,9 @@ from tests.e2e.audible_scenarios import (
     expect_heard,
     segment,
     silence,
+    stood_still_ms,
     wait_for_audio,
+    watch_for_a_stall,
 )
 from tests.e2e.cursor_helpers import shift_drag
 from tests.e2e.editor_helpers import button_selector, wait_for_generated_file
@@ -61,16 +63,10 @@ def test_audible_selection_ends_where_it_should_in_a_hidden_window(anki_mw) -> N
     """No frames are drawn there, and the page hears of the clip's position only every 250 ms."""
     with audible_editor(anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=3000, selection=(0.2, 0.26)) as (editor, _note):
         run_js(editor.web, "window.requestAnimationFrame = () => 1")
-        # No timer of ours can end the sound while the whole page stands still, as on a busy Mac of GitHub's (115 ms).
-        run_js(
-            editor.web,
-            """window.__stood = 0; let last = performance.now(); setInterval(() => {
-                const now = performance.now(); __stood = Math.max(__stood, now - last - 10); last = now }, 10)""",
-        )
+        watch_for_a_stall(editor)
         trusted_click(editor, SELECTION_PLAY)
         wait_for_audio(editor, lambda value: value["playCalls"] == 1 and value["state"]["state"] == "stopped")
-        late = 80 + round(wait_for_js(editor.web, "__stood"))
-        print(f"end may be {late} ms late")
+        late = 80 + stood_still_ms(editor)
         expect_heard(
             finish_audible_capture(editor),
             [segment(2000, 2600, 80, late)],

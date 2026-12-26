@@ -359,6 +359,30 @@ describe("the first windows of a sound after silence", () => {
   });
 });
 
+describe("the last windows of a sound before silence", () => {
+  // They are part silence as well: heard, then a wrong place, then the right one again, but not surely (an Intel Mac).
+  const sound = Array.from({ length: 10 }, (_, index) => 160 + index * 10);
+  const end = [...sound, 4_770, 270, 280, null, null, null] as const;
+
+  it("are a transition while they last no longer than one may", () => {
+    expect(kinds(heard(...end), 40)).toEqual(["content", "transition", "transition", "silence"]);
+  });
+
+  it("stay content when they last longer", () => {
+    expect(kinds(heard(...sound, 4_770, 270, 280, 290, 300, null), 40)).toContain("content");
+    expect(kinds(heard(...sound, 4_770, 270, 280, 290, 300, null), 40).slice(1)).toContain("content");
+  });
+
+  it("stay content when they were surely heard", () => {
+    const trace = heard(...end).map((sample) => ({ ...sample, confidence: 0.95 }));
+    expect(kinds(trace, 40)).toEqual(["content", "transition", "content", "silence"]);
+  });
+
+  it("stay content when no longer sound came before", () => {
+    expect(kinds(heard(null, 270, 280, null), 10)).toEqual(["silence", "content", "silence"]);
+  });
+});
+
 describe("a silence that may be missing (minMs 0)", () => {
   const verdict = (gapMs: number, minMs = 0) => {
     const played = concatenate(slice(reference, 2_000, 2_500), silence(gapMs), slice(reference, 6_000, 6_500));

@@ -23,8 +23,10 @@ from tests.e2e.audible_scenarios import (
     expect_heard,
     segment,
     silence,
+    stood_still_ms,
     wait_for_audio,
     wait_for_frames,
+    watch_for_a_stall,
 )
 from tests.e2e.conftest import ADDON_NUMERIC_ID
 from tests.e2e.cursor_helpers import drag_cursor, wait_for_graph
@@ -72,16 +74,19 @@ def test_audible_selected_repeat_has_bounded_passes_gap_and_terminal_silence(ank
     with audible_editor(
         anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=3400, selection=(0.4, 0.5), repeat=True, repeat_pause_seconds=0.2
     ) as (editor, _note):
+        watch_for_a_stall(editor)
         trusted_click(editor, SELECTION_PLAY)
         wait_for_audio(editor, lambda value: value["playCalls"] == 2 and value["currentTimeMs"] >= 4300)
         set_repeat(editor, False)
         wait_for_audio(editor, lambda value: value["playCalls"] == 2 and value["state"]["state"] == "stopped")
+        starts, stood = 100 if BUSY_MAC else 70, stood_still_ms(editor)
+        once = segment(4000, 5000, None, starts + stood)
         expect_heard(
             finish_audible_capture(editor),
-            [segment(4000, 5000), silence(120, 320, expectedMs=200), segment(4000, 5000)],
-            durationToleranceMs=110,
+            [once, silence(120, 320 + stood, expectedMs=200), once],
+            durationToleranceMs=110 + stood,
             maxLeadingSilenceMs=250,
-            sourcePositionToleranceMs=100 if BUSY_MAC else 70,
+            sourcePositionToleranceMs=starts,
         )
 
 
@@ -150,7 +155,7 @@ def test_audible_unsupported_m4a_recovery_converts_plays_and_preserves_history(a
 
 def test_audible_pause_reposition_resume_emits_silence_then_new_cursor(anki_mw) -> None:
     """Moving the cursor while paused is silent, and Play goes on from there."""
-    with audible_editor(anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=2200, selection=(0.2, 0.5)) as (editor, _note):
+    with audible_editor(anki_mw, AUDIBLE_SOURCE_NAME, capture_ms=5000, selection=(0.2, 0.5)) as (editor, _note):
         trusted_click(editor, SELECTION_PLAY)
         wait_for_audio(editor, lambda value: value["currentTimeMs"] >= 2500)
         trusted_click(editor, SELECTION_PLAY)  # on a slow machine this comes late
@@ -164,6 +169,8 @@ def test_audible_pause_reposition_resume_emits_silence_then_new_cursor(anki_mw) 
         expect_heard(
             finish_audible_capture(editor),
             [segment(2000, round(paused), 80, 160), silence(150, 800), segment(4000, round(stopped), 90, 160)],
+            oracle={"transitionMaxMs": 40},  # the end, as an Intel Mac heard it: 30 ms that were part silence
+            maxTransitionMs=40,
             durationToleranceMs=170,
             sourcePositionToleranceMs=80,
         )
