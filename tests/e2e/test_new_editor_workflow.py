@@ -12,7 +12,9 @@ import aqt.editor
 import aqt.utils
 import pytest
 from PyQt6 import sip
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from tests.e2e.browser_helpers import close_browser, open_browser, select_one
 from tests.e2e.conftest import import_runtime_addon_module
@@ -21,6 +23,7 @@ from tests.e2e.editor_helpers import (
     basic_audio_note,
     button_selector,
     sound_filename,
+    type_into_field,
     wait_for_single_controls,
 )
 from tests.e2e.graph_helpers import click_graph_and_wait
@@ -32,6 +35,14 @@ from tests.e2e.test_editor_voice_recording_comparison_workflow import microphone
 pytestmark = pytest.mark.skipif(not hasattr(aqt.editor, "NewEditor"), reason="this Anki has only the classic editor")
 SOURCES = "Array.from(document.querySelectorAll('.sae-controls')).map((node) => node.dataset.saeSource)"
 FIELDS = "(() => { try { return getNoteInfo().fields } catch { return null } })()"
+# Every answer to "what is in this note?" comes 150 ms late.
+SLOW_NOTE = """(() => { const { fetch } = window; window.fetch = async (...asked) => {
+    const answer = await fetch(...asked);
+    if (!String(asked[0].url ?? asked[0]).endsWith('/getNote')) return answer;
+    const body = await answer.arrayBuffer();
+    await new Promise((done) => setTimeout(done, 150));
+    (asked[1]?.signal ?? asked[0].signal)?.throwIfAborted();
+    return new Response(body, { status: answer.status, headers: answer.headers }); } })()"""
 
 
 @pytest.fixture
@@ -133,14 +144,7 @@ def test_undo_goes_on_when_the_page_reads_the_note_slowly(anki_mw, new_editor) -
     configure(anki_mw)
     new_editor.set_note(note)
     wait_for_single_controls(new_editor, name, timeout=15.0)
-    slow = """(() => { const { fetch } = window; window.fetch = async (...asked) => {
-        const answer = await fetch(...asked);
-        if (!String(asked[0].url ?? asked[0]).endsWith('/getNote')) return answer;
-        const body = await answer.arrayBuffer();
-        await new Promise((done) => setTimeout(done, 150));
-        (asked[1]?.signal ?? asked[0].signal)?.throwIfAborted();
-        return new Response(body, { status: answer.status, headers: answer.headers }); } })()"""
-    run_js(new_editor.web, slow)
+    run_js(new_editor.web, SLOW_NOTE)
     louder = edit(anki_mw, new_editor, note, "volume-up")
     twice = edit(anki_mw, new_editor, note, "volume-up")
     made = [edit(anki_mw, new_editor, note, command) for command in ("undo", "undo", "redo", "redo")]
@@ -242,6 +246,31 @@ def test_what_is_typed_while_an_edit_is_on_its_way_stays(anki_mw, new_editor) ->
     assert stored(anki_mw, note) == [f"Prompt [sound:{louder}]", "typed"]
     assert edit(anki_mw, new_editor, note, "undo") == name
     assert stored(anki_mw, note)[1] == "typed"
+
+
+@pytest.mark.parametrize("slow", [False, True])
+def test_what_is_typed_on_and_on_beside_an_edit_stays(anki_mw, new_editor, slow: bool) -> None:
+    """Anki's page reads the note anew after each save, over what was typed since: letters in the middle were gone."""
+    name = tone(anki_mw, "new_editor_typist.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    if slow:
+        run_js(new_editor.web, SLOW_NOTE)
+    type_into_field(new_editor, "a", 1)  # over what was there
+    run_js(new_editor.web, "document.querySelector('[data-sae-command=slower]').click()")
+    a_moment()  # the hand goes back to the keys
+    text = "abcdefghijklmnopqrstuvwxyz0123456789"
+    for letter in text[1:]:
+        QTest.keyClicks(QApplication.focusWidget(), letter)
+        QTest.qWait(50)
+        if letter in "cfimpsv":
+            QTest.keyClicks(QApplication.focusWidget(), "!")
+            QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backspace)
+            QTest.qWait(50)
+    wait_for_condition(lambda: "__aqe_" in stored(anki_mw, note)[0], timeout=15.0, message="the edit is not stored")
+    wait_for_condition(lambda: stored(anki_mw, note)[1] == text, timeout=5.0, message="letters are gone")
 
 
 def test_the_next_note_gets_its_own_toolbar(anki_mw, new_editor) -> None:

@@ -614,6 +614,20 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       runtime.mount({ note, fields: files.map((each, ord) => ({ ord, files: each })), play: { repeat: true, pause: 0 }, hear: true, test: true, ...more });
     const end = (ord: number) => audio(ord).dispatchEvent(new Event("ended"));
 
+    it("a slow page, whose fields come later than the sounds would start, still plays them", async () => {
+      const { calls } = fakeAudio();
+      const runtime = await loadRuntime();
+      const fields = Array.from(document.querySelectorAll(".field-container"));
+      const parent = fields[0].parentElement!;
+      fields.forEach((field) => field.remove());
+      open(runtime, "n1", [["a.mp3"]]);
+      await wait(130);
+      expect(calls).toEqual([]);
+      parent.append(...fields);
+      await wait(130);
+      expect(calls).toEqual(["play a.mp3 at 0"]);
+    });
+
     it("its sounds play once each, one after another, and the first file is picked again", async () => {
       const { calls } = fakeAudio();
       const runtime = await loadRuntime();

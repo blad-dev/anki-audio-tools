@@ -73,7 +73,8 @@ def import_original(original: Path) -> None:
     theirs = mw.addonManager.addonMeta(original.name).get("config")
     defaults = mw.addonManager.addonConfigDefaults(mw.addonManager.addonFromModule(__name__))
     theirs = theirs if isinstance(theirs, dict) else {}
-    config = original_import.merged_config(theirs, runtime.config(), defaults)
+    their_defaults = mw.addonManager.addonConfigDefaults(original.name)
+    config = original_import.merged_config(theirs, runtime.config(), defaults, their_defaults)
     runtime.save_config(config)
     history = original_import.undo_history(original)
     if history is not None:

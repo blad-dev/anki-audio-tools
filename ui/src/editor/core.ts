@@ -218,6 +218,7 @@ class Runtime extends Playback implements MenuHost {
     clearTimeout(this.hearing);
     this.hearing = window.setTimeout(() => {
       const fields = Array.from(this.fields.values()).sort((one, other) => one.ord - other.ord);
+      if (!fields.length && this.waiting.length) return this.hear(); // a slow page has no field yet
       if (this.busy || fields.some((field) => field.state !== "stopped")) return;
       this.hearNext(fields.flatMap((field) => field.files.map((_, file) => ({ field, file }))));
     }, BY_ITSELF_MS);
@@ -228,6 +229,7 @@ class Runtime extends Playback implements MenuHost {
     const { field, file } = next;
     this.pickFile(field, file); // the toolbar and the graph show what is heard
     this.heard = () => {
+      if (document.querySelector(".sae-menu,.sae-popover")) return; // it is about this file
       if (rest[0]?.field !== field) this.pickFile(field, 0);
       this.hearNext(rest);
     };

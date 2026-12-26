@@ -38,6 +38,8 @@ def original(anki_mw) -> Iterator[Path]:
     folder.mkdir()
     (folder / "__init__.py").touch()
     (folder / "manifest.json").write_text('{"package": "anki_audio_quick_editor"}', encoding="utf-8")
+    shipped = {"_config_version": 2, "repeat_playback_by_default": True, "show_graph_by_default": False}
+    (folder / "config.json").write_text(json.dumps(shipped), encoding="utf-8")
     anki_mw.addonManager.writeAddonMeta(FOLDER, {"config": {"_config_version": 2, "speed_step": 1.3}})
     asked = import_runtime_addon_module(".first_start")._asked()
     asked.unlink(missing_ok=True)
@@ -60,6 +62,7 @@ def config(anki_mw) -> dict[str, Any]:
 
 def test_the_originals_data_comes_over_and_it_is_turned_off(anki_mw, original: Path) -> None:
     configure(anki_mw, speed_step=1.5)
+    version = config(anki_mw)["_config_version"]
     runtime, undo = import_runtime_addon_module(".runtime"), import_runtime_addon_module(".persistent_undo")
     theirs = undo.Journal(original / "user_files" / undo.DB_FILENAME)
     values = dict.fromkeys(undo._COLUMNS[1:-2], 0) | {"collection_id": "imported", "new_filename": "a__aqe_1.mp3"}
@@ -70,6 +73,9 @@ def test_the_originals_data_comes_over_and_it_is_turned_off(anki_mw, original: P
     answer("Import its settings", QMessageBox.StandardButton.Yes)
     answer("Turn Anki Audio Quick Editor off?", QMessageBox.StandardButton.Yes)
     assert config(anki_mw)["speed_step"] == 1.3
+    assert config(anki_mw)["repeat_playback_by_default"] is True  # as there, though it was never saved (SPEC C56)
+    assert config(anki_mw)["show_graph_by_default"] is False
+    assert config(anki_mw)["_config_version"] == version
     assert not anki_mw.addonManager.isEnabled(FOLDER)
     runtime.persistent_undo().wait()
     ours = undo.Journal(runtime.ADDON_DIR / "user_files" / undo.DB_FILENAME)

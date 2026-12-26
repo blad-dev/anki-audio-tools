@@ -18,8 +18,17 @@ interface AnkiPage {
 }
 
 export const LOOK_MS = 250;
+export const CALM_MS = 400; // so long without a key, and the user has stopped typing
 export const SETTLE_MS = 150; // in the Add window, whose note Anki's page cannot read anew
 const TRIES = 5;
+// What the keys do to a text: the page can hold these back and do them later.
+const KEYS: Record<string, string> = {
+  insertText: "insertText",
+  insertParagraph: "insertParagraph",
+  insertLineBreak: "insertLineBreak",
+  deleteContentBackward: "delete",
+  deleteContentForward: "forwardDelete",
+};
 const NEW = "0"; // the id of a note that is not added yet
 
 export class NotePage {
@@ -29,6 +38,8 @@ export class NotePage {
   private writes = 0;
   private unsaved = false; // the user has typed since Anki's page last stored something for us
   private touched = false; // the user has typed into this note
+  private typedAt = -Infinity;
+  private held: [command: string, text: string][] | null = null; // the keys pressed while the page exchanges the note
   private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
   loading: Promise<void> | null = null; // Anki has asked for a note, perhaps the next one, and the page is reading it
@@ -65,18 +76,49 @@ export class NotePage {
   /** Python's ``answers``th question what the fields have now; ``typed``: with what the user has just typed. */
   ask(answers: number, typed: boolean): void {
     this.next(async () => {
-      if (typed) await this.save();
-      this.look(answers);
+      if (!typed) return this.look(answers);
+      await this.holding(async () => {
+        await this.save();
+        this.look(answers);
+        await this.settle(this.load);
+      });
     });
   }
 
   typed(): void {
     this.unsaved = this.touched = true;
+    this.typedAt = performance.now();
+  }
+
+  /** After each save Anki's page reads the note anew, over what was typed meanwhile. So the keys pressed during
+   * ``work``, which saves, take effect after it. */
+  private async holding(work: () => Promise<void>): Promise<void> {
+    this.held = [];
+    try {
+      await work();
+    } finally {
+      const { held } = this;
+      this.held = null;
+      for (const [command, text] of held) document.execCommand(command, false, text);
+    }
+  }
+
+  /** Until the user pauses: what an input method composes cannot be held back. */
+  private async calm(): Promise<void> {
+    for (let left; (left = this.typedAt + CALM_MS - performance.now()) > 0; ) await new Promise((done) => setTimeout(done, left));
+  }
+
+  key(event: InputEvent): void {
+    const command = KEYS[event.inputType];
+    if (!this.held || !command || event.isComposing || !event.cancelable) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.held.push([command, event.data ?? ""]);
   }
 
   /** Our ``writes``th change, made for the note that was Python's ``load``th: ``changes`` by the fields' positions. */
   write(writes: number, load: number, names: string[], changes: Record<number, string>): void {
-    this.next(async () => {
+    this.next(() => this.calm().then(() => this.holding(async () => {
       if (this.unsaved) await this.save(); // setFields takes all fields
       const known = this.said;
       this.look();
@@ -98,7 +140,7 @@ export class NotePage {
       } finally {
         this.late = null;
       }
-    });
+    })));
   }
 
   /** Until the page has what Anki has stored. After each save the page reads the note anew, and a slow machine is still at
@@ -145,6 +187,7 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
   }
   notes.look();
   document.addEventListener("input", () => notes.typed(), true);
+  document.addEventListener("beforeinput", (event) => notes.key(event), true);
   setInterval(() => document.hidden || notes.look(), LOOK_MS);
 }
 

@@ -38,6 +38,16 @@ def test_the_original_is_found_by_its_package_or_folder(tmp_path: Path) -> None:
     assert imports.find_original(tmp_path) == by_name
 
 
+def test_what_the_user_never_changed_there_stays_as_it_was_there() -> None:
+    """SPEC C56: Play goes on repeating, and no graph shows by itself. Anki stores a setting only once it is saved."""
+    defaults = {"repeat": False, "graph": True, "speed": 1.5, "size": 1.0, "buttons": ["ours"], "_config_version": 3}
+    original = {"repeat": True, "graph": False, "speed": 1.2, "size": 2.0, "buttons": ["theirs"], "_config_version": 2}
+    original["gone"] = 1
+    ours = {**defaults, "speed": 1.7}  # changed here before the import
+    config = imports.merged_config({"graph": True}, ours, defaults, original)
+    assert config == {**ours, "repeat": True, "size": 2.0}
+
+
 def test_settings_come_over_and_the_rest_keeps_its_defaults() -> None:
     theirs = {
         "_config_version": 2,

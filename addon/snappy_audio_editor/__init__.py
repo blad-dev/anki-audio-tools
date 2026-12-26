@@ -91,6 +91,13 @@ def _on_browser_did_change_row(browser: Any) -> None:
     editor_glue.on_browser_row(browser)
 
 
+def _on_previewer_did_init(previewer: Any) -> None:
+    """The preview plays the card itself: what the browser's editor plays ends."""
+    editor = getattr(getattr(previewer, "_parent", None), "editor", None)
+    if editor is not None and editor.web is not None:
+        editor.web.eval("window.__snappy&&__snappy.quiet()")
+
+
 def _on_browser_menus_did_init(browser: Any) -> None:
     from . import browser_menu
 
@@ -245,6 +252,7 @@ def _register() -> None:
         (gui_hooks.add_cards_did_add_note, "note_added", _on_note_added, lambda *_: None),
         (gui_hooks.operation_did_execute, "operation", _on_operation, lambda *_: None),
         (gui_hooks.browser_did_change_row, "browser_row", _on_browser_did_change_row, lambda *_: None),
+        (gui_hooks.previewer_did_init, "previewer", _on_previewer_did_init, lambda *_: None),
         (gui_hooks.browser_menus_did_init, "browser_menus", _on_browser_menus_did_init, lambda *_: None),
         (gui_hooks.webview_will_set_content, "page", _on_reviewer_page, lambda *_: None),
         (gui_hooks.card_will_show, "card_will_show", _on_card_will_show, lambda text, *_: text),

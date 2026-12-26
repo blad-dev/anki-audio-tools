@@ -30,8 +30,8 @@ RESULTS: list[dict[str, object]] = []
 
 
 def record(limit_id: str, what: str, value: float, limit: float, unit: str = "ms") -> bool:
-    """Remember one measurement; True when it holds (with the slack)."""
-    holds = value <= limit * SLACK
+    """Remember one measurement; True when it holds (with the slack for slow computers, but not for file sizes)."""
+    holds = value <= limit * (1 if unit == "KB" else SLACK)
     RESULTS.append(
         {"id": limit_id, "what": what, "value": round(value, 3), "limit": limit, "unit": unit, "holds": holds}
     )

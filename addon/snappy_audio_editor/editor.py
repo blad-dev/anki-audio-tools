@@ -173,17 +173,22 @@ def on_will_load_note(js: str, note: Any, editor: Any) -> str:
         return f"{js}\n{AGAIN_JS}"
     previous = SESSIONS.get(editor)
     opened = previous is None or not _same_note(previous.note, note)
-    _token, mount = open_note(editor, note, found, hear=opened and bool(found) and _plays_by_itself(editor))
+    hear = opened and bool(found) and _plays_by_itself(editor, getattr(note, "id", 0))
+    _token, mount = open_note(editor, note, found, hear=hear)
     return f"{js}\n{mount}"
 
 
-def _plays_by_itself(editor: Any) -> bool:
-    """Whether a card's sounds are heard as it opens (SPEC C57): in Anki's browser. In the window that edits the card
-    under review they would tell the answer, a preview plays them itself, and a recording would have them on it."""
+def _plays_by_itself(editor: Any, note_id: int) -> bool:
+    """Whether a card's sounds are heard as it opens (SPEC C57): in Anki's browser. Those of the card under review would
+    tell the answer, there as in the window that edits it, a preview plays them itself, and a recording would have them
+    on it."""
     from aqt.browser.browser import Browser
 
     browser = editor.parentWindow
     if not isinstance(browser, Browser) or browser._previewer is not None or recording.active() is not None:
+        return False
+    reviewed = mw.reviewer.card if mw is not None and mw.state == "review" else None
+    if reviewed is not None and reviewed.nid == note_id:
         return False
     if current_config().get("play_on_open", True) is not True:
         return False
@@ -207,7 +212,8 @@ def on_browser_row(browser: Any) -> None:
         session is not None
         and session.fields
         and getattr(session.note, "id", 0) == card.nid
-        and _plays_by_itself(editor)
+        and not any(session.takes.values())  # the next file to be heard would take the user's attempts away
+        and _plays_by_itself(editor, card.nid)
     ):
         editor.web.eval(HEAR_JS)
 

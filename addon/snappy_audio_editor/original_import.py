@@ -40,12 +40,21 @@ def folders_of(package: str, addons: Path) -> Iterator[Path]:
 
 
 def merged_config(
-    theirs: dict[str, Any], ours: dict[str, Any], defaults: dict[str, Any] | None = None
+    theirs: dict[str, Any],
+    ours: dict[str, Any],
+    defaults: dict[str, Any] | None = None,
+    their_defaults: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """``ours`` with every setting the user changed in the original. What it no longer has is left out (C1, C5); what
-    is no value of its setting is passed over where the setting is read. The question can come after weeks: presets and
-    rules made here since, which are not among the ``defaults``, stay beside the original's."""
+    """``ours`` with every setting the user changed in the original, and with its default for those changed nowhere
+    (C56). What it no longer has is left out (C1, C5); what is no value of its setting is passed over where the setting
+    is read. The question can come after weeks: presets and rules made here since, which are not among the ``defaults``,
+    stay beside the original's."""
     theirs, config = copy.deepcopy((theirs, ours))
+    for key, value in (their_defaults or {}).items():
+        if key == "_config_version" or not isinstance(value, bool | int | float | str):
+            continue
+        if key in ours and ours[key] == (defaults or {}).get(key):
+            config[key] = value
     _leave_what_only_it_can(theirs)
     for key in ours.keys() & theirs.keys() - {"_config_version"}:
         value = theirs[key]
