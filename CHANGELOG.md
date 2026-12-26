@@ -2,7 +2,9 @@
 
 What is new for you in each version. The newest one is on top.
 
-## 2.0.0 (not released yet)
+## 2.0.0 beta 1 (26 December 2026)
+
+This is a beta: everything is there and tested by programs, but few people have used it so far. If something goes wrong or could be better, please [tell us](https://github.com/blad-dev/snappy-audio-editor/issues).
 
 The first version under the name Snappy Audio Editor. It is written anew, based on version 1.9 of [Anki Audio Quick Editor](https://github.com/ganqqwerty/anki-audio-tools) by Iurii Katkov. At its first start it offers to take over that add-on's settings, presets, triggers and undo history.
 

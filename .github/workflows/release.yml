@@ -99,7 +99,8 @@ jobs:
       - name: Publish the add-on
         if: github.ref_type == 'tag'
         run: |
-          { echo "Open the file with Anki to install it. It downloads the audio engine ($ENGINE) by itself."; echo; echo '```'
+          { echo "Open the file with Anki to install it. It downloads the audio engine ($ENGINE) by itself."; echo
+            awk '/^## /{n++; next} n==1' CHANGELOG.md; echo; echo '```'
             (cd dist && sha256sum *.ankiaddon); echo '```'; } > addon.md
           kind=(); [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]] && kind=(--prerelease)
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Snappy Audio Editor ${GITHUB_REF_NAME#v}" \

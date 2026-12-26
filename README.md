@@ -18,6 +18,9 @@
 
 </div>
 
+> [!NOTE]
+> This is a beta: everything is there and tested by programs, but few people have used it so far. Make a backup first (File → Create Backup), and please tell us [what does not work](https://github.com/blad-dev/snappy-audio-editor/issues) or [what you think of it](https://github.com/blad-dev/snappy-audio-editor/discussions).
+
 You found the perfect recording, but it is too fast, too quiet, or the word you need is in the middle of a sentence. Fix it where you are: under every field with audio there is a toolbar. Each edit makes a new file, the original stays as it is, and Undo still works after Anki was closed. An edit that takes long can be stopped.
 
 ## See it
@@ -125,7 +128,7 @@ Get your system's engine pack (`snappy-engine-….zip`) from the newest `engine-
 <details>
 <summary>You use Anki Audio Quick Editor</summary>
 
-The first start offers to take over its settings, presets, triggers and undo history, and to turn it off. Later, Settings → Import old settings… does the same.
+The first start offers to take over its settings, presets, triggers and undo history, and to turn it off. Later, Settings → Import old settings… does the same. Presets and triggers that use De-reverb, from that add-on's 1.9 test versions, are left out: this add-on does not have that function.
 </details>
 
 ## Privacy
