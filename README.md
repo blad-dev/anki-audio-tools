@@ -44,6 +44,13 @@ Play the word, select a part of it, and copy that part beside it:
 | **Clean up** | Remove noise and background music, shorten pauses. |
 | **Files** | Convert, compress, share a link, show the file in its folder. |
 
+Each edit makes a new file, and Undo brings the old one back:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/edits-dark.webp">
+  <img src="docs/images/edits-light.webp" width="760" alt="Moving picture: only the selected word is kept, then it is made slower, and Undo takes both back">
+</picture>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
   <img src="docs/images/menu-light.png" width="640" alt="A right-click on the selected region opens a menu: Play selection, Copy Region, Copy to field, Delete Region, Delete the rest">
@@ -65,6 +72,13 @@ Record yourself, and your line is drawn over the speaker's. It starts where the 
 | **Tidy up** | When you leave the note, its recordings can go to Anki's trash: ask, always or never. |
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.webp">
+  <img src="docs/images/compare-light.webp" width="760" alt="Moving picture: a recording, the user's own line over the speaker's with its closeness in percent, and Compare plays both in turn">
+</picture>
+
+Older attempts stay in the graph, drawn faintly:
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/recording-dark.png">
   <img src="docs/images/recording-light.png" width="760" alt="The graph with two pitch lines: the speaker's, and the user's own in another colour, with an earlier attempt drawn faintly, and below them the attempts' numbers with their closeness">
 </picture>
@@ -76,6 +90,11 @@ Record yourself, and your line is drawn over the speaker's. It starts where the 
 - **Presets** run several steps with one click.
 - **Triggers** run a step or a preset whenever a note is added or edited.
 - The same toolbar works **while reviewing**, on the card's answer, if you turn it on.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/batch-dark.webp">
+  <img src="docs/images/batch-light.webp" width="760" alt="Moving picture: the Batch window brings the audio of 60 selected notes to the same loudness">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-presets-dark.png">
