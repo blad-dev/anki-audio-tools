@@ -84,6 +84,10 @@ def test_the_originals_data_comes_over_and_it_is_turned_off(anki_mw, original: P
     meta = json.loads((original / "meta.json").read_text(encoding="utf-8"))
     assert meta["config"] == {"_config_version": 2, "speed_step": 1.3}, "the original's own settings were changed"
 
+    configure(anki_mw, show_graph_by_default=True)  # chosen here, and our own default
+    first_start.import_original(original)  # once more, from Settings
+    assert config(anki_mw)["show_graph_by_default"] is True
+
     first_start.look_for_original()  # the next start
     wait_a_little()
     assert not boxes(), "it was asked twice"

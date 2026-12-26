@@ -1,7 +1,7 @@
 // Our script in Anki's new editor (SPEC C39), with a stand-in for what Anki's page offers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LOOK_MS, NotePage, SETTLE_MS, type NoteInfo, start } from "../src/editor/svelte";
+import { CALM_MS, LOOK_MS, NotePage, SETTLE_MS, type NoteInfo, rebased, start } from "../src/editor/svelte";
 
 type Said = { load: number; typed?: boolean; writes: number; id: string; fields: string[]; answers?: number };
 
@@ -284,6 +284,32 @@ describe("our change", () => {
     await settled();
     expect(page.note?.fields).toEqual(["[sound:b.mp3]", "typed"]);
     expect(said[said.length - 1]).toMatchObject({ writes: 1, fields: ["[sound:b.mp3]", "typed"] });
+  });
+
+  it("leaves what the user typed into the same field since", async () => {
+    notes.look();
+    page.typed.set(0, "one [sound:a.mp3] two");
+    notes.typed();
+    notes.write(1, 1, ["Front", "Back"], { 0: "[sound:b.mp3]" }, { 0: ["[sound:a.mp3]", "[sound:b.mp3]"] });
+    await vi.advanceTimersByTimeAsync(CALM_MS);
+    await settled();
+    expect(page.note?.fields).toEqual(["one [sound:b.mp3] two", "back"]);
+    expect(said[said.length - 1]).toMatchObject({ writes: 1, fields: ["one [sound:b.mp3] two", "back"] });
+  });
+
+  it.each([
+    ["a tag", "[sound:a.mp3]", "[sound:a__1.mp3]", "x [sound:a.mp3] y", "x [sound:a__1.mp3] y"],
+    ["the second of two", "[sound:a.mp3] [sound:a.mp3]", "[sound:a.mp3] [sound:b.mp3]", "[sound:a.mp3]- [sound:a.mp3]", "[sound:a.mp3]- [sound:b.mp3]"],
+    ["the first of two", "[sound:a.mp3] [sound:b.mp3]", "[sound:c.mp3] [sound:b.mp3]", "z[sound:a.mp3] [sound:b.mp3]z", "z[sound:c.mp3] [sound:b.mp3]z"],
+    ["a sound added at the end", "Back", "Back [sound:a.mp3]", "Backwards", "Backwards [sound:a.mp3]"],
+    ["a sound added to an empty field", "", "[sound:a.mp3]", "x", "x[sound:a.mp3]"],
+    ["a sound added in the middle", "[sound:a.mp3] end", "[sound:a.mp3] [sound:b.mp3] end", "[sound:a.mp3] end.", "[sound:a.mp3] [sound:b.mp3] end."],
+    ["a copy taken out again", "[sound:a.mp3] [sound:b.mp3] end", "[sound:a.mp3] end", "1 [sound:a.mp3] [sound:b.mp3] end", "1 [sound:a.mp3] end"],
+    ["nothing left to change", "[sound:a.mp3]", "[sound:b.mp3]", "gone", null],
+    ["nothing left to change, field empty", "[sound:a.mp3]", "[sound:b.mp3]", "", null],
+  ])("finds its place in a field that was typed into: %s", (_what, before, after, now, then) => {
+    expect(rebased(before, after, now)).toBe(then);
+    expect(rebased(before, after, before)).toBe(after);
   });
 
   it("reaches Python with what was typed just before, whose own message Python took for an old one", async () => {

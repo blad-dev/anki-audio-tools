@@ -29,6 +29,42 @@ const KEYS: Record<string, string> = {
   deleteContentBackward: "delete",
   deleteContentForward: "forwardDelete",
 };
+const MOVES: Record<string, [direction: "backward" | "forward", by: string]> = {
+  ArrowLeft: ["backward", "character"],
+  ArrowRight: ["forward", "character"],
+  ArrowUp: ["backward", "line"],
+  ArrowDown: ["forward", "line"],
+  Home: ["backward", "lineboundary"],
+  End: ["forward", "lineboundary"],
+};
+
+/** ``now``, which the user has typed into since it was ``before``, with the change from ``before`` to ``after``: a sound's
+ * tag, or what was added. Null when the user has taken away what it changes. */
+export function rebased(before: string, after: string, now: string): string | null {
+  if (now === before) return after;
+  if (after.startsWith(before)) return now + after.slice(before.length);
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start += 1;
+  let end = before.length;
+  let to = after.length;
+  while (end > start && to > start && before[end - 1] === after[to - 1]) {
+    end -= 1;
+    to -= 1;
+  }
+  // Whole tags: from the one where the change begins to the end of the one where it ends.
+  start = Math.max(0, before.lastIndexOf("[sound:", start));
+  const open = before.lastIndexOf("[sound:", end) > before.lastIndexOf("]", end - 1) ? before.indexOf("]", end) + 1 : 0;
+  if (open) {
+    to += open - end;
+    end = open;
+  }
+  const old = before.slice(start, end);
+  const place = before.slice(0, start).split(old).length; // the same sound can be there twice
+  const parts = old ? now.split(old) : [now];
+  if (parts.length < 2) return null;
+  const at = Math.min(place, parts.length - 1);
+  return parts.slice(0, at).join(old) + after.slice(start, to) + parts.slice(at).join(old);
+}
 const NEW = "0"; // the id of a note that is not added yet
 
 export class NotePage {
@@ -39,7 +75,7 @@ export class NotePage {
   private unsaved = false; // the user has typed since Anki's page last stored something for us
   private touched = false; // the user has typed into this note
   private typedAt = -Infinity;
-  private held: [command: string, text: string][] | null = null; // the keys pressed while the page exchanges the note
+  private held: (() => void)[] | null = null; // what the keys pressed while the page exchanges the note will do
   private late: ((fields: string[]) => boolean) | null = null; // Anki has put back what was there before our change
   private last: Promise<void> = Promise.resolve();
   loading: Promise<void> | null = null; // Anki has asked for a note, perhaps the next one, and the page is reading it
@@ -97,10 +133,13 @@ export class NotePage {
     try {
       await work();
     } finally {
-      const { held } = this;
+      this.release();
       this.held = null;
-      for (const [command, text] of held) document.execCommand(command, false, text);
     }
+  }
+
+  private release(): void {
+    this.held?.splice(0).forEach((key) => key());
   }
 
   /** Until the user pauses: what an input method composes cannot be held back. */
@@ -108,22 +147,46 @@ export class NotePage {
     for (let left; (left = this.typedAt + CALM_MS - performance.now()) > 0; ) await new Promise((done) => setTimeout(done, left));
   }
 
-  key(event: InputEvent): void {
-    const command = KEYS[event.inputType];
-    if (!this.held || !command || event.isComposing || !event.cancelable) return;
+  private hold(event: Event, key: () => void): void {
     event.preventDefault();
     event.stopImmediatePropagation();
-    this.held.push([command, event.data ?? ""]);
+    this.held!.push(key);
   }
 
-  /** Our ``writes``th change, made for the note that was Python's ``load``th: ``changes`` by the fields' positions. */
-  write(writes: number, load: number, names: string[], changes: Record<number, string>): void {
+  input(event: InputEvent): void {
+    const command = KEYS[event.inputType];
+    if (!this.held || event.isComposing || !event.cancelable) return;
+    if (command) this.hold(event, () => document.execCommand(command, false, event.data ?? ""));
+    else this.release(); // a paste, for one, comes after what was typed before it
+  }
+
+  /** A click, or a key that types nothing: also after what was typed before it. */
+  other(event: Event): void {
+    if (!this.held) return;
+    const { key = "", ctrlKey, metaKey, altKey, shiftKey, isComposing } = event as KeyboardEvent;
+    const command = ctrlKey || metaKey || altKey;
+    if (isComposing || (key && !command && (key.length === 1 || !/^(Arrow|Home|End|Page|Tab|Escape|F\d)/.test(key)))) return;
+    const [target] = event.composedPath();
+    const move = MOVES[key];
+    if (!move || command || !(target as HTMLElement).isContentEditable) return this.release();
+    const root = (target as Node).getRootNode() as Document;
+    this.hold(event, () => (root.getSelection?.() ?? document.getSelection())?.modify(shiftKey ? "extend" : "move", ...move));
+  }
+
+  /** Our ``writes``th change, made for the note that was Python's ``load``th: ``changes`` by the fields' positions, and
+   * ``texts``, what Python had there before and after, for a field that the user has typed into since. */
+  write(writes: number, load: number, names: string[], changes: Record<number, string>, texts: Record<number, [string, string]> = {}): void {
     this.next(() => this.calm().then(() => this.holding(async () => {
       if (this.unsaved) await this.save(); // setFields takes all fields
-      const known = this.said;
       this.look();
       this.writes = writes;
       if (load !== this.load) return; // the user has gone on to another note
+      const known = this.said;
+      if (this.touched)
+        for (const [ord, [before, after]] of Object.entries(texts)) {
+          const now = known[Number(ord)];
+          if (now !== before) changes[Number(ord)] = rebased(before, after, now) ?? now;
+        }
       const changed = (fields: string[]) => fields.map((text, ord) => changes[ord] ?? text);
       const late = (fields: string[]) => fields.some((text, ord) => text === known[ord] && text !== (changes[ord] ?? text));
       try {
@@ -187,7 +250,8 @@ export function start(page: AnkiPage & { __snappyN?: NotePage }, send: (message:
   }
   notes.look();
   document.addEventListener("input", () => notes.typed(), true);
-  document.addEventListener("beforeinput", (event) => notes.key(event), true);
+  document.addEventListener("beforeinput", (event) => notes.input(event), true);
+  for (const type of ["keydown", "pointerdown"]) document.addEventListener(type, (event) => notes.other(event), true);
   setInterval(() => document.hidden || notes.look(), LOOK_MS);
 }
 

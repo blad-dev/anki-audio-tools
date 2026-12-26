@@ -214,11 +214,11 @@ class Runtime extends Playback implements MenuHost {
   }
 
   /** A card was opened: its sounds play once, one after another (SPEC C57). Whatever the user does with playback ends it. */
-  hear(): void {
+  hear(looks = 40): void {
     clearTimeout(this.hearing);
     this.hearing = window.setTimeout(() => {
       const fields = Array.from(this.fields.values()).sort((one, other) => one.ord - other.ord);
-      if (!fields.length && this.waiting.length) return this.hear(); // a slow page has no field yet
+      if (this.waiting.length && looks) return this.hear(looks - 1); // a slow page has not all its fields yet
       if (this.busy || fields.some((field) => field.state !== "stopped")) return;
       this.hearNext(fields.flatMap((field) => field.files.map((_, file) => ({ field, file }))));
     }, BY_ITSELF_MS);

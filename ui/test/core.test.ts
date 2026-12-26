@@ -620,10 +620,13 @@ describe("Playback (F-PLY-01..03, F-TB-06)", () => {
       const fields = Array.from(document.querySelectorAll(".field-container"));
       const parent = fields[0].parentElement!;
       fields.forEach((field) => field.remove());
-      open(runtime, "n1", [["a.mp3"]]);
+      open(runtime, "n1", [["a.mp3"], ["b.mp3"]]);
       await wait(130);
       expect(calls).toEqual([]);
-      parent.append(...fields);
+      parent.append(fields[1]);
+      await wait(130);
+      expect(calls).toEqual([]);
+      parent.prepend(fields[0]);
       await wait(130);
       expect(calls).toEqual(["play a.mp3 at 0"]);
     });

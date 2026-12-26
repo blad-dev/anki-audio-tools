@@ -249,8 +249,11 @@ def test_what_is_typed_while_an_edit_is_on_its_way_stays(anki_mw, new_editor) ->
 
 
 @pytest.mark.parametrize("slow", [False, True])
-def test_what_is_typed_on_and_on_beside_an_edit_stays(anki_mw, new_editor, slow: bool) -> None:
-    """Anki's page reads the note anew after each save, over what was typed since: letters in the middle were gone."""
+@pytest.mark.parametrize("pause", [0, 450])
+@pytest.mark.parametrize("ord_", [0, 1])
+def test_what_is_typed_on_and_on_beside_an_edit_stays(anki_mw, new_editor, ord_: int, pause: int, slow: bool) -> None:
+    """Anki's page reads the note anew after each save, over what was typed since, and an edit's text was made before
+    it: letters in the middle were gone, in the sound's own field all of them."""
     name = tone(anki_mw, "new_editor_typist.wav")
     note = basic_audio_note(anki_mw, name)
     configure(anki_mw)
@@ -258,9 +261,10 @@ def test_what_is_typed_on_and_on_beside_an_edit_stays(anki_mw, new_editor, slow:
     wait_for_single_controls(new_editor, name, timeout=15.0)
     if slow:
         run_js(new_editor.web, SLOW_NOTE)
-    type_into_field(new_editor, "a", 1)  # over what was there
+    sound = f"[sound:{name}] " if ord_ == 0 else ""
+    type_into_field(new_editor, f"{sound}a", ord_)  # over what was there
     run_js(new_editor.web, "document.querySelector('[data-sae-command=slower]').click()")
-    a_moment()  # the hand goes back to the keys
+    QTest.qWait(pause)  # the hand goes back to the keys
     text = "abcdefghijklmnopqrstuvwxyz0123456789"
     for letter in text[1:]:
         QTest.keyClicks(QApplication.focusWidget(), letter)
@@ -270,7 +274,35 @@ def test_what_is_typed_on_and_on_beside_an_edit_stays(anki_mw, new_editor, slow:
             QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backspace)
             QTest.qWait(50)
     wait_for_condition(lambda: "__aqe_" in stored(anki_mw, note)[0], timeout=15.0, message="the edit is not stored")
-    wait_for_condition(lambda: stored(anki_mw, note)[1] == text, timeout=5.0, message="letters are gone")
+
+    def all_there() -> bool:
+        before, _, typed = stored(anki_mw, note)[ord_].rpartition("] ")
+        return typed == text and ("__aqe_" in before) == (ord_ == 0)
+
+    wait_for_condition(all_there, timeout=5.0, message="letters are gone")
+
+
+def test_keys_pressed_while_an_edit_is_stored_keep_their_order(anki_mw, new_editor) -> None:
+    name = tone(anki_mw, "new_editor_order.wav")
+    note = basic_audio_note(anki_mw, name)
+    configure(anki_mw)
+    new_editor.set_note(note)
+    wait_for_single_controls(new_editor, name, timeout=15.0)
+    run_js(new_editor.web, SLOW_NOTE)
+    type_into_field(new_editor, "word", 1)
+    # The exchange begins with a save.
+    count = "{ const save = window.saveNow; window.saveNow = (...a) => (saving++, save(...a)); }"
+    run_js(new_editor.web, f"window.saving = 0; {count}")
+    run_js(new_editor.web, "document.querySelector('[data-sae-command=slower]').click()")
+    wait_for_js_condition(new_editor.web, "window.saving", bool, timeout=5.0)
+    page = QApplication.focusWidget()
+    QTest.keyClicks(page, "abc")
+    QTest.keyClick(page, Qt.Key.Key_Left)
+    QTest.keyClicks(page, "X")
+    QTest.keyClick(page, Qt.Key.Key_Home)
+    QTest.keyClicks(page, "Y")
+    wait_for_condition(lambda: "__aqe_" in stored(anki_mw, note)[0], timeout=15.0, message="the edit is not stored")
+    wait_for_condition(lambda: stored(anki_mw, note)[1] == "YwordabXc", timeout=5.0, message="another order")
 
 
 def test_the_next_note_gets_its_own_toolbar(anki_mw, new_editor) -> None:

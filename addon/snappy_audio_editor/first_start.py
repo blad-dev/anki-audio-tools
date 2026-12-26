@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from concurrent.futures import Future
 
 ASKED = "original_import_asked"  # a file in user_files, which updates keep
+IMPORTED = "imported"  # its text after a Yes
 TITLE = "Snappy Audio Editor"
 IMPORT = (
     tr("Anki Audio Quick Editor is installed. Import its settings, presets, triggers and undo history?")
@@ -73,9 +74,13 @@ def import_original(original: Path) -> None:
     theirs = mw.addonManager.addonMeta(original.name).get("config")
     defaults = mw.addonManager.addonConfigDefaults(mw.addonManager.addonFromModule(__name__))
     theirs = theirs if isinstance(theirs, dict) else {}
-    their_defaults = mw.addonManager.addonConfigDefaults(original.name)
+    # Its defaults come once: when it is imported again, what has our default now was chosen here.
+    again = _asked().exists() and _asked().read_text(encoding="utf-8") == IMPORTED
+    their_defaults = None if again else mw.addonManager.addonConfigDefaults(original.name)
     config = original_import.merged_config(theirs, runtime.config(), defaults, their_defaults)
     runtime.save_config(config)
+    _asked().parent.mkdir(exist_ok=True)
+    _asked().write_text(IMPORTED, encoding="utf-8")
     history = original_import.undo_history(original)
     if history is not None:
         runtime.persistent_undo().copy_from(history)

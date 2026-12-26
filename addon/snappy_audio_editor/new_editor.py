@@ -65,14 +65,16 @@ class NewEditorNote(StandIn):
         assert mw is not None and mw.col is not None and self.note is not None
         self._writes += 1
         self._due = []
-        changes = {
-            ord_: mw.col.media.escape_media_filenames(value)
+        texts = {
+            ord_: (known, value)
             for ord_, (value, known) in enumerate(zip(self.note.fields, self._known, strict=True))
             if value != known
         }
+        changes = {ord_: mw.col.media.escape_media_filenames(value) for ord_, (_known, value) in texts.items()}
         self._known = list(self.note.fields)
         names = json.dumps(list(self.note.keys()))
-        self.web.eval(f"__snappyN.write({self._writes},{self._load},{names},{json.dumps(changes)})")
+        said = ",".join((str(self._writes), str(self._load), names, json.dumps(changes), json.dumps(texts)))
+        self.web.eval(f"__snappyN.write({said})")
 
     def told(self, said: dict[str, Any]) -> None:
         """The page has another note, other fields, or answers a question."""
